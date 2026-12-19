@@ -238,6 +238,14 @@ public sealed record ChartLayoutOptions(
     public double? SecondaryAxisMinorUnit { get; init; }
     public bool? SecondaryAxisLogScale { get; init; }
     public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
+    public string? XAxisNumberFormatCode { get; init; }
+    public string? YAxisNumberFormatCode { get; init; }
+    public string? SecondaryAxisNumberFormatCode { get; init; }
+    public string? DataLabelNumberFormatCode { get; init; }
+    public bool? DataLabelNumberFormatSourceLinked { get; init; }
+    public bool? XAxisNumberFormatSourceLinked { get; init; }
+    public bool? YAxisNumberFormatSourceLinked { get; init; }
+    public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
     public bool ClearSecondaryAxisBounds { get; init; }
 
     // A settings value can explicitly clear the unit and custom divisor.
@@ -561,6 +569,14 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SecondaryAxisMinorUnit = chart.SecondaryAxisMinorUnit,
             SecondaryAxisLogScale = chart.SecondaryAxisLogScale,
             SecondaryAxisNumberFormat = chart.SecondaryAxisNumberFormat,
+            XAxisNumberFormatCode = chart.XAxisNumberFormatCode,
+            YAxisNumberFormatCode = chart.YAxisNumberFormatCode,
+            SecondaryAxisNumberFormatCode = chart.SecondaryAxisNumberFormatCode,
+            DataLabelNumberFormatCode = chart.DataLabelNumberFormatCode,
+            DataLabelNumberFormatSourceLinked = chart.DataLabelNumberFormatSourceLinked,
+            XAxisNumberFormatSourceLinked = chart.XAxisNumberFormatSourceLinked,
+            YAxisNumberFormatSourceLinked = chart.YAxisNumberFormatSourceLinked,
+            SecondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,
             PlotAreaLayout = chart.PlotAreaLayout,

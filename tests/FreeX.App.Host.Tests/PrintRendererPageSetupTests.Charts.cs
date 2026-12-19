@@ -217,6 +217,39 @@ public sealed partial class PrintRendererPageSetupTests
     }
 
     [Fact]
+    public void RenderWorksheet_DoughnutAttachesSelectableLabelsForEveryRing()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var workbook = new Workbook("Doughnut print labels");
+            var sheet = workbook.AddSheet("Sheet1");
+            PopulateChartSource(sheet, 30, 30, "Jan", "Feb", "Mar", "Inner");
+            sheet.SetCell(new CellAddress(sheet.Id, 30, 32), new TextValue("Outer"));
+            sheet.SetCell(new CellAddress(sheet.Id, 31, 32), new NumberValue(1));
+            sheet.SetCell(new CellAddress(sheet.Id, 32, 32), new NumberValue(1));
+            sheet.SetCell(new CellAddress(sheet.Id, 33, 32), new NumberValue(2));
+            sheet.PrintArea = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 20, 8));
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = ChartType.Doughnut,
+                DataRange = new GridRange(new CellAddress(sheet.Id, 30, 30), new CellAddress(sheet.Id, 33, 32)),
+                Left = 24, Top = 24, Width = 380, Height = 210,
+                ShowLegend = true, LegendPosition = ChartLegendPosition.Right,
+                ShowDataLabels = true, ShowDataLabelCategoryName = true,
+                ShowDataLabelPercentage = true, ShowDataLabelValue = false
+            });
+
+            var document = PrintRenderer.RenderWorksheet(workbook, sheet.Id, new ViewportService());
+            var page = document.Pages[0].GetPageRoot(forceReload: false)!;
+            var texts = PdfTextOverlayExtractor.Extract(page).Select(overlay => overlay.Text).ToList();
+            texts.Should().Contain("Jan, 24%");
+            texts.Should().Contain("Jan, 25%");
+            texts.Should().Contain("Mar, 50%");
+            texts.Count(text => text == "Jan").Should().Be(1);
+        });
+    }
+
+    [Fact]
     public void RenderWorksheet_DoesNotAttachChartTextOverlaysForClippedCharts()
     {
         StaTestRunner.Run(() =>

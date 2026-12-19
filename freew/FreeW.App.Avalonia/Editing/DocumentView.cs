@@ -26209,6 +26209,27 @@ public sealed partial class DocumentView : Control
     public (TextDocument Document, IReadOnlyList<DocumentFormattingTextRange> Ranges) GetSelectionRichSnapshot() =>
         (_doc, SelectionFormattingRanges());
 
+    internal Table? GetTableClipboardSelection()
+    {
+        if (_nestedBlockAnchor is { } anchor && _nestedCaret is { } active
+            && SameNestedTable(anchor, active) && ResolveNestedTable(active) is { } nested)
+        {
+            var a = NestedLeaf(anchor.Address);
+            var b = NestedLeaf(active.Address);
+            var first = TableGridProjection.At(nested.Rows[a.RowIndex],
+                TableGridProjection.StartColumn(nested.Rows[a.RowIndex], a.CellIndex));
+            var last = TableGridProjection.At(nested.Rows[b.RowIndex],
+                TableGridProjection.StartColumn(nested.Rows[b.RowIndex], b.CellIndex));
+            if (first is not { } x || last is not { } y) return null;
+            return TableClipboardSlice.Create(nested, a.RowIndex, b.RowIndex,
+                Math.Min(x.StartColumn, y.StartColumn), Math.Max(x.EndColumnExclusive, y.EndColumnExclusive) - 1);
+        }
+        if (SelectedCellRange is { } selection && selection.TableBlock >= 0
+            && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
+            return TableClipboardSlice.Create(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
+        return null;
+    }
+
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
         var ranges = new List<DocumentFormattingTextRange>();
@@ -26387,6 +26408,9 @@ public sealed partial class DocumentView : Control
                 return NestedSelectedText();
             if (_hfCaret is not null)
                 return HeaderFooterSelectedText();
+            if (SelectedCellRange is { } selection && selection.TableBlock >= 0
+                && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
+                return TableClipboardSlice.PlainText(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
             if (HasCellTextSelection())
                 return CellTextSelectionText();
             return NormalizedSelection() is null
@@ -26442,6 +26466,9 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return false;
+
+        if (SelectedCellRange is not null)
+            return DeleteSelectedCellBlock();
 
         if (_nestedCaret is not null)
         {
@@ -26503,6 +26530,8 @@ public sealed partial class DocumentView : Control
     {
         if (_nestedCaret is not null)
             return PasteNestedDocument(source);
+        if (SelectedCellRange is not null || _cellCaret is not null)
+            return PasteCellDocument(source);
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked

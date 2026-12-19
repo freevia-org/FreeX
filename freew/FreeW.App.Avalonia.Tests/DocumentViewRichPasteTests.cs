@@ -15,6 +15,81 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewRichPasteTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rich_paste_in_a_table_cell_preserves_blocks_and_caret(bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var cell = new TableCell("Head REPLACE tail");
+            var existing = Table.Create(1, 1);
+            cell.NestedTables.Add(existing);
+            cell.NestedTableParagraphOffsets.Add(1);
+            table.Rows[0].Cells[0] = cell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.PlaceCaretInCell(0, 0, 0, 0, 12);
+            view.SetCellSelectionAnchorForTest(0, 0, 0, 0, 5);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            var bold = Paragraph("bold");
+            bold.Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            source.Blocks.Add(bold);
+            source.Blocks.Add(Table.Create(1, 2));
+            source.Blocks.Add(Paragraph("Second"));
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            cell.NestedTables.Should().HaveCount(2);
+            cell.NestedTables[1].Should().BeSameAs(existing);
+            cell.NestedTableParagraphOffsets.Should().Equal(1, 2);
+            cell.Paragraphs[0].Runs.Should().Contain(r => r.Text == "bold" && r.Formatting.Bold);
+            view.CellCaretInfo!.Value.ParaIdx.Should().Be(1);
+            view.CellCaretInfo!.Value.Offset.Should().Be(6);
+            if (tracked)
+            {
+                cell.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Revision == RevisionKind.Deleted);
+                cell.Paragraphs[0].Runs.Should().Contain(r => r.Text == "bold" && r.Revision == RevisionKind.Inserted);
+            }
+            else cell.Paragraphs.Select(p => p.PlainText).Should().Equal("Head bold", "Second tail");
+            view.Undo();
+            cell.PlainText.Should().Be("Head REPLACE tail");
+            cell.NestedTables.Should().Equal(existing);
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Redo();
+            cell.NestedTables.Should().HaveCount(2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Rich_paste_replaces_a_cell_range_as_one_undo_step()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(2, 2);
+            table.Rows[0].Cells[0] = new TableCell("one");
+            table.Rows[1].Cells[1] = new TableCell("four");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetCellBlockSelection(0, 0, 0, 1, 1);
+            view.PasteKeepSourceFormatting(ClipboardDocument()).Should().BeTrue();
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Should().Contain(r => r.Control != null);
+            table.Rows[1].Cells[1].PlainText.Should().BeEmpty();
+            view.Undo();
+            table.Rows[0].Cells[0].PlainText.Should().Be("one");
+            table.Rows[1].Cells[1].PlainText.Should().Be("four");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public void Pasting_into_the_middle_of_a_paragraph_splices_the_clipboard_runs_in()
     {

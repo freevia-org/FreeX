@@ -200,7 +200,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.XAxisLogScale is not null)
             chart.XAxisLogScale = options.XAxisLogScale.Value;
         if (options.XAxisNumberFormat is not null)
-            chart.XAxisNumberFormat = ValidEnumOrDefault(options.XAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.XAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.XAxisNumberFormat != format)
+            {
+                chart.XAxisNumberFormatCode = null;
+                chart.XAxisNumberFormatSourceLinked = false;
+            }
+            chart.XAxisNumberFormat = format;
+        }
         if (options.ShowXAxisMajorGridlines is not null)
             chart.ShowXAxisMajorGridlines = options.ShowXAxisMajorGridlines.Value;
         if (options.ShowXAxisMinorGridlines is not null)
@@ -256,7 +264,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.YAxisLogScale is not null)
             chart.YAxisLogScale = options.YAxisLogScale.Value;
         if (options.YAxisNumberFormat is not null)
-            chart.YAxisNumberFormat = ValidEnumOrDefault(options.YAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.YAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.YAxisNumberFormat != format)
+            {
+                chart.YAxisNumberFormatCode = null;
+                chart.YAxisNumberFormatSourceLinked = false;
+            }
+            chart.YAxisNumberFormat = format;
+        }
         if (options.ShowYAxisMajorGridlines is not null)
             chart.ShowYAxisMajorGridlines = options.ShowYAxisMajorGridlines.Value;
         if (options.ShowYAxisMinorGridlines is not null)
@@ -302,7 +318,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisLogScale is not null)
             chart.SecondaryAxisLogScale = options.SecondaryAxisLogScale.Value;
         if (options.SecondaryAxisNumberFormat is not null)
-            chart.SecondaryAxisNumberFormat = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.SecondaryAxisNumberFormat != format)
+            {
+                chart.SecondaryAxisNumberFormatCode = null;
+                chart.SecondaryAxisNumberFormatSourceLinked = false;
+            }
+            chart.SecondaryAxisNumberFormat = format;
+        }
         if (options.LegendPosition is not null)
         {
             chart.LegendPosition = ValidEnumOrDefault(options.LegendPosition.Value, ChartLegendPosition.Right);
@@ -336,7 +360,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.DataLabelSeparator is not null)
             chart.DataLabelSeparator = ValidEnumOrDefault(options.DataLabelSeparator.Value, ChartDataLabelSeparator.Comma);
         if (options.DataLabelNumberFormat is not null)
-            chart.DataLabelNumberFormat = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.DataLabelNumberFormat != format)
+            {
+                chart.DataLabelNumberFormatCode = null;
+                chart.DataLabelNumberFormatSourceLinked = false;
+            }
+            chart.DataLabelNumberFormat = format;
+        }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;
         if (options.DataLabelFillColor is not null)

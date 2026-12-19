@@ -2,6 +2,7 @@ using FreeW.App.Avalonia.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
 using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Editing;
 using Avalonia.Input;
 using System.IO;
 
@@ -9,6 +10,100 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Top_level_cell_range_can_be_copied_and_cut()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(2, 3);
+            for (var r = 0; r < 2; r++)
+                for (var c = 0; c < 3; c++)
+                    table.Rows[r].Cells[c] = new TableCell($"cell{r}{c}");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            view.SetCellBlockSelection(0, 1, 1, 0, 0);
+            view.SelectedText.Should().Be("cell00\tcell01\ncell10\tcell11");
+            view.GetTableClipboardSelection()!.Rows[0].Cells.Should().HaveCount(2);
+            view.TryDeleteSelection().Should().BeTrue();
+            table.Rows[0].Cells[0].PlainText.Should().BeEmpty();
+            table.Rows[1].Cells[1].PlainText.Should().BeEmpty();
+            table.Rows[0].Cells[2].PlainText.Should().Be("cell02");
+            view.Undo();
+            table.Rows[0].Cells[0].PlainText.Should().Be("cell00");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Nested_cell_range_clipboard_retains_table_structure_and_pastes_back()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 3);
+            for (var r = 0; r < 2; r++)
+                for (var c = 0; c < 3; c++)
+                    inner.Rows[r].Cells[c] = new TableCell($"cell{r}{c}");
+            inner.Rows[0].Cells[0].ShadingColorHex = "#123456";
+            inner.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            var child = Table.Create(1, 1);
+            inner.Rows[1].Cells[1].NestedTables.Add(child);
+            inner.Rows[1].Cells[1].NestedTableParagraphOffsets.Add(1);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var first = view.NestedCaretStopsForTest.Single(s => s.Text == "cell00" && s.Offset == 0).Point;
+            var last = view.NestedCaretStopsForTest.Single(s => s.Text == "cell11" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(last).Should().BeTrue();
+            view.PlaceNestedCaretForTest(first, extend: true).Should().BeTrue();
+            view.SelectedText.Should().Be("cell00\tcell01\ncell10\tcell11");
+            var slice = view.GetTableClipboardSelection()!;
+            var native = FreeWClipboardApplicationWorkflow.BuildTableSelectionNativeDocument(document, slice);
+            var rich = FreeWClipboardApplicationWorkflow.BuildTableSelectionRichDocument(document, slice);
+            ((Table)rich.Blocks[0]).Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting.Bold.Should().BeTrue();
+            using var stream = new MemoryStream();
+            DocxWriter.Write(native, stream);
+            stream.Position = 0;
+            var saved = (Table)DocxReader.Read(stream).Blocks[0];
+            saved.Rows.Should().HaveCount(2);
+            saved.Rows[0].Cells.Should().HaveCount(2);
+            saved.Rows[0].Cells[0].ShadingColorHex.Should().Be("#123456");
+            saved.Rows[1].Cells[1].NestedTables.Should().HaveCount(1);
+
+            var destination = view.NestedCaretStopsForTest.Single(s => s.Text == "cell02" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(destination).Should().BeTrue();
+            view.PasteKeepSourceFormatting(native).Should().BeTrue();
+            inner.Rows[0].Cells[2].NestedTables.Should().HaveCount(1);
+            inner.Rows[0].Cells[2].NestedTables[0].Rows[0].Cells.Should().HaveCount(2);
+            view.Undo();
+            inner.Rows[0].Cells[2].NestedTables.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Clipboard_slice_preserves_a_vertical_merge_origin_above_the_selection()
+    {
+        var table = Table.Create(3, 3);
+        table.Rows[0].Cells[1] = new TableCell("origin") { VerticalMerge = VerticalMergeState.Restart };
+        table.Rows[1].Cells[1] = new TableCell("") { VerticalMerge = VerticalMergeState.Continue };
+        table.Rows[2].Cells[1] = new TableCell("") { VerticalMerge = VerticalMergeState.Continue };
+        var slice = TableClipboardSlice.Create(table, 1, 2, 1, 1)!;
+        slice.Rows.Should().HaveCount(2);
+        slice.Rows[0].Cells[0].PlainText.Should().Be("origin");
+        slice.Rows[0].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Restart);
+        slice.Rows[1].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Continue);
+        slice.Rows[0].Cells[0].PlainText.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task Rich_paste_in_nested_cell_tracks_insertions_and_deletions()
     {

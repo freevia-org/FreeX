@@ -999,29 +999,7 @@ public sealed partial class DocumentView
 
             var blocks = DocumentMerge.CloneBlocksForInsertion(_doc, source);
             if (TrackChangesEnabled)
-            {
-                void MarkInserted(Block block)
-                {
-                    if (block is Table table)
-                    {
-                        foreach (var cell in table.Rows.SelectMany(row => row.Cells))
-                        {
-                            foreach (var p in cell.Paragraphs) MarkInserted(p);
-                            foreach (var nested in cell.NestedTables) MarkInserted(nested);
-                        }
-                    }
-                    else if (block is Paragraph p)
-                    {
-                        foreach (var run in p.Runs.Where(r => r.Revision == RevisionKind.None))
-                        {
-                            run.Revision = RevisionKind.Inserted;
-                            run.RevisionAuthor = RevisionAuthor;
-                            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
-                        }
-                    }
-                }
-                foreach (var block in blocks) MarkInserted(block);
-            }
+                foreach (var block in blocks) MarkPastedBlockAsInserted(block);
             var command = new PasteTableCellBlocksCommand(caret.Block, caret.Address, caret.Offset, blocks,
                 TrackChangesEnabled ? RevisionAuthor : null,
                 TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
@@ -1048,6 +1026,27 @@ public sealed partial class DocumentView
         CaretMoved?.Invoke();
         Focus();
         return true;
+    }
+
+    private void MarkPastedBlockAsInserted(Block block)
+    {
+        if (block is Table table)
+        {
+            foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+            {
+                foreach (var paragraph in cell.Paragraphs) MarkPastedBlockAsInserted(paragraph);
+                foreach (var nested in cell.NestedTables) MarkPastedBlockAsInserted(nested);
+            }
+        }
+        else if (block is Paragraph paragraph)
+        {
+            foreach (var run in paragraph.Runs.Where(r => r.Revision == RevisionKind.None))
+            {
+                run.Revision = RevisionKind.Inserted;
+                run.RevisionAuthor = RevisionAuthor;
+                run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+            }
+        }
     }
 
     private bool PasteNestedLines(IReadOnlyList<string> lines, string undoLabel)
