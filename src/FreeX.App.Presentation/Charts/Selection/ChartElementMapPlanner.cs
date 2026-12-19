@@ -45,7 +45,8 @@ public static class ChartElementMapPlanner
         double height,
         ITextMeasurer measurer,
         ChartElementFrame? frame = null,
-        LayoutRect? plotOverride = null)
+        LayoutRect? plotOverride = null,
+        bool individualDataLabels = false)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(measurer);
@@ -77,6 +78,10 @@ public static class ChartElementMapPlanner
         var surfaceBandLabels = new Dictionary<int, string?>();
         AddNestedLegendEntries(nested, legendLabels, surfaceBandLabels, chart, layout, width, height, frame);
         AddNestedDataPoints(nested, layout);
+        if (individualDataLabels && layout is not null)
+            foreach (var label in layout.DataLabels)
+                nested.Add(new ChartElementRegion(ChartElementRef.ForDataLabel(label.SeriesIndex, label.PointIndex),
+                    [new RectHitShape(label.Bounds)]));
 
         return new ChartElementMap(width, height, regions)
         {

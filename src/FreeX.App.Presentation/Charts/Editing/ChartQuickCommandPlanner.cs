@@ -299,6 +299,46 @@ public static class ChartQuickCommandPlanner
         return new ChartLayoutOptions(SeriesDataLabelFormats: formats);
     }
 
+    public static ChartLayoutOptions PlanDataLabelForPoint(
+        ChartModel chart, ChartQuickCommand command, int seriesIndex, int pointIndex, WorkbookTheme theme)
+    {
+        if (!IsSeriesDataLabelCommand(command) || !IsSeriesIndexInRange(chart, seriesIndex) ||
+            pointIndex < 0 || pointIndex >= ChartTypeSupport.GetDataPointCount(chart))
+            throw new ArgumentOutOfRangeException(nameof(pointIndex));
+        var formats = chart.PointDataLabelFormats.ToList();
+        var index = formats.FindIndex(f => f.SeriesIndex == seriesIndex && f.PointIndex == pointIndex);
+        var current = index < 0 ? new ChartPointDataLabelFormat(seriesIndex, pointIndex) : formats[index];
+        var series = chart.SeriesDataLabelFormats.LastOrDefault(f => f.SeriesIndex == seriesIndex);
+        var updated = command switch
+        {
+            ChartQuickCommand.DataLabelFill => current with
+            {
+                FillColor = ChartQuickFormatCycler.NextSeriesColor(current.ResolveFillColor(theme) ??
+                    series?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme)), FillThemeColor = null
+            },
+            ChartQuickCommand.DataLabelTextColor => current with
+            {
+                TextColor = ChartQuickFormatCycler.NextSeriesColor(current.ResolveTextColor(theme) ??
+                    series?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme)), TextThemeColor = null
+            },
+            ChartQuickCommand.DataLabelBorder => current with
+            {
+                BorderColor = ChartQuickFormatCycler.NextSeriesColor(current.ResolveBorderColor(theme) ??
+                    series?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme)), BorderThemeColor = null,
+                BorderThickness = ChartQuickFormatCycler.NextDataLabelBorderThickness(
+                    current.BorderThickness ?? series?.BorderThickness ?? chart.DataLabelBorderThickness)
+            },
+            _ => current with
+            {
+                FontSize = (current.FontSize ?? series?.FontSize ?? chart.DataLabelFontSize) >= 16
+                    ? 9 : (current.FontSize ?? series?.FontSize ?? chart.DataLabelFontSize) + 1
+            }
+        };
+        if (index < 0) formats.Add(updated);
+        else formats[index] = updated;
+        return new ChartLayoutOptions(PointDataLabelFormats: formats);
+    }
+
     private static ChartLayoutOptions PlanPointDataLabel(ChartModel chart, int seriesIndex, int pointIndex)
     {
         var formats = new List<ChartPointDataLabelFormat>(chart.PointDataLabelFormats);

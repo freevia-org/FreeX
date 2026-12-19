@@ -44,7 +44,29 @@ public sealed partial class MainWindow
 
     // ---- Data Labels (real, SetChartLayoutCommand via ChartDataLabelsPlanner) -------------------------
 
-    private Task ShowChartDataLabelsDialog() => ShowChartDataLabelsDialogForSeries(SelectedChartAdornmentSeries());
+    private Task ShowChartDataLabelsDialog()
+    {
+        if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart &&
+            ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId) is { } chart &&
+            GetSelectedChartElement(chart) is { Kind: ChartElementKind.DataLabels, SeriesIndex: >= 0, PointIndex: >= 0 } label)
+            return ShowChartDataLabelsDialogForPoint(label.SeriesIndex, label.PointIndex);
+        return ShowChartDataLabelsDialogForSeries(SelectedChartAdornmentSeries());
+    }
+
+    private async Task ShowChartDataLabelsDialogForPoint(int seriesIndex, int pointIndex)
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+        var command = ChartWorkflowCommandCatalog.FormatDataLabels;
+        if (!TryGetSelectedChart(command, out var chart) || seriesIndex < 0 ||
+            seriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart) || pointIndex < 0 ||
+            pointIndex >= ChartTypeSupport.GetDataPointCount(chart))
+            return;
+        var current = ChartPointDataLabelsPlanner.Read(chart, seriesIndex, pointIndex);
+        var result = await ShowChartDataLabelsDialogAsync(current, seriesScoped: true);
+        if (result is { } edited && IsCurrentChartTarget(chart))
+            ApplyChartLayout(command, chart, ChartPointDataLabelsPlanner.Plan(chart, seriesIndex, pointIndex, edited));
+    }
 
     private async Task ShowChartDataLabelsDialogForSeries(int? seriesIndex)
     {

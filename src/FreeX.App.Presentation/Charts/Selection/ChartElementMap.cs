@@ -79,6 +79,7 @@ public sealed class ChartElementMap
         ChartElementRef Translate(ChartElementRef element) => element.Kind switch
         {
             ChartElementKind.DataPoint => element with { PointIndex = SourceIndex(element.PointIndex) },
+            ChartElementKind.DataLabels when element.PointIndex >= 0 => element with { PointIndex = SourceIndex(element.PointIndex) },
             ChartElementKind.LegendEntry when pointLegend => element with { SeriesIndex = SourceIndex(element.SeriesIndex) },
             _ => element,
         };
@@ -122,6 +123,7 @@ public sealed class ChartElementMap
 
         return plain == selected ||
                (selected.Kind == ChartElementKind.DataPoint && plain.Kind == ChartElementKind.Series && plain.SeriesIndex == selected.SeriesIndex) ||
+               (selected.Kind == ChartElementKind.DataLabels && selected.PointIndex >= 0 && plain == ChartElementRef.ForDataLabels(selected.SeriesIndex)) ||
                (selected.Kind is ChartElementKind.LegendEntry or ChartElementKind.SurfaceBand && plain.Kind == ChartElementKind.Legend);
     }
 
@@ -167,6 +169,11 @@ public sealed class ChartElementMap
                 ? ChartElementKind.SurfaceBand
                 : ChartElementKind.LegendEntry;
         }
+        else if (element.Kind == ChartElementKind.DataLabels &&
+                 selected.Kind == ChartElementKind.DataLabels && selected.SeriesIndex == element.SeriesIndex)
+        {
+            nestedKind = ChartElementKind.DataLabels;
+        }
 
         if (nestedKind is { } kind)
         {
@@ -198,6 +205,7 @@ public sealed class ChartElementMap
             ChartElementKind? kind = current.Kind switch
             {
                 ChartElementKind.Series or ChartElementKind.DataPoint => ChartElementKind.DataPoint,
+                ChartElementKind.DataLabels => ChartElementKind.DataLabels,
                 ChartElementKind.Legend => NestedRegions.Any(region => region.Element.Kind == ChartElementKind.SurfaceBand)
                     ? ChartElementKind.SurfaceBand
                     : ChartElementKind.LegendEntry,
@@ -223,6 +231,8 @@ public sealed class ChartElementMap
         }
 
         // Up/Down: a point or entry first steps back out to its parent, then cycles the top-level order.
+        if (current.Kind == ChartElementKind.DataLabels && current.PointIndex >= 0)
+            return ChartElementRef.ForDataLabels(current.SeriesIndex);
         var parentOf = current.Kind switch
         {
             ChartElementKind.DataPoint => ChartElementRef.ForSeries(current.SeriesIndex),
@@ -253,6 +263,9 @@ public sealed class ChartElementMap
                      NestedRegions.FirstOrDefault(r => r.Element == element);
         if (region is null || region.Shapes.Count == 0)
             return [];
+
+        if (region.Shapes.Count == 1)
+            return [region.Shapes[0].Bounds];
 
         if (element.Kind == ChartElementKind.Series && region.Shapes.Count <= MaxPerShapeHighlights &&
             region.Shapes.All(s => s is RectHitShape or ArcHitShape))

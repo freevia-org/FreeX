@@ -225,7 +225,7 @@ public sealed partial class MainWindow
         var chartWidth = Math.Max(1, isChartsheet ? width : chart.Width);
         var chartHeight = Math.Max(1, isChartsheet ? height : chart.Height);
         var scale = width / chartWidth;
-        var elementMap = ChartElementMapPlanner.Plan(chart, layout, chartWidth, chartHeight, ChartTextMeasurer)
+        var elementMap = ChartElementMapPlanner.Plan(chart, layout, chartWidth, chartHeight, ChartTextMeasurer, individualDataLabels: true)
             .WithSourcePointIndexes(sourcePointIndexes, pointLegend);
         var selectedElement = GetSelectedChartElement(chart);
         _lastChartElementMaps[chart.Id] = elementMap;
