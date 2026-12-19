@@ -6,6 +6,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Line = Avalonia.Controls.Shapes.Line;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Input;
@@ -29,6 +30,28 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task CellStylePreview_UsesWorksheetBorderPatternsAndDiagonals() => Run(async f =>
+    {
+        var style = new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Dashed),
+            BorderDiagonalDown = new CellBorder(BorderStyle.Double),
+            BorderDiagonalUp = new CellBorder(BorderStyle.Dotted),
+        };
+        var create = typeof(ShippingMainWindow).GetMethod("CreateCellStyleTile", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var tile = (Button)create.Invoke(null, ["Borders", style, WorkbookTheme.Office])!;
+        var preview = (Grid)tile.Content!;
+        var border = preview.Children.OfType<Panel>().Single(panel => panel.GetType().Name == "CellBorderPanel");
+        border.Measure(new Size(116, 42));
+        border.Arrange(new Rect(0, 0, 116, 42));
+        var lines = border.Children.OfType<Line>().ToArray();
+        lines.Should().HaveCount(4, "the double diagonal uses two lines");
+        lines.Count(line => line.StrokeDashArray is { Count: > 0 }).Should().Be(2);
+        lines.Count(line => line.StartPoint.X != line.EndPoint.X && line.StartPoint.Y != line.EndPoint.Y).Should().Be(3);
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task CellStylesGallery_PreviewsAndAppliesPreset() => Run(async f =>
     {
@@ -487,6 +510,82 @@ public sealed class ShippingChartDialogBehaviorTests
             marker.BorderThickness.Should().Be(2);
         });
     }, type);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ErrorBars_PreservedScatterAxisCanBeEditedOrRemoved(bool remove) => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars
+        {
+            SeriesIndex = 1, AxisDirection = ChartErrorBarAxisDirection.Y,
+            Kind = ChartErrorBarKind.FixedValue, Value = 3,
+        }];
+        f.Chart.AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(1,
+            """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="x"/><errBarType val="both"/><errValType val="fixedVal"/><val val="6"/></errBars>""")];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo").SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text.Should().Be("6");
+        if (remove)
+            Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = false;
+        else
+            Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "8";
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars.Concat(chart.AdditionalSeriesErrorBarsXml
+                .Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                .OfType<ChartSeriesErrorBars>()).Where(entry => entry.SeriesIndex == 1).ToArray();
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y).Value.Should().Be(3);
+            if (remove)
+                bars.Should().NotContain(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X);
+            else
+                bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X).Value.Should().Be(8);
+        });
+    });
+
+    [Fact]
+    public Task ErrorBars_ScatterAxesCanBeEditedTogetherAndRoundTrip() => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars
+        {
+            SeriesIndex = 1, AxisDirection = ChartErrorBarAxisDirection.Y,
+            Kind = ChartErrorBarKind.FixedValue, Value = 3,
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        var axis = Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo");
+        var kind = Find<ComboBox>(dialog, "ChartErrorBarsKindCombo");
+        var value = Find<TextBox>(dialog, "ChartErrorBarsValueBox");
+        axis.SelectedItem.Should().Be(ChartErrorBarAxisDirection.Y);
+        value.Text.Should().Be("3");
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = true;
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.FixedValue);
+        value.Text = "7";
+        axis.SelectedItem = ChartErrorBarAxisDirection.Y;
+        value.Text = "4";
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        value.Text.Should().Be("7", "switching axes retains pending edits");
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars
+                .Concat(chart.AdditionalSeriesErrorBarsXml.Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                    .OfType<ChartSeriesErrorBars>())
+                .Where(entry => entry.SeriesIndex == 1).ToArray();
+            bars.Should().HaveCount(2);
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X).Value.Should().Be(7);
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y).Value.Should().Be(4);
+        });
+    });
 
     [Fact]
     public Task ErrorBars_StandardDeviationMultiplierSurvivesHistoryAndXlsx() => Run(async f =>

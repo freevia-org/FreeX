@@ -45,9 +45,9 @@ public sealed class InteractiveValidationInventoryTests
     }
 
     [Fact]
-    public void WorksheetRangeTargets_ContainTheWpfInventoryByArea()
+    public void WorksheetRangeTargets_ContainExpectedInventoryByArea()
     {
-        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(32);
+        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(34);
 
         AreaCounts(InteractiveValidationInventory.WorksheetRangeTargets, target => target.Area)
             .Should().BeEquivalentTo(new Dictionary<string, int>(StringComparer.Ordinal)
@@ -55,6 +55,7 @@ public sealed class InteractiveValidationInventoryTests
                 ["Advanced Filter"] = 3,
                 ["Allow Edit Range"] = 1,
                 ["Chart Data Source"] = 1,
+                ["Chart Error Bars"] = 2,
                 ["Conditional Format"] = 1,
                 ["Consolidate"] = 2,
                 ["Create Table"] = 1,
