@@ -1540,7 +1540,8 @@ internal static class PptxChartWriter
                     var xAxis = group.XAxis ?? chart.CategoryAxis;
                     var yAxis = group.YAxis ?? (members.Any(s => s.OnSecondaryAxis)
                         ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
-                    xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: "b"));
+                    xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId,
+                        axPos: members.Any(s => s.OnSecondaryAxis) ? "t" : "b"));
                     xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId,
                         axPos: members.Any(s => s.OnSecondaryAxis) ? "r" : "l"));
                 }

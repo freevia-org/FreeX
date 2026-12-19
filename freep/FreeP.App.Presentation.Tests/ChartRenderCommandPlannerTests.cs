@@ -5,6 +5,87 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderCommandPlannerTests
 {
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void PrimaryXyRangesAndBubbleSizes_IgnoreOtherPlotGroups(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var primary = new ChartSeries();
+        primary.XValues.AddRange([1, 4]);
+        primary.Values.AddRange([2, 5]);
+        primary.BubbleSizes.AddRange([10, 20]);
+        chart.Series.Add(primary);
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var xRange = ChartRenderPlanner.ComputeScatterAxisRange(chart, useX: true);
+        var yRange = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        var before = type == ChartType.Bubble
+            ? ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).Bubbles.Select(b => (b.Center, b.Radius)).ToArray()
+            : Array.Empty<(ChartPlanPoint, double)>();
+        var other = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1 };
+        other.XValues.Add(1000);
+        other.Values.Add(2000);
+        other.BubbleSizes.Add(10000);
+        chart.Series.Add(other);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = type });
+        ChartRenderPlanner.ComputeScatterAxisRange(chart, useX: true).Should().Be(xRange);
+        ChartRenderPlanner.ComputePrimaryValueAxisRange(chart).Should().Be(yRange);
+        if (type == ChartType.Bubble)
+            ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).Bubbles
+                .Select(b => (b.Center, b.Radius)).Should().Equal(before);
+    }
+
+    [Fact]
+    public void IndependentXyGroups_UseTheirOwnReversedScalesAndTicks()
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            SecondaryValueAxis = new ChartAxis { Max = 9999 }
+        };
+        chart.Categories.Add("A");
+        var column = new ChartSeries();
+        column.Values.Add(3);
+        chart.Series.Add(column);
+        var scatter = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        scatter.XValues.Add(2);
+        scatter.Values.Add(5);
+        chart.Series.Add(scatter);
+        var bubble = new ChartSeries { OverrideChartType = ChartType.Bubble, PlotGroupIndex = 2, OnSecondaryAxis = true };
+        bubble.XValues.Add(200);
+        bubble.Values.Add(500);
+        bubble.BubbleSizes.Add(10);
+        chart.Series.Add(bubble);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter, ScatterStyle = ScatterStyle.Marker,
+            XAxis = new ChartAxis { Min = 0, Max = 10, ReverseOrder = true },
+            YAxis = new ChartAxis { Min = 0, Max = 20 }
+        });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Bubble,
+            XAxis = new ChartAxis { Min = 0, Max = 1000, NumberFormatCode = "General" },
+            YAxis = new ChartAxis { Min = 0, Max = 2000, NumberFormatCode = "General" }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+        point.X.Should().BeApproximately(plot.X + plot.Width * 0.8, 0.0001);
+        scene.ComboBubbles.Single().Center.X.Should().BeApproximately(plot.X + plot.Width * 0.2, 0.0001);
+        scene.ComboXyAxes.Should().HaveCount(2);
+        var firstTick = scene.ComboXyAxes[0].Labels[0];
+        firstTick.Text.Should().Be("0");
+        (firstTick.Bounds.X + firstTick.Bounds.Width / 2).Should().BeApproximately(plot.Right, 0.0001);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("20");
+        scene.ComboXyAxes[1].Labels.Select(t => t.Text).Should().Contain("2000");
+        (scene.SecondaryAxis.Labels?.Count ?? 0).Should().Be(0);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(c => c.Plan.Role == ChartTextRole.SecondaryAxisLabel)
+                .Select(c => c.Plan.Text).Should().Contain("2000");
+    }
+
     [Fact]
     public void BubblePointLabels_UseScopedLayoutsInBothHostProfiles()
     {

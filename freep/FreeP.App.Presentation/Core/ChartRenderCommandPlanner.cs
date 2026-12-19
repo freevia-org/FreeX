@@ -277,6 +277,13 @@ public static class ChartRenderCommandPlanner
         }
         foreach (var primitive in scene.ComboBubbles)
             commands.Add(new ChartRenderCommand.Bubble(primitive));
+        foreach (var axis in scene.ComboXyAxes)
+        {
+            foreach (var tick in axis.Ticks)
+                AddLine(commands, tick, axis.Stroke);
+            foreach (var label in axis.Labels)
+                AddText(commands, label, ChartTextRole.SecondaryAxisLabel);
+        }
 
         foreach (var trendline in scene.Trendlines)
         {
