@@ -110,6 +110,12 @@ public sealed partial class MainWindow
     private void RebuildChartFormatPane(ChartModel chart)
     {
         var model = ChartFormatPanePlanner.Build(chart, _chartFormatPaneElement, _selectedChartElementSeriesName);
+        if (model.Element is { Kind: ChartElementKind.DataPoint, SeriesIndex: >= 0, PointIndex: >= 0 } formatPoint &&
+            ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, formatPoint.SeriesIndex) &&
+            formatPoint.PointIndex < ChartTypeSupport.GetDataPointCount(chart))
+        {
+            model = model with { Rows = ChartPointFormatPanePlanner.Build(chart, formatPoint.SeriesIndex, formatPoint.PointIndex, _session.Workbook.Theme) };
+        }
         var name = model.ElementName.Resolve(UiText.Get, UiText.Format);
         _chartFormatPaneTitle.Text = UiText.Format(ChartFormatPanePlanner.TitleResourceKey, name);
 
@@ -149,6 +155,20 @@ public sealed partial class MainWindow
         var label = UiText.Get(row.LabelKey);
         void Apply(string value)
         {
+            if (model.Element.Kind == ChartElementKind.DataPoint)
+            {
+                var command = ChartPointFormatPanePlanner.Plan(_session.ActiveSheet.Id, chart,
+                    model.Element.SeriesIndex, model.Element.PointIndex, _session.Workbook.Theme, row.Id, value);
+                if (command is null)
+                {
+                    RebuildChartFormatPane(chart);
+                    return;
+                }
+                var result = _session.ExecuteReviewCommand(command);
+                RefreshShell(result.Success ? label : result.ErrorMessage ?? label);
+                return;
+            }
+
             if (ChartFormatPanePlanner.Plan(chart, model.Element, row.Id, value) is not { } options)
             {
                 RebuildChartFormatPane(chart);
