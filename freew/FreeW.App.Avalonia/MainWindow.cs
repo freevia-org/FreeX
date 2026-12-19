@@ -385,6 +385,11 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _editor.NoteReferenceActivated += (footnote, id) =>
+        {
+            _notesPane.ShowAndSelect(footnote, id);
+            _notesPane.FocusEditor();
+        };
         _notesPane.EditPending += () => _fileWorkflow.MarkDirtyWithPath(_fileWorkflow.CurrentPath);
         _thesaurusPane = new ThesaurusPane(
             _editor,
