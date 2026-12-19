@@ -555,7 +555,7 @@ public sealed partial class AutoFilterDialog
 
     private void ChecklistRowExpandButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button button || button.DataContext is not AutoFilterChecklistRow row || !row.IsGroup)
+        if (sender is not Button button || button.DataContext is not AutoFilterChecklistRow row || !row.CanExpand)
             return;
 
         SetChecklistGroupExpanded(row, !row.IsExpanded);
@@ -564,7 +564,7 @@ public sealed partial class AutoFilterDialog
     private bool SetFocusedChecklistGroupExpanded(bool isExpanded)
     {
         var index = _checklistBox.SelectedIndex >= 0 ? _checklistBox.SelectedIndex : 0;
-        if (index < 0 || index >= _items.Count || !_items[index].IsGroup)
+        if (index < 0 || index >= _items.Count || !_items[index].CanExpand)
             return false;
 
         var row = _items[index];
@@ -776,7 +776,7 @@ public sealed partial class AutoFilterDialog
         expander.SetValue(FrameworkElement.WidthProperty, 22d);
         expander.SetValue(FrameworkElement.HeightProperty, 22d);
         expander.SetValue(Control.PaddingProperty, new Thickness(0));
-        expander.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.IsGroup)));
+        expander.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.CanExpand)));
         expander.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.ExpandGlyph)));
         expander.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.ExpandAutomationName)));
         expander.AddHandler(Button.ClickEvent, new RoutedEventHandler(ChecklistRowExpandButton_Click));
