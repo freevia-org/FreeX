@@ -52,20 +52,28 @@ public sealed class EmergencySnapshotFanOutTests
         });
         var registration = fanOut.Register(new object());
 
-        var fanOutTask = Task.Run(fanOut.TrySnapshotAll);
-        entered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-        var disposeTask = Task.Run(() =>
+        var fanOutTask = Task.Factory.StartNew(fanOut.TrySnapshotAll, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task? disposeTask = null;
+        try
         {
-            disposeStarted.Set();
-            registration.Dispose();
-        });
+            entered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+            disposeTask = Task.Factory.StartNew(() =>
+            {
+                disposeStarted.Set();
+                registration.Dispose();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-        disposeStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-        await Task.Delay(25);
-        disposeTask.IsCompleted.Should().BeFalse();
+            disposeStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+            await Task.Delay(25);
+            disposeTask.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            release.Set();
+        }
 
-        release.Set();
-        await Task.WhenAll(fanOutTask, disposeTask);
+        await Task.WhenAll(fanOutTask, disposeTask!);
         fanOut.ActiveCount.Should().Be(0);
     }
 }
