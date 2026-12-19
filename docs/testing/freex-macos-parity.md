@@ -463,6 +463,8 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 
 | 2026-12-17 | Automatic calculation except data tables | Calculation and Avalonia build pass | Switching to Automatic Except Data Tables, changing iterative settings, and structural edits or their undo and redo recalculate ordinary formulas while retaining what-if table results. Explicit Calculate Now refreshes the tables. Calculation workflow checks passed 49/49 and data-table interaction checks 4/4. Avalonia built with zero warnings and errors. |
 
+- 2026-12-19: Avalonia ribbon dialogs for data labels, trendlines and error bars now edit the selected series or data point’s series. Chart selection retains chart-wide editing. Focused shipping host checks passed 3/3 with undo, redo and XLSX reopen. Native comparison remains open. No WPF tests ran.
+
 ## Open checks
 
 - 2026-12-17: Horizontal bar charts now honor date-category spacing, including intraday values, trendlines and error-bar caps. Category reversal is applied to column, line, area, stock and horizontal bar scales. Axis placement follows reversed category and value directions. Focused shared chart checks passed 104/104. Native comparison remains open.
