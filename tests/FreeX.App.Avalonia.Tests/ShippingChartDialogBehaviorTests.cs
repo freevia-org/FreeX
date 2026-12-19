@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -27,6 +28,25 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task CellStylesGallery_PreviewsAndAppliesPreset() => Run(async f =>
+    {
+        var depth = f.Session.UndoStackDepth;
+        var dialog = await f.OpenNamedAsync("ShowCellStylesGalleryAsync", "CellStylesGalleryDialog");
+        var good = Find<Button>(dialog, "CellStylePreset_Good");
+        var bad = Find<Button>(dialog, "CellStylePreset_Bad");
+        var percent = Find<Button>(dialog, "CellStylePreset_Percent");
+        var goodPreview = (Grid)good.Content!;
+        var badPreview = (Grid)bad.Content!;
+        ((ISolidColorBrush)goodPreview.Background!).Color.Should().NotBe(((ISolidColorBrush)badPreview.Background!).Color);
+        var percentText = ((Grid)percent.Content!).Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().ToArray();
+        percentText.Should().HaveCount(2);
+        percentText[1].Text.Should().Contain("%");
+        Click(dialog, "CellStylePreset_Good");
+        await f.AwaitClosedAsync();
+        f.Session.UndoStackDepth.Should().Be(depth + 1);
+    });
+
     [Fact]
     public Task IndividualDataLabelDialog_ChangesOnlySelectedPoint() => Run(async f =>
     {
