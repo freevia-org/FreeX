@@ -1,12 +1,79 @@
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using Avalonia.Input;
 using System.IO;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Vertical_navigation_preserves_column_within_nested_cell()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abcdef");
+            cell.Paragraphs.Add(new Paragraph("x"));
+            cell.Paragraphs.Add(new Paragraph("ghijkl"));
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+
+            var start = view.NestedCaretStopsForTest.Single(stop => stop.Text == "abcdef" && stop.Offset == 5);
+            view.PlaceNestedCaretForTest(start.Point).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Down);
+            view.NestedCaretOffsetForTest.Should().Be(1);
+            view.SimulateKeyForTest(Key.Down);
+            view.NestedCaretOffsetForTest.Should().Be(5);
+            view.SimulateKeyForTest(Key.Up);
+            view.SimulateKeyForTest(Key.Up);
+            view.NestedCaretOffsetForTest.Should().Be(5);
+            view.SimulateKeyForTest(Key.Down, shift: true);
+            view.NestedCaretOffsetForTest.Should().Be(5);
+            view.SelectedText.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Shift_vertical_navigation_selects_across_wrapped_lines()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var text = string.Join(" ", Enumerable.Repeat("wrapped", 80));
+            inner.Rows[0].Cells[0] = new TableCell(text);
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+
+            var start = view.NestedCaretStopsForTest.First(stop => stop.Text == text && stop.Offset == 2);
+            view.PlaceNestedCaretForTest(start.Point).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Down, shift: true);
+            view.SelectedText.Length.Should().BeGreaterThan(2);
+            view.SimulateKeyForTest(Key.Up, shift: true);
+            view.SelectedText.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Nested_cell_text_edit_is_undoable_and_round_trips()
     {
