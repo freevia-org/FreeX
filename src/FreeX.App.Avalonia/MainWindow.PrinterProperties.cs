@@ -25,6 +25,34 @@ public sealed partial class MainWindow
     private PrinterOptionSelection? GetPrinterJobOptions(string? printerName) =>
         printerName is null ? null : _printerJobOptions.GetValueOrDefault(printerName);
 
+    private async Task ShowPageSetupPrinterOptionsAsync()
+    {
+        if (!_printService.IsSupported || _printService is not IPlatformPrinterOptionsService)
+        {
+            await ShowPrintDialogAsync();
+            return;
+        }
+
+        PrinterDiscoveryResult discovery;
+        try
+        {
+            discovery = await _printService.DiscoverAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowEditIssue(UiText.Format("Print_RenderFailed", ex.Message));
+            return;
+        }
+        var printerName = discovery.IsAvailable ? PrinterSubmissionSelectionPolicy.Resolve(null, discovery) : null;
+        if (printerName is null)
+        {
+            await ShowPrintDialogAsync();
+            return;
+        }
+
+        await ShowPrinterPropertiesAsync(this, printerName);
+    }
+
     private Button? CreatePrintDialogPrinterPropertiesButton(Window owner, ComboBox printer)
     {
         if (!CanShowPrinterProperties(printer.SelectedItem as string))

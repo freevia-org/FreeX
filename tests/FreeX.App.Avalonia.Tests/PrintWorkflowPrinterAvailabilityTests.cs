@@ -184,6 +184,36 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task PageSetupOptions_OpensDefaultPrinterPropertiesWithoutSubmittingPrint() =>
+        Session.Dispatch(async () =>
+        {
+            var service = new PrinterOptionsPrintService();
+            service.AllowDiscovery();
+            await WithWindowAsync(service, async window =>
+            {
+                var show = typeof(MainWindow).GetMethod(
+                    "ShowPageSetupPrinterOptionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var pending = (Task)show.Invoke(window, null)!;
+                await SettleAsync();
+                var properties = window.OwnedWindows.Should().ContainSingle().Which;
+                AutomationProperties.GetAutomationId(properties).Should().Be("PrinterPropertiesDialog");
+                service.OptionsRequests.Should().Equal(QueueName);
+                Find<ComboBox>(properties, "PrinterPropertiesOption-ColorModel").SelectedIndex = 2;
+                ClickButton(properties, "PrinterPropertiesOkButton");
+                await pending.WaitAsync(TimeSpan.FromSeconds(15));
+                service.Submission.Should().BeNull();
+
+                var print = await OpenModalAsync(window, "ShowPrintDialogAsync", []);
+                properties = await OpenPropertiesAsync(print, Find<Button>(print, "PrintPrinterPropertiesButton"));
+                Find<ComboBox>(properties, "PrinterPropertiesOption-ColorModel").SelectedIndex.Should().Be(2);
+                ClickButton(properties, "PrinterPropertiesCancelButton");
+                await SettleAsync();
+                ClickButton(print, "PrintCancelButton");
+            });
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public Task PrinterProperties_PreviewRestoresAcceptedOptionsAndSubmitsThemForTheSelectedQueue() =>
         Session.Dispatch(async () =>
         {

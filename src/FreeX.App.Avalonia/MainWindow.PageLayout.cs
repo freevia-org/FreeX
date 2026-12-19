@@ -149,10 +149,7 @@ public sealed partial class MainWindow
         switch (plan.FollowUpAction)
         {
             case PageSetupDialogFollowUpAction.ShowPrinterOptions:
-                // Avalonia has no separate printer-properties API. Its print dialog is the
-                // portable equivalent of WPF's printer-options surface and exposes the
-                // available printer, copies, collation, and page-range choices.
-                await ShowPrintDialogAsync();
+                await ShowPageSetupPrinterOptionsAsync();
                 break;
             case PageSetupDialogFollowUpAction.Print:
                 await ShowPrintDialogAsync();

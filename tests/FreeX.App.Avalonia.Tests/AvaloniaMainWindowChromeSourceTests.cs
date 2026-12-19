@@ -1128,6 +1128,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         followUpIndex.Should().BeGreaterThan(refreshIndex);
         source.Should().Contain("await ShowPrintPreviewDialogAsync();");
         source.Should().Contain("await ShowPrintDialogAsync();");
+        source.Should().Contain("await ShowPageSetupPrinterOptionsAsync();");
         source.Should().Contain("case PageSetupDialogFollowUpAction.ShowPrinterOptions:");
         source.Should().Contain("case PageSetupDialogFollowUpAction.PrintPreview:");
     }
