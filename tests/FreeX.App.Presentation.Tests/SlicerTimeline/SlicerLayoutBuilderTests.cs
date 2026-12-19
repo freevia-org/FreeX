@@ -256,6 +256,39 @@ public sealed class SlicerLayoutBuilderTests
     }
 
     [Fact]
+    public void BuildFull_ScrollsToLastRow_KeepingItemIndexesAndSelection()
+    {
+        var slicer = new SlicerModel { Name = "S", Caption = "Region", ColumnCount = 2 };
+        slicer.SelectedItems.Add("J");
+        string[] items = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+        var bounds = new LayoutRect(0, 0, 180, 65);
+        var first = SlicerLayoutBuilder.BuildFull(slicer, items, bounds, showScrollBar: true);
+        var last = SlicerLayoutBuilder.BuildFull(slicer, items, bounds, true, int.MaxValue, true);
+
+        first.MaximumFirstVisibleRow.Should().BeGreaterThan(0);
+        first.ScrollBarRect.Width.Should().BeGreaterThan(0);
+        last.FirstVisibleRow.Should().Be(first.MaximumFirstVisibleRow);
+        last.Tiles.Last().Caption.Should().Be("J");
+        last.Tiles.Last().ItemIndex.Should().Be(9);
+        last.Tiles.Last().IsSelected.Should().BeTrue();
+        last.MultiSelectModeActive.Should().BeTrue();
+        last.Tiles.Should().OnlyContain(tile => tile.Rect.Right <= last.ScrollBarRect.Left);
+        SlicerLayoutBuilder.HitTest(last, last.Tiles.Last().Rect.Center)!.Value.ItemIndex.Should().Be(9);
+    }
+
+    [Fact]
+    public void BuildFull_ScrollPositionAndBar_AreClampedWhenItemsFit()
+    {
+        var slicer = new SlicerModel { Name = "S", Caption = "Region" };
+        var layout = SlicerLayoutBuilder.BuildFull(slicer, ["A", "B"], TallBounds, firstVisibleRow: 99, showScrollBar: true);
+
+        layout.FirstVisibleRow.Should().Be(0);
+        layout.MaximumFirstVisibleRow.Should().Be(0);
+        layout.ScrollBarRect.Width.Should().Be(0);
+        layout.Tiles.Should().HaveCount(2);
+    }
+
+    [Fact]
     public void BuildFull_NoSelection_MarksEveryTileSelected()
     {
         var slicer = new SlicerModel { Name = "S", Caption = "Region" };
