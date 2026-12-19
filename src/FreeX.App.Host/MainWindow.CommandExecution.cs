@@ -502,7 +502,8 @@ public partial class MainWindow
             result,
             () => postAction?.Invoke(new CommandOutcome(
                 true,
-                AffectedCells: result.AffectedCells)));
+                AffectedCells: result.AffectedCells,
+                IsNoOp: result.IsNoOp)));
     }
 
     private IWorkbookCommand CreateSingleCellEditCommand(CellAddress address, Cell cell)
@@ -516,12 +517,13 @@ public partial class MainWindow
 
     private bool ApplyWorkbookSessionHistoryResult(
         WorkbookCellEditResult result,
-        Action? afterSelectionApplied = null)
+        Action? afterSelectionApplied = null,
+        bool preservePasteCopy = false)
     {
         if (!result.Success)
             return false;
 
-        if (!result.IsNoOp)
+        if (!result.IsNoOp && !preservePasteCopy)
             ClearClipboardMarqueeAfterStructuralEdit();
 
         ApplyDrawingObjectSelectionHint(result.DrawingObjectSelection);
