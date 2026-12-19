@@ -290,6 +290,8 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisMinorUnit = snapshot.XAxisMinorUnit;
         chart.XAxisLogScale = snapshot.XAxisLogScale ?? false;
         chart.XAxisNumberFormat = snapshot.XAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.XAxisNumberFormatCode = snapshot.XAxisNumberFormatCode;
+        chart.XAxisNumberFormatSourceLinked = snapshot.XAxisNumberFormatSourceLinked;
         chart.ShowXAxisMajorGridlines = snapshot.ShowXAxisMajorGridlines ?? false;
         chart.ShowXAxisMinorGridlines = snapshot.ShowXAxisMinorGridlines ?? false;
         chart.XAxisIsDateAxis = snapshot.XAxisIsDateAxis ?? false;
@@ -315,6 +317,8 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisMinorUnit = snapshot.YAxisMinorUnit;
         chart.YAxisLogScale = snapshot.YAxisLogScale ?? false;
         chart.YAxisNumberFormat = snapshot.YAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.YAxisNumberFormatCode = snapshot.YAxisNumberFormatCode;
+        chart.YAxisNumberFormatSourceLinked = snapshot.YAxisNumberFormatSourceLinked;
         chart.ShowYAxisMajorGridlines = snapshot.ShowYAxisMajorGridlines ?? false;
         chart.ShowYAxisMinorGridlines = snapshot.ShowYAxisMinorGridlines ?? false;
         chart.YAxisMajorGridlineColor = snapshot.YAxisMajorGridlineColor;
@@ -335,6 +339,8 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisMinorUnit = snapshot.SecondaryAxisMinorUnit;
         chart.SecondaryAxisLogScale = snapshot.SecondaryAxisLogScale;
         chart.SecondaryAxisNumberFormat = snapshot.SecondaryAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.SecondaryAxisNumberFormatCode = snapshot.SecondaryAxisNumberFormatCode;
+        chart.SecondaryAxisNumberFormatSourceLinked = snapshot.SecondaryAxisNumberFormatSourceLinked;
         chart.LegendPosition = snapshot.LegendPosition ?? ChartLegendPosition.Right;
         // io-chart-legend-6-3 (round 67): restore the provenance flag captured in Capture() too, or
         // an undo would leave a freshly-explicit chart's legend position looking like it was never
