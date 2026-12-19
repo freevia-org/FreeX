@@ -56,12 +56,23 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (_matchedText is not null) return _matchedText;
         var text = new StringBuilder();
         double? lastTop = null;
+        PreviewTextSource? previousSource = null;
+        var previousEnd = 0;
         foreach (var run in _selectedRuns)
         {
             var top = GetTop(run);
-            if (lastTop is { } previousTop)
+            var entry = _runs.Find(item => ReferenceEquals(item.Block, run));
+            _sources.TryGetValue(entry.InstructionIndex, out var source);
+            if (source is not null && previousSource?.GroupIndex == source.GroupIndex)
+            {
+                var start = Math.Clamp(source.Offset + run.SelectionStart, previousEnd, source.Text.Length);
+                text.Append(source.Text.AsSpan(previousEnd, start - previousEnd));
+            }
+            else if (lastTop is { } previousTop)
                 text.Append(Math.Abs(previousTop - top) < 2 ? "\t" : Environment.NewLine);
             text.Append(run.SelectedText);
+            previousSource = source;
+            previousEnd = source is null ? 0 : Math.Clamp(source.Offset + run.SelectionEnd, 0, source.Text.Length);
             lastTop = top;
         }
         return text.ToString();
@@ -227,12 +238,18 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (_runsOrdered)
             return;
 
+        // Keep the runs of a formatted text unit together when their font sizes differ.
+        var anchors = _runs.ToDictionary(entry => entry.InstructionIndex, entry => entry.Block);
+        SelectableTextBlock Anchor((int InstructionIndex, SelectableTextBlock Block) entry) =>
+            _sources.TryGetValue(entry.InstructionIndex, out var source) && anchors.TryGetValue(source.GroupIndex, out var anchor)
+                ? anchor : entry.Block;
         _runs.Sort((left, right) =>
         {
-            var top = GetTop(left.Block).CompareTo(GetTop(right.Block));
-            if (top != 0)
-                return top;
-            var column = GetLeft(left.Block).CompareTo(GetLeft(right.Block));
+            var leftAnchor = Anchor(left);
+            var rightAnchor = Anchor(right);
+            var top = GetTop(leftAnchor).CompareTo(GetTop(rightAnchor));
+            if (top != 0) return top;
+            var column = GetLeft(leftAnchor).CompareTo(GetLeft(rightAnchor));
             return column != 0 ? column : left.InstructionIndex.CompareTo(right.InstructionIndex);
         });
         _runsOrdered = true;

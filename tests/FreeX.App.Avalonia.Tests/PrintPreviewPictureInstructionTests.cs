@@ -169,6 +169,42 @@ public sealed class PrintPreviewPictureInstructionTests
     }
 
     [Fact]
+    public Task RichTextBoxPreviewRendersAndSelectsIndependentRuns()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+            ]),
+            new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Second")],
+                DrawingShapeTextHAlign.Right)
+        ]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(20, 20, 160, 80), new(24, 24, 152, 72),
+            document.PlainText, null, 0, null, 0, new("Calibri", 12, false, false, new(0, 0, 0)))
+        {
+            RichText = ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        var layout = new PageContentLayout(1, new(0, 0, 200, 120), new(0, 0, 200, 120), new(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [box],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []);
+        return Session.Dispatch(() =>
+        {
+            var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            var measurer = new ProductionAvalonia::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer();
+            var instructions = PrintPreviewInstructionBuilder.Build(layout, measurer).Instructions;
+            main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, instructions, null]);
+            var runs = canvas.Children.OfType<SelectableTextBlock>().ToArray();
+            runs.Should().Contain(t => t.Text == "Bold " && t.FontWeight == FontWeight.Bold);
+            runs.Should().Contain(t => t.Text == "italic" && t.FontStyle == FontStyle.Italic);
+            canvas.GetType().GetMethod("SelectAllText")!.Invoke(canvas, null);
+            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be(document.PlainText);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task FormattedTextBoxPreviewPreservesTransformAndAlignment()
     {
         var box = new PageTextBoxBlock(Guid.NewGuid(), new LayoutRect(20, 20, 160, 80),

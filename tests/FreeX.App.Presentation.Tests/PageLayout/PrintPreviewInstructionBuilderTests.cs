@@ -476,6 +476,38 @@ public sealed class PrintPreviewInstructionBuilderTests
         texts.Single(i => i.Text == "Chart title").Font.FontFamily.Should().Be(PrintChartTextOverlayPlanner.FontFamily);
     }
 
+    private sealed class FixedMeasurer : FreeX.App.Presentation.Text.ITextMeasurer
+    {
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic) =>
+            new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
+    }
+
+    [Fact]
+    public void Build_RichTextBoxPositionsRunsAndPreservesSourceOffsets()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+            ], DrawingShapeTextHAlign.Center),
+            new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Right")],
+                DrawingShapeTextHAlign.Right)
+        ]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(10, 10, 200, 100), new(14, 14, 192, 92),
+            document.PlainText, null, 0, null, 0, SampleFont)
+        {
+            RichText = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        var instructions = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { TextBoxes = [box] }, new FixedMeasurer())
+            .Instructions.Where(i => i.Kind == PrintPreviewPaintKind.Text).ToArray();
+        instructions.Should().Contain(i => i.Text == "Bold " && i.Font.Bold);
+        instructions.Should().Contain(i => i.Text == "italic" && i.Font.Italic && i.Font.Color == new PresentationRgb(12, 34, 56));
+        var right = instructions.Single(i => i.Text == "Right");
+        right.Left.Should().BeGreaterThan(instructions[0].Left);
+        right.TextSource!.Offset.Should().Be(document.PlainText.IndexOf("Right", StringComparison.Ordinal));
+        instructions.Select(i => i.TextSource!.GroupIndex).Distinct().Should().ContainSingle();
+    }
+
     [Fact]
     public void BorderThickness_MapsStyles()
     {
