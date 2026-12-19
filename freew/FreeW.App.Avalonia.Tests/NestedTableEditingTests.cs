@@ -10,6 +10,84 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task Nested_cell_range_delete_tracks_revisions_and_undoes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 2);
+            inner.Rows[0].Cells[0] = new TableCell("left");
+            inner.Rows[0].Cells[1] = new TableCell("right");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var left = view.NestedCaretStopsForTest.Single(s => s.Text == "left" && s.Offset == 0).Point;
+            var right = view.NestedCaretStopsForTest.Single(s => s.Text == "right" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(left).Should().BeTrue();
+            view.PlaceNestedCaretForTest(right, extend: true).Should().BeTrue();
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.TryDeleteSelection().Should().BeTrue();
+            foreach (var cell in inner.Rows[0].Cells)
+                cell.Paragraphs[0].Runs.Should().Contain(r => r.Revision == RevisionKind.Deleted);
+            view.Undo();
+            foreach (var cell in inner.Rows[0].Cells)
+                cell.Paragraphs[0].Runs.Should().OnlyContain(r => r.Revision == RevisionKind.None);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nested_cell_range_copy_and_replacement_are_grouped(bool replace)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 3);
+            for (var r = 0; r < 2; r++)
+                for (var c = 0; c < 3; c++)
+                    inner.Rows[r].Cells[c] = new TableCell($"cell{r}{c}");
+            var child = Table.Create(1, 1);
+            inner.Rows[1].Cells[1].NestedTables.Add(child);
+            inner.Rows[1].Cells[1].NestedTableParagraphOffsets.Add(1);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var first = view.NestedCaretStopsForTest.Single(s => s.Text == "cell00" && s.Offset == 0).Point;
+            var last = view.NestedCaretStopsForTest.Single(s => s.Text == "cell11" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(last).Should().BeTrue();
+            view.PlaceNestedCaretForTest(first, extend: true).Should().BeTrue();
+            view.SelectedText.Should().Be("cell00\tcell01\ncell10\tcell11");
+            view.ToggleBold();
+            inner.Rows[0].Cells[0].Paragraphs[0].Runs.Should().OnlyContain(r => r.Formatting.Bold);
+            inner.Rows[1].Cells[1].Paragraphs[0].Runs.Should().OnlyContain(r => r.Formatting.Bold);
+            inner.Rows[0].Cells[2].Paragraphs[0].Runs.Should().NotContain(r => r.Formatting.Bold);
+            if (replace) view.InsertText("replacement");
+            else view.TryDeleteSelection().Should().BeTrue();
+            inner.Rows[0].Cells[0].PlainText.Should().Be(replace ? "replacement" : "");
+            inner.Rows[1].Cells[1].PlainText.Should().Be("");
+            inner.Rows[1].Cells[1].NestedTables.Should().BeEmpty();
+            inner.Rows[0].Cells[2].PlainText.Should().Be("cell02");
+            view.Undo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be("cell00");
+            inner.Rows[1].Cells[1].NestedTables.Should().ContainSingle().Which.Should().BeSameAs(child);
+            inner.Rows[1].Cells[1].NestedTableParagraphOffsets.Should().Equal(1);
+            view.Redo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be(replace ? "replacement" : "");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Nested_cell_range_formatting_targets_only_selected_cells_and_undoes_as_a_group()
     {
         var ran = await HeadlessUiThread.Run(() =>

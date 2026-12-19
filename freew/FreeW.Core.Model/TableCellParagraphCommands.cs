@@ -1,5 +1,44 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Clears a recursively addressed cell, retaining its full contents for undo.</summary>
+public sealed class ClearTableCellContentsCommand(int blockIndex, TableParagraphAddress address, Paragraph empty)
+    : IDocumentCommand
+{
+    private Paragraph[]? _paragraphs;
+    private Table[]? _tables;
+    private int[]? _offsets;
+    public string Label => "Clear table cell";
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out _))
+            return;
+        _paragraphs = [.. cell.Paragraphs];
+        _tables = [.. cell.NestedTables];
+        _offsets = [.. cell.NestedTableParagraphOffsets];
+        cell.Paragraphs.Clear();
+        cell.Paragraphs.Add(empty);
+        cell.NestedTables.Clear();
+        cell.NestedTableParagraphOffsets.Clear();
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_paragraphs is null || _tables is null || _offsets is null
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out _))
+            return;
+        cell.Paragraphs.Clear();
+        cell.Paragraphs.AddRange(_paragraphs);
+        cell.NestedTables.Clear();
+        cell.NestedTables.AddRange(_tables);
+        cell.NestedTableParagraphOffsets.Clear();
+        cell.NestedTableParagraphOffsets.AddRange(_offsets);
+        _paragraphs = null;
+        _tables = null;
+        _offsets = null;
+    }
+}
+
 /// <summary>Splits a paragraph in a recursively addressed cell as one undoable edit.</summary>
 public sealed class SplitTableCellParagraphCommand(
     int blockIndex, TableParagraphAddress address, int selectionStart, int selectionEnd,
