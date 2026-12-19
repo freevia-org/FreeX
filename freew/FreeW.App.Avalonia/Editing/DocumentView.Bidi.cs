@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Utilities;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -72,5 +73,46 @@ public sealed partial class DocumentView
             measured[start + element.Start] = element.Width;
             for (var i = 1; i < element.Length; i++) measured[start + element.Start + i] = 0;
         }
+    }
+
+    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, RunFormatting fmt, bool rtl)
+    {
+        if (items.Count == 0 || items.Any(item => item.Hidden || item.EmbeddedObject is not null
+                || item.Control is not null || item.IsHardBreak)) return null;
+        var cells = items.Select(item => new Cell(item.Ch, fmt)).ToArray();
+        return CanShapeBidi(cells, 0, cells.Length, rtl) ? ShapeBidiLine(cells, 0, cells.Length, rtl) : null;
+    }
+
+    private bool TryMoveVisualBidiCaret(int delta, bool extend, out int logicalDelta)
+    {
+        logicalDelta = delta;
+        if (delta is not (-1 or 1)) return false;
+        if (!TryGetCaretRect(out var caretRect)) return false;
+        var cell = _cellCaret;
+        bool OnLine(PlacedChar p) => p.Block == _caret.Block && !p.IsTextElementContinuation
+            && Math.Abs(p.Y - caretRect.Y) < 0.5
+            && (cell is { } cc
+                ? p.IsCell && p.CellRow == cc.Row && p.CellCol == cc.Col && p.CellParaIdx == cc.ParaIdx
+                : !p.IsCell);
+        var line = _placed.Where(OnLine).ToArray();
+        if (!line.Any(p => p.IsBidiGlyph)) return false;
+        var candidates = line.Where(p => delta < 0 ? p.CaretX < caretRect.X - 0.1 : p.CaretX > caretRect.X + 0.1)
+            .OrderBy(p => Math.Abs(p.CaretX - caretRect.X)).ToArray();
+        if (candidates.Length == 0)
+        {
+            var paragraph = cell is { } cc ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
+                : _caret.Block >= 0 && _caret.Block < _doc.Blocks.Count ? _doc.Blocks[_caret.Block] as Paragraph : null;
+            if (paragraph is not null && ResolveParagraphFmt(paragraph).Rtl) logicalDelta = -delta;
+            return false;
+        }
+
+        var target = candidates[0];
+        if (cell is { } current)
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+                new DocumentTableCaretPosition(current.TableBlock, current.Row, current.Col, current.ParaIdx,
+                    target.CellParaOffset)), extend);
+        else
+            ApplyCaretNavigation(new DocumentCaretNavigationResult(new DocumentTextPosition(target.Block, target.Offset)), extend);
+        return true;
     }
 }
