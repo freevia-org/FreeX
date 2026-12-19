@@ -137,18 +137,33 @@ public static class ChartElementMapPlanner
             var size = measurer.Measure(chart.Title, null, fontSize, true, false);
             var naturalWidth = size.Width > 0 ? size.Width : width * 0.8;
             var naturalHeight = size.Height > 0 ? size.Height : fontSize + 4;
+            var availableWidth = Math.Max(0, width - (ChartTitleTopMargin * 2));
+            var availableHeight = Math.Max(0, (chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(chart.TitleLayout) ? height : plot.Top) - ChartTitleTopMargin);
+            if (ChartTitleLayoutGeometry.HasSize(chart.TitleLayout) && width > 0 && height > 0)
+            {
+                var box = ChartTitleLayoutGeometry.Resolve(chart.TitleLayout!, width, height,
+                    Math.Min(naturalWidth, availableWidth), Math.Min(naturalHeight, height), ChartTitleTopMargin);
+                availableWidth = Math.Min(availableWidth, box.Width);
+                availableHeight = Math.Min(availableHeight, box.Height);
+            }
             var fitted = ChartTitleFit.ResolveFittingFontSize(
                 fontSize,
                 naturalWidth,
-                Math.Max(0, width - (ChartTitleTopMargin * 2)),
+                availableWidth,
                 naturalHeight,
-                Math.Max(0, (chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(chart.TitleLayout) ? height : plot.Top) - ChartTitleTopMargin));
+                availableHeight);
             if (fitted < fontSize)
                 size = measurer.Measure(chart.Title, null, fitted, true, false);
 
             var w = size.Width > 0 ? size.Width : width * 0.8;
             var h = size.Height > 0 ? size.Height : fitted + 4;
             rect = new LayoutRect((width - w) / 2, ChartTitleTopMargin, w, h);
+            if (ChartTitleLayoutGeometry.HasSize(chart.TitleLayout) && width > 0 && height > 0)
+            {
+                rect = ChartTitleLayoutGeometry.Resolve(chart.TitleLayout!, width, height, Math.Min(w, availableWidth), h, ChartTitleTopMargin);
+                regions.Add(Region(ChartElementKind.ChartTitle, new RectHitShape(rect, TitlePadding)));
+                return;
+            }
         }
 
         rect = ApplyManualOrigin(chart.TitleLayout, rect, width, height);
@@ -226,10 +241,19 @@ public static class ChartElementMapPlanner
         var outer = frame?.PlotAndAxisBounds;
         var manual = secondary ? chart.SecondaryAxisTitleLayout : horizontal ? chart.XAxisTitleLayout : chart.YAxisTitleLayout;
         var authoredRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, secondary);
-        if (frame?.PlotAndAxisBounds is null || authoredRotation is not null || secondary && manual is not null)
+        if (frame?.PlotAndAxisBounds is null || authoredRotation is not null || secondary && manual is not null ||
+            ChartTitleLayoutGeometry.HasSize(manual))
         {
             var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
             var gap = ChartAxisTitleStyle.OutwardGap(chart, axis, measurer, secondary, kind == ChartElementKind.CategoryAxisTitle);
+            var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+                textW, textH, rotation, gap, manual, width, height);
+            if (fitted < fontSize)
+            {
+                var fittedSize = measurer.Measure(axis.Title, null, fitted, true, false);
+                textW = fittedSize.Width > 0 ? fittedSize.Width : textW * fitted / fontSize;
+                textH = fittedSize.Height > 0 ? fittedSize.Height : textH * fitted / fontSize;
+            }
             var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition, textW, textH,
                 rotation, gap, manual, width, height);
             var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(textW, textH, rotation);

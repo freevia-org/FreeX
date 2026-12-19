@@ -297,7 +297,8 @@ public sealed partial class DocumentView
         _placed.Where(p => p.IsBidiGlyph && !p.IsTextElementContinuation)
             .Select(p => (p.Offset, p.X, p.W, p.IsRightToLeft)).ToArray();
 
-    internal Rect? EquationBoundsForTest(Equation equation) => _placed
+    internal Rect? EquationBoundsForTest(Equation equation) => _nestedEquationVisuals
+        .Where(v => ReferenceEquals(v.Equation, equation)).Select(v => (Rect?)v.Bounds).FirstOrDefault() ?? _placed
         .Where(p => ReferenceEquals(p.Equation, equation) && p.W > 0)
         .Select(p => (Rect?)new Rect(p.X, p.Y, p.W, p.LineHeight)).FirstOrDefault();
 

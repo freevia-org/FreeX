@@ -158,8 +158,6 @@ public sealed partial class DocumentView : Control
     // stacked in a synthetic section after the last body page. Separator rules are stored alongside.
     private readonly List<NoteRenderItem> _noteItems = new();
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
-    // AV-NOTERENDER: extra page-space height reserved below the last body page for the endnotes section.
-    private double _endnoteExtentDip;
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
@@ -6863,6 +6861,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -6887,7 +6886,6 @@ public sealed partial class DocumentView : Control
         _headerFooterItems.Clear();
         _noteItems.Clear();           // AV-NOTERENDER
         _noteSeparators.Clear();      // AV-NOTERENDER
-        _endnoteExtentDip = 0;        // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
@@ -7043,6 +7041,9 @@ public sealed partial class DocumentView : Control
 
         if (_viewMode == DocumentViewMode.PrintLayout)
         {
+            BuildFootnoteItems();
+            BuildEndnoteItems();
+            _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (!_doc.DoNotDisplayPageBoundaries)
             {
                 BuildHeaderFooterItems();
@@ -7050,13 +7051,6 @@ public sealed partial class DocumentView : Control
                 // must survive the "does this layout hold a field at all" short-circuit.
                 _hasContentControlGlyphs |= _headerFooterItems.Any(item => item.Control is not null);
             }
-
-            // AV-NOTERENDER: footnotes render in the bottom margin band of the page hosting their
-            // reference; endnotes render in a synthetic section after the last body page. Endnotes
-            // extend the scrollable content height, so add their measured extent afterwards.
-            BuildFootnoteItems();
-            BuildEndnoteItems();
-            _contentHeight += _endnoteExtentDip;
         }
 
         ApplyProjectedPageFlowTransform();
@@ -7485,9 +7479,7 @@ public sealed partial class DocumentView : Control
         if (_selectedFloatingGroupChild is { } selectedChild)
             _selectedFloatingGroupChild = selectedChild with { Rect = MoveRect(selectedChild.Rect) };
 
-        _contentHeight = _surfacePlan.ScrollableHeightForPages(
-            _pageCount,
-            Math.Max(0, _endnoteExtentDip));
+        _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
         _pageFlowProjected = true;
     }
 
@@ -7916,6 +7908,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -8652,7 +8645,6 @@ public sealed partial class DocumentView : Control
     private const double EndnoteAfterBodyGap = 20.0;
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
-    private const double EndnoteTrailingPadding = 6.0;
 
     /// <summary>
     /// DB2: Measures the true wrapped height of a single note's content (number prefix + paragraph text)
@@ -9096,8 +9088,7 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// AV-NOTERENDER (endnotes): appends numbered endnote text after the final body paragraph when the
-    /// last physical page has room. A synthetic section remains as the overflow fallback. The synthetic
-    /// section's vertical extent is recorded in <see cref="_endnoteExtentDip"/>.
+    /// last physical page has room. Overflow is laid out on dedicated physical pages.
     /// <para>
     /// DB3: endnote numbers use <see cref="ComputeNoteDisplayNumber"/> with the document's
     /// <see cref="TextDocument.EndnoteNumbering"/> options (Word defaults to LowerRoman for endnotes).
@@ -9107,56 +9098,44 @@ public sealed partial class DocumentView : Control
     {
         if (_doc.Endnotes.Count == 0) return;
 
-        if (TryGetFinalPageEndnoteSeparatorY(out var separatorY))
+        var lineHeight = Math.Max(1, Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height);
+        var page = _pageCount - 1;
+        if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight))
         {
-            LayoutEndnoteRegion(separatorY);
-            return;
+            page++;
+            separatorY = _surfacePlan.PageTopDip(page) + _marginTopDip;
         }
 
-        // Overflow fallback: retain a distinct section after the last physical body page.
-        var lastPageBottom = _surfacePlan.PageTopDip(_pageCount - 1) + _pageHeightPx;
-        var startY = lastPageBottom + PageGap + _marginTopDip * 0.25;
+        var firstTextItem = _noteItems.Count;
+        var textStart = separatorY + EndnoteSeparatorToTextGap;
+        LayoutEndnoteRegion(separatorY);
 
-        var headingFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt + 2, Bold = true };
-        var endnotesHeading = UiText.Get("Editor_Endnotes_Heading");
-        var headingH = Math.Max(1, Build(endnotesHeading, headingFmt).Height);
-
-        // Heading.
-        _noteItems.Add(new NoteRenderItem { Text = endnotesHeading, Fmt = headingFmt, X = _contentLeft, Y = startY });
-        var y = startY + headingH + 2;
-
-        // Separator rule beneath the heading.
-        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-        _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, y));
-        y += 6;
-
-        // DB3: endnote numbering options — Word defaults to LowerRoman; users may override.
-        // AV-NUMRESTART: sequence-by-id honors NoteNumberRestart.EachSection (endnotes have no
-        // EachPage option in the options dialog, so no page grouping is passed here).
-        var opts = _doc.EndnoteNumbering;
-        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
-
-        foreach (var id in _doc.Endnotes.Keys.OrderBy(k => k))
+        // Move whole lines together; continuation pages do not repeat number markers.
+        var sourceTop = textStart;
+        var targetTop = textStart;
+        var bottom = _surfacePlan.PageTopDip(page) + _marginTopDip + _surfacePlan.TextAreaHeightDip;
+        for (var index = firstTextItem; index < _noteItems.Count; index++)
         {
-            var note = _doc.Endnotes[id];
-            // DB3: compute display number from EndnoteNumbering options.
-            var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
-                ? resolvedSequence
-                : Math.Max(1, opts.StartAt);
-            var displayNum = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, opts)
-                : string.Empty;
-            y = LayoutNoteContent(displayNum,
-                note.Content.Count > 0 ? note.Content : new List<Paragraph> { new Paragraph(string.Empty) },
-                _contentLeft, y, _contentWidth);
-            y += 2; // small gap between endnotes
+            var item = _noteItems[index];
+            var sourceY = item.Y;
+            var targetY = targetTop + sourceY - sourceTop;
+            if (targetY + lineHeight > bottom)
+            {
+                page++;
+                sourceTop = sourceY;
+                var pageTop = _surfacePlan.PageTopDip(page) + _marginTopDip;
+                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
+                _noteSeparators.Add((_contentLeft, _contentLeft + separator, pageTop));
+                targetTop = pageTop + EndnoteSeparatorToTextGap;
+                bottom = pageTop + _surfacePlan.TextAreaHeightDip;
+                targetY = targetTop;
+            }
+            item.Y = targetY;
         }
-
-        // Record how far past the last body page the endnotes section extends.
-        _endnoteExtentDip = Math.Max(0, y - lastPageBottom) + DeskPadding;
+        _pageCount = Math.Max(_pageCount, page + 1);
     }
 
-    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY)
+    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY, double lineHeight)
     {
         separatorY = 0;
         var finalPage = Math.Max(0, _pageCount - 1);
@@ -9171,32 +9150,9 @@ public sealed partial class DocumentView : Control
         var pageTop = _surfacePlan.PageTopDip(finalPage);
         var usableBottom = pageTop + _pageHeightPx - _marginBottomDip;
         separatorY = Math.Max(pageTop + _marginTopDip, finalBodyBottom + EndnoteAfterBodyGap);
-        return separatorY + MeasureEndnoteRegionHeight() <= usableBottom;
+        return separatorY + EndnoteSeparatorToTextGap + lineHeight <= usableBottom;
     }
 
-    private double MeasureEndnoteRegionHeight()
-    {
-        var height = EndnoteSeparatorToTextGap;
-        var options = _doc.EndnoteNumbering;
-        var ids = _doc.Endnotes.Keys.OrderBy(id => id).ToList();
-        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
-        for (var index = 0; index < ids.Count; index++)
-        {
-            var note = _doc.Endnotes[ids[index]];
-            var content = note.Content.Count > 0
-                ? note.Content
-                : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
-            var sequence = sequenceById.TryGetValue(ids[index], out var resolvedSequence)
-                ? resolvedSequence
-                : Math.Max(1, options.StartAt);
-            var displayNumber = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, options)
-                : string.Empty;
-            height += MeasureNoteContentHeight(displayNumber, content, _contentLeft, _contentWidth);
-            height += index == ids.Count - 1 ? EndnoteTrailingPadding : EndnoteInterNoteSpacing;
-        }
-        return height;
-    }
 
     private void LayoutEndnoteRegion(double separatorY)
     {
@@ -12060,7 +12016,7 @@ public sealed partial class DocumentView : Control
             var run = paragraph.Runs[runIndex];
             var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
-            if (run.Equation is { } equation && !useRunFormatting)
+            if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
                 var equationFmt = ResolveRunFmt(run, paragraph);
@@ -13274,6 +13230,14 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+
+        foreach (var visual in _nestedEquationVisuals)
+        {
+            using var clip = context.PushClip(visual.Cell);
+            if (SelectedEquation() == visual.Equation)
+                context.DrawRectangle(SelectionBrush, null, visual.Bounds);
+            DrawEquationPlan(context, visual.Plan, new Point(visual.Bounds.X, visual.Bounds.Y), visual.Format);
+        }
 
         // AV-COMMENT: draw the comment-anchor decorations on top of the text — an amber underline under
         // every commented glyph (the in-text anchor mark) plus, for each anchor line, a minimal marker in
@@ -27110,6 +27074,13 @@ public sealed partial class DocumentView : Control
     internal void MoveCaret(int delta, bool extend)
     {
         ClearEquationSelection();
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
+        {
+            MoveNestedTo(nested with { Offset = Math.Clamp(nested.Offset + delta, 0, nestedParagraph.PlainText.Length) }, extend);
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
         if (TryMoveVisualBidiCaret(delta, extend, out var logicalDelta)) return;
         delta = logicalDelta;
