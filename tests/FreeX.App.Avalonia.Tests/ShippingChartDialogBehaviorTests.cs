@@ -6,6 +6,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Line = Avalonia.Controls.Shapes.Line;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Input;
@@ -29,6 +30,28 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task CellStylePreview_UsesWorksheetBorderPatternsAndDiagonals() => Run(async f =>
+    {
+        var style = new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Dashed),
+            BorderDiagonalDown = new CellBorder(BorderStyle.Double),
+            BorderDiagonalUp = new CellBorder(BorderStyle.Dotted),
+        };
+        var create = typeof(ShippingMainWindow).GetMethod("CreateCellStyleTile", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var tile = (Button)create.Invoke(null, ["Borders", style, WorkbookTheme.Office])!;
+        var preview = (Grid)tile.Content!;
+        var border = preview.Children.OfType<Panel>().Single(panel => panel.GetType().Name == "CellBorderPanel");
+        border.Measure(new Size(116, 42));
+        border.Arrange(new Rect(0, 0, 116, 42));
+        var lines = border.Children.OfType<Line>().ToArray();
+        lines.Should().HaveCount(4, "the double diagonal uses two lines");
+        lines.Count(line => line.StrokeDashArray is { Count: > 0 }).Should().Be(2);
+        lines.Count(line => line.StartPoint.X != line.EndPoint.X && line.StartPoint.Y != line.EndPoint.Y).Should().Be(3);
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task CellStylesGallery_PreviewsAndAppliesPreset() => Run(async f =>
     {
