@@ -546,10 +546,14 @@ public static class ChartLayoutRequestBuilder
             var row = new List<string> { ChartDataLabelTextPlanner.GetCategory(categories, point) };
             foreach (var item in ordered)
             {
+                var secondary = ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, item.SeriesIndex);
+                var horizontal = chart.Type is ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar;
+                var format = secondary ? chart.SecondaryAxisNumberFormat : horizontal ? chart.XAxisNumberFormat : chart.YAxisNumberFormat;
+                var formatCode = secondary ? chart.SecondaryAxisNumberFormatCode : horizontal ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode;
                 var value = item.DisplayValues is { } display && point < display.Count
                     ? display[point]
                     : point < item.Values.Count && item.Values[point] is { } number && double.IsFinite(number)
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, number, chart.YAxisNumberFormatCode)
+                        ? ChartDataLabelTextPlanner.FormatAxisValue(format, number, formatCode)
                         : string.Empty;
                 row.Add(value);
             }
