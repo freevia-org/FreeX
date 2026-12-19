@@ -2,12 +2,25 @@ namespace FreeW.Core.Model;
 
 /// <summary>Splits a paragraph in a recursively addressed cell as one undoable edit.</summary>
 public sealed class SplitTableCellParagraphCommand(
-    int blockIndex, TableParagraphAddress address, int selectionStart, int selectionEnd) : IDocumentCommand
+    int blockIndex, TableParagraphAddress address, int selectionStart, int selectionEnd,
+    string? revisionAuthor = null, string? revisionDateXml = null) : IDocumentCommand
 {
     private Paragraph? _previous;
     private int[]? _previousTableOffsets;
     public Paragraph? SecondParagraph { get; private set; }
     public string Label => "Split table cell paragraph";
+
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        if (!TryGetCell(context.Document, out var cell, out var index))
+            return false;
+        var paragraph = cell.Paragraphs[index];
+        var length = paragraph.PlainText.Length;
+        var start = Math.Clamp(Math.Min(selectionStart, selectionEnd), 0, length);
+        var end = Math.Clamp(Math.Max(selectionStart, selectionEnd), start, length);
+        return revisionAuthor is not null || start == end
+            || RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, end - start);
+    }
 
     public void Apply(IDocumentCommandContext context)
     {
@@ -18,11 +31,22 @@ public sealed class SplitTableCellParagraphCommand(
         var start = Math.Clamp(Math.Min(selectionStart, selectionEnd), 0, length);
         var end = Math.Clamp(Math.Max(selectionStart, selectionEnd), start, length);
         var first = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-        if (end > start && !RevisionEditPlanner.TryReplacePlainTextRange(first, start, end - start, string.Empty))
-            return;
+        if (end > start)
+        {
+            if (revisionAuthor is not null)
+                RevisionEditPlanner.DeleteRangeAsRevision(first, start, end, revisionAuthor, revisionDateXml);
+            else if (!RevisionEditPlanner.TryReplacePlainTextRange(first, start, end - start, string.Empty))
+                return;
+        }
 
         var bookmarks = BookmarkBoundaryMapper.Capture(first);
         var second = RevisionEditPlanner.SplitParagraph(first, start);
+        second.MarkRevision = first.MarkRevision;
+        second.MarkRevisionAuthor = first.MarkRevisionAuthor;
+        second.MarkRevisionDateXml = first.MarkRevisionDateXml;
+        first.MarkRevision = revisionAuthor is null ? RevisionKind.None : RevisionKind.Inserted;
+        first.MarkRevisionAuthor = revisionAuthor;
+        first.MarkRevisionDateXml = revisionDateXml;
         first.BookmarkBoundaries.Clear();
         BookmarkBoundaryMapper.Restore(first, bookmarks.Where(p => p.TextOffset <= start).ToArray());
         BookmarkBoundaryMapper.Restore(second, bookmarks.Where(p => p.TextOffset > start).ToArray(),
@@ -56,11 +80,20 @@ public sealed class SplitTableCellParagraphCommand(
     }
 
     private bool TryGetCell(TextDocument document, out TableCell cell, out int index)
+        => RecursiveTableCellAddress.TryGetCell(document, blockIndex, address, out _, out cell, out index);
+}
+
+internal static class RecursiveTableCellAddress
+{
+    public static bool TryGetCell(TextDocument document, int blockIndex, TableParagraphAddress address,
+        out Table table, out TableCell cell, out int index)
     {
+        table = null!;
         cell = null!;
         index = 0;
-        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table table)
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table root)
             return false;
+        table = root;
         var current = address;
         while (true)
         {
@@ -80,6 +113,58 @@ public sealed class SplitTableCellParagraphCommand(
             return current.NestedTableIndex is null && current.NestedParagraph is null
                 && index >= 0 && index < cell.Paragraphs.Count;
         }
+    }
+}
+
+/// <summary>Appends a row to the table containing a recursively addressed cell.</summary>
+public sealed class AppendNestedTableRowCommand(int blockIndex, TableParagraphAddress address) : IDocumentCommand
+{
+    private Table? _table;
+    private TableRow? _row;
+    public string Label => "Insert Row";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out _, out _);
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out var table, out _, out _))
+            return;
+        _table = table;
+        _row = InsertTableRowCommand.CreateRow(table, table.Rows.Count, context);
+        table.Rows.Add(_row);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_table is not null && _row is not null)
+            _table.Rows.Remove(_row);
+        _table = null;
+        _row = null;
+    }
+}
+
+internal static class TableCellParagraphRevisionMerge
+{
+    public static void RemoveAt(TableCell cell, int index, bool mergeWithNext)
+    {
+        if (mergeWithNext)
+        {
+            var first = cell.Paragraphs[index];
+            var next = cell.Paragraphs[index + 1];
+            var length = first.PlainText.Length;
+            var boundaries = BookmarkBoundaryMapper.Capture(first)
+                .Concat(BookmarkBoundaryMapper.Capture(next).Select(p => p with { TextOffset = p.TextOffset + length }))
+                .ToArray();
+            next.Runs.InsertRange(0, first.Runs);
+            next.BookmarkBoundaries.Clear();
+            BookmarkBoundaryMapper.Restore(next, boundaries);
+            next.BookmarkNames.InsertRange(0, first.BookmarkNames.Where(name => !next.BookmarkNames.Contains(name)).ToArray());
+        }
+        cell.Paragraphs.RemoveAt(index);
+        for (var i = 0; i < cell.NestedTableParagraphOffsets.Count; i++)
+            if (cell.NestedTableParagraphOffsets[i] > index + (mergeWithNext ? 1 : 0))
+                cell.NestedTableParagraphOffsets[i]--;
     }
 }
 

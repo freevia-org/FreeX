@@ -59,6 +59,13 @@ internal static class BookmarkBoundaryMapper
         Restore(target, Capture(source), advancesOffset: targetAdvancesOffset);
     }
 
+    public static void RestoreAfterRemovingRanges(Paragraph paragraph, IReadOnlyList<Position> positions,
+        IReadOnlyList<(int Start, int Length)> removed)
+    {
+        Restore(paragraph, positions, offset => offset - removed.Sum(range =>
+            Math.Clamp(offset - range.Start, 0, range.Length)));
+    }
+
     internal static int EnsureRunBoundaryAtTextOffset(Paragraph paragraph, int textOffset) =>
         EnsureRunBoundary(paragraph, textOffset, static _ => true);
 
