@@ -343,7 +343,8 @@ public static partial class WorkbookPdfContentBuilder
             // gap was already fixed (R72).
             var iconGutterPt = 0.0;
             if (!bw && cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, w, h);
+                DrawConditionalDataBar(ops, dataBar, x, y, w, h,
+                    fill is { } barBackground ? ToPdfColor(barBackground) : cell.IsTitle ? TitleFillColor : new PdfColor(255, 255, 255));
             if (!bw && cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, w, h, sheet.IsRightToLeft);
 
@@ -719,7 +720,8 @@ public static partial class WorkbookPdfContentBuilder
             // so it must not silently drop them either.
             var iconGutterPt = 0.0;
             if (cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, columnWidth, options.RowHeightPoints);
+                DrawConditionalDataBar(ops, dataBar, x, y, columnWidth, options.RowHeightPoints,
+                    fill is { } barBackground ? ToPdfColor(barBackground) : cell.IsTitle ? TitleFillColor : new PdfColor(255, 255, 255));
             if (cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, columnWidth, options.RowHeightPoints, sheet.IsRightToLeft);
 
@@ -5191,7 +5193,7 @@ public static partial class WorkbookPdfContentBuilder
     // time. Quarter wedges and partial stars use the shared geometry helpers.
 
     /// <summary>Draws one cell's data bar into its cell rect, or does nothing if it would be empty.</summary>
-    private static void DrawConditionalDataBar(List<PdfDrawOp> ops, DataBarLayout dataBar, double x, double y, double w, double h)
+    private static void DrawConditionalDataBar(List<PdfDrawOp> ops, DataBarLayout dataBar, double x, double y, double w, double h, PdfColor background)
     {
         if (ConditionalDataBarLayoutPlanner.Plan(dataBar.StartFraction, dataBar.EndFraction) is not { } bar)
             return;
@@ -5209,17 +5211,14 @@ public static partial class WorkbookPdfContentBuilder
         var fill = ToPdfColor(dataBar.FillColor);
         if (dataBar.Gradient)
         {
-            // PDF rectangles share the preview's transparent-to-solid ramp. Each strip uses
-            // its midpoint opacity so the gradient also composites over the cell fill.
-            const int strips = 24;
-            var stripWidth = barWidth / strips;
-            for (var i = 0; i < strips; i++)
-            {
-                var t = (i + 0.5) / strips;
-                var opacity = (90 + (255 - 90) * ((dataBar.IsNegative ^ dataBar.IsRightToLeft) ? 1 - t : t)) / 255d;
-                ops.Add(new PdfOpacityGroup(opacity,
-                    [new PdfFillRect(barX + i * stripWidth, barY, stripWidth, innerHeight, fill)]));
-            }
+            // Composite the faded endpoint over the same cell fill painted beneath the bar.
+            // A single linear gradient avoids visible seams between narrow rectangle strips.
+            static byte Blend(byte foreground, byte behind) => (byte)((foreground * 90 + behind * 165 + 127) / 255);
+            var faded = new PdfColor(Blend(fill.R, background.R), Blend(fill.G, background.G), Blend(fill.B, background.B));
+            var reverse = dataBar.IsNegative ^ dataBar.IsRightToLeft;
+            var gradient = new PdfLinearGradient(barX, barY, barX + barWidth, barY,
+                [new PdfGradientStop(0, reverse ? fill : faded), new PdfGradientStop(1, reverse ? faded : fill)]);
+            ops.Add(new PdfFillRectLinearGradient(barX, barY, barWidth, innerHeight, gradient, fill));
         }
         else
             ops.Add(new PdfFillRect(barX, barY, barWidth, innerHeight, fill));
