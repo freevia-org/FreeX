@@ -321,7 +321,7 @@ public sealed partial class MainWindow
             selectedBytes = readResult.Bytes;
             selectedIdentity = identity;
             fileBox.Text = path;
-            xmlBytes = string.Equals(Path.GetExtension(path), ".xml", StringComparison.OrdinalIgnoreCase) ? readResult.Bytes : null;
+            xmlBytes = IsSpreadsheetXmlSource(path) ? readResult.Bytes : null;
             var encodingKind = GetDataEncodingChoices[Math.Max(0, encodingBox.SelectedIndex)].Kind;
             decodedText = ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind);
             warningText.IsVisible = false;
@@ -636,7 +636,9 @@ public sealed partial class MainWindow
                 TextQualifier = metadata.TextQualifier, DecimalSeparator = metadata.DecimalSeparator,
                 ThousandsSeparator = metadata.ThousandsSeparator
             };
-            var adapter = new DelimitedTextFileAdapter(".csv", "Text", ',', false, false);
+            IFileAdapter adapter = IsSpreadsheetXmlSource(metadata.FilePath)
+                ? new SpreadsheetXmlFileAdapter()
+                : new DelimitedTextFileAdapter(".csv", "Text", ',', false, false);
             var target = new WorkbookImportRefreshSource(workbook.Id, metadata.FilePath,
                 Path.GetExtension(metadata.FilePath), adapter, adapter.FormatName, anchor, metadata.RowCount, metadata.ColCount);
             restored.Add(new TextImportRefreshSource(target, options, Metadata: metadata));
@@ -653,6 +655,9 @@ public sealed partial class MainWindow
         if (_lastImportSource is { } last)
             yield return last;
     }
+
+    private static bool IsSpreadsheetXmlSource(string path) =>
+        string.Equals(Path.GetExtension(path), ".xml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Refreshes each file-backed import in the current workbook.</summary>
     private async Task RefreshImportedDataAsync()
@@ -674,11 +679,14 @@ public sealed partial class MainWindow
             if (!ReferenceEquals(_session, session))
                 return;
             using var access = await _workbookFileAccessService.BeginAccessAsync(StorageProvider, source.AccessIdentity);
-            await RefreshImportSourceAsync(session, source, static path => FileByteReadWorkflow.ReadLocalPathAsync(path));
+            await RefreshImportSourceAsync(session, source, static path => FileByteReadWorkflow.ReadLocalPathAsync(path),
+                OperatingSystem.IsMacOS() ? ReauthorizeImportSourceAsync : null);
         }
     }
 
-    internal async Task RefreshImportedDataFromPathAsync(Func<string, Task<FileByteReadResult>> readSourceAsync)
+    internal async Task RefreshImportedDataFromPathAsync(
+        Func<string, Task<FileByteReadResult>> readSourceAsync,
+        Func<string, Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?>>? reauthorize = null)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -693,11 +701,12 @@ public sealed partial class MainWindow
         }
 
         foreach (var source in sources)
-            await RefreshImportSourceAsync(session, source, readSourceAsync);
+            await RefreshImportSourceAsync(session, source, readSourceAsync, reauthorize);
     }
 
     private async Task RefreshImportSourceAsync(
-        WorkbookSession session, TextImportRefreshSource source, Func<string, Task<FileByteReadResult>> readSourceAsync)
+        WorkbookSession session, TextImportRefreshSource source, Func<string, Task<FileByteReadResult>> readSourceAsync,
+        Func<string, Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?>>? reauthorize = null)
     {
         bool IsCurrent() => !_isOpening && !_isSaving && ReferenceEquals(_session, session)
             && EnumerateImportSources().Any(candidate => ReferenceEquals(candidate, source))
@@ -713,6 +722,33 @@ public sealed partial class MainWindow
 
         if (readResult.Outcome == FileByteReadOutcome.Canceled)
             return;
+        if (!readResult.IsReadable && reauthorize is not null)
+        {
+            var renewed = await reauthorize(source.Target.FilePath);
+            if (!IsCurrent() || renewed is null)
+                return;
+            if (!PlatformPathIdentityComparer.Current.Equals(source.Target.FilePath, renewed.Value.Identity.LocalPath))
+            {
+                ShowEditIssue(UiText.Get("GetData_ReauthorizePathMismatch"));
+                return;
+            }
+            if (renewed.Value.Read.IsReadable)
+            {
+                readResult = renewed.Value.Read;
+                var updated = source with { AccessIdentity = renewed.Value.Identity };
+                if (ReferenceEquals(_lastImportSource, source))
+                    _lastImportSource = updated;
+                else
+                {
+                    var index = _otherImportSources.FindIndex(item => ReferenceEquals(item, source));
+                    if (index >= 0)
+                        _otherImportSources[index] = updated;
+                }
+                source = updated;
+            }
+            else
+                readResult = renewed.Value.Read;
+        }
         if (!readResult.IsReadable)
         {
             ShowEditIssue(UiText.Format("GetData_ReadError", readResult.FailureMessage));
@@ -730,6 +766,24 @@ public sealed partial class MainWindow
         }
 
         RefreshShell(UiText.Format("GetData_RefreshedStatus", System.IO.Path.GetFileName(source.Target.FilePath)));
+    }
+
+    private async Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?> ReauthorizeImportSourceAsync(string path)
+    {
+        var pickerPlan = ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(UiText.Get("GetData_FileTypeName"), _session.FileAdapters);
+        using var picked = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
+            StorageProvider, AvaloniaFilePickerOpenRequest.FromDescriptors(
+                UiText.Format("GetData_ReauthorizeTitle", Path.GetFileName(path)), pickerPlan.FileTypes));
+        if (picked?.LocalPath is not { } pickedPath)
+            return null;
+        if (!PlatformPathIdentityComparer.Current.Equals(path, pickedPath))
+        {
+            ShowEditIssue(UiText.Get("GetData_ReauthorizePathMismatch"));
+            return null;
+        }
+        var identity = await _workbookFileAccessService.CreateIdentityAsync(path, picked.StorageFile);
+        var read = await FileByteReadWorkflow.ReadStreamAsync(picked.StorageFile.OpenReadAsync);
+        return (read, identity);
     }
 
     /// <summary>Maps a resolved delimiter character to a readable label for the preview summary.</summary>
