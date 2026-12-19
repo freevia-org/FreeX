@@ -28,9 +28,23 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
+    // Ribbon adornment dialogs follow the selected series when the chart has an
+    // element selection. Selecting the chart itself retains chart-wide editing.
+    private int? SelectedChartAdornmentSeries()
+    {
+        if (_selectedDrawingObjectKind != SelectionPaneObjectKind.Chart ||
+            ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId) is not { } chart ||
+            GetSelectedChartElement(chart) is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint
+                or ChartElementKind.DataLabels or ChartElementKind.Trendline or ChartElementKind.ErrorBars } element ||
+            element.SeriesIndex < 0 || element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return null;
+
+        return element.SeriesIndex;
+    }
+
     // ---- Data Labels (real, SetChartLayoutCommand via ChartDataLabelsPlanner) -------------------------
 
-    private Task ShowChartDataLabelsDialog() => ShowChartDataLabelsDialogForSeries(null);
+    private Task ShowChartDataLabelsDialog() => ShowChartDataLabelsDialogForSeries(SelectedChartAdornmentSeries());
 
     private async Task ShowChartDataLabelsDialogForSeries(int? seriesIndex)
     {
@@ -922,7 +936,7 @@ public sealed partial class MainWindow
 
     // ---- Trendline (real, SetChartLayoutCommand via ChartTrendlinePlanner) ----------------------------
 
-    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(seriesIndex: null);
+    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
 
     /// <param name="seriesIndex">The series whose trendline the dialog edits (Excel trendlines are per series); null edits the chart-wide trendline.</param>
     private async Task ShowChartTrendlineDialog(int? seriesIndex)
@@ -1113,7 +1127,7 @@ public sealed partial class MainWindow
 
     // ---- Error Bars (real, SetChartLayoutCommand via ChartErrorBarsPlanner) ---------------------------
 
-    private Task ShowChartErrorBarsDialog() => ShowChartErrorBarsDialog(seriesIndex: null);
+    private Task ShowChartErrorBarsDialog() => ShowChartErrorBarsDialog(SelectedChartAdornmentSeries());
 
     /// <param name="seriesIndex">The series whose error bars the dialog edits (Excel error bars are per series); null edits the chart-wide error bars.</param>
     private async Task ShowChartErrorBarsDialog(int? seriesIndex)
