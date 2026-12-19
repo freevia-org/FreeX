@@ -23011,7 +23011,23 @@ public sealed partial class DocumentView : Control
 
     public void SortCaretTableRows(SortKind kind, bool ascending, bool caseSensitive, bool hasHeaderRow)
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.SortNestedRows(nested.Block, nested.Address, kind, ascending, caseSensitive, hasHeaderRow) is { } row && row >= 0)
+            {
+                var leaf = NestedLeaf(nested.Address);
+                var address = WithNestedParagraph(WithNestedCell(nested.Address, row, leaf.CellIndex), leaf.ParagraphIndex);
+                _nestedCaret = nested with { Address = address };
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         TableEdits.SortRows(
             new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
