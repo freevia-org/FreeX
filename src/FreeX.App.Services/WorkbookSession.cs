@@ -4584,8 +4584,22 @@ public sealed partial class WorkbookSession : IDisposable
         return PasteInternalClipboardAtActiveCell(internalClipboard, mode, options, keepSourceColumnWidths);
     }
 
-    public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text) =>
-        RecordPaste(PasteColumnWidthsFromClipboardAtActiveCellCore(text: text));
+    // Resolve the platform marker before entering commands that require captured FreeX cells.
+    // A mismatched marker invalidates the snapshot even when the clipboard text is identical.
+    private string? ResolveInternalPasteText(string? text, string? clipboardMarker)
+    {
+        if (clipboardMarker is not null)
+        {
+            var resolution = _workbookClipboardSession.ResolvePaste(
+                new WorkbookClipboardReadObservation(true, text, clipboardMarker, false));
+            return resolution.Snapshot?.Text;
+        }
+
+        return text;
+    }
+
+    public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text, string? clipboardMarker = null) =>
+        RecordPaste(PasteColumnWidthsFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker)));
 
     private WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCellCore(string? text)
     {
@@ -4624,8 +4638,8 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false) =>
-        RecordPaste(PasteCommentsFromClipboardAtActiveCellCore(text: text, transpose: transpose));
+    public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null) =>
+        RecordPaste(PasteCommentsFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose));
 
     private WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCellCore(string? text, bool transpose = false)
     {
@@ -4682,8 +4696,8 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false) =>
-        RecordPaste(PasteDataValidationFromClipboardAtActiveCellCore(text: text, transpose: transpose));
+    public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null) =>
+        RecordPaste(PasteDataValidationFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose));
 
     private WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCellCore(string? text, bool transpose = false)
     {
@@ -4841,8 +4855,9 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult PasteLinkFromClipboardAtActiveCell(
         string? text,
         bool transpose = false,
-        bool keepSourceColumnWidths = false) =>
-        RecordPaste(PasteLinkFromClipboardAtActiveCellCore(text: text, transpose: transpose, keepSourceColumnWidths: keepSourceColumnWidths));
+        bool keepSourceColumnWidths = false,
+        string? clipboardMarker = null) =>
+        RecordPaste(PasteLinkFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose, keepSourceColumnWidths: keepSourceColumnWidths));
 
     private WorkbookCellEditResult PasteLinkFromClipboardAtActiveCellCore(
         string? text,
@@ -4910,8 +4925,10 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult PastePictureFromClipboardAtActiveCell(
         string? text,
-        bool linkedPicture = false)
+        bool linkedPicture = false,
+        string? clipboardMarker = null)
     {
+        text = ResolveInternalPasteText(text, clipboardMarker);
         if (_workbookClipboardSession.Content is not { } internalClipboard ||
             (text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal)))
         {
