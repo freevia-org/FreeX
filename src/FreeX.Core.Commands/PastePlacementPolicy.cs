@@ -29,6 +29,28 @@ internal static class PastePlacementPolicy
         }
     }
 
+    public static IEnumerable<GridRange> MapIncludedRanges(GridRange sourceRange, GridRange footprint,
+        bool transpose, IReadOnlyList<GridRange> includedRanges)
+    {
+        foreach (var (anchor, clip) in EnumerateClippedTiles(sourceRange, footprint, transpose))
+        foreach (var included in includedRanges)
+            if (GridRange.TryIntersect(included, clip, out var intersection))
+                yield return MapRange(intersection, sourceRange, anchor, transpose);
+    }
+
+    public static IEnumerable<GridRange> IntersectIncludedRanges(GridRange range, IReadOnlyList<GridRange>? includedRanges)
+    {
+        if (includedRanges is null)
+        {
+            yield return range;
+            yield break;
+        }
+
+        foreach (var included in includedRanges)
+            if (GridRange.TryIntersect(range, included, out var intersection))
+                yield return intersection;
+    }
+
     public static IEnumerable<CellAddress> EnumerateTileAnchors(
         GridRange sourceRange,
         CellAddress destination,

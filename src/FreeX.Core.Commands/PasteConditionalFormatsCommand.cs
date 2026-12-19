@@ -11,6 +11,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     private readonly bool _transpose;
     private readonly bool _merge;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private IReadOnlyList<GridRange>? _includedSourceRanges;
     private readonly GridRange? _destinationRange;
     private List<ConditionalFormat>? _previousRules;
 
@@ -48,9 +49,11 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     }
 
     public PasteConditionalFormatsCommand(SheetId sheetId, GridRange sourceRange, GridRange destination,
-        bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null)
+        bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null,
+        IReadOnlyList<GridRange>? includedSourceRanges = null)
         : this(sheetId, sourceRange, destination.Start, transpose, merge, sourceAreas)
     {
+        _includedSourceRanges = includedSourceRanges;
         _destinationRange = destination;
     }
 
@@ -106,7 +109,11 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         if (!_merge)
         {
             var footprint = GetDestinationFootprint();
-            ClearOverlappingConditionalFormatRanges(targetSheet, footprint);
+            var clearRanges = _includedSourceRanges is { } included
+                ? PastePlacementPolicy.MapIncludedRanges(_sourceRange, footprint, _transpose, included)
+                : [footprint];
+            foreach (var clearRange in clearRanges)
+                ClearOverlappingConditionalFormatRanges(targetSheet, clearRange);
         }
 
         // Give each pasted rule a fresh slot in the destination sheet's priority sequence instead of
@@ -259,17 +266,12 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     // is unchanged from intersecting against the whole bounding box.
     private IEnumerable<GridRange> IntersectWithSource(GridRange ruleRange)
     {
-        if (_sourceAreas is not { } areas)
+        foreach (var area in _sourceAreas ?? [_sourceRange])
         {
-            if (GridRange.TryIntersect(ruleRange, _sourceRange, out var intersection))
-                yield return intersection;
-            yield break;
-        }
-
-        foreach (var area in areas)
-        {
-            if (GridRange.TryIntersect(ruleRange, area, out var intersection))
-                yield return intersection;
+            if (!GridRange.TryIntersect(ruleRange, area, out var intersection))
+                continue;
+            foreach (var included in PastePlacementPolicy.IntersectIncludedRanges(intersection, _includedSourceRanges))
+                yield return included;
         }
     }
 
