@@ -6,10 +6,13 @@ public sealed record TextToColumnsSheetApplyPlan(
     SheetId SheetId,
     GridRange SourceRange,
     CellAddress Destination,
-    IReadOnlyList<(CellAddress Address, Cell NewCell)> Edits);
+    IReadOnlyList<(CellAddress Address, Cell NewCell)> Edits,
+    bool ExceedsWorksheetBounds = false);
 
 public static class TextToColumnsApplyPlanner
 {
+    public const string OutsideBoundsMessage = "The Text to Columns result falls outside the worksheet bounds.";
+
     /// <summary>Reads display values through the last populated row, retaining interior blanks.</summary>
     public static IReadOnlyList<string> ReadSourceTexts(Sheet sheet, GridRange range)
     {
@@ -223,25 +226,15 @@ public static class TextToColumnsApplyPlanner
 
         var sheetRange = GroupedSheetRangePlanner.RemapRangeToSheet(sourceRange, sheet.Id);
         var destination = RemapDestination(result.Destination ?? sourceRange.Start, sheet.Id);
-        var edits = result.SplitMode == TextToColumnsSplitMode.FixedWidth
-            ? BuildFixedWidthEdits(
-                sheet,
-                sheetRange,
-                destination,
-                result.FixedWidthBreakPositions ?? [],
-                result.ColumnFormats,
-                result.AdvancedOptions)
-            : BuildEdits(
-                sheet,
-                sheetRange,
-                destination,
-                result.Delimiters,
-                result.TextQualifierChar,
-                result.TreatConsecutiveDelimitersAsOne,
-                result.ColumnFormats,
-                result.AdvancedOptions);
+        var exceedsBounds = false;
+        var fixedWidth = result.SplitMode == TextToColumnsSplitMode.FixedWidth;
+        var edits = BuildEdits(sheet, sheetRange, destination, result.ColumnFormats, result.AdvancedOptions,
+            fixedWidth
+                ? text => SplitFixedWidthText(text, result.FixedWidthBreakPositions ?? [])
+                : text => SplitText(text, result.Delimiters, result.TextQualifierChar, result.TreatConsecutiveDelimitersAsOne),
+            keepTextSpaces: !fixedWidth, onOutsideBounds: () => exceedsBounds = true);
 
-        return new TextToColumnsSheetApplyPlan(sheet.Id, sheetRange, destination, edits);
+        return new TextToColumnsSheetApplyPlan(sheet.Id, sheetRange, destination, edits, exceedsBounds);
     }
 
     private static CellAddress RemapDestination(CellAddress destination, SheetId sheetId) =>
@@ -254,7 +247,8 @@ public static class TextToColumnsApplyPlanner
         IReadOnlyList<TextToColumnsColumnFormat>? columnFormats,
         TextToColumnsAdvancedOptions? advancedOptions,
         Func<string, string[]> split,
-        bool keepTextSpaces = true)
+        bool keepTextSpaces = true,
+        Action? onOutsideBounds = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(split);
@@ -302,7 +296,8 @@ public static class TextToColumnsApplyPlanner
                 advancedOptions,
                 fillMissingFields: false,
                 trimFields: true,
-                keepTextSpaces: keepTextSpaces);
+                keepTextSpaces: keepTextSpaces,
+                onOutsideBounds: onOutsideBounds);
         }
 
         return edits;
@@ -319,7 +314,8 @@ public static class TextToColumnsApplyPlanner
         TextToColumnsAdvancedOptions? advancedOptions,
         bool fillMissingFields,
         bool trimFields,
-        bool keepTextSpaces = true)
+        bool keepTextSpaces = true,
+        Action? onOutsideBounds = null)
     {
         var outputIndex = 0u;
         for (var index = 0; index < fieldCount; index++)
@@ -330,7 +326,11 @@ public static class TextToColumnsApplyPlanner
 
             var targetCol = startCol + outputIndex;
             if (targetRow > CellAddress.MaxRow || targetCol > CellAddress.MaxCol)
+            {
+                onOutsideBounds?.Invoke();
+                outputIndex++;
                 continue;
+            }
 
             if (!fillMissingFields && index >= fields.Count)
                 continue;

@@ -13,6 +13,9 @@ public static class TextToColumnsCommandPlanner
         TextToColumnsDialogResult result)
     {
         var plans = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, targetSheetIds, sourceRange, result);
+        if (plans.Any(plan => plan.ExceedsWorksheetBounds))
+            return new OutsideBoundsCommand();
+
         if (plans.Count <= 1)
         {
             var plan = plans.Count == 0 ? null : plans[0];
@@ -24,5 +27,12 @@ public static class TextToColumnsCommandPlanner
             plans
                 .Select(plan => (IWorkbookCommand)new EditCellsCommand(plan.SheetId, plan.Edits))
                 .ToList());
+    }
+
+    private sealed class OutsideBoundsCommand : IWorkbookCommand
+    {
+        public string Label => "Text to Columns";
+        public CommandOutcome Apply(ICommandContext context) => new(false, TextToColumnsApplyPlanner.OutsideBoundsMessage);
+        public void Revert(ICommandContext context) { }
     }
 }
