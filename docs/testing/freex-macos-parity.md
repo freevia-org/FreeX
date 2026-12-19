@@ -11,8 +11,11 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.
+
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
+| 2026-12-19 | HTML paste row positions | Shared service checks pass | Rows covered entirely by HTML rowspans and empty table rows retain their positions during paste. Focused parser and workbook paste checks passed 22/22. Native clipboard interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Quick Analysis conditional previews | Shared and Avalonia checks pass | Color scales and icon sets use the selected values and applied preset thresholds. Data bars show negative values against the zero axis. The Color Scale preset now supplies its 50th-percentile midpoint. Focused Quick Analysis checks passed 42/42, shared conditional-format checks 55/55, and Skia preview checks 19/19. Native visual comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Imported embedded packages | Core and Avalonia checks pass | Save Embedded File reads generic Package objects from the source XLSX on demand. Extraction survives sheet duplication and save/reopen. Linked objects and other OLE servers are excluded. Focused core checks passed 13/13 and Avalonia checks passed 46/46. Native interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Embedded package context menu | Avalonia checks pass | Right-click selects an OLE object and offers deletion and saving the original file for FreeX-authored generic packages. Package extraction and invalid payload handling are covered. Focused object and picker checks passed 46/46. Imported packages without a retained payload remain unsupported for extraction. Native interaction remains open. No WPF tests ran. |
@@ -581,3 +584,31 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Quick Analysis Sum (column) and Average (column) now preview and insert a total row beneath each selected area. The command preserves undo and rejects overlapping destinations. Sheet-edge suggestions respect the available output direction. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Quick Analysis totals now request protected-range passwords for destination cells before writing. Both output directions and canceled multi-area operations are covered. Source cells remain read-only. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-18: Stock-chart drop lines render from the visible price-axis zero baseline in Avalonia and PDF, including secondary price axes on volume charts. PDF exports also preserve authored high-low line styles. Focused checks cover line styles and axis selection. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Cartesian chart layouts now honor saved series display order for stacking, clustered slots, drawing and legends while retaining stable series identities. Combo areas remain behind columns. Focused layout checks cover reordered and ordinary series. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Chart data tables now follow saved series display order, including bubble size columns and legend keys. Cached category charts show their numeric values in the table. Focused checks cover live and cached sources. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Print preview and PDF apply the cell-error print setting to actual error values, including newer errors such as #SPILL!. Literal text resembling an error remains visible. Focused checks cover all four print policies. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Printed comment and drawing text truncation now preserves Unicode text elements, including emoji and combining marks. Focused regression cases and the full presentation suite pass. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Pinned comments in print preview and PDF grow to fit multiline text, within the page bounds. Focused geometry and PDF checks cover scaling, page edges and truncation at the page limit. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet background tiles use the displayed column widths in Show Formulas mode, including frozen and split sections and Copy as Picture. Focused Avalonia background checks passed 7/7. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Cross-sheet Cut with Paste Special Values, Formulas, and Formulas and Number Formats now follows move reference updates and retains destination formatting. Focused session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with Values and Number Formats, Values and Source Formatting, and All Except Borders now updates dependent references and preserves the requested formatting across sheets. Session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with All Using Source Theme and All Merging Conditional Formats now moves references and rules across sheets, preserving destination rules for the merge option. Focused session checks cover same-sheet and cross-sheet moves and undo. No WPF tests ran.
+
+- 2026-12-19: Chart data tables reduce their font size for long headers before compressing columns, within the minimum font size limit. Avalonia aligns the table to the final plot width. Focused host checks passed 6/6 and the Skia clipboard legend-key check passed 1/1. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia chart quick formatting for series width, dash and marker size follows the selected series or data point. With no series selected it continues to target the first series. Shipping host checks passed 3/3 with undo, redo and XLSX reopen, and shared chart editing checks passed 182/182. The Windows quick buttons still target the first series. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Clear All requests passwords for editable protected ranges when the sheet permits formatting and no protected validation or comment operation blocks the edit. Clear Formats and Clear All preserve cell protection flags on protected sheets. Focused session checks passed 35/35, including canceled passwords and undo. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Embedded non-image files on macOS retain the labeled icon preview in the package, including the filename. The original file remains extractable. The Skia preview check passed 1/1 and picker workflow checks passed 43/43. Native comparison remains open. No WPF tests ran.

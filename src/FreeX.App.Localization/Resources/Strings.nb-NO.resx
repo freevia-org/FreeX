@@ -7365,7 +7365,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>Datavalidering</value>
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Innstillinger</value>
+    <value>Innstillinger</value>
   </data>
   <data name="DataValidation_ValidationCriteria" xml:space="preserve">
     <value>Valideringskriterier</value>
@@ -7521,10 +7521,10 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Formater...</value>
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Fjern</value>
+    <value>Fjern</value>
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Velg fra celle...</value>
+    <value>Velg fra celle...</value>
   </data>
   <data name="FindReplace_Replace" xml:space="preserve">
     <value>_Erstatt</value>

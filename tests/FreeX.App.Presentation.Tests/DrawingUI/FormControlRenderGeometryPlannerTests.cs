@@ -67,6 +67,15 @@ public sealed class FormControlRenderGeometryPlannerTests
             .Should().Equal(35, 50, 65, 80);
     }
 
+    [Fact]
+    public void GetListRowSeparatorYCoordinates_ScalesRowsWithZoom()
+    {
+        FormControlRenderPlanner.GetListRowSeparatorYCoordinates(new LayoutRect(10, 20, 80, 62), 2)
+            .Should().Equal(50, 80);
+        FormControlRenderPlanner.GetListRowSeparatorYCoordinates(new LayoutRect(10, 20, 80, 62), 0)
+            .Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(FormControlTriangleDirection.Up, 5, 2)]
     [InlineData(FormControlTriangleDirection.Down, 5, 8)]

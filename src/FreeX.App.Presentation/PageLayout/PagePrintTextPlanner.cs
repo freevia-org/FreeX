@@ -29,9 +29,11 @@ public static class PagePrintTextPlanner
     ///   <item><c>&amp;"fontname,style"</c> – set font family and optionally bold/italic from style word</item>
     ///   <item><c>&amp;nnn</c> – set font size (1–3 digit number; Excel supports sizes up to 409)</item>
     ///   <item><c>&amp;KRRGGBB</c> – set RGB color (6 hex digits)</item>
+    ///   <item><c>&amp;Kxx+nnn</c> / <c>&amp;Kxx-nnn</c> – set a theme color and tint</item>
+    ///   <item><c>&amp;"+"</c> / <c>&amp;"-"</c> – use the theme heading or body font</item>
     ///   <item><c>&amp;&amp;</c> – literal <c>&amp;</c></item>
     ///   <item><c>&amp;+</c> / <c>&amp;-</c> / <c>&amp;X</c> / <c>&amp;Y</c> – legacy script codes</item>
-    ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number</item>
+    ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number; <c>&amp;P+n</c> and <c>&amp;P-n</c> apply an offset</item>
     ///   <item><c>&amp;N</c> / <c>&amp;[Pages]</c> – total pages</item>
     ///   <item><c>&amp;D</c> / <c>&amp;[Date]</c> – short date</item>
     ///   <item><c>&amp;T</c> / <c>&amp;[Time]</c> – short time</item>
@@ -54,8 +56,10 @@ public static class PagePrintTextPlanner
         string workbookName,
         string workbookDirectory,
         string sheetName,
-        DateTime now)
+        DateTime now,
+        WorkbookTheme? theme = null)
     {
+        theme ??= WorkbookTheme.Office;
         var runs = new List<HeaderFooterFormattedRun>();
         if (string.IsNullOrEmpty(text))
             return runs;
@@ -151,14 +155,31 @@ public static class PagePrintTextPlanner
 
                 FlushRun();
                 var inner = span.Slice(i + 2, close).ToString();
-                ParseFontCode(inner, ref fontName, ref bold, ref italic);
+                if (inner is "+" or "-")
+                    fontName = inner == "+" ? theme.MajorFontName : theme.MinorFontName;
+                else
+                    ParseFontCode(inner, ref fontName, ref bold, ref italic);
                 i += 3 + close; // &, ", inner, "
                 continue;
             }
 
-            // --- Color code: &KRRGGBB (6 hex digits) ---
+            // Theme colors use a two-digit slot, a sign, and a three-digit tint percentage.
             if (next is 'K' or 'k')
             {
+                if (i + 7 < span.Length &&
+                    char.IsAsciiDigit(span[i + 2]) && char.IsAsciiDigit(span[i + 3]) &&
+                    span[i + 4] is '+' or '-' &&
+                    char.IsAsciiDigit(span[i + 5]) && char.IsAsciiDigit(span[i + 6]) && char.IsAsciiDigit(span[i + 7]))
+                {
+                    FlushRun();
+                    var slot = Math.Clamp((span[i + 2] - '0') * 10 + span[i + 3] - '0', 1, 12);
+                    var percent = Math.Min(100, (span[i + 5] - '0') * 100 + (span[i + 6] - '0') * 10 + span[i + 7] - '0');
+                    var tint = percent / 100d * (span[i + 4] == '+' ? 1 : -1);
+                    color = PresentationRgb.FromCellColor(theme.ResolveColor((WorkbookThemeColorSlot)(slot - 1), tint));
+                    i += 8;
+                    continue;
+                }
+                // RGB colors use six hexadecimal digits.
                 if (i + 7 < span.Length && IsHex6(span.Slice(i + 2, 6)))
                 {
                     FlushRun();
@@ -209,8 +230,25 @@ public static class PagePrintTextPlanner
 
                 // Value placeholders — do NOT flush; just append to the current run's text.
                 case 'P':
-                    sb.Append(pageNumber.ToString(CultureInfo.InvariantCulture));
-                    i += 2;
+                    // Excel also accepts &P+n and &P-n to offset the printed page number.
+                    var pageValue = (long)pageNumber;
+                    var end = i + 2;
+                    if (end < span.Length && span[end] is '+' or '-')
+                    {
+                        var digitsEnd = end + 1;
+                        while (digitsEnd < span.Length && char.IsAsciiDigit(span[digitsEnd]))
+                            digitsEnd++;
+
+                        if (digitsEnd > end + 1 &&
+                            int.TryParse(span.Slice(end + 1, digitsEnd - end - 1),
+                                NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
+                        {
+                            pageValue += span[end] == '+' ? offset : -(long)offset;
+                            end = digitsEnd;
+                        }
+                    }
+                    sb.Append(pageValue.ToString(CultureInfo.InvariantCulture));
+                    i = end;
                     continue;
                 case 'N':
                     sb.Append(totalPages.ToString(CultureInfo.InvariantCulture));
@@ -343,9 +381,15 @@ public static class PagePrintTextPlanner
 
     public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
     {
-        if (!IsErrorDisplayText(displayText))
-            return displayText;
+        return IsErrorDisplayText(displayText) ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+    }
 
+    /// <summary>Applies print error settings only to actual error values, preserving text that resembles an error.</summary>
+    public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue, ScalarValue? value) =>
+        value is ErrorValue ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+
+    private static string ApplyPrintedErrorPolicy(string displayText, WorksheetPrintErrorValue printErrorValue)
+    {
         return printErrorValue switch
         {
             WorksheetPrintErrorValue.Blank => "",

@@ -28,6 +28,8 @@ public sealed class AvaloniaSheetTabDeleteConfirmationTests
         var first = workbook.Sheets[0];
         var details = workbook.AddSheet("Details");
         var charts = workbook.AddSheet("Charts");
+        // Excel deletes empty sheets without asking, so give the group content to lose.
+        details.SetCell(new CellAddress(details.Id, 1, 1), new NumberValue(1));
         window.RefreshShellForTest();
         window.Session.SelectSheetFromTab(details.Id, selectRange: false, toggle: true);
         window.RefreshShellForTest();
@@ -57,6 +59,8 @@ public sealed class AvaloniaSheetTabDeleteConfirmationTests
         var first = workbook.Sheets[0];
         var details = workbook.AddSheet("Details");
         var charts = workbook.AddSheet("Charts");
+        // Excel deletes empty sheets without asking, so give the group content to lose.
+        details.SetCell(new CellAddress(details.Id, 1, 1), new NumberValue(1));
         window.RefreshShellForTest();
         window.Session.SelectSheetFromTab(details.Id, selectRange: false, toggle: true);
         window.RefreshShellForTest();

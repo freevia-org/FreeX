@@ -1565,7 +1565,7 @@ public sealed partial class WorkbookSession : IDisposable
         var destinations = new HashSet<CellAddress>();
         foreach (var range in areas)
         {
-            if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits))
+            if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, ActiveSheet, range, out var edits))
             {
                 return QuickAnalysisOperationFailure(
                     selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
@@ -1574,11 +1574,12 @@ public sealed partial class WorkbookSession : IDisposable
 
             foreach (var edit in edits)
             {
-                if (!destinations.Add(edit.Address) || areas.Any(area => area.Contains(edit.Address)))
+                if (!destinations.Add(edit.Address) || areas.Any(area => area.Contains(edit.Address)) ||
+                    ActiveSheet.StructuredTables.Any(table => table.Range.Contains(edit.Address)))
                 {
                     return QuickAnalysisOperationFailure(
                         selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
-                        "Quick Analysis totals would overwrite a selected area or another total.");
+                        "Quick Analysis totals would overwrite a selected area, a table, or another total.");
                 }
                 allEdits.Add(edit);
             }
@@ -1594,7 +1595,7 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         var result = ExecuteRepeatableCommandPreservingSelection(
-            () => new EditCellsCommand(ActiveSheet.Id, allEdits));
+            () => new EditCellsCommand(ActiveSheet.Id, allEdits, applyStructuredTableEffects: false));
         if (!result.Success || result.IsNoOp)
         {
             return new QuickAnalysisWorkbookOperationResult(
@@ -5070,6 +5071,19 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult ClearSelectedRangeAll()
     {
+        var ranges = GetSelectionSizingRanges();
+        // A protected sheet can still allow cell formatting and edits in password ranges.
+        // Avoid prompting when another part of Clear All is forbidden on any grouped sheet.
+        var canUnlock = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
+            .Where(sheet => sheet is not null && sheet.IsProtected)
+            .All(sheet => sheet!.ProtectionPermissions.Contains(SheetProtectionPermission.FormatCells) &&
+                ranges.Select(range => RemapRangeToSheet(range, sheet.Id)).All(range =>
+                    !sheet.DataValidations.Any(rule => rule.Overlaps(range)) &&
+                    (sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects) ||
+                     !HasCommentsInRange(sheet, range))));
+        if (canUnlock && AuthorizeProtectedEdit(ranges) is { } protectionFailure)
+            return protectionFailure;
+
         // Built via GetSelectionSizingRanges()/CreateClearAllCommand's multi-range overload (rather
         // than the single-range CreateClearAllCommand(SelectedRange)) so that Home>Clear>Clear All
         // clears every disjoint area of a Ctrl+click multi-area selection, matching Excel and the WPF
@@ -5079,13 +5093,17 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedActiveCell = ActiveCell;
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
-            CreateClearAllCommand(GetSelectionSizingRanges()));
+            CreateClearAllCommand(ranges));
         if (!result.Success)
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
+
+    private static bool HasCommentsInRange(Sheet sheet, GridRange range) =>
+        sheet.Comments.Keys.Concat(sheet.ThreadedComments.Keys)
+            .Concat(sheet.CommentAuthors.Keys).Concat(sheet.ShownComments).Any(range.Contains);
 
     public WorkbookDataValidationMutationResult ClearSelectedRangeDataValidation()
     {
@@ -7040,16 +7058,20 @@ public sealed partial class WorkbookSession : IDisposable
         foreach (var sheetId in targetSheetIds)
         {
             var sheetRange = RemapRangeToSheet(range, sheetId);
-            commands.Add(new CompositeWorkbookCommand(
-                "Clear All",
-                [
-                    new ClearContentsCommand(sheetId, sheetRange),
-                    new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
-                    new ClearConditionalFormatsCommand(sheetId, sheetRange),
-                    new ClearDataValidationCommand(sheetId, sheetRange),
-                    new ClearCommentsCommand(sheetId, sheetRange),
-                    new ClearHyperlinksCommand(sheetId, sheetRange)
-                ]));
+            var sheet = Workbook.GetSheet(sheetId)!;
+            var parts = new List<IWorkbookCommand>
+            {
+                new ClearContentsCommand(sheetId, sheetRange),
+                new ApplyStyleCommand(sheetId, sheetRange, ClearFormatsForSheet(sheet)),
+                new ClearConditionalFormatsCommand(sheetId, sheetRange)
+            };
+            // These commands reject protected sheets before checking for an empty selection.
+            if (!sheet.IsProtected || sheet.DataValidations.Any(rule => rule.Overlaps(sheetRange)))
+                parts.Add(new ClearDataValidationCommand(sheetId, sheetRange));
+            if (!sheet.IsProtected || HasCommentsInRange(sheet, sheetRange))
+                parts.Add(new ClearCommentsCommand(sheetId, sheetRange));
+            parts.Add(new ClearHyperlinksCommand(sheetId, sheetRange));
+            commands.Add(new CompositeWorkbookCommand("Clear All", parts));
         }
 
         return ToCommand("Clear All", commands);
@@ -7080,15 +7102,22 @@ public sealed partial class WorkbookSession : IDisposable
         foreach (var sheetId in targetSheetIds)
         {
             var sheetRange = RemapRangeToSheet(range, sheetId);
+            var sheet = Workbook.GetSheet(sheetId)!;
             commands.Add(new CompositeWorkbookCommand(
                 "Clear Formats",
                 [
-                    new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
+                    new ApplyStyleCommand(sheetId, sheetRange, ClearFormatsForSheet(sheet)),
                     new ClearConditionalFormatsCommand(sheetId, sheetRange)
                 ]));
         }
 
         return ToCommand("Clear Formats", commands);
+    }
+
+    private static StyleDiff ClearFormatsForSheet(Sheet sheet)
+    {
+        var diff = CellStyleDiffPlanner.ClearFormatsDiff();
+        return sheet.IsProtected ? diff with { Locked = null, Hidden = null } : diff;
     }
 
     /// <summary>
@@ -8624,10 +8653,16 @@ public sealed partial class WorkbookSession : IDisposable
         //   - Formulas and Number Formats (mode == All, ContentKind ==
         //     FormulasAndNumberFormats, no Transpose/Operation/SkipBlanks): same as Formulas, but
         //     the destination's style keeps the MOVED (source) cell's number format merged in.
-        // Any other Paste Special mode/option (All/AllExceptBorders-style content kinds, Transpose,
+        // Other Paste Special modes/options (Transpose,
         // Operations, Skip Blanks, Formats-only) still falls back to the legacy copy+clear
         // behaviour below, which does not fix up references either direction.
         var isPlainPaste = mode == PasteCellsMode.All && options == default;
+        // Within one workbook the source theme is already the workbook theme. A move also
+        // retains existing destination conditional-format rules when merging rules.
+        var isFullMove = isPlainPaste ||
+            mode == PasteCellsMode.All && !options.Transpose &&
+            options.Operation == PasteSpecialOperation.None && !options.SkipBlanks &&
+            options.ContentKind is PasteSpecialContentKind.AllUsingSourceTheme or PasteSpecialContentKind.AllMergingConditionalFormats;
         var isPasteSpecialValuesOnly = mode == PasteCellsMode.Values && options == default;
         var isPasteSpecialFormulasOnly = mode == PasteCellsMode.Formulas && options == default;
         var isPasteSpecialFormulasAndNumberFormats =
@@ -8636,10 +8671,20 @@ public sealed partial class WorkbookSession : IDisposable
             !options.Transpose &&
             options.Operation == PasteSpecialOperation.None &&
             !options.SkipBlanks;
-        if (!isPlainPaste &&
+        var formatVariant = mode == PasteCellsMode.All &&
+            !options.Transpose && options.Operation == PasteSpecialOperation.None && !options.SkipBlanks
+            ? options.ContentKind switch
+            {
+                PasteSpecialContentKind.ValuesAndNumberFormats => CutPasteFinalizeKind.ValuesAndNumberFormat,
+                PasteSpecialContentKind.ValuesAndSourceFormatting => CutPasteFinalizeKind.ValuesAndSourceFormatting,
+                PasteSpecialContentKind.AllExceptBorders => CutPasteFinalizeKind.AllExceptBorders,
+                _ => (CutPasteFinalizeKind?)null
+            }
+            : null;
+        if (!isFullMove &&
             !isPasteSpecialValuesOnly &&
             !isPasteSpecialFormulasOnly &&
-            !isPasteSpecialFormulasAndNumberFormats)
+            !isPasteSpecialFormulasAndNumberFormats && formatVariant is null)
         {
             return false;
         }
@@ -8656,23 +8701,20 @@ public sealed partial class WorkbookSession : IDisposable
         // the moved formula's own references pointing at exactly what they pointed at before (with
         // an explicit sheet qualifier added only where the reference stays behind on the source
         // sheet) and fixes up any OTHER formula in the workbook that referenced a moved cell.
-        // The Paste Special variants below (Values / Formulas / Formulas-and-Number-Formats) go
-        // through CutPasteMoveCommand, which still only supports a same-sheet move, so those still
-        // fall back to the legacy copy+clear path when the destination is on a different sheet.
-        if (!isPlainPaste && !destination.Sheet.Equals(clipboard.SourceRange.Start.Sheet))
-            return false;
+        // Paste Special uses the same move across sheets and restores formatting on the
+        // destination sheet after the reference fixup.
 
-        if (isPlainPaste)
+        if (isFullMove)
         {
             command = new MoveRangeCommand(clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination);
             return true;
         }
 
-        var finalizeKind = isPasteSpecialValuesOnly
+        var finalizeKind = formatVariant ?? (isPasteSpecialValuesOnly
             ? CutPasteFinalizeKind.Values
             : isPasteSpecialFormulasAndNumberFormats
                 ? CutPasteFinalizeKind.FormulasAndNumberFormat
-                : CutPasteFinalizeKind.Formulas;
+                : CutPasteFinalizeKind.Formulas);
         command = new CutPasteMoveCommand(
             clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination, finalizeKind);
         return true;
@@ -8691,12 +8733,15 @@ public sealed partial class WorkbookSession : IDisposable
         Formulas,
 
         /// <summary>Paste Special &gt; Formulas and Number Formats: like Formulas, but merge the moved cell's number format into the destination's style.</summary>
-        FormulasAndNumberFormat
+        FormulasAndNumberFormat,
+        ValuesAndNumberFormat,
+        ValuesAndSourceFormatting,
+        AllExceptBorders
     }
 
     /// <summary>
     /// R20-paste-special-operations-1 / Backlog-paste-special-cut-routing-part-a: routes a Cut +
-    /// non-default Paste Special (Values / Formulas / Formulas-and-Number-Formats) through the same
+    /// non-default Paste Special formatting and value variants through the same
     /// move-based reference fixup as a plain Cut + Paste (see <see cref="TryCreateCutMoveCommand"/>),
     /// so that (a) the moved formula's own references are left untouched by the move (rather than
     /// mis-rewritten as a relative-copy offset) and (b) any OTHER formula that referenced the cut
@@ -8704,13 +8749,11 @@ public sealed partial class WorkbookSession : IDisposable
     /// gets wrong for every non-default Paste Special invocation. It delegates the actual cell
     /// relocation (and the accompanying formula/comment/hyperlink/sparkline/named-range fixups) to
     /// the real <see cref="MoveRangeCommand"/>, then finalizes each moved cell per
-    /// <see cref="CutPasteFinalizeKind"/>: the destination always keeps its own pre-paste style
-    /// (merged with the moved cell's number format for FormulasAndNumberFormat), and Values drops
-    /// the formula while Formulas/FormulasAndNumberFormat keep it as the move produced it.
+    /// <see cref="CutPasteFinalizeKind"/>. Each variant selects the source or destination style
+    /// components and retains or removes the moved formula as appropriate.
     /// </summary>
     private sealed class CutPasteMoveCommand : IWorkbookCommand, IAffectedCellsCommand, IChangesFormulaTraceCoordinates
     {
-        private readonly SheetId _sheetId;
         private readonly GridRange _sourceRange;
         private readonly CellAddress _destination;
         private readonly CutPasteFinalizeKind _finalizeKind;
@@ -8723,7 +8766,6 @@ public sealed partial class WorkbookSession : IDisposable
         public CutPasteMoveCommand(
             SheetId sheetId, GridRange sourceRange, CellAddress destination, CutPasteFinalizeKind finalizeKind)
         {
-            _sheetId = sheetId;
             _sourceRange = sourceRange;
             _destination = destination;
             _finalizeKind = finalizeKind;
@@ -8732,13 +8774,12 @@ public sealed partial class WorkbookSession : IDisposable
 
         public CommandOutcome Apply(ICommandContext ctx)
         {
-            var sheet = ctx.GetSheet(_sheetId);
+            var sheet = ctx.GetSheet(_destination.Sheet);
             var rowDelta = (long)_destination.Row - _sourceRange.Start.Row;
             var colDelta = (long)_destination.Col - _sourceRange.Start.Col;
 
-            // Capture each destination cell's PRE-paste style before the move overwrites it: every
-            // routed Paste Special variant here keeps the destination's own existing formatting,
-            // unlike a plain move/paste which brings the source's style along.
+            // Capture destination formatting before the move overwrites it. Some variants retain
+            // the entire destination style and others retain its borders or other components.
             var originalDestinationStyles = new Dictionary<CellAddress, StyleId>();
             foreach (var source in _sourceRange.AllCells())
             {
@@ -8771,6 +8812,21 @@ public sealed partial class WorkbookSession : IDisposable
                         finalStyleId = MergeNumberFormat(ctx.Workbook, styleId, movedCell?.StyleId ?? styleId);
                         break;
 
+                    case CutPasteFinalizeKind.ValuesAndNumberFormat:
+                        finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
+                        finalStyleId = MergeNumberFormat(ctx.Workbook, styleId, movedCell?.StyleId ?? styleId);
+                        break;
+
+                    case CutPasteFinalizeKind.ValuesAndSourceFormatting:
+                        finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
+                        finalStyleId = movedCell?.StyleId ?? styleId;
+                        break;
+
+                    case CutPasteFinalizeKind.AllExceptBorders:
+                        finalCell = movedCell?.Clone() ?? Cell.FromValue(BlankValue.Instance);
+                        finalStyleId = MergeDestinationBorders(ctx.Workbook, movedCell?.StyleId ?? styleId, styleId);
+                        break;
+
                     default: // Values
                         finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
                         finalStyleId = styleId;
@@ -8788,6 +8844,19 @@ public sealed partial class WorkbookSession : IDisposable
         {
             var style = workbook.GetStyle(destinationStyleId).Clone();
             style.NumberFormat = workbook.GetStyle(sourceStyleId).NumberFormat;
+            return workbook.RegisterStyle(style);
+        }
+
+        private static StyleId MergeDestinationBorders(Workbook workbook, StyleId sourceStyleId, StyleId destinationStyleId)
+        {
+            var style = workbook.GetStyle(sourceStyleId).Clone();
+            var destination = workbook.GetStyle(destinationStyleId);
+            style.BorderTop = destination.BorderTop;
+            style.BorderRight = destination.BorderRight;
+            style.BorderBottom = destination.BorderBottom;
+            style.BorderLeft = destination.BorderLeft;
+            style.BorderDiagonalDown = destination.BorderDiagonalDown;
+            style.BorderDiagonalUp = destination.BorderDiagonalUp;
             return workbook.RegisterStyle(style);
         }
 

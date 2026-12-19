@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 
 using FreeX.App.Presentation.Charts.Selection;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.Core.Model;
 using Free.Shared.Localization;
 
@@ -115,6 +116,20 @@ public sealed partial class MainWindow
         _chartFormatPaneBody.Children.Clear();
         foreach (var row in model.Rows)
             _chartFormatPaneBody.Children.Add(CreateChartFormatPaneRow(chart, model, row));
+
+        if (model.Element is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&
+            ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, point.SeriesIndex) &&
+            point.PointIndex < ChartTypeSupport.GetDataPointCount(chart))
+        {
+            var label = new Button
+            {
+                Content = UiText.Get("MainWindow_TooltipTitle_FormatDataPointLabel"),
+                HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            };
+            AutomationProperties.SetAutomationId(label, "FormatSelectedPointLabel");
+            label.Click += (_, _) => ExecuteChartQuickCommand(ChartQuickCommandCatalog.PointDataLabel);
+            _chartFormatPaneBody.Children.Add(label);
+        }
 
         if (model.Element.Kind != ChartElementKind.SurfaceBand)
         {

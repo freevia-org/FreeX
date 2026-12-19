@@ -227,9 +227,9 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
-        chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command)");
-        chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadFirstSeriesFormat(chart)");
-        chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeFirstSeriesFormat(chart, updated)");
+        chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
+        chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadSeriesFormat(chart, seriesIndex)");
+        chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeSeriesFormat(chart, updated)");
         // The chart dialogs seed their picker from the typed color text (WPF ChartDialogHelpers).
         chartDialogSources.Should().Contain("ParseChartColorText(box.Text)");
 

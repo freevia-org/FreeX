@@ -38,4 +38,27 @@ public sealed class WorksheetBackgroundLayoutTests
         Assert.Equal(2, sections[0].Count);
         Assert.Equal(0, WorksheetBackgroundLayoutPlanner.TileOrigin(10, 0));
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ColumnSectionsUseDisplayedWidthsWhenFormulasAreShown(double scale)
+    {
+        var sheet = new Workbook().AddSheet("Sheet1");
+        sheet.DefaultColumnWidth = 10;
+        sheet.ColumnWidths[1] = 20;
+        sheet.HiddenCols.Add(2);
+        var firstWidth = ColumnWidthPixelMapper.ColumnWidthToPixels(20);
+        var defaultWidth = ColumnWidthPixelMapper.ColumnWidthToPixels(10);
+
+        var sections = WorksheetBackgroundLayoutPlanner.Columns(sheet,
+            [new(1, firstWidth * scale, 0), new(3, defaultWidth * scale, firstWidth * scale),
+             new(6, defaultWidth * scale, 0)], scale);
+
+        Assert.Equal(2, sections.Count);
+        Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(0, 2, 0), sections[0]);
+        Assert.Equal(new WorksheetBackgroundLayoutPlanner.Section(2, 1, (firstWidth + 3 * defaultWidth) * scale), sections[1]);
+        Assert.Equal(-((firstWidth + 3 * defaultWidth) * scale % 16),
+            WorksheetBackgroundLayoutPlanner.TileOrigin(sections[1].Offset, 16));
+    }
 }

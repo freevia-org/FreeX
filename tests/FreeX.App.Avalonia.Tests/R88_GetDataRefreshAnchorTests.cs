@@ -151,8 +151,8 @@ public sealed class R88_GetDataRefreshAnchorTests
     public Task RefreshAll_UpdatesEveryDestinationAndReplacesTheSourceAtTheSameAnchor() =>
         Session.Dispatch(async () =>
         {
-            var root = Path.Combine(Path.GetTempPath(), $"freex-refresh-all-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(root);
+            using var temporaryDirectory = new TestTemporaryDirectory("freex-refresh-all-");
+            var root = temporaryDirectory.Path;
             var first = Path.Combine(root, "first.csv");
             var second = Path.Combine(root, "second.csv");
             var replacement = Path.Combine(root, "replacement.csv");
@@ -195,7 +195,6 @@ public sealed class R88_GetDataRefreshAnchorTests
             {
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
-                Directory.Delete(root, recursive: true);
             }
             return true;
         }, CancellationToken.None);

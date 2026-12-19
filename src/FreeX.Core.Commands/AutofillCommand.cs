@@ -153,7 +153,9 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // identically-sized merges across the fill range instead of refusing outright, mirroring
         // SortCommand's own uniform-merge carve-out.
         var overlappingMerges = sheet.MergedRegions.Where(region => _fillRange.Overlaps(region) || _sourceRange.Overlaps(region)).ToList();
-        if (overlappingMerges.Count > 0)
+        // Formatting-only fills must preserve destination values and merge geometry.
+        // The merge-tiling path writes values and creates merges, so use the style-only loop.
+        if (overlappingMerges.Count > 0 && Mode != AutofillMode.FormattingOnly)
         {
             var tileSize = TryGetUniformMergeTileSize(overlappingMerges, plan);
             if (tileSize is null)
@@ -341,9 +343,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 // would describe the wrong text -- stale runs, exactly like EditCellsCommand
                 // clears RichTextRuns/Hyperlinks whenever a cell's content is genuinely replaced
                 // rather than copied unchanged. Only the plain pattern-copy branch (no series
-                // detected) reproduces the source cell's exact value, so only it is safe to carry
-                // rich-text runs forward.
-                var copyRichTextRuns = scalarSeries is null && listSeries is null && !computedMixedValue;
+                // detected) reproduces the source cell's exact value. Without Formatting also
+                // skips source runs, which could override the destination's font style.
+                var copyRichTextRuns = Mode != AutofillMode.WithoutFormatting &&
+                    scalarSeries is null && listSeries is null && !computedMixedValue;
                 CopyAnnotations(sheet, annotationSourceAddr, addr, copyRichTextRuns);
             }
         }
@@ -359,7 +362,9 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         if (tableEffectCells.Count > 0)
             writtenCells.AddRange(tableEffectCells);
 
-        ApplyDataValidationCarry(ctx);
+        // Fill Formatting Only leaves the destination's data and validation rules intact.
+        if (Mode != AutofillMode.FormattingOnly)
+            ApplyDataValidationCarry(ctx);
 
         // r238: the same complete comparison FillCellsCommand adopted in r237 -- all five
         // undo snapshots consulted, because those snapshots are the record of everything
@@ -512,9 +517,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var sourceCell = sheet.GetCell(sourceAnchor);
         var sourceHasFormula = sourceCell is { HasFormula: true, FormulaText: not null };
         var naturalListSeries = sourceHasFormula ? null : TryCreateSingleCellListSeries(sourceCell, plan);
-        var forceCopyOnly = !sourceHasFormula && _ctrlHeld && naturalListSeries is not null;
+        var forceCopyOnly = !sourceHasFormula &&
+            (Mode == AutofillMode.CopyCells || (Mode == AutofillMode.Default && _ctrlHeld && naturalListSeries is not null));
         var wantsForcedScalarSeries = !sourceHasFormula && naturalListSeries is null
-            && WantsSingleCellSeriesDefault(sourceCell?.Value, _ctrlHeld);
+            && (Mode == AutofillMode.FillSeries || WantsSingleCellSeriesDefault(sourceCell?.Value, Mode == AutofillMode.Default && _ctrlHeld));
         var scalarSeries = forceCopyOnly ? null : (wantsForcedScalarSeries ? TryCreateForcedSingleCellSeries(sourceCell, plan) : null);
         var listSeries = forceCopyOnly ? null : naturalListSeries;
 
@@ -589,7 +595,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 newCell = Cell.FromValue(sourceCell?.Value ?? BlankValue.Instance);
             }
 
-            newCell.StyleId = sourceCell?.StyleId ?? StyleId.Default;
+            var oldAnchor = sheet.GetCell(anchor);
+            newCell.StyleId = Mode == AutofillMode.WithoutFormatting
+                ? oldAnchor?.StyleId ?? sheet.GetStyleOnly(anchor.Row, anchor.Col) ?? StyleId.Default
+                : sourceCell?.StyleId ?? StyleId.Default;
             sheet.SetCell(anchor, newCell);
             foreach (var addr in tileRange.AllCells())
             {
@@ -598,12 +607,14 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 ClearAnnotations(sheet, addr);
             }
 
-            var copyRichTextRuns = scalarSeries is null && listSeries is null;
+            var copyRichTextRuns = Mode != AutofillMode.WithoutFormatting && scalarSeries is null && listSeries is null;
             CopyAnnotations(sheet, sourceAnchor, anchor, copyRichTextRuns);
 
             sheet.AddMergedRegion(tileRange);
             _createdMergedRegions.Add(tileRange);
         }
+
+        ApplyDataValidationCarry(ctx);
 
         // r238: the same complete comparison FillCellsCommand adopted in r237 -- all five
         // undo snapshots consulted, because those snapshots are the record of everything

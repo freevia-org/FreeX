@@ -21,6 +21,11 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
+        _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
+            stop.Paragraph.PlainText, stop.Offset)).ToArray();
+    internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
+    internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
     internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
 
     /// <summary>
@@ -270,8 +275,9 @@ public sealed partial class DocumentView
     {
         _cellBlockAnchor = null;
         _cellBlockFocus = null;
+        PrepareCellCaretPlacement();
+        StoreCellCaret((tableBlockIndex, caretRow, caretCol, caretParaIdx, caretOffset));
         _cellAnchor = (tableBlockIndex, anchorRow, anchorCol, anchorParaIdx, anchorOffset);
-        _cellCaret = (tableBlockIndex, caretRow, caretCol, caretParaIdx, caretOffset);
         _caret = new DocPosition(tableBlockIndex, caretOffset);
         _selectionAnchor = new DocPosition(tableBlockIndex, anchorOffset);
         _hfCaret = null;

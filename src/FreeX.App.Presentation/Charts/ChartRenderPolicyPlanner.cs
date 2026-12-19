@@ -13,6 +13,27 @@ namespace FreeX.App.Presentation.Charts;
 /// </summary>
 public static class ChartRenderPolicyPlanner
 {
+    /// <summary>Maps the zero baseline into the visible price axis, including reversed and logarithmic scales.</summary>
+    public static double StockDropLineBaseline(AxisScale priceScale) =>
+        priceScale.Transform(Math.Clamp(0, priceScale.Minimum, priceScale.Maximum));
+
+    /// <summary>Orders Cartesian series by their saved display order while retaining stable IDs.</summary>
+    public static IReadOnlyList<ChartSeriesData> OrderSeriesForDisplay(ChartModel chart, IReadOnlyList<ChartSeriesData> series)
+    {
+        // Stock and statistical charts derive series by position during source extraction.
+        if (chart.SeriesOrderOverrides.Count == 0 || chart.Type is not (
+            ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn or ChartType.ThreeDColumn
+            or ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar
+            or ChartType.Line or ChartType.ThreeDLine or ChartType.Area or ChartType.StackedArea
+            or ChartType.PercentStackedArea or ChartType.ThreeDArea or ChartType.Scatter or ChartType.Bubble or ChartType.Radar))
+            return series;
+
+        var orders = chart.SeriesOrderOverrides.GroupBy(entry => entry.SeriesIndex)
+            .ToDictionary(group => group.Key, group => group.Last().Order);
+        var ordered = series.OrderBy(item => orders.GetValueOrDefault(item.SeriesIndex, item.SeriesIndex)).ToArray();
+        return ordered.SequenceEqual(series) ? series : ordered;
+    }
+
     private const double DefaultBarHalfWidth = 0.35;
     private const int ExcelNativeClusteredColumnGapWidth = 219;
     private const double MaximumBubbleRadius = 20.0;

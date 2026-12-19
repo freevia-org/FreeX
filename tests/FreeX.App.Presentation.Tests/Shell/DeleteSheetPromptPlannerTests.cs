@@ -22,4 +22,13 @@ public sealed class DeleteSheetPromptPlannerTests
 
         DeleteSheetPromptPlanner.NeedsConfirmation([sheet]).Should().BeTrue();
     }
+
+    [Fact]
+    public void SheetWithOnlyANoteOnABlankCell_AsksFirst()
+    {
+        var sheet = new Sheet(SheetId.New(), "Notes");
+        sheet.Comments[new CellAddress(sheet.Id, 2, 2)] = "Remember this";
+
+        DeleteSheetPromptPlanner.NeedsConfirmation([sheet]).Should().BeTrue();
+    }
 }

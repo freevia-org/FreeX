@@ -627,7 +627,7 @@ public sealed partial class MainWindow
 
     private static bool IsBackstagePrintShortcut(KeyEventArgs e) =>
         e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
-        e.Key is Key.C or Key.F &&
+        (e.Key is Key.C or Key.F || e.Key == Key.A && e.Source is PrintPreviewTextCanvas) &&
         e.Source is Visual source &&
         (AutomationProperties.GetAutomationId(source) == "BackstagePrintWorkspace" ||
          source.GetVisualAncestors().OfType<StyledElement>()

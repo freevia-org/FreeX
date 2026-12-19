@@ -150,6 +150,7 @@ public sealed class SetTextBoxTextCommand : IWorkbookCommand
     private readonly Guid _textBoxId;
     private readonly string _text;
     private string _previousText = string.Empty;
+    private System.Collections.Immutable.ImmutableList<string>? _previousTextEdits;
     private bool _applied;
 
     public string Label => "Edit Text Box";
@@ -173,7 +174,10 @@ public sealed class SetTextBoxTextCommand : IWorkbookCommand
             return protectedOutcome;
 
         _previousText = textBox.Text;
+        _previousTextEdits = textBox.SourceTextEdits;
         textBox.Text = _text;
+        if (textBox.SourceTextDocument is not null)
+            textBox.SourceTextEdits = _previousTextEdits.Add(_text);
         _applied = true;
         return new CommandOutcome(true, AffectedCells: [textBox.Anchor]);
     }
@@ -184,6 +188,7 @@ public sealed class SetTextBoxTextCommand : IWorkbookCommand
         var sheet = ctx.GetSheet(_sheetId);
         if (!TextBoxCommandGuards.TryFindTextBox(sheet, _textBoxId, out var textBox)) return;
         textBox.Text = _previousText;
+        if (_previousTextEdits is not null) textBox.SourceTextEdits = _previousTextEdits;
         _applied = false;
     }
 }

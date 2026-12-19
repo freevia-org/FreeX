@@ -282,7 +282,7 @@ public static class WorksheetPrintPageContentPlanner
             metrics.PageWidth * commentScale,
             metrics.PageHeight * commentScale);
         var displayedComments = profile.RenderDisplayedComments
-            ? BuildDisplayedComments(sheet, page, measurement, gridLeft, gridTop, commentPageBounds, commentScale)
+            ? BuildDisplayedComments(sheet, page, measurement, gridLeft, gridTop, commentPageBounds, textMeasurer, commentScale)
             : [];
         layout = layout with { Comments = displayedComments };
 
@@ -393,7 +393,9 @@ public static class WorksheetPrintPageContentPlanner
             printed.Comments,
             printed.ThreadedComments,
             renderPlan.Metrics.PageHeight,
-            renderPlan.Metrics.MarginTop).Count;
+            renderPlan.Metrics.MarginTop,
+            renderPlan.Metrics.PageWidth,
+            renderPlan.Metrics.MarginLeft).Count;
     }
 
     public static IReadOnlyList<PrintCommentSummaryPagePlan> BuildCommentSummaryPages(
@@ -408,7 +410,9 @@ public static class WorksheetPrintPageContentPlanner
             printed.Comments,
             printed.ThreadedComments,
             renderPlan.Metrics.PageHeight,
-            renderPlan.Metrics.MarginTop);
+            renderPlan.Metrics.MarginTop,
+            renderPlan.Metrics.PageWidth,
+            renderPlan.Metrics.MarginLeft);
     }
 
     public static double ResolveScaleRatio(
@@ -510,6 +514,7 @@ public static class WorksheetPrintPageContentPlanner
         double gridLeft,
         double gridTop,
         LayoutRect pageBounds,
+        ITextMeasurer textMeasurer,
         double scale)
     {
         var overlays = PrintDisplayedCommentPlanner.GetOverlays(sheet, page.Rows, page.Columns);
@@ -521,7 +526,7 @@ public static class WorksheetPrintPageContentPlanner
                 gridTop + measurement.RowOffset(overlay.RowIndex),
                 measurement.ColumnWidthAt(overlay.ColumnIndex),
                 measurement.RowHeightAt(overlay.RowIndex));
-            result.Add(PrintDisplayedCommentPlanner.BuildBlock(overlay, cellBounds, pageBounds, scale));
+            result.Add(PrintDisplayedCommentPlanner.BuildBlock(overlay, cellBounds, pageBounds, textMeasurer, scale));
         }
 
         return result;

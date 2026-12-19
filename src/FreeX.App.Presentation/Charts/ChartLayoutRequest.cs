@@ -172,19 +172,25 @@ public sealed class ChartLayoutRequest
             AxisTitleGutterTop = AxisTitleGutterTop,
         };
 
+    /// <summary>A copy with series in their display order, retaining their stable indexes.</summary>
+    public ChartLayoutRequest WithSeries(IReadOnlyList<ChartSeriesData> series) =>
+        Clone(ChartWidth, ChartHeight, AxisTitleGutterLeft, AxisTitleGutterRight,
+            AxisTitleGutterBottom, AxisTitleGutterTop, series);
+
     private ChartLayoutRequest Clone(
         double chartWidth,
         double chartHeight,
         double gutterLeft,
         double gutterRight,
         double gutterBottom,
-        double gutterTop) =>
+        double gutterTop,
+        IReadOnlyList<ChartSeriesData>? series = null) =>
         new()
         {
             Chart = Chart,
             Categories = Categories,
             CategoryDatePositions = CategoryDatePositions,
-            Series = Series,
+            Series = series ?? Series,
             SourcePointIndexes = SourcePointIndexes,
             DataTableRows = DataTableRows,
             PlotArea = PlotArea,

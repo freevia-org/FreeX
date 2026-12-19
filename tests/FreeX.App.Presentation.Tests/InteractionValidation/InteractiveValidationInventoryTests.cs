@@ -10,9 +10,9 @@ public sealed class InteractiveValidationInventoryTests
     [Fact]
     public void KeyboardShortcuts_ContainTheDocumentedLogicalScenariosByArea()
     {
-        InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(94);
+        InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(95);
         InteractiveValidationInventory.KeyboardShortcuts.Sum(scenario => scenario.Interactions.Count)
-            .Should().Be(284);
+            .Should().Be(285);
         InteractiveValidationInventory.KeyboardShortcuts
             .SelectMany(scenario => scenario.Interactions)
             .Count(interaction => interaction.Steps.Any(step => step.Modifiers.HasFlag(FreeKeyModifiers.Meta)))
@@ -31,7 +31,7 @@ public sealed class InteractiveValidationInventoryTests
                 ["Formatting"] = 8,
                 ["Formulas"] = 9,
                 ["Help"] = 1,
-                ["Insert"] = 5,
+                ["Insert"] = 6,
                 ["Navigation"] = 13,
                 ["Review"] = 2,
                 ["Ribbon"] = 1,
@@ -47,7 +47,7 @@ public sealed class InteractiveValidationInventoryTests
     [Fact]
     public void WorksheetRangeTargets_ContainTheWpfInventoryByArea()
     {
-        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(31);
+        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(32);
 
         AreaCounts(InteractiveValidationInventory.WorksheetRangeTargets, target => target.Area)
             .Should().BeEquivalentTo(new Dictionary<string, int>(StringComparer.Ordinal)
@@ -69,7 +69,7 @@ public sealed class InteractiveValidationInventoryTests
                 ["Pivot Data Source"] = 1,
                 ["Resize Table"] = 1,
                 ["Scenario Manager"] = 2,
-                ["Sparklines"] = 2,
+                ["Sparklines"] = 3,
                 ["Text to Columns"] = 1,
             });
     }
