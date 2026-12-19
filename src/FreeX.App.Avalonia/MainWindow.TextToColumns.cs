@@ -780,6 +780,11 @@ public sealed partial class MainWindow
                 advancedOptions);
             var targetSheetIds = _session.GetCurrentGroupedEditSheetIds();
             var plans = TextToColumnsApplyPlanner.BuildSheetPlans(_session.Workbook, targetSheetIds, range, result);
+            if (plans.Any(plan => plan.ExceedsWorksheetBounds))
+            {
+                RunGuarded(() => ShowValidationAsync(TextToColumnsDialogValidationIssue.OutsideWorksheetBounds));
+                return;
+            }
             if (plans.All(plan => plan.Edits.Count == 0))
             {
                 RunGuarded(() => ShowValidationAsync(TextToColumnsDialogValidationIssue.NoColumnsToWrite));
