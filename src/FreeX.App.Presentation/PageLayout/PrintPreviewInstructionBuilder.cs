@@ -1,3 +1,5 @@
+using FreeX.App.Presentation.DrawingUI;
+using FreeX.App.Presentation.Text;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
@@ -121,6 +123,10 @@ public readonly record struct PrintPreviewPaintInstruction(
     public LayoutRect? Clip { get; init; }
 
     public PreviewTextSource? TextSource { get; init; }
+    public LayoutPoint? TextBoxRotationCenter { get; init; }
+    public bool TextBoxFlipHorizontal { get; init; }
+    public bool TextBoxFlipVertical { get; init; }
+    public LayoutRect? TextBoxTextClip { get; init; }
     /// <summary>
     /// An encoded raster image painted into <paramref name="bounds"/>. The bytes are passed through
     /// untouched (no platform image type leaks into this model); a backend paints them with its decoder.
@@ -320,17 +326,18 @@ public static class PrintPreviewInstructionBuilder
     /// Paint order mirrors the source print renderer: page background, heading band fills, cell fills,
     /// gridlines, cell border edges, cell text, charts, text boxes, header/footer bands, and comments.
     /// </summary>
-    public static PrintPreviewPagePainting Build(WorksheetPrintPageContentPlan plan)
+    public static PrintPreviewPagePainting Build(WorksheetPrintPageContentPlan plan, ITextMeasurer? textMeasurer = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return Build(plan.PortableLayout, plan.Comments.PreviewInstructions) with { PageBounds = plan.Transform.PageClip };
+        return Build(plan.PortableLayout, plan.Comments.PreviewInstructions, textMeasurer) with { PageBounds = plan.Transform.PageClip };
     }
 
-    public static PrintPreviewPagePainting Build(PageContentLayout layout) => Build(layout, []);
+    public static PrintPreviewPagePainting Build(PageContentLayout layout, ITextMeasurer? textMeasurer = null) => Build(layout, [], textMeasurer);
 
     private static PrintPreviewPagePainting Build(
         PageContentLayout layout,
-        IReadOnlyList<PrintPreviewPaintInstruction> commentInstructions)
+        IReadOnlyList<PrintPreviewPaintInstruction> commentInstructions,
+        ITextMeasurer? textMeasurer)
     {
         ArgumentNullException.ThrowIfNull(layout);
 
@@ -502,7 +509,9 @@ public static class PrintPreviewInstructionBuilder
                 case SelectionPaneObjectKind.TextBox when textBoxes.TryGetValue(entry.Id, out var textBox):
                     instructions.Add(PrintPreviewPaintInstruction.Rectangle(textBox.Bounds, textBox.Fill, textBox.Outline, textBox.OutlineThickness)
                         with { TextBoxBlock = textBox });
-                    if (!string.IsNullOrEmpty(textBox.Text))
+                    if (textBox.RichText is { } richText && textMeasurer is not null)
+                        AddRichTextBoxText(instructions, textBox, richText, textMeasurer);
+                    else if (!string.IsNullOrEmpty(textBox.Text))
                         instructions.Add(PrintPreviewPaintInstruction.TextRun(new LayoutPoint(textBox.TextBounds.Left, textBox.TextBounds.Top),
                             textBox.TextBounds.Width, textBox.Text, textBox.Font, textBox.HorizontalAlignment switch
                             {
@@ -636,6 +645,76 @@ public static class PrintPreviewInstructionBuilder
         double radius, PresentationRgb color, LayoutRect clip) =>
         instructions.Add(PrintPreviewPaintInstruction.Ellipse(
             new LayoutRect(point.X - radius, point.Y - radius, radius * 2, radius * 2), color) with { Clip = clip });
+
+    private static void AddRichTextBoxText(List<PrintPreviewPaintInstruction> instructions,
+        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer)
+    {
+        var bounds = box.TextBounds;
+        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, 12 * box.TextScale,
+            false, false, new PresentationRgb(0, 0, 0));
+        var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, true, measurer);
+        var height = lines.Sum(line => line.Height);
+        var y = bounds.Top + (box.VerticalAlignment switch
+        {
+            DrawingShapeTextVAnchor.Middle => Math.Max(0, (bounds.Height - height) / 2),
+            DrawingShapeTextVAnchor.Bottom => Math.Max(0, bounds.Height - height),
+            _ => 0
+        });
+        var group = instructions.Count;
+        var offset = 0;
+        var center = new LayoutPoint(box.Bounds.Left + box.Bounds.Width / 2, box.Bounds.Top + box.Bounds.Height / 2);
+        foreach (var line in lines)
+        {
+            if (y >= bounds.Bottom) break;
+            var x = bounds.Left + (line.Alignment switch
+            {
+                DrawingShapeTextHAlign.Center => Math.Max(0, (bounds.Width - line.Width) / 2),
+                DrawingShapeTextHAlign.Right => Math.Max(0, bounds.Width - line.Width),
+                _ => 0
+            });
+            foreach (var run in line.Runs)
+            {
+                var sourceOffset = box.Text.IndexOf(run.Text, offset, StringComparison.Ordinal);
+                if (sourceOffset >= 0) offset = sourceOffset + run.Text.Length;
+                if (run.Visible && run.Text.Length > 0)
+                {
+                    var baseline = y + line.Baseline - run.BaselineShift;
+                    var runFont = box.ForceBlackText ? run.Font with { Color = new PresentationRgb(0, 0, 0) } : run.Font;
+                    instructions.Add(PrintPreviewPaintInstruction.TextRun(new(x, baseline - run.Font.FontSize * PrintedCellTextLayoutPlanner.AscentRatio),
+                        run.Width, run.Text, runFont, PageTextAlignment.Left) with
+                    {
+                        Baseline = baseline,
+                        TextSource = sourceOffset >= 0 ? new(group, box.Text, sourceOffset) : null,
+                        RotationDegrees = box.RotationDegrees,
+                        TextBoxRotationCenter = center,
+                        TextBoxFlipHorizontal = box.FlipHorizontal,
+                        TextBoxFlipVertical = box.FlipVertical,
+                        TextBoxTextClip = bounds,
+                        Clip = box.BodyClip
+                    });
+                    if (run.Underline && run.Width > 0)
+                    {
+                        var underlineY = baseline + run.Font.FontSize * 0.1;
+                        LayoutPoint Rotate(LayoutPoint point)
+                        {
+                            var radians = box.RotationDegrees * Math.PI / 180;
+                            var dx = point.X - center.X;
+                            var dy = point.Y - center.Y;
+                            if (box.FlipHorizontal) dx = -dx;
+                            if (box.FlipVertical) dy = -dy;
+                            return new(center.X + dx * Math.Cos(radians) - dy * Math.Sin(radians),
+                                center.Y + dx * Math.Sin(radians) + dy * Math.Cos(radians));
+                        }
+                        instructions.Add(PrintPreviewPaintInstruction.Line(Rotate(new(x, underlineY)),
+                            Rotate(new(Math.Min(bounds.Right, x + run.Width), underlineY)),
+                            runFont.Color, Math.Max(0.5, run.Font.FontSize / 16)) with { Clip = box.BodyClip });
+                    }
+                }
+                x += run.Width;
+            }
+            y += line.Height;
+        }
+    }
 
     private static void AddCellTextLayout(
         List<PrintPreviewPaintInstruction> instructions,

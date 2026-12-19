@@ -54,6 +54,83 @@ public sealed class R23_PasteSpecialExternalClipboardFallbackTests
     }
 
     [Fact]
+    public void PasteSpecialClipboardAtActiveCell_DifferentMarkerWithSameText_UsesExternalText()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(a1, new NumberValue(99));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(a1);
+        var copy = session.TryCopySelectedRangeText();
+        session.SelectCell(c1);
+
+        var result = session.PasteSpecialClipboardAtActiveCell(
+            copy.Text, PasteCellsMode.Formats, default, clipboardMarker: "another-copy");
+
+        result.Success.Should().BeTrue();
+        // An external text paste must not use the captured cell's format-only command.
+        sheet.GetValue(c1).Should().Be(new NumberValue(99));
+    }
+
+    [Theory]
+    [InlineData("widths")]
+    [InlineData("comments")]
+    [InlineData("validation")]
+    [InlineData("link")]
+    [InlineData("picture")]
+    [InlineData("linked-picture")]
+    public void InternalOnlyPaste_DifferentMarkerWithIdenticalTextRejectsStaleCopy(string kind)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(a1, new NumberValue(99));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(a1);
+        var copy = session.TryCopySelectedRangeText();
+        session.SelectCell(c1);
+
+        var result = kind switch
+        {
+            "widths" => session.PasteColumnWidthsFromClipboardAtActiveCell(copy.Text, clipboardMarker: "another-copy"),
+            "comments" => session.PasteCommentsFromClipboardAtActiveCell(copy.Text, clipboardMarker: "another-copy"),
+            "validation" => session.PasteDataValidationFromClipboardAtActiveCell(copy.Text, clipboardMarker: "another-copy"),
+            "link" => session.PasteLinkFromClipboardAtActiveCell(copy.Text, clipboardMarker: "another-copy"),
+            "picture" => session.PastePictureFromClipboardAtActiveCell(copy.Text, clipboardMarker: "another-copy"),
+            _ => session.PastePictureFromClipboardAtActiveCell(copy.Text, linkedPicture: true, clipboardMarker: "another-copy")
+        };
+
+        result.Success.Should().BeFalse();
+        sheet.GetCell(c1).Should().BeNull();
+        session.ClipboardSourceRange.Should().BeNull();
+    }
+
+    [Fact]
+    public void InternalOnlyPaste_MatchingMarkerUsesCapturedCopyWhenTextProjectionDiffers()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(a1, new NumberValue(99));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(a1);
+        var copy = session.TryCopySelectedRangeText();
+        session.SelectCell(c1);
+
+        var result = session.PasteLinkFromClipboardAtActiveCell("older projection", clipboardMarker: copy.ClipboardMarker);
+
+        result.Success.Should().BeTrue();
+        sheet.GetCell(c1)!.HasFormula.Should().BeTrue();
+    }
+
+    [Fact]
     public void PasteSpecialClipboardAtActiveCell_StaleInternalClipboardWithEmptyText_StillRejects()
     {
         var workbook = CreateWorkbook();

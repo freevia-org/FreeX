@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.Rendering;
 
 namespace FreeX.App.Presentation.PageLayout;
 
@@ -29,6 +30,24 @@ namespace FreeX.App.Presentation.PageLayout;
 public static class CellRichRunLayoutPlanner
 {
     private const double SuperSubSizeFactor = 0.67;
+
+    /// <summary>Applies whole-cell script formatting to runs on the normal baseline.</summary>
+    public static IReadOnlyList<ResolvedCellTextRun> ApplyCellScript(
+        IReadOnlyList<ResolvedCellTextRun> runs, CellStyle style)
+    {
+        var script = style.Superscript ? CellTextRunVertAlign.Superscript
+            : style.Subscript ? CellTextRunVertAlign.Subscript : CellTextRunVertAlign.None;
+        if (script == CellTextRunVertAlign.None)
+            return runs;
+
+        return runs.Select(run => run.VertAlign == CellTextRunVertAlign.None
+            ? run with
+            {
+                VertAlign = script,
+                RenderedFontSize = run.BaseFontSize * CellTextMaterializationPlanner.ScriptFontSizeFactor
+            }
+            : run).ToArray();
+    }
 
     /// <summary>Stacks text elements while retaining formatting across run boundaries.</summary>
     public static IReadOnlyList<ResolvedCellTextRun> StackText(IReadOnlyList<ResolvedCellTextRun> runs)

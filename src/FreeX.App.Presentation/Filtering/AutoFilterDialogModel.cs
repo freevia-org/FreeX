@@ -20,7 +20,8 @@ public sealed record AutoFilterDialogItem(
     string Value,
     bool IsSelected,
     int? DateYear = null,
-    int? DateMonth = null)
+    int? DateMonth = null,
+    int? DateDay = null)
 {
     public bool IsSelected { get; set; } = IsSelected;
 }
@@ -29,7 +30,8 @@ public enum AutoFilterChecklistRowKind
 {
     Value,
     Year,
-    Month
+    Month,
+    Day
 }
 
 /// <summary>One rendered row in the AutoFilter value checklist. Group rows never enter filter results.</summary>
@@ -43,8 +45,9 @@ public sealed record AutoFilterChecklistRow(
     string? Value = null)
 {
     public bool IsGroup => Kind != AutoFilterChecklistRowKind.Value;
-    public string ExpandGlyph => !IsGroup ? string.Empty : IsExpanded ? "▾" : "▸";
-    public string ExpandAutomationName => !IsGroup ? string.Empty : $"{(IsExpanded ? "Collapse" : "Expand")} {DisplayText}";
+    public bool CanExpand => Kind is AutoFilterChecklistRowKind.Year or AutoFilterChecklistRowKind.Month;
+    public string ExpandGlyph => !CanExpand ? string.Empty : IsExpanded ? "▾" : "▸";
+    public string ExpandAutomationName => !CanExpand ? string.Empty : $"{(IsExpanded ? "Collapse" : "Expand")} {DisplayText}";
 }
 
 public sealed record AutoFilterDialogResult(

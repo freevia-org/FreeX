@@ -2030,7 +2030,12 @@ public sealed partial class MainWindow
         {
             var instruction = instructions[index];
             if (instruction.ChartBlock is { } fallbackChart && renderedCharts.Contains(fallbackChart.Id))
+            {
+                // Keep chart text available to Find and selection while the chart visual supplies its color.
+                if (instruction.Kind == PrintPreviewPaintKind.Text)
+                    AddPreviewText(canvas, index, instruction, transparent: true);
                 continue;
+            }
 
             switch (instruction.Kind)
             {
@@ -2591,7 +2596,7 @@ public sealed partial class MainWindow
         canvas.Children.Add(line);
     }
 
-    private static void AddPreviewText(PrintPreviewTextCanvas canvas, int instructionIndex, PrintPreviewPaintInstruction instruction)
+    private static void AddPreviewText(PrintPreviewTextCanvas canvas, int instructionIndex, PrintPreviewPaintInstruction instruction, bool transparent = false)
     {
         if (string.IsNullOrEmpty(instruction.Text))
             return;
@@ -2604,7 +2609,7 @@ public sealed partial class MainWindow
             FontSize = font.FontSize > 0 ? font.FontSize : 9,
             FontWeight = font.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = font.Italic ? FontStyle.Italic : FontStyle.Normal,
-            Foreground = PreviewBrush(font.Color),
+            Foreground = transparent ? Brushes.Transparent : PreviewBrush(font.Color),
             TextAlignment = ToTextAlignment(instruction.Alignment),
             TextTrimming = TextTrimming.None,
             TextWrapping = TextWrapping.NoWrap,
@@ -2662,10 +2667,33 @@ public sealed partial class MainWindow
         Canvas.SetLeft(text, left);
         Canvas.SetTop(text, top);
         canvas.RegisterText(instructionIndex, text, instruction.TextSource);
-        if (Math.Abs(instruction.RotationDegrees) > 0.001 && instruction.Baseline is { } rotatedBaseline)
+        if (instruction.TextBoxTextClip is { } textClip)
         {
-            text.RenderTransformOrigin = new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
-            text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
+            if (Math.Abs(instruction.RotationDegrees) <= 0.001 && instruction.Clip is { } body)
+            {
+                var clipLeft = Math.Max(textClip.Left, body.Left);
+                var clipTop = Math.Max(textClip.Top, body.Top);
+                textClip = new LayoutRect(clipLeft, clipTop, Math.Max(0, Math.Min(textClip.Right, body.Right) - clipLeft),
+                    Math.Max(0, Math.Min(textClip.Bottom, body.Bottom) - clipTop));
+            }
+            text.Clip = new RectangleGeometry(new Rect(textClip.Left - left, textClip.Top - top,
+                Math.Max(0, textClip.Width), Math.Max(0, textClip.Height)));
+        }
+        if ((Math.Abs(instruction.RotationDegrees) > 0.001 || instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical) &&
+            instruction.Baseline is { } rotatedBaseline)
+        {
+            text.RenderTransformOrigin = instruction.TextBoxRotationCenter is { } center
+                ? new RelativePoint(center.X - left, center.Y - top, RelativeUnit.Absolute)
+                : new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
+            if (instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical)
+            {
+                var transform = new TransformGroup();
+                transform.Children.Add(new ScaleTransform(instruction.TextBoxFlipHorizontal ? -1 : 1, instruction.TextBoxFlipVertical ? -1 : 1));
+                transform.Children.Add(new RotateTransform(instruction.RotationDegrees));
+                text.RenderTransform = transform;
+            }
+            else
+                text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
             var host = new Canvas { Width = canvas.Width, Height = canvas.Height };
             if (instruction.Clip is { } rotatedClip)
                 host.Clip = new RectangleGeometry(new Rect(rotatedClip.Left, rotatedClip.Top,
@@ -2675,7 +2703,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            if (instruction.Clip is { } clip)
+            if (instruction.TextBoxTextClip is null && instruction.Clip is { } clip)
                 text.Clip = new RectangleGeometry(new Rect(
                     clip.Left - left, clip.Top - top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
             canvas.Children.Add(text);

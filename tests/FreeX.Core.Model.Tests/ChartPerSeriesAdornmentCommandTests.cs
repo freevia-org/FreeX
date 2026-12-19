@@ -30,6 +30,50 @@ public sealed class ChartPerSeriesAdornmentCommandTests
     }
 
     [Fact]
+    public void AdditionalTrendlineChangesAndPromotionUndoWithoutLosingXml()
+    {
+        var (_, sheet, chart, ctx) = CreateThreeSeriesChart(c =>
+        {
+            c.ShowLinearTrendline = true;
+            c.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0 }];
+            c.AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0, "<trendline/>")];
+        });
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions
+        {
+            SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, PreservedXml = "<trendline/>" }],
+            AdditionalSeriesTrendlinesXml = []
+        });
+        command.Apply(ctx).Success.Should().BeTrue();
+        chart.AdditionalSeriesTrendlinesXml.Should().BeEmpty();
+        chart.SeriesTrendlines.Single().PreservedXml.Should().Be("<trendline/>");
+        command.Revert(ctx);
+        chart.AdditionalSeriesTrendlinesXml.Single().RawXml.Should().Be("<trendline/>");
+        chart.SeriesTrendlines.Single().PreservedXml.Should().BeNull();
+    }
+
+    [Fact]
+    public void HidingTrendlinesRemovesAssociatedRawEntriesAndUndoRestoresThem()
+    {
+        var (_, sheet, chart, ctx) = CreateThreeSeriesChart(c =>
+        {
+            c.ShowLinearTrendline = true;
+            c.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0 }, new ChartSeriesTrendline { SeriesIndex = 1 }];
+            c.AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0, "a"), new ChartSeriesRawXmlEntry(1, "b")];
+        });
+        var targeted = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            new ChartLayoutOptions(ShowLinearTrendline: false) { TrendlineTargetSeriesIndex = 0 });
+        targeted.Apply(ctx).Success.Should().BeTrue();
+        chart.AdditionalSeriesTrendlinesXml.Select(t => t.RawXml).Should().Equal("b");
+        targeted.Revert(ctx);
+        chart.AdditionalSeriesTrendlinesXml.Select(t => t.RawXml).Should().Equal("a", "b");
+        var all = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions(ShowLinearTrendline: false));
+        all.Apply(ctx).Success.Should().BeTrue();
+        chart.AdditionalSeriesTrendlinesXml.Should().BeEmpty();
+        all.Revert(ctx);
+        chart.AdditionalSeriesTrendlinesXml.Select(t => t.RawXml).Should().Equal("a", "b");
+    }
+
+    [Fact]
     public void ChartWideTrendline_StillMeansEverySeries_UntilPerSeriesEntriesExist()
     {
         var (_, _, chart, _) = CreateThreeSeriesChart(c => c.ShowLinearTrendline = true);

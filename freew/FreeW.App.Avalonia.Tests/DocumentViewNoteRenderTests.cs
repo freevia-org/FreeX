@@ -63,6 +63,58 @@ public sealed class DocumentViewNoteRenderTests
         return doc;
     }
 
+    [Fact]
+    public async Task Note_reference_hit_testing_requires_a_visible_marker()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            foreach (var footnote in new[] { true, false })
+            {
+                var doc = footnote ? DocWithFootnote(7, "foot") : DocWithEndnote(7, "end");
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 1200));
+                var glyph = view.GetPlacedForBlock(0)["Body text".Length];
+                var point = new Point(glyph.X + glyph.W / 2, glyph.Y + glyph.LineHeight / 2);
+                view.TryGetNoteReferenceAt(point, out var actualFootnote, out var id).Should().BeTrue();
+                actualFootnote.Should().Be(footnote);
+                id.Should().Be(7);
+                view.TryGetNoteReferenceAt(new Point(glyph.X + 300, point.Y), out _, out _).Should().BeFalse();
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Nested_cell_note_reference_is_hit_testable()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("cell"));
+            paragraph.Runs.Add(Run.EndnoteReference(3));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            doc.Endnotes[3] = new Endnote(3, "end");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == paragraph.PlainText).ToArray();
+            var start = stops.First(stop => stop.Offset == 4).Point;
+            var end = stops.First(stop => stop.Offset == 5).Point;
+            view.TryGetNoteReferenceAt(new Point((start.X + end.X) / 2, start.Y), out var footnote, out var id)
+                .Should().BeTrue();
+            footnote.Should().BeFalse();
+            id.Should().Be(3);
+        });
+        ran.Should().BeTrue();
+    }
+
     // ── Test 1: footnote text appears as note items with the right number + content ──────────────────
 
     [Fact]
@@ -204,6 +256,29 @@ public sealed class DocumentViewNoteRenderTests
             "fitting endnotes must follow the final body line on the same page");
         items!.Min(item => item.Y).Should().BeGreaterThan(separatorY,
             "endnote content must remain below its final-page separator");
+    }
+
+    [Fact]
+    public async Task Long_endnote_continues_on_physical_pages_without_repeating_its_number()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var text = string.Join(" ", Enumerable.Repeat("continuation", 1800)) + " finalword";
+            var doc = DocWithEndnote(1, text);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, double.PositiveInfinity));
+            view.PageCount.Should().BeGreaterThan(2);
+            var items = view.NoteRenderItems;
+            items.Count(item => item.IsNumberMarker).Should().Be(1);
+            items.Should().NotContain(item => item.Text == "Endnotes");
+            view.NoteSeparators.Count.Should().BeGreaterThan(1);
+            items.Min(item => item.Y).Should().BeLessThan(1000, "endnotes start after the body when space remains");
+            items.Should().Contain(item => item.Text.Contains("finalword"));
+            items.Max(item => item.Y).Should().BeLessThan(view.DesiredSize.Height);
+            (items.Max(item => item.Y) - items.Min(item => item.Y)).Should().BeGreaterThan(0);
+        });
+        if (!ran) return;
     }
 
     // ── Test 5: footnote numbers match multiple references ───────────────────────────────────────────

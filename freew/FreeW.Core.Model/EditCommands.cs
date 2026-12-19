@@ -920,21 +920,26 @@ public sealed class CarryMergedCellContentCommand(
     int blockIndex,
     int rowIndex,
     int firstColumn,
-    int lastColumn) : IDocumentCommand
+    int lastColumn,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public CarryMergedCellContentCommand(int blockIndex, int rowIndex, int firstColumn, int lastColumn)
+        : this(blockIndex, rowIndex, firstColumn, lastColumn, null) { }
     private int _survivorColumn = -1;
     private int _appendedParagraphs;
     private int _appendedNestedTables;
+    private int[]? _previousNestedOffsets;
 
     public string Label => "Merge Cells";
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (rowIndex < 0 || rowIndex >= table.Rows.Count)
             return;
 
         var cells = table.Rows[rowIndex].Cells;
+        if (cells.Count == 0) return;
         var first = Math.Clamp(Math.Min(firstColumn, lastColumn), 0, cells.Count - 1);
         var last = Math.Clamp(Math.Max(firstColumn, lastColumn), 0, cells.Count - 1);
         if (first >= last)
@@ -944,6 +949,12 @@ public sealed class CarryMergedCellContentCommand(
         _appendedParagraphs = 0;
         _appendedNestedTables = 0;
         var survivor = cells[first];
+        _previousNestedOffsets = [.. survivor.NestedTableParagraphOffsets];
+        if (survivor.NestedTableParagraphOffsets.Count > survivor.NestedTables.Count)
+            survivor.NestedTableParagraphOffsets.RemoveRange(survivor.NestedTables.Count,
+                survivor.NestedTableParagraphOffsets.Count - survivor.NestedTables.Count);
+        while (survivor.NestedTableParagraphOffsets.Count < survivor.NestedTables.Count)
+            survivor.NestedTableParagraphOffsets.Add(0);
 
         for (var c = first + 1; c <= last; c++)
         {
@@ -953,11 +964,18 @@ public sealed class CarryMergedCellContentCommand(
             // once -- the survivor and the dropped cell that MergeCellsHorizontalCommand snapshots
             // for its own undo. Editing the merged cell then mutated the snapshot too, so undoing
             // the merge restored cells already carrying the post-merge edits.
-            foreach (var nested in source.NestedTables)
+            var paragraphStart = survivor.Paragraphs.Count;
+            for (var n = 0; n < source.NestedTables.Count; n++)
             {
+                var nested = source.NestedTables[n];
                 if (DocumentModelCloner.CloneBlock(nested, RevisionClonePolicy.Preserve) is Table clonedTable)
                 {
+                    var sourceOffset = Math.Clamp(n < source.NestedTableParagraphOffsets.Count
+                        ? source.NestedTableParagraphOffsets[n] : 0, 0, source.Paragraphs.Count);
+                    var preceding = source.Paragraphs.Take(sourceOffset)
+                        .Count(p => p.PlainText.Length != 0 || p.Runs.Count != 0);
                     survivor.NestedTables.Add(clonedTable);
+                    survivor.NestedTableParagraphOffsets.Add(paragraphStart + preceding);
                     _appendedNestedTables++;
                 }
             }
@@ -979,7 +997,7 @@ public sealed class CarryMergedCellContentCommand(
         if (_survivorColumn < 0)
             return;
 
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (rowIndex < 0 || rowIndex >= table.Rows.Count)
             return;
 
@@ -992,6 +1010,12 @@ public sealed class CarryMergedCellContentCommand(
             survivor.Paragraphs.RemoveAt(survivor.Paragraphs.Count - 1);
         for (var i = 0; i < _appendedNestedTables && survivor.NestedTables.Count > 0; i++)
             survivor.NestedTables.RemoveAt(survivor.NestedTables.Count - 1);
+        if (_previousNestedOffsets is not null)
+        {
+            survivor.NestedTableParagraphOffsets.Clear();
+            survivor.NestedTableParagraphOffsets.AddRange(_previousNestedOffsets);
+            _previousNestedOffsets = null;
+        }
 
         _appendedParagraphs = 0;
         _appendedNestedTables = 0;
@@ -999,8 +1023,11 @@ public sealed class CarryMergedCellContentCommand(
     }
 }
 
-public sealed class MergeCellsHorizontalCommand(int blockIndex, int rowIndex, int firstColumn, int lastColumn) : IDocumentCommand
+public sealed class MergeCellsHorizontalCommand(
+    int blockIndex, int rowIndex, int firstColumn, int lastColumn, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public MergeCellsHorizontalCommand(int blockIndex, int rowIndex, int firstColumn, int lastColumn)
+        : this(blockIndex, rowIndex, firstColumn, lastColumn, null) { }
     private TableCell[]? _removedRow;
     private int _survivorColumn = -1;
     private int _survivorSpan = 1;
@@ -1009,10 +1036,11 @@ public sealed class MergeCellsHorizontalCommand(int blockIndex, int rowIndex, in
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (rowIndex < 0 || rowIndex >= table.Rows.Count)
             return;
         var cells = table.Rows[rowIndex].Cells;
+        if (cells.Count == 0) return;
         var first = Math.Clamp(Math.Min(firstColumn, lastColumn), 0, cells.Count - 1);
         var last = Math.Clamp(Math.Max(firstColumn, lastColumn), 0, cells.Count - 1);
         if (first >= last)
@@ -1038,7 +1066,7 @@ public sealed class MergeCellsHorizontalCommand(int blockIndex, int rowIndex, in
     {
         if (_removedRow is null)
             return;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var cellsTable)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var cellsTable)) return;
         if (rowIndex < 0 || rowIndex >= cellsTable.Rows.Count) return;
         var cells = cellsTable.Rows[rowIndex].Cells;
         if (_survivorColumn >= 0 && _survivorColumn < _removedRow.Length)
@@ -1058,8 +1086,11 @@ public sealed class MergeCellsHorizontalCommand(int blockIndex, int rowIndex, in
 /// states of every touched cell are snapshotted so undo restores them. No-op if the run is empty or
 /// out of range.
 /// </summary>
-public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, int firstRow, int lastRow) : IDocumentCommand
+public sealed class MergeCellsVerticalCommand(
+    int blockIndex, int columnIndex, int firstRow, int lastRow, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public MergeCellsVerticalCommand(int blockIndex, int columnIndex, int firstRow, int lastRow)
+        : this(blockIndex, columnIndex, firstRow, lastRow, null) { }
     // Stores (rowIndex, cellListIndex, previousMergeState) — the cell-list index is resolved per-row
     // via GridColumnToCellIndex so horizontal merges (GridSpan > 1) are accounted for correctly.
     private (int Row, int CellIdx, VerticalMergeState State)[]? _previous;
@@ -1068,7 +1099,7 @@ public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, i
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         var first = Math.Min(firstRow, lastRow);
         var last = Math.Max(firstRow, lastRow);
         if (first < 0 || last >= table.Rows.Count || first >= last)
@@ -1095,7 +1126,7 @@ public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, i
     {
         if (_previous is null)
             return;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         foreach (var (row, cellIdx, state) in _previous)
         {
             if (row < table.Rows.Count && cellIdx < table.Rows[row].Cells.Count)

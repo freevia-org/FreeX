@@ -124,6 +124,71 @@ public static class TrendlineCalculator
         return false;
     }
 
+    /// <summary>Measures the fitted curve at the source coordinates, independently of drawing sample density.</summary>
+    public static bool TryCalculateFittedRSquared(
+        ChartTrendlineType type, int order, IReadOnlyList<TrendPoint> source,
+        IReadOnlyList<TrendPoint> trend, out double rSquared)
+    {
+        rSquared = 0;
+        if (type == ChartTrendlineType.MovingAverage)
+            return TryCalculateRSquared(source, trend, out rSquared);
+        if (trend.Count < 2)
+            return false;
+
+        var polynomial = type == ChartTrendlineType.Polynomial ? FitPolynomial(source, Math.Clamp(order, 2, 6)) : null;
+        if (type == ChartTrendlineType.Polynomial && polynomial is null)
+            return false;
+
+        var logX = type is ChartTrendlineType.Logarithmic or ChartTrendlineType.Power;
+        var logY = type is ChartTrendlineType.Exponential or ChartTrendlineType.Power;
+        var first = trend[0];
+        var last = trend[^1];
+        if (polynomial is null && (logX && (first.X <= 0 || last.X <= 0) ||
+                                   logY && (first.Y <= 0 || last.Y <= 0)))
+            return false;
+        var x0 = logX ? Math.Log(first.X) : first.X;
+        var x1 = logX ? Math.Log(last.X) : last.X;
+        var y0 = logY ? Math.Log(first.Y) : first.Y;
+        var y1 = logY ? Math.Log(last.Y) : last.Y;
+        if (polynomial is null && x0 == x1)
+            return false;
+
+        var count = 0;
+        var mean = 0.0;
+        var total = 0.0;
+        var residual = 0.0;
+        foreach (var point in source)
+        {
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+                logX && point.X <= 0 || logY && point.Y <= 0)
+                continue;
+
+            var actual = logY ? Math.Log(point.Y) : point.Y;
+            double predicted;
+            if (polynomial is not null)
+                predicted = EvaluatePolynomial(polynomial.Coefficients, (point.X - polynomial.Center) / polynomial.Scale);
+            else
+            {
+                var x = logX ? Math.Log(point.X) : point.X;
+                predicted = y0 + (y1 - y0) * ((x - x0) / (x1 - x0));
+            }
+            if (!double.IsFinite(predicted))
+                continue;
+
+            // Online variance avoids cancellation for large, closely spaced values.
+            count++;
+            var delta = actual - mean;
+            mean += delta / count;
+            total += delta * (actual - mean);
+            residual += (actual - predicted) * (actual - predicted);
+        }
+
+        if (count < 2 || total <= 0 || !double.IsFinite(total) || !double.IsFinite(residual))
+            return false;
+        rSquared = 1 - residual / total;
+        return double.IsFinite(rSquared);
+    }
+
     private static IReadOnlyList<TrendPoint> CalculateLinear(IReadOnlyList<TrendPoint> points, double backward = 0, double forward = 0)
     {
         var n = points.Count;
@@ -305,8 +370,8 @@ public static class TrendlineCalculator
         if (points.Count <= degree)
             return [];
 
-        var coefficients = SolvePolynomialLeastSquares(points, degree);
-        if (coefficients is null)
+        var fit = FitPolynomial(points, degree);
+        if (fit is null)
             return [];
 
         var minX = double.PositiveInfinity;
@@ -325,10 +390,74 @@ public static class TrendlineCalculator
         for (var i = 0; i < samples; i++)
         {
             var x = samples == 1 ? minX : minX + ((maxX - minX) * i / (samples - 1));
-            trendPoints.Add(new TrendPoint(x, EvaluatePolynomial(coefficients, x)));
+            trendPoints.Add(new TrendPoint(x, EvaluatePolynomial(fit.Coefficients, (x - fit.Center) / fit.Scale)));
         }
 
         return trendPoints;
+    }
+
+    private sealed record PolynomialFit(double[] Coefficients, double Center, double Scale);
+
+    /// <summary>Returns the fitted coefficients in ascending powers of the original X coordinate.</summary>
+    public static double[]? GetPolynomialCoefficients(IReadOnlyList<TrendPoint> points, int order)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        var fit = FitPolynomial(points, Math.Clamp(order, 2, 6));
+        if (fit is null)
+            return null;
+
+        // Compose p((x - center) / scale) in the original coordinate system.
+        var coefficients = new double[fit.Coefficients.Length];
+        coefficients[0] = fit.Coefficients[^1];
+        var degree = 0;
+        var slope = 1 / fit.Scale;
+        var offset = -fit.Center / fit.Scale;
+        for (var index = fit.Coefficients.Length - 2; index >= 0; index--)
+        {
+            for (var power = degree + 1; power >= 1; power--)
+                coefficients[power] = coefficients[power - 1] * slope + coefficients[power] * offset;
+            coefficients[0] = coefficients[0] * offset + fit.Coefficients[index];
+            degree++;
+        }
+        foreach (var coefficient in coefficients)
+            if (!double.IsFinite(coefficient))
+                return null;
+        return coefficients;
+    }
+
+    private static PolynomialFit? FitPolynomial(IReadOnlyList<TrendPoint> points, int degree)
+    {
+        if (points.Count <= degree)
+            return null;
+
+        var min = double.PositiveInfinity;
+        var max = double.NegativeInfinity;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var point = points[index];
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
+                return null;
+            min = Math.Min(min, point.X);
+            max = Math.Max(max, point.X);
+        }
+
+        // Centering and scaling keeps the normal equations well conditioned for date axes
+        // and for data with a large X offset and a narrow range.
+        var center = min / 2 + max / 2;
+        var scale = Math.Max(Math.Abs(min - center), Math.Abs(max - center));
+        if (!double.IsFinite(scale) || scale <= 0)
+            return null;
+
+        var normalized = new TrendPoint[points.Count];
+        for (var index = 0; index < points.Count; index++)
+            normalized[index] = new TrendPoint((points[index].X - center) / scale, points[index].Y);
+        var coefficients = SolvePolynomialLeastSquares(normalized, degree);
+        if (coefficients is null)
+            return null;
+        foreach (var coefficient in coefficients)
+            if (!double.IsFinite(coefficient))
+                return null;
+        return new PolynomialFit(coefficients, center, scale);
     }
 
     private static double[]? SolvePolynomialLeastSquares(IReadOnlyList<TrendPoint> points, int degree)

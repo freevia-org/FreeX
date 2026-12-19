@@ -468,4 +468,58 @@ public sealed class TimelineLayoutBuilderTests
         layout.CaptionRect.Top.Should().Be(layout.HeaderRect.Top);
         layout.CaptionRect.Bottom.Should().Be(layout.HeaderRect.Bottom);
     }
+    [Theory]
+    [InlineData(TimelineGranularity.Year)]
+    [InlineData(TimelineGranularity.Quarter)]
+    [InlineData(TimelineGranularity.Month)]
+    [InlineData(TimelineGranularity.Day)]
+    public void Labels_AtMaximumDate_DoNotOverflow(TimelineGranularity granularity)
+    {
+        var timeline = new TimelineModel
+        {
+            Name = "End",
+            StartDate = "9999-10-01",
+            EndDate = "9999-12-31"
+        };
+        var layout = TimelineLayoutBuilder.Build(timeline, new LayoutRect(0, 0, 500, 110), granularity);
+
+        TimelineLayoutBuilder.GetYearBannerSpans(layout).Should().NotBeEmpty();
+        TimelineLayoutBuilder.GetTickLabels(layout).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ScrollableWindow_MapsToPeriodStartsAndReachesLastPeriod()
+    {
+        var timeline = Timeline();
+        var bounds = new LayoutRect(0, 0, 200, 110);
+        var layout = TimelineLayoutBuilder.Build(timeline, bounds, scrollable: true);
+
+        layout.WindowStart.Should().Be(new DateOnly(2024, 1, 1));
+        layout.WindowEnd.Should().Be(new DateOnly(2024, 5, 1));
+        TimelineLayoutBuilder.GetScrollRange(layout).Should().Be((new DateOnly(2024, 1, 1), new DateOnly(2024, 9, 1)));
+        TimelineLayoutBuilder.GetScrollPosition(layout, 1).Should().Be(new DateOnly(2024, 9, 1));
+        TimelineLayoutBuilder.GetScrollPosition(layout, -1).Should().Be(new DateOnly(2024, 1, 1));
+
+        var last = TimelineLayoutBuilder.Build(new TimelineModel
+        {
+            StartDate = timeline.StartDate, EndDate = timeline.EndDate, ScrollPosition = "2024-09-01"
+        }, bounds, scrollable: true);
+        last.WindowEnd.Should().Be(new DateOnly(2024, 12, 31));
+    }
+
+    [Fact]
+    public void ScrollableWindow_HidesSelectionOutsideVisiblePeriods()
+    {
+        var timeline = new TimelineModel
+        {
+            StartDate = "2024-01-01", EndDate = "2024-12-31", ScrollPosition = "2024-09-01",
+            SelectedStartDate = "2024-02-01", SelectedEndDate = "2024-03-31"
+        };
+        var layout = TimelineLayoutBuilder.Build(timeline, new LayoutRect(0, 0, 200, 110), scrollable: true);
+        layout.IsSelectionVisible.Should().BeFalse();
+        layout.IsStartHandleVisible.Should().BeFalse();
+        layout.IsEndHandleVisible.Should().BeFalse();
+        TimelineLayoutBuilder.HitTest(layout, layout.StartHandle.Rect.Center).Kind.Should().NotBe(TimelineHitKind.StartHandle);
+    }
+
 }

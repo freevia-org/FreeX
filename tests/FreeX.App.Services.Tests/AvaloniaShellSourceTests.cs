@@ -1779,7 +1779,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage");
         source.Should().Contain("CreateDrawingImageVisual(renderPlan, width, height)");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.CellRangeSnapshot => CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft)");
-        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, zoomFactor)");
+        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, theme, zoomFactor)");
         source.Should().Contain("private static Control CreateDrawingShapeVisual(");
         source.Should().Contain("using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;");
         source.Should().Contain("using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;");
@@ -2038,20 +2038,20 @@ public sealed class AvaloniaShellSourceTests
         // actually reachable from this shell (previously only the WPF host read it).
         source.Should().Contain("WorkbookClipboardSession.PasteReadRequest");
         source.Should().Contain("clipboardMarker: textRead.Marker");
-        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html)");
-        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html)");
+        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteColumnWidthsFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteColumnWidthsFromClipboardAtActiveCell(text)");
+        source.Should().Contain("_session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text)");
+        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text)");
+        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text)");
+        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteSpecialExternalTextFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
         source.Should().Contain("private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");
-        source.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture)");
+        source.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture, clipboardMarker: textRead.Marker)");
         source.Should().Contain("_session.SelectedRanges.Any(range => range.Contains(address))");
         source.Should().Contain("private bool IsSelectedColumn(uint col)");
         source.Should().Contain("private bool IsSelectedRow(uint row)");
@@ -2138,7 +2138,8 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula)))");
         sessionSource.Should().Contain("EvaluateDataValidationForEntry(cell, target)");
         sessionSource.Should().Contain("CreateEditCellsCommand(edits)");
-        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, plans[0].Target);");
+        sessionSource.Should().Contain("ExecuteRepeatableEditCommand(Workbook, () =>");
+        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, firstTarget);");
         sessionSource.Should().NotContain("GetNextAutoSumCell");
 
         source.Should().Contain("private readonly DropDownButton _autoSumButton = new();");

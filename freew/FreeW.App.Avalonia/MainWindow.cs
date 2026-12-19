@@ -385,6 +385,11 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _editor.NoteReferenceActivated += (footnote, id) =>
+        {
+            _notesPane.ShowAndSelect(footnote, id);
+            _notesPane.FocusEditor();
+        };
         _notesPane.EditPending += () => _fileWorkflow.MarkDirtyWithPath(_fileWorkflow.CurrentPath);
         _thesaurusPane = new ThesaurusPane(
             _editor,
@@ -959,7 +964,7 @@ public sealed partial class MainWindow : Window
             _editor.InsertEndnote(text);
         var id = footnote ? _editor.Document.Footnotes.Keys.Max() : _editor.Document.Endnotes.Keys.Max();
         _notesPane.ShowAndSelect(footnote, id);
-        _editor.Focus();
+        _notesPane.FocusEditor();
     }
 
     private async Task OpenFootnoteEndnoteOptionsDialogAsync()
@@ -2364,7 +2369,8 @@ public sealed partial class MainWindow : Window
         var contextSource = new CompositeRibbonContextSource(
             new TableRibbonContextSource(_editor),
             new HeaderFooterRibbonContextSource(_editor),
-            new FloatingRibbonContextSource(_editor));
+            new FloatingRibbonContextSource(_editor),
+            new EquationRibbonContextSource(_editor));
         // The shared Avalonia renderer owns the shell File tab so its F key tip can route
         // through the same Backstage callback as FreeP. FreeW's canonical definition keeps
         // its Avalonia-only File command group for the portable catalog, but it must not be
@@ -2745,7 +2751,7 @@ public sealed partial class MainWindow : Window
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Choose a folder for unsent .eml drafts",
+                Title = UiText.Get("MailMerge_DraftExport_FolderTitle"),
                 AllowMultiple = false
             });
             if (folders.Count == 0)
@@ -2753,7 +2759,7 @@ public sealed partial class MainWindow : Window
             var directory = folders[0].TryGetLocalPath();
             if (directory is null)
             {
-                _status.Text = "Choose a local folder for unsent .eml drafts.";
+                _status.Text = UiText.Get("MailMerge_DraftExport_LocalFolderStatus");
                 return;
             }
             try
@@ -3531,11 +3537,19 @@ public sealed partial class MainWindow : Window
         // with no such native behaviour, so it must build the rich payload itself -- otherwise every
         // Copy+Paste round trip silently drops all character formatting, even within this document.
         var editor = source ?? ResolveActiveDocumentEditor();
-        var (document, ranges) = editor.GetSelectionRichSnapshot();
-        var richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
-        // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
-        // control, a tracked change's author, a comment anchor — for a paste back into FreeW.
-        var nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        TextDocument? richDocument;
+        TextDocument? nativeDocument;
+        if (editor.GetTableClipboardSelection() is { } table)
+        {
+            richDocument = FreeWClipboardApplicationWorkflow.BuildTableSelectionRichDocument(editor.Document, table);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildTableSelectionNativeDocument(editor.Document, table);
+        }
+        else
+        {
+            var (document, ranges) = editor.GetSelectionRichSnapshot();
+            richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
             editor.SelectedText,

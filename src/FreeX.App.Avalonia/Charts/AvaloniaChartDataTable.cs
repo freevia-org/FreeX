@@ -45,9 +45,7 @@ internal sealed record AvaloniaChartDataTablePlan(
             return null;
         }
 
-        var rows = request.DataTableRows is { Count: > 0 }
-            ? request.DataTableRows.ToList()
-            : BuildFallbackRows(chart, request, table);
+        var rows = request.DataTableRows ?? ChartDataTableRowsPlanner.Build(chart, request.Series, request.Categories);
 
         if (rows.Count == 0 || request.PlotArea.Height <= 1)
             return null;
@@ -99,123 +97,6 @@ internal sealed record AvaloniaChartDataTablePlan(
             horizontal,
             vertical,
             legendKeys);
-    }
-
-    private static List<IReadOnlyList<string>> BuildFallbackRows(
-        ChartModel chart,
-        ChartLayoutRequest request,
-        ChartDataTableModel table)
-    {
-        var rows = new List<IReadOnlyList<string>>();
-        if (chart.Type == ChartType.Stock && request.Series[0] is { } stock)
-        {
-            var dimensions = new List<(string Name, IReadOnlyList<double?>? Values)>();
-            if (stock.VolumeValues is not null)
-                dimensions.Add((string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, stock.VolumeValues));
-            if (stock.OpenValues is not null)
-                dimensions.Add(("Open", stock.OpenValues));
-            dimensions.Add(("High", stock.HighValues));
-            dimensions.Add(("Low", stock.LowValues));
-            dimensions.Add(("Close", stock.Values));
-            var names = stock.StockLegendNames;
-            if (chart.FirstRowIsHeader)
-            {
-                var headers = new List<string> { string.Empty };
-                headers.AddRange(dimensions.Select((dimension, index) =>
-                {
-                    var stockDimensionIndex = index - (stock.VolumeValues is null ? 0 : 1);
-                    var name = stockDimensionIndex >= 0 && names is not null && stockDimensionIndex < names.Count && !string.IsNullOrWhiteSpace(names[stockDimensionIndex])
-                        ? names[stockDimensionIndex]
-                        : dimension.Name;
-                    return table.ShowLegendKeys == true ? $"* {name}" : name;
-                }));
-                rows.Add(headers);
-            }
-
-            var count = Math.Max(request.Categories.Count, dimensions.Max(dimension => dimension.Values?.Count ?? 0));
-            for (var point = 0; point < count; point++)
-            {
-                var parts = new List<string> { ChartDataLabelTextPlanner.GetCategory(request.Categories, point) };
-                foreach (var dimension in dimensions)
-                {
-                    parts.Add(dimension.Values is { } values && point < values.Count && values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                }
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.Type == ChartType.Bubble)
-        {
-            var headers = new List<string> { "X" };
-            foreach (var (series, index) in request.Series.Select((series, index) => (series, index)))
-            {
-                var name = string.IsNullOrWhiteSpace(series.Name) ? $"Series {index + 1}" : series.Name.Trim();
-                headers.Add(table.ShowLegendKeys == true ? $"* {name}" : name);
-                headers.Add($"{name} Size");
-            }
-            if (chart.FirstRowIsHeader)
-                rows.Add(headers);
-
-            var count = request.Series.Max(series => Math.Max(
-                series.Values.Count,
-                Math.Max(series.XValues?.Count ?? 0, series.SizeValues?.Count ?? 0)));
-            for (var point = 0; point < count; point++)
-            {
-                var x = request.Series[0].XValues is { } xValues && point < xValues.Count
-                    ? ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xValues[point])
-                    : string.Empty;
-                var parts = new List<string> { x };
-                foreach (var series in request.Series)
-                {
-                    parts.Add(point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                    parts.Add(series.SizeValues is { } sizes && point < sizes.Count && sizes[point] is { } size
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, size)
-                        : string.Empty);
-                }
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.FirstRowIsHeader)
-        {
-            var headers = new List<string> { string.Empty };
-            headers.AddRange(request.Series
-                .Select((series, index) => string.IsNullOrWhiteSpace(series.Name)
-                    ? $"Series {index + 1}"
-                    : series.Name.Trim())
-                .Select(name => table.ShowLegendKeys == true ? $"* {name}" : name));
-            rows.Add(headers);
-        }
-
-        var pointCount = Math.Max(request.Categories.Count, request.Series.Max(series => series.Values.Count));
-        for (var point = 0; point < pointCount; point++)
-        {
-            var parts = new List<string>(request.Series.Count + 1)
-            {
-                ChartDataLabelTextPlanner.GetCategory(request.Categories, point)
-            };
-            foreach (var series in request.Series)
-            {
-                var text = series.DisplayValues is { } displayValues && point < displayValues.Count
-                    ? displayValues[point]
-                    : point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty;
-                parts.Add(text);
-            }
-
-            rows.Add(parts);
-        }
-
-        return rows;
     }
 
     public void Render(Canvas canvas, Action<int, LayoutRect> renderLegendKey)

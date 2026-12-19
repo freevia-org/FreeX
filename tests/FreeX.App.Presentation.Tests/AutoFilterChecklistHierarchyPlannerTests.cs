@@ -65,6 +65,36 @@ public sealed class AutoFilterChecklistHierarchyPlannerTests
     }
 
     [Fact]
+    public void DateDaysGroupMultipleTimesAndSelectAllMatchingValues()
+    {
+        AutoFilterDialogItem[] items =
+        [
+            new("09:00", "serial-a", true, 2024, 1, 3),
+            new("15:00", "serial-b", false, 2024, 1, 3),
+            new("09:00", "serial-c", false, 2024, 1, 4)
+        ];
+        var expanded = new HashSet<string>
+        {
+            AutoFilterChecklistHierarchyPlanner.YearKey(2024),
+            AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1)
+        };
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(items, null, expanded);
+        var day = rows.Single(row => row.Key == AutoFilterChecklistHierarchyPlanner.DayKey(2024, 1, 3));
+        day.Kind.Should().Be(AutoFilterChecklistRowKind.Day);
+        day.IsSelected.Should().BeNull();
+        day.IsGroup.Should().BeTrue();
+        day.CanExpand.Should().BeFalse();
+        rows.Count(row => row.Kind == AutoFilterChecklistRowKind.Day).Should().Be(2);
+
+        var selected = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(items, day.Key, null, true);
+        selected.Select(item => item.IsSelected).Should().Equal(true, true, false);
+        var searched = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(items, day.Key, "15:00", true);
+        searched.Select(item => item.IsSelected).Should().Equal(true, true, false);
+        var cleared = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(selected, day.Key, "15:00", false);
+        cleared.Select(item => item.IsSelected).Should().Equal(true, false, false);
+    }
+
+    [Fact]
     public void SearchByMonthCaption_ExpandsAncestorsAndLimitsRowsToMatchingMonth()
     {
         var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, "January");

@@ -94,7 +94,24 @@ public static class PrintChartTextOverlayPlanner
         PrintChartTextMeasure measureText)
     {
         var textInset = Math.Min(8, Math.Max(0, chartRect.Width / 20));
-        AddCenteredOverlay(
+        if (ChartTitleLayoutGeometry.HasSize(chart.TitleLayout) && chartRect.Width > 0 && chartRect.Height > 0 &&
+            !string.IsNullOrWhiteSpace(chart.Title))
+        {
+            var fontSize = NormalizeFontSize(chart.ChartTitleFontSize, 16);
+            var naturalWidth = measureText(chart.Title, fontSize).WidthIncludingTrailingWhitespace;
+            var box = ChartTitleLayoutGeometry.Resolve(chart.TitleLayout!, chartRect.Width, chartRect.Height,
+                Math.Min(naturalWidth, Math.Max(1, chartRect.Width - textInset * 2)), fontSize, textInset);
+            fontSize = ChartTitleFit.ResolveFittingFontSize(fontSize, naturalWidth, box.Width, fontSize, box.Height);
+            var title = BoundOverlayText(chart.Title, box.Width, fontSize, measureText);
+            if (title.Length > 0 && box.Width > 0 && box.Height > 0)
+            {
+                var width = measureText(title, fontSize).WidthIncludingTrailingWhitespace;
+                overlays.Add(CreateOverlay(title, chartRect.Left + box.Left + (box.Width - width) / 2,
+                    chartRect.Top + box.Top + Math.Max(0, (box.Height - fontSize) / 2), fontSize,
+                    ResolveChartTitleOverlayColor(chart, workbookTheme), 0, PrintChartTextOverlayRole.ChartTitle));
+            }
+        }
+        else AddCenteredOverlay(
             overlays,
             chart.Title,
             chartRect.Left + chartRect.Width / 2,
@@ -164,6 +181,9 @@ public static class PrintChartTextOverlayPlanner
         for (var i = 0; i < overlays.Count; i++)
         {
             var overlay = overlays[i];
+            if (overlay.Role == PrintChartTextOverlayRole.ChartTitle && ChartTitleLayoutGeometry.HasSize(chart.TitleLayout) &&
+                chartRect.Width > 0 && chartRect.Height > 0)
+                continue;
             var manual = overlay.Role switch
             {
                 PrintChartTextOverlayRole.ChartTitle => chart.TitleLayout,
@@ -172,7 +192,7 @@ public static class PrintChartTextOverlayPlanner
                 PrintChartTextOverlayRole.SecondaryAxisTitle => chart.SecondaryAxisTitleLayout,
                 _ => null,
             };
-            if (!ChartManualLayoutGeometry.HasAnyPosition(manual))
+            if (!ChartManualLayoutGeometry.HasAnyPosition(manual) && !ChartTitleLayoutGeometry.HasSize(manual))
                 continue;
 
             var width = measureText(overlay.Text, overlay.FontSize).WidthIncludingTrailingWhitespace;
@@ -184,6 +204,26 @@ public static class PrintChartTextOverlayPlanner
             var minY = Math.Min(0, width * sin) + Math.Min(0, height * cos);
             var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(width, height, overlay.RotationDegrees);
             var automatic = new LayoutPoint(overlay.X + minX - chartRect.Left, overlay.Y + minY - chartRect.Top);
+            if (ChartTitleLayoutGeometry.HasSize(manual) &&
+                ChartManualLayoutGeometry.TryResolveRect(manual, chartRect.Width, chartRect.Height,
+                    new LayoutRect(automatic.X, automatic.Y, rotatedWidth, rotatedHeight), out var sized))
+            {
+                var box = ChartManualLayoutGeometry.ClampInside(new LayoutRect(sized.Left, sized.Top,
+                    Math.Clamp(sized.Width, 0, chartRect.Width), Math.Clamp(sized.Height, 0, chartRect.Height)),
+                    chartRect.Width, chartRect.Height);
+                var font = ChartTitleFit.ResolveFittingFontSize(overlay.FontSize, rotatedWidth, box.Width, rotatedHeight, box.Height);
+                var fittedWidth = measureText(overlay.Text, font).WidthIncludingTrailingWhitespace;
+                var (fittedRotatedWidth, fittedRotatedHeight) = ChartAxisTitleStyle.RotatedSize(fittedWidth, font, overlay.RotationDegrees);
+                var fittedMinX = Math.Min(0, fittedWidth * cos) + Math.Min(0, -font * sin);
+                var fittedMinY = Math.Min(0, fittedWidth * sin) + Math.Min(0, font * cos);
+                overlays[i] = overlay with
+                {
+                    FontSize = font,
+                    X = chartRect.Left + box.Center.X - fittedRotatedWidth / 2 - fittedMinX,
+                    Y = chartRect.Top + box.Center.Y - fittedRotatedHeight / 2 - fittedMinY
+                };
+                continue;
+            }
             if (!ChartManualLayoutGeometry.TryResolveOrigin(manual, chartRect.Width, chartRect.Height, automatic, out var origin))
                 continue;
             var bounds = ChartManualLayoutGeometry.ClampInside(
@@ -281,55 +321,25 @@ public static class PrintChartTextOverlayPlanner
     {
         var cellLookup = BuildCellLookup(chart, chartDataCells, pageCellLookup, dataSheet);
         var categories = ResolvePrintCategories(chart, cellLookup, liveSeries);
-        var pieSeries = liveSeries is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 }
-            ? ResolvePrintSeries(chart, cellLookup, categories, liveSeries, liveNames).Select(series => (PrintedChartSeries?)series).FirstOrDefault()
-            : BuildPieSeries(chart, cellLookup, categories);
-        if (pieSeries is null || pieSeries.Value.Points.Count == 0)
+        var series = ResolvePrintSeries(chart, cellLookup, categories, liveSeries, liveNames);
+        if (series.Count == 0)
             return;
-        var resolvedPieSeries = pieSeries.Value;
 
         var plotRect = EstimatePlotRect(chart, chartRect);
-        var legendEntries = resolvedPieSeries.Points
+        // Pie legends describe categories, including for multi-ring doughnuts.
+        var legendSeries = chart.Type == ChartType.Doughnut
+            ? series.FirstOrDefault(item => item.Points.Count > 0)
+            : series[0];
+        var legendEntries = (legendSeries.Points ?? [])
             .Select(point => new PrintedChartSeries(point.Category, point.Index, [point]))
             .ToList();
         AddLegendEntryOverlays(overlays, chart, workbookTheme, chartRect, legendEntries, measureText);
-        AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, chartRect, resolvedPieSeries, measureText);
-    }
-
-    private static PrintedChartSeries? BuildPieSeries(
-        ChartModel chart,
-        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup,
-        IReadOnlyList<string> categories)
-    {
-        var valueColumns = GetOverlayValueColumns(chart);
-        if (valueColumns.Count == 0)
-            return null;
-
-        var valueColumn = valueColumns[0];
-        var dataStartRow = GetDataStartRow(chart);
-        var endRow = GetLogicalEndRow(chart);
-        if (dataStartRow > endRow)
-            return null;
-
-        var points = new List<PrintedChartPoint>();
-        var pointIndex = 0;
-        for (var row = dataStartRow; row <= endRow; row++, pointIndex++)
-        {
-            if (!TryGetLogicalCell(chart, cellLookup, row, valueColumn, out var cell) ||
-                !TryGetNumericValue(cell, out var value))
-            {
-                continue;
-            }
-
-            var category = pointIndex < categories.Count && !string.IsNullOrWhiteSpace(categories[pointIndex])
-                ? categories[pointIndex]
-                : string.Create(CultureInfo.InvariantCulture, $"Slice {pointIndex + 1}");
-            points.Add(new PrintedChartPoint(category, pointIndex, value));
-        }
-
-        return points.Count == 0
-            ? null
-            : new PrintedChartSeries(GetSeriesName(chart, cellLookup, valueColumn, 0), 0, points);
+        // Pie and 3D pie display the first series. Doughnuts display each series as a ring.
+        var ringCount = chart.Type == ChartType.Doughnut ? series.Count : 1;
+        var labelCount = 0;
+        for (var ringIndex = 0; ringIndex < ringCount; ringIndex++)
+            AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, chartRect,
+                series[ringIndex], ringIndex, ringCount, ref labelCount, measureText);
     }
 
     /// <summary>
@@ -433,7 +443,7 @@ public static class PrintChartTextOverlayPlanner
                         point.index < item.Categories.Count ? item.Categories[point.index]
                             : (point.index + 1).ToString(CultureInfo.InvariantCulture),
                         point.index, point.value!.Value)).ToArray();
-                if (points.Length > 0)
+                if (points.Length > 0 || IsPieFamily(chart.Type))
                     stored[item.SeriesIndex] = new PrintedChartSeries(item.SeriesName ?? $"Series {item.SeriesIndex + 1}", item.SeriesIndex, points);
             }
         }
@@ -467,7 +477,7 @@ public static class PrintChartTextOverlayPlanner
                 }
                 var name = liveNames?.Invoke(index) ?? live.Name ??
                     (stored.TryGetValue(index, out var previous) ? previous.Name : $"Series {index + 1}");
-                if (points.Count == 0)
+                if (points.Count == 0 && !IsPieFamily(chart.Type))
                     stored.Remove(index);
                 else
                     stored[index] = new PrintedChartSeries(name, index, points);
@@ -540,7 +550,8 @@ public static class PrintChartTextOverlayPlanner
                 points.Add(new PrintedChartPoint(category, pointIndex, value));
             }
 
-            if (points.Count == 0)
+            // Empty pie-family series still occupy their original ring (or first-series slot).
+            if (points.Count == 0 && !IsPieFamily(chart.Type))
                 continue;
 
             seriesList.Add(new PrintedChartSeries(
@@ -1037,6 +1048,9 @@ public static class PrintChartTextOverlayPlanner
         LayoutRect plotRect,
         LayoutRect chartRect,
         PrintedChartSeries pieSeries,
+        int ringIndex,
+        int ringCount,
+        ref int labelCount,
         PrintChartTextMeasure measureText)
     {
         var total = 0d;
@@ -1046,7 +1060,6 @@ public static class PrintChartTextOverlayPlanner
             return;
 
         var accumulatedAngle = chart.FirstSliceAngle;
-        var labelCount = 0;
         foreach (var point in pieSeries.Points)
         {
             var positiveValue = Math.Max(0, point.Value);
@@ -1068,7 +1081,8 @@ public static class PrintChartTextOverlayPlanner
             if (string.IsNullOrWhiteSpace(text))
                 continue;
 
-            var (anchor, side) = GetPieDataLabelAnchor(chart, plotRect, pieSeries.Index, point.Index, midAngle);
+            var (anchor, side) = GetPieDataLabelAnchor(chart, plotRect, pieSeries.Index, point.Index,
+                midAngle, ringIndex, ringCount);
             var y = Math.Clamp(anchor.Y - fontSize / 2, chartRect.Top, Math.Max(chartRect.Top, chartRect.Bottom - fontSize));
             if (side != 0)
             {
@@ -1102,9 +1116,16 @@ public static class PrintChartTextOverlayPlanner
         LayoutRect plotRect,
         int seriesIndex,
         int pointIndex,
-        double angleDegrees)
+        double angleDegrees,
+        int ringIndex,
+        int ringCount)
     {
         var radius = Math.Min(plotRect.Width, plotRect.Height) / 2;
+        if (chart.Type == ChartType.Doughnut)
+        {
+            var holeRadius = radius * Math.Clamp(chart.DoughnutHoleSize, 0, 0.95);
+            radius = holeRadius + (ringIndex + 1) * (radius - holeRadius) / ringCount;
+        }
         var center = plotRect.Center;
         if (ChartRenderPolicyPlanner.IsPieSliceExploded(chart, seriesIndex, pointIndex) && chart.ExplodedSliceDistance > 0)
             center = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius * chart.ExplodedSliceDistance);

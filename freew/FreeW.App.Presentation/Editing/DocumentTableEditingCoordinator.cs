@@ -64,6 +64,66 @@ public sealed class DocumentTableEditingCoordinator
     public void SetNestedCellTextDirection(int block, TableParagraphAddress address, CellTextDirection direction) =>
         _session.Commands.Execute(new SetCellTextDirectionCommand(block, 0, 0, direction, address));
 
+    public void SetNestedRangeShading(int block, TableParagraphAddress anchor, TableParagraphAddress active, string? color) =>
+        FormatNestedRange(block, anchor, active, "Cell Shading", (address, _) =>
+            new SetCellShadingCommand(block, 0, 0, color, address));
+
+    public void SetNestedRangeAlignment(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        TableCellVerticalAlignment vertical, TextAlignment horizontal) =>
+        FormatNestedRange(block, anchor, active, "Cell Alignment", (address, _) =>
+            new SetCellAlignmentCommand(block, 0, 0, vertical, horizontal, address));
+
+    public void SetNestedRangeTextDirection(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        CellTextDirection direction) =>
+        FormatNestedRange(block, anchor, active, "Cell Text Direction", (address, _) =>
+            new SetCellTextDirectionCommand(block, 0, 0, direction, address));
+
+    public void SetNestedRangeBorders(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        CellBorderEdges edges, BorderLineStyle style, string color, double width, bool clear) =>
+        FormatNestedRange(block, anchor, active, "Cell Borders", (address, primitive) =>
+            primitive == CellBorderEdges.None ? null : new SetCellBordersCommand(block, 0, 0, primitive, style, color, width, clear, address), edges);
+
+    private void FormatNestedRange(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        string label, Func<TableParagraphAddress, CellBorderEdges, IDocumentCommand?> create,
+        CellBorderEdges edges = CellBorderEdges.All)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, anchor, out var table, out _, out _)
+            || !RecursiveTableCellAddress.TryGetCell(_session.Document, block, active, out var other, out _, out _)
+            || !ReferenceEquals(table, other))
+            return;
+
+        static TableParagraphAddress Leaf(TableParagraphAddress address) =>
+            address.NestedParagraph is { } child ? Leaf(child) : address;
+        static TableParagraphAddress CellAt(TableParagraphAddress address, int row, int cell) =>
+            address.NestedParagraph is { } child
+                ? address with { NestedParagraph = CellAt(child, row, cell) }
+                : new TableParagraphAddress(row, cell, 0);
+
+        var a = Leaf(anchor);
+        var b = Leaf(active);
+        var first = TableGridProjection.At(table.Rows[a.RowIndex], TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex))!.Value;
+        var last = TableGridProjection.At(table.Rows[b.RowIndex], TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex))!.Value;
+        var minRow = Math.Min(a.RowIndex, b.RowIndex);
+        var maxRow = Math.Max(a.RowIndex, b.RowIndex);
+        var minColumn = Math.Min(first.StartColumn, last.StartColumn);
+        var maxColumn = Math.Max(first.EndColumnExclusive, last.EndColumnExclusive) - 1;
+        var commands = new List<IDocumentCommand>();
+        for (var row = minRow; row <= maxRow; row++)
+        {
+            foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+            {
+                if (cell.EndColumnExclusive <= minColumn || cell.StartColumn > maxColumn)
+                    continue;
+                var primitive = ResolveBorderEdges(edges, row, cell.StartColumn, cell.EndColumnExclusive - 1,
+                    minRow, maxRow, minColumn, maxColumn);
+                if (create(CellAt(anchor, row, cell.CellIndex), primitive) is { } command)
+                    commands.Add(command);
+            }
+        }
+        if (commands.Count > 0)
+            DocumentUndoGroupExecutor.Execute(_session.Commands, commands, label);
+    }
+
     public void SetNestedTableFormatting(int block, TableParagraphAddress address, TableFormatting formatting) =>
         _session.Commands.Execute(new SetTableFormattingCommand(block, formatting, address));
 
@@ -94,6 +154,22 @@ public sealed class DocumentTableEditingCoordinator
         _session.Commands.Execute(new SortNestedTableRowsCommand(block, address, gridColumn,
             kind, ascending, caseSensitive, hasHeaderRow));
         return table.Rows.IndexOf(row);
+    }
+
+    public bool EraseNestedBorder(int block, TableParagraphAddress address)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out var table, out _, out _))
+            return false;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        if (TableEraserCommandPlanner.PlanByCellIndex(table, leaf.RowIndex, leaf.CellIndex) is not { } plan)
+            return false;
+        DocumentUndoGroupExecutor.Execute(_session.Commands,
+            [
+                new CarryMergedCellContentCommand(block, plan.RowIndex, plan.FirstCellIndex, plan.LastCellIndex, address),
+                new MergeCellsHorizontalCommand(block, plan.RowIndex, plan.FirstCellIndex, plan.LastCellIndex, address)
+            ], "Erase Border");
+        return true;
     }
 
     public TableParagraphAddress? ConvertNestedToText(int block, TableParagraphAddress address, char delimiter)
@@ -384,6 +460,28 @@ public sealed class DocumentTableEditingCoordinator
             return DocumentTableEditResult.NoChange(anchor);
         }
 
+        return MergeCellsCore(anchor, active, table, null);
+    }
+
+    public bool MergeNestedCells(int block, TableParagraphAddress anchor, TableParagraphAddress active)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, anchor, out var table, out _, out _)
+            || !RecursiveTableCellAddress.TryGetCell(_session.Document, block, active, out var other, out _, out _)
+            || !ReferenceEquals(table, other))
+            return false;
+        var a = anchor;
+        var b = active;
+        while (a.NestedParagraph is { } ac) a = ac;
+        while (b.NestedParagraph is { } bc) b = bc;
+        var first = new DocumentTableCellAddress(block, a.RowIndex, TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex));
+        var last = new DocumentTableCellAddress(block, b.RowIndex, TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex));
+        return MergeCellsCore(first, last, table, anchor).Applied;
+    }
+
+    private DocumentTableEditResult MergeCellsCore(DocumentTableCellAddress anchor, DocumentTableCellAddress active,
+        Table table, TableParagraphAddress? nestedAddress)
+    {
+
         var firstRow = Math.Min(anchor.RowIndex, active.RowIndex);
         var lastRow = Math.Max(anchor.RowIndex, active.RowIndex);
         var firstGridColumn = Math.Min(anchor.GridColumn, active.GridColumn);
@@ -401,8 +499,8 @@ public sealed class DocumentTableEditingCoordinator
             DocumentUndoGroupExecutor.Execute(
                 _session.Commands,
                 [
-                    new CarryMergedCellContentCommand(anchor.BlockIndex, firstRow, firstCell, lastCell),
-                    new MergeCellsHorizontalCommand(anchor.BlockIndex, firstRow, firstCell, lastCell),
+                    new CarryMergedCellContentCommand(anchor.BlockIndex, firstRow, firstCell, lastCell, nestedAddress),
+                    new MergeCellsHorizontalCommand(anchor.BlockIndex, firstRow, firstCell, lastCell, nestedAddress),
                 ],
                 "Merge Cells");
         }
@@ -412,7 +510,7 @@ public sealed class DocumentTableEditingCoordinator
                 anchor.BlockIndex,
                 firstGridColumn,
                 firstRow,
-                lastRow));
+                lastRow, nestedAddress));
         }
         else
         {
@@ -434,12 +532,12 @@ public sealed class DocumentTableEditingCoordinator
                         anchor.BlockIndex,
                         r,
                         firstCell,
-                        lastCell));
+                        lastCell, nestedAddress));
                     commands.Add(new MergeCellsHorizontalCommand(
                         anchor.BlockIndex,
                         r,
                         firstCell,
-                        lastCell));
+                        lastCell, nestedAddress));
                 }
             }
 
@@ -447,7 +545,7 @@ public sealed class DocumentTableEditingCoordinator
                 anchor.BlockIndex,
                 firstGridColumn,
                 firstRow,
-                lastRow));
+                lastRow, nestedAddress));
 
             DocumentUndoGroupExecutor.Execute(_session.Commands, commands, "Merge Cells");
         }

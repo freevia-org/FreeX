@@ -526,9 +526,8 @@ public sealed record ParagraphFormatting
     /// Whether <see cref="SpaceBeforePt"/> / <see cref="SpaceAfterPt"/> were set *explicitly* on this
     /// paragraph or style (a direct <c>w:spacing/@w:before</c>/<c>@w:after</c> or an autospacing toggle), as
     /// opposed to an inherited document-default/built-in value. Lets the render-time cascade inherit the
-    /// paragraph's style spacing when the paragraph sets none, instead of FreeW's 0/8pt default. Render-only
-    /// (mirrors <see cref="LineSpacingIsSet"/>); the writer emits from the value fields, so round-trip is
-    /// unaffected.
+    /// paragraph's style spacing when the paragraph sets none, instead of FreeW's 0/8pt default.
+    /// The writer also uses presence to preserve explicit zero and independently inherited axes.
     /// </summary>
     public bool SpaceBeforeIsSet { get; init; }
 
@@ -562,8 +561,8 @@ public sealed record ParagraphFormatting
     /// was set *explicitly* on this paragraph or style (a direct <c>w:spacing/@w:line</c>), as opposed to
     /// carrying the inherited document-default/built-in value. Lets the render-time cascade tell an explicit
     /// setting from an inherited one so a paragraph with no direct line spacing inherits its style's value
-    /// (Word's cascade: direct ?? style ?? docDefault) rather than the masked default. Render-only; the writer
-    /// continues to emit from the value fields, so this does not affect docx round-trip.
+    /// (Word's cascade: direct ?? style ?? docDefault) rather than the masked default. The writer also
+    /// preserves explicitly authored values equal to the model default.
     /// </summary>
     public bool LineSpacingIsSet { get; init; }
 

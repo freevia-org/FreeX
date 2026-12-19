@@ -11,6 +11,28 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: macOS worksheet shortcuts route Command+E and Command+L to center and left alignment, Command+Shift+R to Sort, and Command+Shift+F2 to threaded comments. Control+E remains Flash Fill. Focused shortcut checks cover the Mac routes and the shared catalog. Native keyboard interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Major-axis ticks share the bounded interval enumeration used for minor ticks. Extremely small intervals retain visible ticks, and non-finite log bases fall back to base 10. Focused chart-axis and scale checks passed 32/32 on macOS. No WPF tests ran.
+
+- 2026-12-19: Chart minor-tick generation remains bounded for very small authored intervals and skips non-finite indices. Normal intervals retain their original positions. Focused chart-axis and scale checks passed 28/28 on macOS. No WPF tests ran.
+
+- 2026-12-19: Print preview applies text-box flips to rich-text runs and underlines around the box center, including when rotated. Focused shared checks passed 22/22 and Avalonia preview checks passed 6/6 on macOS. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Quick Analysis PivotTable previews render default field aggregates using an isolated workbook snapshot. Large sources are labelled as sampled and output is limited to the preview card. Shared checks passed 3/3 and Avalonia selection checks passed 32/32. Native Windows comparison remains open. No WPF tests ran.
+
+
+- 2026-12-19: Quick Analysis Format as Table previews the insertion range, theme-specific header and row bands, and filter indicators without creating a table. Focused shared checks passed 11/11 and Avalonia selection checks passed 31/31. Native Windows comparison remains open. No WPF tests ran.
+
+
+- 2026-12-19: Quick Analysis totals preview calculated destination values without editing the workbook. Aggregate, percentage and running-total previews share formula construction with insertion. Focused planner checks passed 12/12 and Avalonia selection checks passed 30/30. Native Windows comparison remains open. No WPF tests ran.
+
+
+- 2026-12-19: Quick Analysis chart previews render the selected worksheet data using the insertion chart defaults and Avalonia chart renderer. A focused UI check changes a selected value and verifies the preview geometry changes without inserting a chart. Quick Analysis selection and interaction checks passed 29/29. Native Windows comparison remains open. No WPF tests ran.
+
+
+- On 2026-12-19, the default Avalonia test project on macOS passed 4,052/4,052 at `0df7a6af2c`. The separately routed Avalonia capture projects passed 245/245 across Batches 2–8, including Skia pixel checks and dialog keyboard lifecycles. The default project excludes those routed checks. These results cover the repository's automated checks. Native Windows comparison and remaining feature walkthroughs are still open. No WPF tests ran.
+
 - 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
 
 - 2026-12-19: The Selection Pane accepts Command+Up/Down for object reordering on macOS and retains Control+Up/Down. Focused Avalonia keyboard and source checks passed 8/8. Native shortcut interaction remains open. No WPF tests ran.
@@ -668,3 +690,9 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Chart data-label layouts now resolve edge and offset modes independently on each axis, retaining automatic coordinates when an axis is omitted. Focused chart layout and drag checks passed 143/143. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Shape text without an authored color uses the worksheet’s fill-contrast default in print preview and PDF, including rich text runs. Explicit run colors and black-and-white printing are preserved. Focused presentation, PDF and Avalonia checks passed 39/39, 52/52 and 8/8. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Imported text boxes retain independent rich runs in the Avalonia worksheet and PDF output, including font styles, color and rotation. Focused PDF and source-loaded text-box checks passed 53/53 and 6/6. Print preview still uses plain text for these boxes. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Print preview positions imported text-box runs using the shared rich-text layout, retaining font styles, color, paragraph alignment and rotation. Selection and search retain source offsets. Focused presentation and Avalonia preview checks passed 19/19 and 9/9. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.

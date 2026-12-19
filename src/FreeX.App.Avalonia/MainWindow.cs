@@ -1402,11 +1402,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // View tab (Window group) + Formulas tab.
                     ["Unhide"] = () => RunGuarded(ShowUnhideWindowDialogAsync),
                     ["Show Formulas"] = ToggleShowFormulas,
-                    // Formulas Function Library category buttons open the function picker.
-                    ["Lookup & Reference"] = InsertFunctionInCategory("Lookup & Reference"),
-                    ["Math & Trig"] = InsertFunctionInCategory("Math & Trig"),
+                    // Formulas Function Library buttons open their function lists.
+                    ["Lookup & Reference"] = () => ShowFormulaLibraryMenu("Lookup & Reference", "Lookup & Reference"),
+                    ["Math & Trig"] = () => ShowFormulaLibraryMenu("Math & Trig", "Math & Trig"),
                     [FreeXRibbonCommandIds.FormulasMoreFunctions] = InsertFunction,
-                    ["Recently Used"] = InsertFunction,
+                    ["Recently Used"] = () => ShowFormulaLibraryMenu("Recently Used", null),
                     // Data tab (Sort & Filter / Tools / Forecast / Outline groups).
                     ["Advanced"] = () => RunGuarded(ShowAdvancedFilterDialogAsync),
                     ["Flash Fill"] = FlashFillSelectedRange,
@@ -1415,11 +1415,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Forecast Sheet"] = () => RunGuarded(ShowForecastSheetDialogAsync),
                     ["Subtotal"] = () => RunGuarded(ShowSubtotalDialogAsync),
                     // --- Parity pass: wire remaining no-op ribbon buttons to existing handlers ---
-                    // Formula Library category buttons open the function picker (like the others).
-                    ["Financial"] = InsertFunctionInCategory("Financial"),
-                    ["Logical Functions"] = InsertFunctionInCategory("Logical"),
-                    ["Text Functions"] = InsertFunctionInCategory("Text"),
-                    ["Date & Time"] = InsertFunctionInCategory("Date & Time"),
+                    // Remaining Formula Library category buttons.
+                    ["Financial"] = () => ShowFormulaLibraryMenu("Financial", "Financial"),
+                    ["Logical Functions"] = () => ShowFormulaLibraryMenu("Logical Functions", "Logical"),
+                    ["Text Functions"] = () => ShowFormulaLibraryMenu("Text Functions", "Text"),
+                    ["Date & Time"] = () => ShowFormulaLibraryMenu("Date & Time", "Date & Time"),
                     // Dropdown parent buttons apply a sensible default (their menu items remain individually wired).
                     ["Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.All),
                     ["Accounting Number Format"] = ApplySelectedRangeCurrencyFormat,
@@ -4558,11 +4558,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // clears its focus (InputElement.OnDetachedFromVisualTreeCore), so checking focus AFTER the
         // rebuild would always see "nothing focused" and this would never re-focus the new cell.
         var gridHadFocus = IsGridFocused();
+        var slicerFocus = CaptureSlicerFocus();
+        var timelineFocus = CaptureTimelineFocus();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
         var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
-        if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
+        if (slicerFocus is not null)
+            RestoreSlicerFocus(slicerFocus);
+        else if (timelineFocus is not null)
+            RestoreTimelineFocus(timelineFocus);
+        else if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
             FocusTextBoxInlineEditor();
         else if (focusedFormControl is not null &&
                  _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
@@ -6286,7 +6292,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     drawingObject.CropLeft,
                     drawingObject.CropTop,
                     drawingObject.CropRight,
-                    drawingObject.CropBottom))
+                    drawingObject.CropBottom),
+                drawingObject.RotationDegrees, drawingObject.FlipHorizontal, drawingObject.FlipVertical)
             : selected
                 ? CreateDrawingObjectSelectionAdorner(width, height, drawingObject.RotationDegrees)
                 : null;
@@ -6478,7 +6485,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage =>
                 CreateDrawingImageVisual(renderPlan, width, height),
             DrawingObjectRenderPrimitiveKind.CellRangeSnapshot => CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft),
-            DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, zoomFactor),
+            DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, theme, zoomFactor),
             _ => CreateDrawingObjectBoundsMarker(drawingObject, width, height)
         };
         if (renderPlan.PrimitiveKind != DrawingObjectRenderPrimitiveKind.TextBox)
@@ -7224,12 +7231,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         DrawingObjectBounds drawingObject,
         double width,
         double height,
+        WorkbookTheme theme,
         double zoomFactor = 1)
     {
         // The text remains upright when the frame is flipped, as in the desktop drawing renderer.
         // The outer drawing-object transform rotates both the frame and the text.
         var style = drawingObject.TextBoxStyle;
-        var text = new TextBlock
+        Control text = new TextBlock
         {
             Text = drawingObject.Text ?? string.Empty,
             FontFamily = CreateWorksheetFontFamily(string.IsNullOrWhiteSpace(style?.FontFamily) ? "Calibri" : style.FontFamily),
@@ -7253,6 +7261,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.None,
         };
+        if (style?.TextDocument is { } document && document.PlainText == drawingObject.Text)
+        {
+            text = CreateResolvedShapeRichTextOverlay(
+                ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: style.HorizontalAlignment),
+                theme.MinorFontName, true, 12 * zoomFactor, Brushes.Black,
+                zoomFactor, new Thickness(0), style.VerticalAlignment switch
+                {
+                    DrawingShapeTextVAnchor.Middle => AvaloniaVerticalAlignment.Center,
+                    DrawingShapeTextVAnchor.Bottom => AvaloniaVerticalAlignment.Bottom,
+                    _ => AvaloniaVerticalAlignment.Top
+                });
+        }
         var frame = new Border
         {
             Background = drawingObject.FillColor is { } fill ? Brush(242, fill.R, fill.G, fill.B) : null,
@@ -7924,7 +7944,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
-        return CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true)
+        var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
+        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
@@ -10027,6 +10048,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "SEGOE UI" => "Liberation Sans",
             "VERDANA" => "DejaVu Sans, Liberation Sans",
             "TIMES NEW ROMAN" => "Liberation Serif",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Liberation Mono, DejaVu Sans Mono, monospace",
             _ => "Liberation Sans, sans-serif",
         };
         if (isMacOS)
@@ -10045,6 +10067,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "CALIBRI" or "APTOS" => "Carlito, Helvetica Neue, Arial",
             "APTOS NARROW" => "Arial Narrow, Avenir Next Condensed, Helvetica Neue",
             "TIMES NEW ROMAN" or "CAMBRIA" => "Times New Roman, Times",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Menlo, Monaco, Courier",
             _ => "Helvetica Neue, Arial",
         };
 
@@ -27810,13 +27833,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var range = StructuredTableSelectionPlanner.PlanWholeColumns(
-                _session.ActiveSheet,
-                _session.SelectedRange)
-            .Range;
-        // WPF 4b00dec437: the expanded selection keeps the active cell when it is still inside it.
-        _session.SelectRanges(range, [range], _session.ActiveCell);
-        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
+        SelectExpandedAreas(range => StructuredTableSelectionPlanner.PlanWholeColumns(_session.ActiveSheet, range).Range);
     }
 
     /// <summary>
@@ -27832,13 +27849,43 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var range = StructuredTableSelectionPlanner.PlanWholeRows(
-                _session.ActiveSheet,
-                _session.SelectedRange)
-            .Range;
-        // WPF 4b00dec437: the expanded selection keeps the active cell when it is still inside it.
-        _session.SelectRanges(range, [range], _session.ActiveCell);
-        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
+        SelectExpandedAreas(range => StructuredTableSelectionPlanner.PlanWholeRows(_session.ActiveSheet, range).Range);
+    }
+
+    private void SelectExpandedAreas(Func<GridRange, GridRange> expand)
+    {
+        var active = _session.ActiveCell;
+        var primary = expand(_session.SelectedRange);
+        var areas = _session.SelectedRanges.Select(expand).Append(primary).Distinct().ToList();
+
+        // Expansion can make separate selections overlap. Combine rectangles when their
+        // union is rectangular so subsequent edits do not process the same cells twice.
+        for (var i = 0; i < areas.Count; i++)
+        {
+            for (var j = i + 1; j < areas.Count; j++)
+            {
+                var a = areas[i];
+                var b = areas[j];
+                if (!a.Overlaps(b))
+                    continue;
+
+                var sameRows = a.Start.Row == b.Start.Row && a.End.Row == b.End.Row;
+                var sameColumns = a.Start.Col == b.Start.Col && a.End.Col == b.End.Col;
+                if (!a.Contains(b) && !b.Contains(a) && !sameRows && !sameColumns)
+                    continue;
+
+                areas[i] = new GridRange(
+                    new CellAddress(a.Start.Sheet, Math.Min(a.Start.Row, b.Start.Row), Math.Min(a.Start.Col, b.Start.Col)),
+                    new CellAddress(a.Start.Sheet, Math.Max(a.End.Row, b.End.Row), Math.Max(a.End.Col, b.End.Col)));
+                areas.RemoveAt(j);
+                i = -1;
+                break;
+            }
+        }
+
+        primary = areas.FirstOrDefault(area => area.Contains(primary), primary);
+        _session.SelectRanges(primary, areas, active);
+        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(primary)));
     }
 
     private Task PasteClipboardTextAsync() => PasteClipboardTextCoreAsync(null);
@@ -27926,20 +27973,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         var result = await (clipboard ?? _platformClipboard).ReadAsync(WorkbookClipboardSession.PasteReadRequest);
         return WorkbookClipboardSession.Observe(result);
-    }
-
-    private async Task<(bool Available, string? Text)> ReadClipboardTextAsync(IPlatformClipboard? clipboard = null)
-    {
-        var result = await (clipboard ?? _platformClipboard).ReadTextAsync();
-        return result.Status switch
-        {
-            PlatformClipboardReadStatus.Success => (true, result.Value),
-            PlatformClipboardReadStatus.Empty => (true, null),
-            PlatformClipboardReadStatus.Unavailable => (false, null),
-            PlatformClipboardReadStatus.Unsupported => throw new NotSupportedException(result.ErrorMessage),
-            PlatformClipboardReadStatus.Failed => throw new InvalidOperationException(result.ErrorMessage),
-            _ => (true, null),
-        };
     }
 
     /// <summary>
@@ -28064,8 +28097,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         var destination = _session.ActiveCell;
         var result = keepSourceColumnWidths
-            ? _session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html)
-            : _session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html);
+            ? _session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)
+            : _session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteSpecialFailed"));
@@ -28094,19 +28127,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var pasteSession = _session;
-        var textRead = await ReadClipboardTextAsync();
+        var textRead = await ReadClipboardTextForPastePlanningAsync();
         if (!CanContinueClipboardPaste(pasteSession))
             return;
 
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteColumnWidthsFromClipboardAtActiveCell(text);
+        var result = _session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteColumnWidthsFailed"));
@@ -28126,19 +28159,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var pasteSession = _session;
-        var textRead = await ReadClipboardTextAsync();
+        var textRead = await ReadClipboardTextForPastePlanningAsync();
         if (!CanContinueClipboardPaste(pasteSession))
             return;
 
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteCommentsFromClipboardAtActiveCell(text);
+        var result = _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteCommentsFailed"));
@@ -28158,19 +28191,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var pasteSession = _session;
-        var textRead = await ReadClipboardTextAsync();
+        var textRead = await ReadClipboardTextForPastePlanningAsync();
         if (!CanContinueClipboardPaste(pasteSession))
             return;
 
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text);
+        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteValidationFailed"));
@@ -28192,18 +28225,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var pasteSession = _session;
-        var textRead = await ReadClipboardTextAsync(replacement?.Clipboard);
+        var textRead = await ReadClipboardTextForPastePlanningAsync(replacement?.Clipboard);
         if (!CanContinueClipboardPaste(pasteSession, replacement))
             return;
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteLinkFromClipboardAtActiveCell(text);
+        var result = _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteLinkFailed"));
@@ -28261,18 +28294,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var pasteSession = _session;
-        var textRead = await ReadClipboardTextAsync(replacement?.Clipboard);
+        var textRead = await ReadClipboardTextForPastePlanningAsync(replacement?.Clipboard);
         if (!CanContinueClipboardPaste(pasteSession, replacement))
             return;
-        if (!textRead.Available)
+        if (!textRead.Available || textRead.ReadFailed)
         {
-            ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+            ShowEditIssue(textRead.ReadFailed ? ClipboardFeedbackPlanner.ReadFailed.FallbackText : UiText.Get("Clipboard_UnavailableOnPlatform"));
             return;
         }
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PastePictureFromClipboardAtActiveCell(text, linkedPicture);
+        var result = _session.PastePictureFromClipboardAtActiveCell(text, linkedPicture, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PastePictureFailed"));
@@ -29436,9 +29469,31 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return files is not null && TryResolveOpenableLocalWorkbookPath(files, out _, out _, out _);
     }
 
-    private async void MainWindow_Drop(object? sender, DragEventArgs e)
+    private async void MainWindow_Drop(object? sender, DragEventArgs e) =>
+        await HandleWorkbookDropAsync(e);
+
+    internal async Task HandleWorkbookDropAsync(DragEventArgs e)
     {
         e.Handled = true;
+        if (!_isOpening && !_isSaving && e.DataTransfer.TryGetFiles() is { } files)
+        {
+            var openableFiles = ResolveNativeActivatedFiles(files.ToArray());
+            if (openableFiles.Count > 1)
+            {
+                e.DragEffects = DragDropEffects.Copy;
+                try
+                {
+                    // Preserve the current document and open each dropped workbook independently.
+                    await App.OpenFilesInIndependentWindowsAsync(this, openableFiles);
+                }
+                catch (Exception ex)
+                {
+                    ShowOpenIssue(UiText.Format("File_OpenFailedFormat", ex.Message));
+                }
+                return;
+            }
+        }
+
         if (!TrySelectDroppedWorkbookPath(e, out var path, out var storageItem, out var message))
         {
             ShowOpenIssue(message);
@@ -29829,6 +29884,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        // Handle the Mac chord before the shared current-region shortcut.
+        if ((IsSelectVisibleCellsOnlyShortcut(e) ||
+             IsMacSelectVisibleCellsOnlyShortcut(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers)) &&
+            !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
+        {
+            e.Handled = true;
+            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
+            return;
+        }
+
         if (await TryHandleApplicationOrLocalShortcutAsync(e))
             return;
 
@@ -29863,13 +29928,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             e.Handled = true;
             InsertAutoSumFormula("SUM");
-            return;
-        }
-
-        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e))
-        {
-            e.Handled = true;
-            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
             return;
         }
 
@@ -29918,7 +29976,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (e.Key == Key.Space && !_formulaBox.IsFocused && !IsTextEditingEventSource(e))
         {
-            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) ||
+                OperatingSystem.IsMacOS() && e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift))
             {
                 e.Handled = true;
                 SelectAllCells();

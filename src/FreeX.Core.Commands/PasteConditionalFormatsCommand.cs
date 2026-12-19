@@ -11,6 +11,8 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     private readonly bool _transpose;
     private readonly bool _merge;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private IReadOnlyList<GridRange>? _includedSourceRanges;
+    private readonly GridRange? _destinationRange;
     private List<ConditionalFormat>? _previousRules;
 
     public string Label => "Paste Conditional Formats";
@@ -46,9 +48,19 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
     }
 
+    public PasteConditionalFormatsCommand(SheetId sheetId, GridRange sourceRange, GridRange destination,
+        bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null,
+        IReadOnlyList<GridRange>? includedSourceRanges = null)
+        : this(sheetId, sourceRange, destination.Start, transpose, merge, sourceAreas)
+    {
+        _includedSourceRanges = includedSourceRanges;
+        _destinationRange = destination;
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
-        if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId)
+        if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId ||
+            _destinationRange is { } destinationRange && destinationRange.End.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste conditional formats source range or destination is invalid.");
 
         var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
@@ -69,11 +81,20 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         // ACTUAL copied area individually (IntersectWithSource) rather than against the whole
         // _sourceRange bounding box, so a rule that only touches the gap between disjoint areas
         // is correctly excluded. Mirrors PasteDataValidationCommand.IntersectWithSource.
-        var pastedRules = sourceSheet.ConditionalFormats
-            .SelectMany(rule => rule.AllRanges
-                .SelectMany(IntersectWithSource)
-                .Select(range => CloneRuleForDestination(rule, range, targetSheet.Name)))
-            .ToList();
+        var pastedRules = new List<ConditionalFormat>();
+        var sourceRules = sourceSheet.ConditionalFormats
+            .Select(rule => (Rule: rule, Ranges: rule.AllRanges.SelectMany(IntersectWithSource).ToArray()))
+            .Where(item => item.Ranges.Length > 0).ToArray();
+        if (sourceRules.Length > 0)
+        {
+            foreach (var (anchor, sourceClip) in EnumerateTiles())
+            foreach (var (rule, ranges) in sourceRules)
+            foreach (var range in ranges)
+            {
+                if (GridRange.TryIntersect(range, sourceClip, out var clipped))
+                    pastedRules.Add(CloneRuleForDestination(rule, clipped, targetSheet.Name, anchor));
+            }
+        }
 
         _previousRules = [.. targetSheet.ConditionalFormats];
 
@@ -88,7 +109,11 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         if (!_merge)
         {
             var footprint = GetDestinationFootprint();
-            ClearOverlappingConditionalFormatRanges(targetSheet, footprint);
+            var clearRanges = _includedSourceRanges is { } included
+                ? PastePlacementPolicy.MapIncludedRanges(_sourceRange, footprint, _transpose, included)
+                : [footprint];
+            foreach (var clearRange in clearRanges)
+                ClearOverlappingConditionalFormatRanges(targetSheet, clearRange);
         }
 
         // Give each pasted rule a fresh slot in the destination sheet's priority sequence instead of
@@ -138,7 +163,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         _previousRules = null;
     }
 
-    private ConditionalFormat CloneRuleForDestination(ConditionalFormat source, GridRange ruleRange, string hostSheetName)
+    private ConditionalFormat CloneRuleForDestination(ConditionalFormat source, GridRange ruleRange, string hostSheetName, CellAddress anchor)
     {
         // Clip the rule to the copied source range before mapping. Rules are selected by Overlaps (not
         // Contains), so a rule that starts above/left of the source range would otherwise make
@@ -150,8 +175,8 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         var clipped = GridRange.TryIntersect(ruleRange, _sourceRange, out var intersection)
             ? intersection
             : ruleRange;
-        var start = MapDestination(clipped.Start);
-        var end = MapDestination(clipped.End);
+        var start = MapDestination(clipped.Start, anchor);
+        var end = MapDestination(clipped.End, anchor);
 
         // A "Formula is" rule is evaluated per-cell by shifting FormulaText relative to the rule's own
         // AppliesTo.Start anchor (ViewportConditionalFormatEvaluator.GetShiftedConditionalFormatFormula),
@@ -241,33 +266,33 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     // is unchanged from intersecting against the whole bounding box.
     private IEnumerable<GridRange> IntersectWithSource(GridRange ruleRange)
     {
-        if (_sourceAreas is not { } areas)
+        foreach (var area in _sourceAreas ?? [_sourceRange])
         {
-            if (GridRange.TryIntersect(ruleRange, _sourceRange, out var intersection))
-                yield return intersection;
-            yield break;
-        }
-
-        foreach (var area in areas)
-        {
-            if (GridRange.TryIntersect(ruleRange, area, out var intersection))
-                yield return intersection;
+            if (!GridRange.TryIntersect(ruleRange, area, out var intersection))
+                continue;
+            foreach (var included in PastePlacementPolicy.IntersectIncludedRanges(intersection, _includedSourceRanges))
+                yield return included;
         }
     }
 
-    private CellAddress MapDestination(CellAddress source)
+    private CellAddress MapDestination(CellAddress source, CellAddress anchor)
     {
         var rowOffset = source.Row - _sourceRange.Start.Row;
         var colOffset = source.Col - _sourceRange.Start.Col;
         return _transpose
-            ? new CellAddress(_sheetId, _destination.Row + colOffset, _destination.Col + rowOffset)
-            : new CellAddress(_sheetId, _destination.Row + rowOffset, _destination.Col + colOffset);
+            ? new CellAddress(_sheetId, anchor.Row + colOffset, anchor.Col + rowOffset)
+            : new CellAddress(_sheetId, anchor.Row + rowOffset, anchor.Col + colOffset);
     }
+
+    private IEnumerable<(CellAddress Anchor, GridRange SourceClip)> EnumerateTiles() =>
+        PastePlacementPolicy.EnumerateClippedTiles(_sourceRange, GetDestinationFootprint(), _transpose);
 
     // Mirrors PasteDataValidationCommand.GetDestinationRange: the rectangle actually covered by this
     // paste (source range remapped onto the destination anchor, swapping dimensions when transposed).
     private GridRange GetDestinationFootprint()
     {
+        if (_destinationRange is { } range)
+            return PastePlacementPolicy.ExpandDestinationRange(_sourceRange, range, _transpose);
         var rowCount = _transpose ? _sourceRange.ColCount : _sourceRange.RowCount;
         var colCount = _transpose ? _sourceRange.RowCount : _sourceRange.ColCount;
         return new GridRange(

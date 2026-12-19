@@ -7,7 +7,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using FreeX.App.Services;
+using FreeX.App.Presentation.Rendering;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -38,6 +41,8 @@ public sealed partial class MainWindow
             ShowInTaskbar = false,
         };
 
+        AutomationProperties.SetAutomationId(dialog, "CellStylesGalleryDialog");
+
         var newButton = new Button
         {
             Content = UiText.Get("CellStyles_NewButton"),
@@ -60,7 +65,8 @@ public sealed partial class MainWindow
             foreach (var custom in customStyles)
             {
                 var name = custom.Name;
-                var apply = new Button { Content = name, MinWidth = 120, Margin = new Thickness(3), Padding = new Thickness(6, 6) };
+                var previewStyle = CustomCellStylePlanner.BuildDiff(custom).ApplyTo(new CellStyle());
+                var apply = CreateCellStyleTile(name, previewStyle, _session.Workbook.Theme);
                 AutomationProperties.SetAutomationId(apply, "CellStyleCustom_" + name);
                 apply.Click += (_, _) => { pickedCustom = name; dialog.Close(); };
                 var modify = new Button
@@ -81,13 +87,11 @@ public sealed partial class MainWindow
         foreach (CellStylePreset preset in Enum.GetValues<CellStylePreset>())
         {
             var local = preset;
-            var button = new Button
-            {
-                Content = UiText.Get(CellStyleDiffPlanner.GetCellStylePresetLabelResourceKey(preset)),
-                Width = 120,
-                Margin = new Thickness(3),
-                Padding = new Thickness(6, 6),
-            };
+            var name = UiText.Get(CellStyleDiffPlanner.GetCellStylePresetLabelResourceKey(preset));
+            var theme = _session.Workbook.Theme;
+            var style = CellStyleDiffPlanner.GetCellStylePresetDiff(preset, theme).ApplyTo(new CellStyle());
+            var button = CreateCellStyleTile(name, style, theme);
+            AutomationProperties.SetAutomationId(button, "CellStylePreset_" + preset);
             button.Click += (_, _) => { pickedPreset = local; dialog.Close(); };
             presetGrid.Children.Add(button);
         }
@@ -118,6 +122,67 @@ public sealed partial class MainWindow
         {
             await ShowCustomCellStyleDialogAsync(modifyName);
         }
+    }
+
+    /// <summary>Displays the same font, fill, borders and number format that the style applies.</summary>
+    internal static Button CreateCellStyleTile(string name, CellStyle style, WorkbookTheme theme)
+    {
+        static IBrush Brush(CellColor color) => new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+
+        var foreground = Brush(style.ResolveFontColor(theme));
+        var fillPlan = CellFillMaterializationPlanner.Plan(style, theme,
+            CellFillMaterializationProfile.Avalonia, CellFillFallbackKind.White);
+        var background = fillPlan.BackgroundKind switch
+        {
+            CellFillBackgroundKind.Solid when fillPlan.SolidColor is { } color => Brush(color),
+            CellFillBackgroundKind.LinearGradient or CellFillBackgroundKind.RadialGradient
+                when fillPlan.Gradient is { } gradient => CellGradientBrush.Build(gradient) ?? Brushes.White,
+            _ => Brushes.White,
+        };
+        var preview = new Grid
+        {
+            Width = 116,
+            Height = 42,
+            Background = background,
+        };
+        if (CellPatternFill.Build(fillPlan) is { } pattern)
+            preview.Children.Add(new Border { Background = pattern, IsHitTestVisible = false });
+        var text = new StackPanel
+        {
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            Margin = new Thickness(4, 1),
+        };
+        text.Children.Add(new TextBlock
+        {
+            Text = name,
+            FontFamily = new FontFamily(style.ResolveEffectiveFontName(theme)),
+            FontSize = Math.Clamp(style.FontSize, 9, 16),
+            FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal,
+            FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal,
+            TextDecorations = style.Underline ? CreateTextDecorations(TextDecorationLocation.Underline) :
+                style.Strikethrough ? CreateTextDecorations(TextDecorationLocation.Strikethrough) : null,
+            Foreground = foreground,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        if (!string.IsNullOrWhiteSpace(style.NumberFormat) && !style.NumberFormat.Equals("General", StringComparison.OrdinalIgnoreCase))
+        {
+            text.Children.Add(new TextBlock
+            {
+                Text = NumberFormatter.Format(new NumberValue(1234.56), style.NumberFormat),
+                FontSize = 10,
+                Foreground = foreground,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+        }
+        preview.Children.Add(text);
+
+        // Use the worksheet's border renderer for dash patterns, double lines and diagonals.
+        preview.Children.Add(new CellBorderPanel(style, theme: theme));
+        var button = new Button { Content = preview, Margin = new Thickness(3), Padding = new Thickness(0) };
+        AutomationProperties.SetName(button, name);
+        return button;
     }
 
     /// <summary>Excel's Style dialog: a name plus the groups of the active cell's formatting the style captures.</summary>

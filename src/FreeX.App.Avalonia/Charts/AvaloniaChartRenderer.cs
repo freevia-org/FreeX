@@ -174,8 +174,12 @@ public sealed class AvaloniaChartRenderer
 
         // Whiskers overlay all series, including later stacked or overlapping bars.
         foreach (var series in layout.Series)
+        {
             if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
                 RenderErrorBars(canvas, errorBars);
+            foreach (var additional in series.AdditionalErrorBars)
+                RenderErrorBars(canvas, additional);
+        }
 
         RenderLegend(canvas, layout.Legend, layout.Series);
         RenderFreeLabels(canvas, layout.FreeLabels);
@@ -286,7 +290,7 @@ public sealed class AvaloniaChartRenderer
             return;
 
         var fontSize = _chart.ChartTitleFontSize > 0 ? _chart.ChartTitleFontSize : 16;
-        IBrush foreground = _chart.ResolveChartTitleTextColor(_theme) is { } titleColor
+        IBrush foreground = (_chart.ResolveChartTitleTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } titleColor
             ? SolidBrush(titleColor)
             : SolidBrush(0x26, 0x26, 0x26);
 
@@ -314,9 +318,16 @@ public sealed class AvaloniaChartRenderer
         var measuredHeight = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
 
         // A manually positioned title can occupy the chart body, including over the plot.
-        var maxTitleHeight = Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
+        var maxTitleHeight = Math.Max(0, (_chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
             ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(measuredWidth, maxTitleWidth), Math.Min(measuredHeight, _canvasHeight), topMargin);
+            maxTitleWidth = Math.Min(maxTitleWidth, box.Width);
+            maxTitleHeight = Math.Min(maxTitleHeight, box.Height);
+        }
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
             fontSize, measuredWidth, maxTitleWidth, measuredHeight, maxTitleHeight);
         if (fittedFontSize < fontSize)
@@ -352,7 +363,26 @@ public sealed class AvaloniaChartRenderer
 
         var titleLeft = (canvasWidth - labelWidth) / 2;
         var titleTop = topMargin;
-        if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(labelWidth, maxTitleWidth), tb.DesiredSize.Height, topMargin);
+            titleLeft = box.Left;
+            titleTop = box.Top;
+            if (_chart.TitleLayout!.Width is { } w && double.IsFinite(w) && w > 0)
+            {
+                tb.Width = box.Width;
+                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                tb.ClipToBounds = true;
+            }
+            if (_chart.TitleLayout.Height is { } h && double.IsFinite(h) && h > 0)
+            {
+                tb.Height = box.Height;
+                tb.Padding = new Thickness(0, Math.Max(0, (box.Height - tb.DesiredSize.Height) / 2), 0, 0);
+                tb.ClipToBounds = true;
+            }
+        }
+        else if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
         {
             var moved = ChartManualLayoutGeometry.ClampInside(
                 new LayoutRect(manualTitle.X, manualTitle.Y, labelWidth, tb.DesiredSize.Height),
@@ -451,6 +481,8 @@ public sealed class AvaloniaChartRenderer
         // Fix 4: Trendlines — draw trendline overlay after the series geometry.
         if (series.Trendline is { Points.Count: >= 2 } tl)
             RenderTrendline(canvas, tl, series.SeriesIndex);
+        foreach (var additional in series.AdditionalTrendlines)
+            RenderTrendline(canvas, additional, series.SeriesIndex);
 
     }
 
@@ -565,13 +597,14 @@ public sealed class AvaloniaChartRenderer
             if (isThreeD && barColor is { } threeDFill)
                 AddThreeDSideFacet(canvas, bar.Rect, threeDFill, fillAlpha);
 
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, barStrokeThickness);
             var rect = new AvaloniaRectangle
             {
                 Width = Math.Max(1, bar.Rect.Width),
                 Height = Math.Max(1, bar.Rect.Height),
                 Fill = barFill,
-                Stroke = stroke,
-                StrokeThickness = barStrokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
             };
             Canvas.SetLeft(rect, bar.Rect.Left);
             Canvas.SetTop(rect, bar.Rect.Top);
@@ -813,11 +846,12 @@ public sealed class AvaloniaChartRenderer
             var sliceFill = PieSliceFill(series.SeriesIndex, slice.PointIndex,
                 slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
 
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, slice.PointIndex, stroke, strokeThickness);
             var path = new AvaloniaPath
             {
                 Fill = sliceFill,
-                Stroke = stroke,
-                StrokeThickness = strokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
                 Data = BuildSliceGeometry(slice.Arc),
             };
             canvas.Children.Add(path);
@@ -830,13 +864,14 @@ public sealed class AvaloniaChartRenderer
                 continue;
 
             var barFill = PieSliceFill(series.SeriesIndex, bar.PointIndex, bar.PointIndex);
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, strokeThickness);
             var rect = new AvaloniaRectangle
             {
                 Width = bar.Rect.Width,
                 Height = bar.Rect.Height,
                 Fill = barFill,
-                Stroke = stroke,
-                StrokeThickness = strokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
             };
             Canvas.SetLeft(rect, bar.Rect.Left);
             Canvas.SetTop(rect, bar.Rect.Top);
@@ -937,46 +972,68 @@ public sealed class AvaloniaChartRenderer
             AddLine(canvas, radar.Center.X, radar.Center.Y, spoke.Outer.X, spoke.Outer.Y, RadarGridBrush, 1);
 
             var label = spoke.CategoryIndex < radar.CategoryLabels.Count ? radar.CategoryLabels[spoke.CategoryIndex] : "";
-            if (string.IsNullOrEmpty(label))
+            if (string.IsNullOrEmpty(label) || _chart.HideXAxis || !_chart.ShowXAxisLabels)
                 continue;
 
-            var anchor = Polar(radar.Center, spoke.AngleDegrees, radar.OuterRadius + 10);
             var text = new TextBlock
             {
                 Text = label,
                 FontFamily = ChartUiFontFamily,
-                FontSize = AxisLabelFontSize,
-                Foreground = AxisLabelBrush,
+                FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: true),
+                MaxWidth = Math.Max(1, radar.PlotBounds.Width),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: true) is { } color
+                    ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
-            var width = text.DesiredSize.Width;
-            var height = text.DesiredSize.Height;
-            // Centre the name on its spoke direction: push it sideways by half its width on the left/right.
-            var sin = Math.Sin(spoke.AngleDegrees * Math.PI / 180);
-            var cos = Math.Cos(spoke.AngleDegrees * Math.PI / 180);
-            Canvas.SetLeft(text, anchor.X - (width / 2) + (sin * width / 2));
-            Canvas.SetTop(text, anchor.Y - (height / 2) - (cos * height / 2));
+            var rotation = RadarLabelPlacement.Rotation(_chart.XAxisLabelAngle);
+            ApplyRadarLabelRotation(text, rotation);
+            var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees,
+                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
+            Canvas.SetLeft(text, origin.X);
+            Canvas.SetTop(text, origin.Y);
             canvas.Children.Add(text);
         }
 
-        AddRadarAxisLabel(canvas, radar, 0, 0);
-        foreach (var ring in radar.Rings)
-            AddRadarAxisLabel(canvas, radar, ring.Radius, ring.Value);
+        if (!_chart.HideYAxis && _chart.ShowYAxisLabels)
+        {
+            AddRadarAxisLabel(canvas, radar, 0, 0);
+            foreach (var ring in radar.Rings)
+                AddRadarAxisLabel(canvas, radar, ring.Radius, ring.Value);
+        }
     }
 
-    private static void AddRadarAxisLabel(Canvas canvas, RadarLayout radar, double radius, double value)
+    private void AddRadarAxisLabel(Canvas canvas, RadarLayout radar, double radius, double value)
     {
+        var formatCode = _chart.YAxisNumberFormatCode;
         var text = new TextBlock
         {
-            Text = value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture),
+            Text = string.IsNullOrWhiteSpace(formatCode) && _chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
+                ? value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)
+                : ChartDataLabelTextPlanner.FormatAxisValue(_chart.YAxisNumberFormat, value, formatCode),
             FontFamily = ChartUiFontFamily,
-            FontSize = AxisLabelFontSize,
-            Foreground = AxisLabelBrush,
+            MaxWidth = Math.Max(1, RadarLabelPlacement.ValueLabelWidth(radar)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false),
+            Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: false) is { } color
+                ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
-        Canvas.SetLeft(text, radar.Center.X - text.DesiredSize.Width - 3);
-        Canvas.SetTop(text, radar.Center.Y - radius - (text.DesiredSize.Height / 2));
+        var rotation = RadarLabelPlacement.Rotation(_chart.YAxisLabelAngle);
+        ApplyRadarLabelRotation(text, rotation);
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radius,
+            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
+        Canvas.SetLeft(text, origin.X);
+        Canvas.SetTop(text, origin.Y);
         canvas.Children.Add(text);
+    }
+
+    private static void ApplyRadarLabelRotation(TextBlock label, double angle)
+    {
+        if (Math.Abs(angle) < 0.5)
+            return;
+        label.RenderTransformOrigin = RelativePoint.Center;
+        label.RenderTransform = new RotateTransform(angle);
     }
 
     private void RenderRadar(Canvas canvas, SeriesLayout series)
@@ -2138,20 +2195,28 @@ public sealed class AvaloniaChartRenderer
             : AxisLabelBrush;
         var authoredRotation = ChartAxisTitleStyle.Rotation(_chart, horizontal, isSecondary);
         var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
-        var title = new TextBlock
+        TextBlock CreateTitle(double size) => new()
         {
             Text = axis.Title,
             FontFamily = ChartUiFontFamily,
-            FontSize = fontSize,
+            FontSize = size,
             FontWeight = FontWeight.SemiBold,
             Foreground = foreground,
             TextAlignment = TextAlignment.Center,
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
         };
+        var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
         var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
         var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+            title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
+        if (fitted < fontSize)
+        {
+            title = CreateTitle(fitted);
+            title.Measure(Size.Infinity);
+        }
         var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         Canvas.SetLeft(title, bounds.Left);
@@ -2525,7 +2590,7 @@ public sealed class AvaloniaChartRenderer
         if (labels.Count == 0)
             return;
 
-        var foreground = _chart.ResolveYAxisLabelTextColor(_theme) is { } labelColor ? SolidBrush(labelColor) : AxisLabelBrush;
+        var foreground = (_chart.ResolveYAxisLabelTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } labelColor ? SolidBrush(labelColor) : AxisLabelBrush;
         foreach (var label in labels)
         {
             var text = new TextBlock
@@ -2605,7 +2670,7 @@ public sealed class AvaloniaChartRenderer
                     ? SolidBrush(pointTextColor)
                     : seriesFormat?.ResolveTextColor(_theme) is { } seriesTextColor
                         ? SolidBrush(seriesTextColor)
-                        : _chart.ResolveDataLabelTextColor(_theme) is { } dlTextColor
+                        : (_chart.ResolveDataLabelTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } dlTextColor
                         ? SolidBrush(dlTextColor)
                         : DefaultDataLabelBrush;
 
@@ -2775,6 +2840,18 @@ public sealed class AvaloniaChartRenderer
         FindSeriesFormat(seriesIndex)?.FillAlpha is { } opacity
             ? (byte)Math.Clamp(Math.Round(opacity * byte.MaxValue), byte.MinValue, byte.MaxValue)
             : fallback;
+
+    private (IBrush? Stroke, double Thickness) PointOutline(int series, int point, IBrush? fallback, double thickness)
+    {
+        var format = ChartStylePlanner.FindPointFillFormat(_chart, series, point);
+        if (format?.NoLine == true)
+            return (null, 0);
+        var color = format?.ResolveStrokeColor(_theme);
+        var stroke = color is not null || format?.StrokeAlpha is not null
+            ? PointMarkerBrush(color, format?.StrokeAlpha, fallback ?? Brushes.Black)
+            : fallback ?? (format?.StrokeThickness is not null ? Brushes.Black : null);
+        return (stroke, format?.StrokeThickness ?? (thickness > 0 ? thickness : color is not null ? 0.75 : 0));
+    }
 
     private static IBrush PointMarkerBrush(CellColor? color, double? opacity, IBrush fallback)
     {

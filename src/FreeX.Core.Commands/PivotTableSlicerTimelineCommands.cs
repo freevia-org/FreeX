@@ -373,12 +373,48 @@ public sealed class SetTimelineRangeCommand : IWorkbookCommand
     }
 }
 
-/// <summary>
-/// Cycles the timeline's display granularity level (Years → Quarters → Months → Days → Years) by
-/// updating the OOXML <c>level</c> attribute on the <see cref="TimelineModel"/>. The pivot table
-/// filter is NOT changed — only the display bucket changes (matching Excel's behaviour when you
-/// click the granularity dropdown and pick a level). Undoable via <see cref="Revert"/>.
-/// </summary>
+/// <summary>Updates the timeline's visible scroll position.</summary>
+public sealed class SetTimelineScrollPositionCommand(string timelineName, string position) : IWorkbookCommand
+{
+    private string? _previousPosition;
+
+    public string Label => "Scroll Timeline";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        var timeline = PivotTableTimelineCommandLookups.FindTimeline(ctx.Workbook, timelineName);
+        if (timeline is null)
+            return new CommandOutcome(false, "Timeline was not found.");
+
+        if (!DateOnly.TryParseExact(position, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _))
+            return new CommandOutcome(false, "Timeline position must use yyyy-MM-dd.");
+
+        if (!string.IsNullOrWhiteSpace(timeline.SourcePivotTableName))
+        {
+            var target = PivotTableSlicerTimelineCommandHelpers.FindConnectedPivotTable(ctx.Workbook, timeline.SourcePivotTableName);
+            if (target is { } connected &&
+                PivotTableSlicerTimelineCommandGuards.RejectIfEitherSheetProtected(ctx.Workbook, connected.Sheet, timeline.SourceSheetName) is { } outcome)
+                return outcome;
+        }
+
+        if (string.Equals(timeline.ScrollPosition, position, StringComparison.Ordinal))
+            return new CommandOutcome(true, IsNoOp: true);
+
+        _previousPosition = timeline.ScrollPosition;
+        timeline.ScrollPosition = position;
+        return new CommandOutcome(true);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        var timeline = PivotTableTimelineCommandLookups.FindTimeline(ctx.Workbook, timelineName);
+        if (timeline is not null)
+            timeline.ScrollPosition = _previousPosition;
+    }
+}
+
+/// <summary>Updates the timeline's display granularity without changing its filter.</summary>
 public sealed class SetTimelineGranularityCommand : IWorkbookCommand
 {
     // OOXML level: 0=Years 1=Quarters 2=Months 3=Days (matches TimelineLayoutBuilder.LevelToGranularity).

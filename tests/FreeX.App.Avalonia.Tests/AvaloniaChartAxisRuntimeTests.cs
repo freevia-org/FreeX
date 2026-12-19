@@ -8,6 +8,7 @@ using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Avalonia.Ribbon;
 using FreeX.Core.Model;
+using FreeX.Core.Commands;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -81,8 +82,32 @@ public sealed class AvaloniaChartAxisRuntimeTests
             chart.XAxisLabelAngle.Should().Be(-45);
             commands["X Axis Line"]();
             chart.XAxisLineThickness.Should().Be(1.5);
+            chart.XAxisNumberFormatCode = "0.000";
+            chart.XAxisNumberFormatSourceLinked = true;
             commands["X Axis Number Format"]();
             chart.XAxisNumberFormat.Should().Be(ChartDataLabelNumberFormat.Number);
+            chart.XAxisNumberFormatCode.Should().BeNull();
+            chart.XAxisNumberFormatSourceLinked.Should().BeFalse();
+            window.Session.UndoLastEdit().Success.Should().BeTrue();
+            chart.XAxisNumberFormatCode.Should().Be("0.000");
+            chart.XAxisNumberFormatSourceLinked.Should().BeTrue();
+            window.Session.RedoLastEdit().Success.Should().BeTrue();
+            chart.XAxisNumberFormatCode.Should().BeNull();
+            chart.DataLabelNumberFormatCode = "0.000";
+            chart.DataLabelNumberFormatSourceLinked = true;
+            var labelOptions = ChartDataLabelsPlanner.Plan(
+                ChartDataLabelsPlanner.Read(chart) with { NumberFormat = ChartDataLabelNumberFormat.Number });
+            typeof(MainWindow).GetMethod("ApplyChartLayout", BindingFlags.Instance | BindingFlags.NonPublic,
+                null, [typeof(string), typeof(ChartModel), typeof(ChartLayoutOptions)], null)!
+                .Invoke(window, ["Data Labels", chart, labelOptions]);
+            chart.DataLabelNumberFormat.Should().Be(ChartDataLabelNumberFormat.Number);
+            chart.DataLabelNumberFormatCode.Should().BeNull();
+            chart.DataLabelNumberFormatSourceLinked.Should().BeFalse();
+            window.Session.UndoLastEdit().Success.Should().BeTrue();
+            chart.DataLabelNumberFormatCode.Should().Be("0.000");
+            chart.DataLabelNumberFormatSourceLinked.Should().BeTrue();
+            window.Session.RedoLastEdit().Success.Should().BeTrue();
+            chart.DataLabelNumberFormatCode.Should().BeNull();
             commands["X Gridline Style"]();
             chart.XAxisGridlineThickness.Should().Be(1);
             commands["Y Log Scale"]();

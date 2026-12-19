@@ -29,6 +29,196 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class R128_PdfChartPlotAllKindsTests
 {
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void BuildWithPageSetup_UsesIndividualPointOutline(ChartType type)
+    {
+        var workbook = new Workbook { Name = "PointOutline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            PointFillColors = [
+                new ChartPointFillFormat(0, 0, StrokeColor: new CellColor(210, 30, 40), StrokeThickness: 2),
+                new ChartPointFillFormat(0, 1, NoLine: true)]
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var ops = Flatten(document.Pages.Should().ContainSingle().Subject.Ops);
+        var color = new PdfColor(210, 30, 40);
+        if (type == ChartType.Column)
+            ops.OfType<PdfStrokeRect>().Should().ContainSingle(op => op.Color == color);
+        else
+            ops.OfType<PdfPath>().Should().ContainSingle(op => op.StrokeColor == color);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuildWithPageSetup_RadarDrawsGridAndRespectsAxisLabelFormatting(bool showLabels)
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("Other"));
+        for (uint row = 2; row <= 4; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 3), new NumberValue(row * 2));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:C4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowXAxisLabels = showLabels, ShowYAxisLabels = showLabels,
+            XAxisLabelTextColor = new CellColor(180, 20, 40), XAxisLabelFontSize = 16,
+            YAxisLabelTextColor = new CellColor(20, 70, 180), YAxisLabelFontSize = 14,
+            YAxisNumberFormatCode = "0.00"
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var ops = Flatten(document.Pages.Single().Ops).ToArray();
+        ops.OfType<PdfStrokeEllipse>().Should().Contain(op => op.Color == new PdfColor(0x40, 0, 0));
+        ops.OfType<PdfLine>().Count(op => op.Color == new PdfColor(0x40, 0, 0)).Should().Be(3,
+            "the grid is drawn once for the chart even with multiple series");
+        var categoryLabels = ops.OfType<PdfText>().Where(op => op.Color == new PdfColor(180, 20, 40)).ToArray();
+        var valueLabels = ops.OfType<PdfText>().Where(op => op.Color == new PdfColor(20, 70, 180)).ToArray();
+        if (showLabels)
+        {
+            categoryLabels.Select(op => op.Text).Should().BeEquivalentTo(["Jan", "Feb", "Mar"]);
+            valueLabels.Should().Contain(op => op.Text == "0.00");
+            valueLabels.Should().OnlyContain(op => op.Text.EndsWith(".00"));
+        }
+        else
+        {
+            categoryLabels.Should().BeEmpty();
+            valueLabels.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_RadarRotatesBothAxisLabels()
+    {
+        var workbook = new Workbook { Name = "RadarRotation.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            XAxisLabelAngle = 45, YAxisLabelAngle = -30,
+            XAxisLabelTextColor = new CellColor(180, 20, 40),
+            YAxisLabelTextColor = new CellColor(20, 70, 180), YAxisNumberFormatCode = "0.00"
+        });
+        var groups = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).OfType<PdfRotationGroup>().ToArray();
+        groups.Should().Contain(g => g.RotationDegrees == 45 &&
+            g.Ops.OfType<PdfText>().Any(t => t.Text == "Jan" && t.Color == new PdfColor(180, 20, 40)));
+        groups.Should().Contain(g => g.RotationDegrees == -30 &&
+            g.Ops.OfType<PdfText>().Any(t => t.Text == "0.00" && t.Color == new PdfColor(20, 70, 180)));
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_LongRadarCategoryLabelsAreFitted()
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        var label = new string('W', 150);
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue(label));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var color = new CellColor(180, 20, 40);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240, XAxisLabelTextColor = color
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var labels = Flatten(document.Pages.Single().Ops).OfType<PdfText>()
+            .Where(op => op.Color == new PdfColor(180, 20, 40)).ToArray();
+        labels.Should().Contain(op => op.Text.EndsWith("…") && op.Text.Length < label.Length);
+        labels.Should().NotContain(op => op.Text == label);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_LongRadarValueLabelsAreFitted()
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            YAxisLabelTextColor = new CellColor(20, 70, 180),
+            YAxisNumberFormatCode = "\"Revenue in United States dollars per reporting period \"0"
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var labels = Flatten(document.Pages.Single().Ops).OfType<PdfText>()
+            .Where(op => op.Color == new PdfColor(20, 70, 180)).ToArray();
+        labels.Should().Contain(op => op.Text.Contains("Revenue") && op.Text.EndsWith("…"));
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_ManualTitleSizeChangesPdfText()
+    {
+        var workbook = new Workbook { Name = "TitleSize.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, Title = "Regional revenue", ChartTitleFontSize = 36,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id), FirstRowIsHeader = true,
+            FirstColIsCategories = true, Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowLegend = false
+        };
+        sheet.Charts.Add(chart);
+        PdfText Title() => Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).OfType<PdfText>().Single(text => text.Text == chart.Title);
+        var automatic = Title();
+        chart.TitleLayout = new ChartManualLayoutModel
+        {
+            XMode = "edge", YMode = "edge", X = .2, Y = .3, Width = .3, Height = .2
+        };
+        var sized = Title();
+        sized.FontSize.Should().BeLessThan(automatic.FontSize);
+        sized.Y.Should().NotBe(automatic.Y);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
+    {
+        var workbook = new Workbook { Name = "TitleOverlay.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, Title = "Revenue", ChartTitleFontSize = 36,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id), FirstRowIsHeader = true,
+            FirstColIsCategories = true, Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowLegend = false, PlotAreaFillColor = new CellColor(210, 30, 40)
+        };
+        sheet.Charts.Add(chart);
+        double PlotHeight()
+        {
+            var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+            return Flatten(document.Pages.Single().Ops).OfType<PdfFillRect>()
+                .Single(op => op.Color == new PdfColor(210, 30, 40)).Height;
+        }
+        var outside = PlotHeight();
+        chart.TitleOverlay = true;
+        PlotHeight().Should().BeGreaterThan(outside);
+    }
+
     [Fact]
     public void BuildWithPageSetup_LineDataTableKeyUsesMarkerAndStroke()
     {

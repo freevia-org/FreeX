@@ -762,6 +762,36 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
+    public void Exact_RangeErrorsRemainInTheirOwnResults()
+    {
+        var sheet = MakeSheet(
+            (1, 1, new TextValue("x")),
+            (2, 1, ErrorValue.NA),
+            (3, 1, new TextValue("X")));
+
+        AssertColumn(_eval.Evaluate("=EXACT(A1:A3,\"x\")", sheet),
+            new BoolValue(true), ErrorValue.NA, new BoolValue(false));
+        AssertColumn(_eval.Evaluate("=EXACT(\"x\",A1:A3)", sheet),
+            new BoolValue(true), ErrorValue.NA, new BoolValue(false));
+    }
+
+    [Fact]
+    public void Exact_RowAndColumnRanges_CrossBroadcast()
+    {
+        var sheet = MakeSheet(
+            (1, 1, new TextValue("x")), (2, 1, new TextValue("y")),
+            (1, 2, new TextValue("x")), (1, 3, new TextValue("y")));
+
+        var result = _eval.Evaluate("=EXACT(A1:A2,B1:C1)", sheet).Should().BeOfType<RangeValue>().Subject;
+        result.RowCount.Should().Be(2);
+        result.ColCount.Should().Be(2);
+        result.Cells[0, 0].Should().Be(new BoolValue(true));
+        result.Cells[0, 1].Should().Be(new BoolValue(false));
+        result.Cells[1, 0].Should().Be(new BoolValue(false));
+        result.Cells[1, 1].Should().Be(new BoolValue(true));
+    }
+
+    [Fact]
     public void Unichar_BasicAscii_ReturnsLetter() =>
         _eval.Evaluate("=UNICHAR(65)", MakeSheet()).Should().Be(new TextValue("A"));
 

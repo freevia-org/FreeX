@@ -76,6 +76,19 @@ public sealed class AvaloniaPictureCropRuntimeTests
             var cropAdorner = container.Children[1].Should().BeOfType<Canvas>().Subject;
             cropAdorner.Children.Should().HaveCount(9, "the crop border and eight shared planner handles must be rendered");
 
+            var transformedPlan = renderPlan with
+            {
+                Bounds = bounds with { RotationDegrees = 90, FlipHorizontal = true }
+            };
+            var transformedContainer = (Grid)InvokePrivate(window, "CreateSelectableDrawingObjectVisual",
+                transformedPlan, picture.Width, picture.Height, 1d)!;
+            var transformedAdorner = transformedContainer.Children[1].Should().BeOfType<Canvas>().Subject;
+            transformedAdorner.RenderTransform.Should().BeOfType<global::Avalonia.Media.TransformGroup>();
+            transformedAdorner.RenderTransformOrigin.Unit.Should().Be(global::Avalonia.RelativeUnit.Relative);
+            var transformedVector = transformedAdorner.RenderTransform!.Value.Transform(new global::Avalonia.Point(1, 0));
+            transformedVector.X.Should().BeApproximately(0, 1e-8);
+            transformedVector.Y.Should().BeApproximately(-1, 1e-8);
+
             var crop = new PictureCropRatios(0.1, 0.05, 0.2, 0.15);
             ((bool)InvokePrivate(window, "ApplyPictureCrop", picture.Id, crop)!).Should().BeTrue();
             picture.CropLeft.Should().Be(crop.Left);

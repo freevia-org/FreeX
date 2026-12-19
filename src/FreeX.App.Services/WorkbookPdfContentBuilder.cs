@@ -1381,6 +1381,12 @@ public static partial class WorkbookPdfContentBuilder
         if (string.IsNullOrEmpty(box.Text))
             return;
 
+        if (box.RichText is { } rich)
+        {
+            AddTextBoxRichTextOps(output, box, rich, pageHeight, scaleX, scaleY, textMeasurer);
+            return;
+        }
+
         var font = box.Font;
         var lineHeight = textMeasurer.Measure("Ag", font.FontFamily, font.FontSize, font.Bold, font.Italic).Height;
         if (!double.IsFinite(lineHeight) || lineHeight <= 0)
@@ -1417,6 +1423,59 @@ public static partial class WorkbookPdfContentBuilder
         }
         else
             output.AddRange(textOps);
+    }
+
+    private static void AddTextBoxRichTextOps(List<PdfDrawOp> output, PageTextBoxBlock box,
+        IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, double pageHeight, double scaleX, double scaleY,
+        ITextMeasurer measurer)
+    {
+        var bounds = box.TextBounds;
+        var defaultFont = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily,
+            12 * box.TextScale, false, false, new PresentationRgb(0, 0, 0));
+        var lines = ShapeRichTextLayout.Layout(paragraphs, defaultFont, box.TextScale, bounds.Width, true, measurer);
+        var height = lines.Sum(line => line.Height);
+        var y = bounds.Top + (box.VerticalAlignment switch
+        {
+            DrawingShapeTextVAnchor.Middle => Math.Max(0, (bounds.Height - height) / 2),
+            DrawingShapeTextVAnchor.Bottom => Math.Max(0, bounds.Height - height),
+            _ => 0
+        });
+        var textOps = new List<PdfDrawOp>();
+        foreach (var line in lines)
+        {
+            if (y >= bounds.Bottom) break;
+            var x = bounds.Left + (line.Alignment switch
+            {
+                DrawingShapeTextHAlign.Center => Math.Max(0, (bounds.Width - line.Width) / 2),
+                DrawingShapeTextHAlign.Right => Math.Max(0, bounds.Width - line.Width),
+                _ => 0
+            });
+            foreach (var run in line.Runs)
+            {
+                var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
+                var color = box.ForceBlackText ? PdfColor.Black : ToPdfColor(run.Font.Color);
+                if (run.Visible)
+                {
+                    textOps.Add(new PdfText(x * scaleX, baseline, Math.Max(1, run.Font.FontSize * scaleY),
+                        ToPdfFontFace(run.Font.Bold, run.Font.Italic), color, run.Text, run.Font.FontFamily));
+                    if (run.Underline && run.Width > 0)
+                    {
+                        var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
+                        textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
+                            color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                    }
+                }
+                x += run.Width;
+            }
+            y += line.Height;
+        }
+        var clip = new PdfClipGroup(bounds.Left * scaleX, pageHeight - bounds.Bottom * scaleY,
+            bounds.Width * scaleX, bounds.Height * scaleY, textOps);
+        if (Math.Abs(box.RotationDegrees) > 0.0001 || box.FlipHorizontal || box.FlipVertical)
+            output.Add(new PdfRotationGroup((box.Bounds.Left + box.Bounds.Width / 2) * scaleX,
+                pageHeight - (box.Bounds.Top + box.Bounds.Height / 2) * scaleY, box.RotationDegrees,
+                [clip], box.FlipHorizontal, box.FlipVertical));
+        else output.Add(clip);
     }
 
     private static void AddShapeOps(List<PdfDrawOp> output, PageShapeBlock shape, double pageHeight, double scaleX, double scaleY, ITextMeasurer textMeasurer)
@@ -1792,6 +1851,24 @@ public static partial class WorkbookPdfContentBuilder
         if (chart is null || !ChartLayoutEngine.IsSupported(chart.Type))
             return false;
 
+        var chartBounds = chartBlock.Bounds;
+        if (SurfaceChartPlanner.IsSurface(chart.Type) &&
+            double.IsFinite(chart.Width) && chart.Width > 0 &&
+            double.IsFinite(chart.Height) && chart.Height > 0 &&
+            chartBounds.Width > 0 && chartBounds.Height > 0)
+        {
+            // Preview lays out the authored chart, then scales the visual to the printed
+            // rectangle. Surface projection depends on its aspect ratio and label gutters,
+            // so relaying it out at the printed size changes the actual mesh geometry.
+            var widthScale = chartBounds.Width / chart.Width;
+            var heightScale = chartBounds.Height / chart.Height;
+            chartBlock = chartBlock with { Bounds = new LayoutRect(
+                chartBounds.Left / widthScale, chartBounds.Top / heightScale,
+                chart.Width, chart.Height) };
+            scaleX *= widthScale;
+            scaleY *= heightScale;
+        }
+
         var chartCellAccessor = BuildChartCellAccessor(workbook, chart);
 
         var inset = Math.Min(28, Math.Min(chartBlock.Bounds.Width, chartBlock.Bounds.Height) / 4);
@@ -1816,9 +1893,9 @@ public static partial class WorkbookPdfContentBuilder
 
         var dataTableRows = chart.DataTable is null || request.Series.Count == 0
             ? null
-            : request.DataTableRows is { Count: > 0 }
-                ? request.DataTableRows
-                : BuildPdfChartDataTableRows(chart, request);
+            : request.DataTableRows ?? ChartDataTableRowsPlanner.Build(chart, request.Series, request.Categories);
+        if (dataTableRows is { Count: 0 })
+            dataTableRows = null;
         var dataTableHeight = 0d;
         var dataTableFontSize = 9d;
         if (dataTableRows is not null)
@@ -1870,6 +1947,8 @@ public static partial class WorkbookPdfContentBuilder
             scaleX,
             scaleY);
         AddChartGridlineOps(chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
+        if (chartLayout.Radar is { } radarGrid)
+            AddChartRadarGridOps(chartBlock.Bounds, radarGrid, ops, pageHeightPoints, scaleX, scaleY);
 
         var barSeriesCount = chartLayout.Series.Count(series =>
             series.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
@@ -1926,6 +2005,8 @@ public static partial class WorkbookPdfContentBuilder
 
             if (series.Trendline is { } trendline)
                 AddChartTrendlineOps(workbook, chartBlock.Bounds, trendline, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+            foreach (var additional in series.AdditionalTrendlines)
+                AddChartTrendlineOps(workbook, chartBlock.Bounds, additional, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         }
 
         // Keep whiskers above every series fill in stacked and overlapping charts.
@@ -1933,10 +2014,14 @@ public static partial class WorkbookPdfContentBuilder
         {
             if (series.ErrorBars is { } errorBars)
                 AddChartErrorBarOps(workbook, chartBlock.Bounds, errorBars, ops, pageHeightPoints, scaleX, scaleY);
+            foreach (var additional in series.AdditionalErrorBars)
+                AddChartErrorBarOps(workbook, chartBlock.Bounds, additional, ops, pageHeightPoints, scaleX, scaleY);
         }
 
         AddChartAxisLineOps(chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
         AddChartAxisLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+        if (chartLayout.Radar is { } radarLabels)
+            AddChartRadarLabelOps(workbook, chart, chartBlock.Bounds, radarLabels, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         AddChartAxisTitleOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         AddChartLegendOps(workbook, chart, chartBlock.Bounds, chartLayout, palette, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
 
@@ -2382,8 +2467,18 @@ public static partial class WorkbookPdfContentBuilder
             {
                 var authoredRotation = titleRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
                 var gap = titleGap;
+                var manual = isSecondary ? chart.SecondaryAxisTitleLayout : null;
+                var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, layout.PlotArea, axis.LinePosition,
+                    fontSize, width, height, authoredRotation, gap, manual, chartBounds.Width, chartBounds.Height);
+                if (fitted < fontSize)
+                {
+                    fontSize = fitted;
+                    textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false);
+                    width = textSize.Width > 0 ? textSize.Width : width * fitted / Math.Max(1, ChartAxisTitleStyle.FontSize(chart, horizontal, isSecondary));
+                    height = textSize.Height > 0 ? textSize.Height : fontSize + 4;
+                }
                 var bounds = ChartAxisTitleStyle.Place(axis.Side, layout.PlotArea, axis.LinePosition,
-                    width, height, authoredRotation, gap, isSecondary ? chart.SecondaryAxisTitleLayout : null,
+                    width, height, authoredRotation, gap, manual,
                     chartBounds.Width, chartBounds.Height);
                 var text = new PdfText(
                     ToPdfX(chartBounds.Left + bounds.Left, scaleX),
@@ -2988,116 +3083,6 @@ public static partial class WorkbookPdfContentBuilder
         return fitted + ellipsis;
     }
 
-    private static IReadOnlyList<IReadOnlyList<string>> BuildPdfChartDataTableRows(
-        ChartModel chart,
-        ChartLayoutRequest request)
-    {
-        var rows = new List<IReadOnlyList<string>>();
-        var table = chart.DataTable;
-        if (table is null)
-            return rows;
-
-        if (chart.Type == ChartType.Stock && request.Series[0] is { } stock)
-        {
-            var dimensions = new List<(string Name, IReadOnlyList<double?>? Values)>();
-            if (stock.VolumeValues is not null)
-                dimensions.Add((string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, stock.VolumeValues));
-            if (stock.OpenValues is not null)
-                dimensions.Add(("Open", stock.OpenValues));
-            dimensions.Add(("High", stock.HighValues));
-            dimensions.Add(("Low", stock.LowValues));
-            dimensions.Add(("Close", stock.Values));
-            if (chart.FirstRowIsHeader)
-            {
-                var headers = new List<string> { string.Empty };
-                headers.AddRange(dimensions.Select((dimension, index) =>
-                {
-                    var stockDimensionIndex = index - (stock.VolumeValues is null ? 0 : 1);
-                    var name = stockDimensionIndex >= 0 && stock.StockLegendNames is { } names && stockDimensionIndex < names.Count && !string.IsNullOrWhiteSpace(names[stockDimensionIndex])
-                        ? names[stockDimensionIndex]
-                        : dimension.Name;
-                    return table.ShowLegendKeys == true ? $"* {name}" : name;
-                }));
-                rows.Add(headers);
-            }
-
-            var pointCount = Math.Max(request.Categories.Count, dimensions.Max(dimension => dimension.Values?.Count ?? 0));
-            for (var point = 0; point < pointCount; point++)
-            {
-                var parts = new List<string> { ChartDataLabelTextPlanner.GetCategory(request.Categories, point) };
-                foreach (var dimension in dimensions)
-                    parts.Add(dimension.Values is { } values && point < values.Count && values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.Type == ChartType.Bubble)
-        {
-            if (chart.FirstRowIsHeader)
-            {
-                var headers = new List<string> { "X" };
-                foreach (var (series, index) in request.Series.Select((series, index) => (series, index)))
-                {
-                    var name = string.IsNullOrWhiteSpace(series.Name) ? $"Series {index + 1}" : series.Name.Trim();
-                    headers.Add(table.ShowLegendKeys == true ? $"* {name}" : name);
-                    headers.Add($"{name} Size");
-                }
-                rows.Add(headers);
-            }
-
-            var bubblePointCount = request.Series.Max(series => Math.Max(
-                series.Values.Count,
-                Math.Max(series.XValues?.Count ?? 0, series.SizeValues?.Count ?? 0)));
-            for (var point = 0; point < bubblePointCount; point++)
-            {
-                var x = request.Series[0].XValues is { } xValues && point < xValues.Count
-                    ? ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xValues[point])
-                    : string.Empty;
-                var parts = new List<string> { x };
-                foreach (var series in request.Series)
-                {
-                    parts.Add(point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                    parts.Add(series.SizeValues is { } sizes && point < sizes.Count && sizes[point] is { } size
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, size)
-                        : string.Empty);
-                }
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.FirstRowIsHeader)
-        {
-            var headers = new List<string> { string.Empty };
-            headers.AddRange(request.Series
-                .Select((series, index) => string.IsNullOrWhiteSpace(series.Name) ? $"Series {index + 1}" : series.Name.Trim())
-                .Select(name => table.ShowLegendKeys == true ? $"* {name}" : name));
-            rows.Add(headers);
-        }
-
-        var pointCountGeneric = Math.Max(request.Categories.Count, request.Series.Max(series => series.Values.Count));
-        for (var point = 0; point < pointCountGeneric; point++)
-        {
-            var parts = new List<string> { ChartDataLabelTextPlanner.GetCategory(request.Categories, point) };
-            foreach (var series in request.Series)
-                parts.Add(series.DisplayValues is { } displayValues && point < displayValues.Count
-                    ? displayValues[point]
-                    : point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-            rows.Add(parts);
-        }
-
-        return rows;
-    }
-
     // Surface charts (3-D surface, wireframe, contour): band-coloured pieces, walls and gridlines in
     // painting order, matching AvaloniaChartRenderer.RenderSurfacePrimitives.
     private static void AddChartSurfacePrimitiveOps(
@@ -3272,6 +3257,12 @@ public static partial class WorkbookPdfContentBuilder
                 : chart.Type == ChartType.Histogram && paint.StrokeColor is null ? CellColor.White
                 : paint.StrokeColor;
             var strokeThickness = chart.Type == ChartType.Histogram && paint.StrokeColor is null ? 1 : paint.StrokeThickness;
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            if (pointFillFormat?.NoLine == true)
+                stroke = null;
+            else if (pointStroke is not null)
+                stroke = pointStroke;
+            strokeThickness = pointFillFormat?.StrokeThickness ?? (strokeThickness > 0 ? strokeThickness : pointStroke is not null ? 0.75 : 0);
             if (stroke is { } strokeColor && strokeThickness > 0)
             {
                 var strokeOp = new PdfStrokeRect(
@@ -3281,7 +3272,9 @@ public static partial class WorkbookPdfContentBuilder
                     bar.Rect.Height * scaleY,
                     ToPdfColor(strokeColor),
                     Math.Max(0.25, strokeThickness * Math.Min(scaleX, scaleY)));
-                if (isBoxPlot || isFunnel || chart.Type == ChartType.Histogram)
+                if (pointStroke is not null || pointFillFormat?.StrokeAlpha is not null)
+                    AddSeriesStrokeOp(ops, strokeOp, ResolvePointStrokeOpacity(pointFillFormat));
+                else if (isBoxPlot || isFunnel || chart.Type == ChartType.Histogram)
                     AddSeriesStrokeOp(ops, strokeOp, 1);
                 else
                     AddSeriesStrokeOp(ops, strokeOp, chart, series.SeriesIndex, workbook.Theme);
@@ -3873,7 +3866,6 @@ public static partial class WorkbookPdfContentBuilder
             ? 1
             : ResolveSeriesStrokeOpacity(chart, series.SeriesIndex, workbook.Theme);
         var defaultStrokeThickness = chart.Type == ChartType.Sunburst ? 1.5 : 1;
-        var strokeWidth = Math.Max(0.25, (format?.StrokeThickness ?? defaultStrokeThickness) * Math.Min(scaleX, scaleY));
         foreach (var slice in series.Slices)
         {
             if (slice.Arc.SweepAngleDegrees <= 0 || slice.Arc.OuterRadius <= 0)
@@ -3886,12 +3878,19 @@ public static partial class WorkbookPdfContentBuilder
             var fillColor = pointFill
                 ?? seriesFill
                 ?? ChartStylePlanner.GetPaletteColor(palette, slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
-            var fillOpacity = pointFillFormat is not null
+            var fillOpacity = pointFill is not null
                 ? ResolvePointFillOpacity(pointFillFormat)
                 : seriesFill is null
                     ? 1
                     : ResolveSeriesFillOpacity(chart, series.SeriesIndex);
 
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            var drawStroke = pointFillFormat?.NoLine != true && (pointStroke is not null || format?.NoLine != true);
+            var pointStrokeColor = pointStroke is { } color ? ToPdfColor(color) : strokeColor;
+            var pointStrokeWidth = Math.Max(0.25, (pointFillFormat?.StrokeThickness ?? format?.StrokeThickness ?? defaultStrokeThickness) * Math.Min(scaleX, scaleY));
+            var pointStrokeOpacity = pointFillFormat?.StrokeAlpha is not null
+                ? ResolvePointStrokeOpacity(pointFillFormat)
+                : pointStroke is not null ? 1 : strokeOpacity;
             var contour = BuildPieSliceContour(chartBounds, slice.Arc, scaleX, scaleY, pageHeightPoints);
             var drawFill = format?.NoFill != true || pointFill is not null;
             if (slice.Arc.SweepAngleDegrees >= 360 - 1e-9)
@@ -3902,20 +3901,20 @@ public static partial class WorkbookPdfContentBuilder
                 var fillContour = slice.Arc.InnerRadius > 0 ? contour : outer;
                 if (drawFill)
                     AddSeriesFillOp(ops, new PdfPath([fillContour], ToPdfColor(fillColor), null, 0), fillOpacity);
-                if (format?.NoLine != true)
+                if (drawStroke)
                 {
-                    AddSeriesStrokeOp(ops, new PdfPath([outer], null, strokeColor, strokeWidth), strokeOpacity);
+                    AddSeriesStrokeOp(ops, new PdfPath([outer], null, pointStrokeColor, pointStrokeWidth), pointStrokeOpacity);
                     if (slice.Arc.InnerRadius > 0)
                     {
                         var inner = BuildPieCircleContour(chartBounds, slice.Arc, slice.Arc.InnerRadius, scaleX, scaleY, pageHeightPoints);
-                        AddSeriesStrokeOp(ops, new PdfPath([inner], null, strokeColor, strokeWidth), strokeOpacity);
+                        AddSeriesStrokeOp(ops, new PdfPath([inner], null, pointStrokeColor, pointStrokeWidth), pointStrokeOpacity);
                     }
                 }
             }
             else
             {
                 AddPieSlicePath(ops, contour, drawFill ? ToPdfColor(fillColor) : null,
-                    format?.NoLine == true ? null : strokeColor, strokeWidth, fillOpacity, strokeOpacity);
+                    drawStroke ? pointStrokeColor : null, pointStrokeWidth, fillOpacity, pointStrokeOpacity);
             }
         }
 
@@ -3925,7 +3924,7 @@ public static partial class WorkbookPdfContentBuilder
             var pointFillFormat = ChartStylePlanner.FindPointFillFormat(chart, series.SeriesIndex, bar.PointIndex);
             var pointFill = pointFillFormat?.ResolveFillColor(workbook.Theme);
             var fillColor = pointFill ?? seriesFill ?? ChartStylePlanner.GetPaletteColor(palette, bar.PointIndex);
-            var fillOpacity = pointFillFormat is not null
+            var fillOpacity = pointFill is not null
                 ? ResolvePointFillOpacity(pointFillFormat)
                 : seriesFill is null
                     ? 1
@@ -3933,9 +3932,11 @@ public static partial class WorkbookPdfContentBuilder
             if (format?.NoFill != true || pointFill is not null)
                 AddSeriesFillRect(ops, chartBounds, bar.Rect, ToPdfColor(fillColor),
                     pageHeightPoints, scaleX, scaleY, fillOpacity);
-            if (format?.NoLine != true)
-                AddSeriesStrokeRect(ops, chartBounds, bar.Rect, strokeColor, format?.StrokeThickness ?? 1,
-                    pageHeightPoints, scaleX, scaleY, strokeOpacity);
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            if (pointFillFormat?.NoLine != true && (pointStroke is not null || format?.NoLine != true))
+                AddSeriesStrokeRect(ops, chartBounds, bar.Rect, pointStroke is { } color ? ToPdfColor(color) : strokeColor,
+                    pointFillFormat?.StrokeThickness ?? format?.StrokeThickness ?? 1, pageHeightPoints, scaleX, scaleY,
+                    pointFillFormat?.StrokeAlpha is not null ? ResolvePointStrokeOpacity(pointFillFormat) : pointStroke is not null ? 1 : strokeOpacity);
         }
 
         if (series.OfPieSeriesLines.Count > 0)
@@ -4002,6 +4003,87 @@ public static partial class WorkbookPdfContentBuilder
                 pointFormat?.BorderAlpha ?? (pointBorder is null ? strokeOpacity : 1),
                 pointFormat?.BorderThickness ?? format?.MarkerBorderThickness ?? format?.StrokeThickness ?? 1,
                 ops, pageHeightPoints, scaleX, scaleY);
+        }
+    }
+
+    private static void AddChartRadarGridOps(
+        LayoutRect bounds, RadarLayout radar, List<PdfDrawOp> ops, double pageHeight, double scaleX, double scaleY)
+    {
+        var color = new PdfColor(0x40, 0, 0);
+        var thickness = Math.Min(scaleX, scaleY);
+        foreach (var ring in radar.Rings)
+        {
+            if (ring.Radius <= 0)
+                continue;
+            ops.Add(new PdfStrokeEllipse(
+                ToPdfX(bounds.Left + radar.Center.X - ring.Radius, scaleX),
+                ToPdfY(bounds.Top + radar.Center.Y + ring.Radius, pageHeight, scaleY),
+                2 * ring.Radius * scaleX, 2 * ring.Radius * scaleY, color, thickness));
+        }
+        foreach (var spoke in radar.Spokes)
+            ops.Add(new PdfLine(
+                ToPdfX(bounds.Left + radar.Center.X, scaleX), ToPdfY(bounds.Top + radar.Center.Y, pageHeight, scaleY),
+                ToPdfX(bounds.Left + spoke.Outer.X, scaleX), ToPdfY(bounds.Top + spoke.Outer.Y, pageHeight, scaleY),
+                color, thickness));
+    }
+
+    private static void AddChartRadarLabelOps(
+        Workbook workbook, ChartModel chart, LayoutRect bounds, RadarLayout radar, ITextMeasurer measurer,
+        List<PdfDrawOp> ops, double pageHeight, double scaleX, double scaleY)
+    {
+        if (!chart.HideXAxis && chart.ShowXAxisLabels)
+        {
+            foreach (var spoke in radar.Spokes)
+            {
+                if (spoke.CategoryIndex >= radar.CategoryLabels.Count)
+                    continue;
+                var label = radar.CategoryLabels[spoke.CategoryIndex];
+                if (string.IsNullOrWhiteSpace(label))
+                    continue;
+                var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: true);
+                label = RadarLabelPlacement.Fit(label, radar.PlotBounds.Width, measurer, fontSize, PrintChartTextOverlayPlanner.FontFamily);
+                var size = Measure(label, horizontal: true);
+                var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees, size, chart.XAxisLabelAngle);
+                AddLabel(label, origin.X, origin.Y, size, horizontal: true);
+            }
+        }
+        if (!chart.HideYAxis && chart.ShowYAxisLabels)
+        {
+            AddRadiusLabel(0, 0);
+            foreach (var ring in radar.Rings)
+                AddRadiusLabel(ring.Value, ring.Radius);
+        }
+
+        void AddRadiusLabel(double value, double radius)
+        {
+            var label = string.IsNullOrWhiteSpace(chart.YAxisNumberFormatCode) &&
+                        chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
+                ? value.ToString("0.##", CultureInfo.CurrentCulture)
+                : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value, chart.YAxisNumberFormatCode);
+            var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: false);
+            label = RadarLabelPlacement.Fit(label, RadarLabelPlacement.ValueLabelWidth(radar), measurer,
+                fontSize, PrintChartTextOverlayPlanner.FontFamily);
+            var size = Measure(label, horizontal: false);
+            var origin = RadarLabelPlacement.ValueOrigin(radar, radius, size, chart.YAxisLabelAngle);
+            AddLabel(label, origin.X, origin.Y, size, horizontal: false);
+        }
+
+        TextSize Measure(string label, bool horizontal) => measurer.Measure(label, PrintChartTextOverlayPlanner.FontFamily,
+            ChartAxisLabelStyle.FontSize(chart, horizontal), false, false);
+
+        void AddLabel(string label, double left, double top, TextSize size, bool horizontal)
+        {
+            var color = ChartAxisLabelStyle.Color(chart, workbook.Theme, horizontal) ?? new CellColor(0x40, 0x40, 0x40);
+            var text = new PdfText(ToPdfX(bounds.Left + left, scaleX),
+                ToPdfY(bounds.Top + top + size.Height, pageHeight, scaleY),
+                ChartAxisLabelStyle.FontSize(chart, horizontal) * scaleY, PdfFontFace.Regular,
+                ToPdfColor(color), PdfWinAnsiTextCapability.Truncate(label, 128), PrintChartTextOverlayPlanner.FontFamily);
+            var angle = RadarLabelPlacement.Rotation(horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle);
+            if (Math.Abs(angle) < 0.5)
+                ops.Add(text);
+            else
+                ops.Add(new PdfRotationGroup(ToPdfX(bounds.Left + left + size.Width / 2, scaleX),
+                    ToPdfY(bounds.Top + top + size.Height / 2, pageHeight, scaleY), angle, [text]));
         }
     }
 
@@ -4344,6 +4426,9 @@ public static partial class WorkbookPdfContentBuilder
         var opacity = ChartStylePlanner.FindSeriesFormat(chart, seriesIndex)?.FillAlpha;
         return opacity is { } value ? Math.Clamp(value, 0, 1) : Math.Clamp(fallback, 0, 1);
     }
+
+    private static double ResolvePointStrokeOpacity(ChartPointFillFormat? format) =>
+        format?.StrokeAlpha is { } value && double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1;
 
     private static double ResolvePointFillOpacity(ChartPointFillFormat? format) =>
         format?.FillAlpha is { } value && double.IsFinite(value)

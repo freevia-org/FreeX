@@ -18,6 +18,15 @@ public sealed class ChartStockDataTableTests
         return true;
     }
 
+    [Fact]
+    public void NumericFallbacksUseAuthoredFormat()
+    {
+        var chart = new ChartModel { Type = ChartType.Stock, DataLabelNumberFormatCode = "0.000" };
+        var series = new ChartSeriesData { SeriesIndex = 0, Values = [1.25], HighValues = [2.5], LowValues = [1] };
+        var rows = ChartStockDataTablePlanner.Build(chart, series, ["Day"]);
+        Assert.Equal(new[] { "Day", "2.500", "1.000", "1.250" }, rows[1]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

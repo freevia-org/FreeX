@@ -229,7 +229,7 @@ public sealed partial class MainWindow
                     await ShowChartDataLabelsDialogForSeries(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
                 break;
             case ChartElementFormatTarget.Trendline:
-                await ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
+                await ShowChartTrendlineDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null, element.TrendlineIndex);
                 break;
             case ChartElementFormatTarget.ErrorBars:
                 await ShowChartErrorBarsDialog(element.SeriesIndex >= 0 ? element.SeriesIndex : null);

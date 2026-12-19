@@ -145,18 +145,14 @@ internal static class LegendLayoutBuilder
 
         // Measure each label to size the legend.
         var measured = new (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[labels.Count];
-        var maxLabelWidth = 0.0;
         var maxLabelHeight = 0.0;
-        var totalLabelWidth = 0.0;
         for (var i = 0; i < labels.Count; i++)
         {
             var entry = ChartLegendTextStyle.Entry(chart, labels[i].SeriesIndex, labels[i].Trend is not null);
             var size = request.TextMeasurer.Measure(labels[i].Label, null, ChartLegendTextStyle.FontSize(chart, entry),
                 ChartLegendTextStyle.Bold(chart, entry), ChartLegendTextStyle.Italic(chart, entry));
             measured[i] = (labels[i].SeriesIndex, labels[i].Label, size.Width, size.Height, labels[i].Trend);
-            maxLabelWidth = Math.Max(maxLabelWidth, size.Width);
             maxLabelHeight = Math.Max(maxLabelHeight, size.Height);
-            totalLabelWidth += size.Width;
         }
 
         var isTopRight = chart.LegendPosition == ChartLegendPosition.TopRight;
@@ -166,12 +162,14 @@ internal static class LegendLayoutBuilder
         LayoutRect bounds;
         if (isVertical)
         {
-            // Keep a long series name from pushing the plot or the legend outside the chart.
-            // Side legends may use at most half the available plot width.
-            var width = Math.Min(LegendPadding * 2 + SwatchSize + SwatchLabelGap + maxLabelWidth,
-                Math.Max(0, plot.Width * 0.5));
-            var height = LegendPadding * 2 + (measured.Length * entryHeight) + ((measured.Length - 1) * EntrySpacing);
-            var legendHeight = Math.Min(height, plot.Height);
+            // A tall legend flows into additional columns before its entries leave the chart.
+            var legendHeight = Math.Min(LegendPadding * 2 + measured.Length * entryHeight +
+                (measured.Length - 1) * EntrySpacing, Math.Max(0, plot.Height));
+            var rowsPerColumn = VerticalRows(legendHeight, entryHeight);
+            var columnWidths = MeasureVerticalColumns(measured, rowsPerColumn);
+            var desiredWidth = LegendPadding * 2 + columnWidths.Sum() + (columnWidths.Length - 1) * EntrySpacing;
+            // Keep at least half the plot width available for the series.
+            var width = Math.Min(desiredWidth, Math.Max(0, plot.Width * 0.5));
             // Excel centres a side legend vertically beside the plot rather than hanging it from the top.
             // TopRight is a compact corner placement, so it remains at the top edge of the plot.
             var legendTop = isTopRight
@@ -260,14 +258,30 @@ internal static class LegendLayoutBuilder
         var entries = new List<LegendEntry>(measured.Length);
         if (isVertical)
         {
-            var y = bounds.Y + LegendPadding;
-            foreach (var m in measured)
+            var rows = VerticalRows(bounds.Height, entryHeight);
+            var widths = MeasureVerticalColumns(measured, rows);
+            var padding = Math.Min(LegendPadding, Math.Max(0, bounds.Width / 2));
+            var innerWidth = Math.Max(0, bounds.Width - 2 * padding);
+            var columnGap = Math.Min(EntrySpacing, innerWidth / (2 * widths.Length));
+            var available = Math.Max(0, innerWidth - (widths.Length - 1) * columnGap);
+            var desired = widths.Sum();
+            var scale = desired > 0 ? Math.Min(1, available / desired) : 1;
+            var x = bounds.Left + padding;
+            for (var column = 0; column < widths.Length; column++)
             {
-                var swatch = new LayoutRect(bounds.X + LegendPadding, y + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
-                var labelWidth = Math.Min(m.Width, Math.Max(0, bounds.Right - LegendPadding - swatch.Right - SwatchLabelGap));
-                var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
-                entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
-                y += entryHeight + EntrySpacing;
+                var width = widths[column] * scale;
+                for (var row = 0; row < rows && column * rows + row < measured.Length; row++)
+                {
+                    var m = measured[column * rows + row];
+                    var y = bounds.Top + LegendPadding + row * (entryHeight + EntrySpacing);
+                    var swatchWidth = Math.Min(SwatchSize, width);
+                    var swatch = new LayoutRect(x, y + (entryHeight - SwatchSize) / 2, swatchWidth, SwatchSize);
+                    var labelWidth = Math.Min(m.Width, Math.Max(0, width - swatchWidth - SwatchLabelGap));
+                    var label = new LayoutRect(swatch.Right + Math.Min(SwatchLabelGap, Math.Max(0, width - swatchWidth)),
+                        y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
+                    entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
+                }
+                x += width + columnGap;
             }
         }
         else
@@ -296,6 +310,18 @@ internal static class LegendLayoutBuilder
         }
 
         return entries;
+    }
+
+    private static int VerticalRows(double height, double entryHeight) =>
+        Math.Max(1, (int)Math.Floor(Math.Max(0, height - 2 * LegendPadding + EntrySpacing) / (entryHeight + EntrySpacing)));
+
+    private static double[] MeasureVerticalColumns(
+        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[] measured, int rows)
+    {
+        var widths = new double[(measured.Length + rows - 1) / rows];
+        for (var i = 0; i < measured.Length; i++)
+            widths[i / rows] = Math.Max(widths[i / rows], SwatchSize + SwatchLabelGap + measured[i].Width);
+        return widths;
     }
 
     private static (double Width, int RowCount) MeasureHorizontalLegend(
@@ -396,12 +422,13 @@ internal static class LegendLayoutBuilder
         {
             foreach (var series in request.Series)
             {
-                if (chart.ResolveTrendline(series.SeriesIndex) is not { } trend || CountPlottedValues(series) < 2)
+                if (CountPlottedValues(series) < 2)
                     continue;
-                entries.Add((
-                    series.SeriesIndex,
-                    TrendlineAnnotationFormatter.GetLegendName(trend, series.Name ?? $"Series {series.SeriesIndex + 1}"),
-                    trend));
+                foreach (var trend in ChartTrendlineRenderPlanner.Resolve(chart, series.SeriesIndex))
+                    entries.Add((
+                        series.SeriesIndex,
+                        TrendlineAnnotationFormatter.GetLegendName(trend, series.Name ?? $"Series {series.SeriesIndex + 1}"),
+                        trend));
             }
         }
 

@@ -65,6 +65,8 @@ public sealed partial class SetChartLayoutCommand
         options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         if (options.Title is not null)
             chart.Title = options.Title;
+        if (options.TitleOverlay is { } titleOverlay)
+            chart.TitleOverlay = titleOverlay;
         if (options.XAxisTitle is not null)
             chart.XAxisTitle = options.XAxisTitle;
         if (options.YAxisTitle is not null)
@@ -200,7 +202,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.XAxisLogScale is not null)
             chart.XAxisLogScale = options.XAxisLogScale.Value;
         if (options.XAxisNumberFormat is not null)
-            chart.XAxisNumberFormat = ValidEnumOrDefault(options.XAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.XAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.XAxisNumberFormat != format)
+            {
+                chart.XAxisNumberFormatCode = null;
+                chart.XAxisNumberFormatSourceLinked = false;
+            }
+            chart.XAxisNumberFormat = format;
+        }
         if (options.ShowXAxisMajorGridlines is not null)
             chart.ShowXAxisMajorGridlines = options.ShowXAxisMajorGridlines.Value;
         if (options.ShowXAxisMinorGridlines is not null)
@@ -256,7 +266,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.YAxisLogScale is not null)
             chart.YAxisLogScale = options.YAxisLogScale.Value;
         if (options.YAxisNumberFormat is not null)
-            chart.YAxisNumberFormat = ValidEnumOrDefault(options.YAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.YAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.YAxisNumberFormat != format)
+            {
+                chart.YAxisNumberFormatCode = null;
+                chart.YAxisNumberFormatSourceLinked = false;
+            }
+            chart.YAxisNumberFormat = format;
+        }
         if (options.ShowYAxisMajorGridlines is not null)
             chart.ShowYAxisMajorGridlines = options.ShowYAxisMajorGridlines.Value;
         if (options.ShowYAxisMinorGridlines is not null)
@@ -302,7 +320,33 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisLogScale is not null)
             chart.SecondaryAxisLogScale = options.SecondaryAxisLogScale.Value;
         if (options.SecondaryAxisNumberFormat is not null)
-            chart.SecondaryAxisNumberFormat = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.SecondaryAxisNumberFormat != format)
+            {
+                chart.SecondaryAxisNumberFormatCode = null;
+                chart.SecondaryAxisNumberFormatSourceLinked = false;
+            }
+            chart.SecondaryAxisNumberFormat = format;
+        }
+        if (options.AxisFormatEdit is { } axisFormat)
+        {
+            if (axisFormat.UseSecondaryAxis)
+            {
+                chart.SecondaryAxisNumberFormatCode = axisFormat.Code;
+                chart.SecondaryAxisNumberFormatSourceLinked = false;
+            }
+            else if (axisFormat.UseXAxis)
+            {
+                chart.XAxisNumberFormatCode = axisFormat.Code;
+                chart.XAxisNumberFormatSourceLinked = false;
+            }
+            else
+            {
+                chart.YAxisNumberFormatCode = axisFormat.Code;
+                chart.YAxisNumberFormatSourceLinked = false;
+            }
+        }
         if (options.LegendPosition is not null)
         {
             chart.LegendPosition = ValidEnumOrDefault(options.LegendPosition.Value, ChartLegendPosition.Right);
@@ -336,7 +380,20 @@ public sealed partial class SetChartLayoutCommand
         if (options.DataLabelSeparator is not null)
             chart.DataLabelSeparator = ValidEnumOrDefault(options.DataLabelSeparator.Value, ChartDataLabelSeparator.Comma);
         if (options.DataLabelNumberFormat is not null)
-            chart.DataLabelNumberFormat = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.DataLabelNumberFormat != format)
+            {
+                chart.DataLabelNumberFormatCode = null;
+                chart.DataLabelNumberFormatSourceLinked = false;
+            }
+            chart.DataLabelNumberFormat = format;
+        }
+        if (options.DataLabelFormatEdit is { } labelFormat)
+        {
+            chart.DataLabelNumberFormatCode = labelFormat.Code;
+            chart.DataLabelNumberFormatSourceLinked = false;
+        }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;
         if (options.DataLabelFillColor is not null)
@@ -535,6 +592,8 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyTrendlineOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (options.AdditionalSeriesTrendlinesXml is not null)
+            chart.AdditionalSeriesTrendlinesXml = options.AdditionalSeriesTrendlinesXml.ToList();
         if (options.SeriesTrendlines is not null)
         {
             chart.SeriesTrendlines = options.SeriesTrendlines
@@ -550,6 +609,9 @@ public sealed partial class SetChartLayoutCommand
             ApplyTargetedTrendline(chart, options, target);
             return;
         }
+
+        if (options.ShowLinearTrendline == false)
+            chart.AdditionalSeriesTrendlinesXml = [];
 
         // Chart-wide edit: the legacy "every series" meaning. With per-series entries present it edits
         // every entry (and clears them all when hidden), so old commands keep working on new charts.
@@ -573,7 +635,7 @@ public sealed partial class SetChartLayoutCommand
                 var scratch = chart.ShallowClone();
                 entry.ApplyTo(scratch);
                 ApplyTrendlineFields(scratch, options);
-                return ChartSeriesTrendline.FromChart(scratch, entry.SeriesIndex);
+                return ChartSeriesTrendline.FromChart(scratch, entry.SeriesIndex) with { PreservedXml = entry.PreservedXml };
             })
             .ToList();
     }
@@ -587,6 +649,8 @@ public sealed partial class SetChartLayoutCommand
         {
             if (existing >= 0)
                 entries.RemoveAt(existing);
+            chart.AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml
+                .Where(entry => entry.SeriesIndex != target).ToList();
         }
         else if (existing >= 0 || options.ShowLinearTrendline == true)
         {
@@ -594,7 +658,10 @@ public sealed partial class SetChartLayoutCommand
             if (existing >= 0)
                 entries[existing].ApplyTo(scratch);
             ApplyTrendlineFields(scratch, options);
-            var updated = ChartSeriesTrendline.FromChart(scratch, target);
+            var updated = ChartSeriesTrendline.FromChart(scratch, target) with
+            {
+                PreservedXml = existing >= 0 ? entries[existing].PreservedXml : null
+            };
             if (existing >= 0)
                 entries[existing] = updated;
             else
@@ -607,6 +674,18 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyTrendlineFields(ChartModel target, ChartLayoutOptions options)
     {
+        if (options.TrendlineDetails is { } details)
+        {
+            target.TrendlineName = details.Name;
+            target.TrendlineForward = details.Forward is { } forward && double.IsFinite(forward) && forward >= 0 ? forward : null;
+            target.TrendlineBackward = details.Backward is { } backward && double.IsFinite(backward) && backward >= 0 ? backward : null;
+            target.TrendlineIntercept = details.Intercept is { } intercept && double.IsFinite(intercept) ? intercept : null;
+            if (details.LabelFormat is { } format)
+            {
+                target.TrendlineLabelNumberFormatCode = format.Code;
+                target.TrendlineLabelNumberFormatSourceLinked = format.SourceLinked;
+            }
+        }
         if (options.TrendlineType is not null)
             target.TrendlineType = ValidEnumOrDefault(options.TrendlineType.Value, ChartTrendlineType.Linear);
         if (options.TrendlinePeriod is not null)
@@ -630,11 +709,14 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyErrorBarOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (options.AdditionalSeriesErrorBarsXml is not null)
+            chart.AdditionalSeriesErrorBarsXml = options.AdditionalSeriesErrorBarsXml.ToList();
+
         if (options.SeriesErrorBars is not null)
         {
             chart.SeriesErrorBars = options.SeriesErrorBars
                 .Where(t => t.SeriesIndex >= 0)
-                .GroupBy(t => t.SeriesIndex)
+                .GroupBy(t => (t.SeriesIndex, t.AxisDirection))
                 .Select(g => g.Last())
                 .OrderBy(t => t.SeriesIndex)
                 .ToList();
@@ -657,6 +739,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.ShowErrorBars == false)
         {
             chart.SeriesErrorBars = [];
+            chart.AdditionalSeriesErrorBarsXml = [];
             return;
         }
 
@@ -666,7 +749,7 @@ public sealed partial class SetChartLayoutCommand
                 var scratch = chart.ShallowClone();
                 entry.ApplyTo(scratch);
                 ApplyErrorBarFields(scratch, options);
-                return ChartSeriesErrorBars.FromChart(scratch, entry.SeriesIndex);
+                return ChartSeriesErrorBars.FromChart(scratch, entry.SeriesIndex) with { PreservedXml = entry.PreservedXml };
             })
             .ToList();
     }
@@ -678,8 +761,9 @@ public sealed partial class SetChartLayoutCommand
 
         if (options.ShowErrorBars == false)
         {
-            if (existing >= 0)
-                entries.RemoveAt(existing);
+            entries.RemoveAll(entry => entry.SeriesIndex == target);
+            chart.AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml
+                .Where(entry => entry.SeriesIndex != target).ToList();
         }
         else if (existing >= 0 || options.ShowErrorBars == true)
         {
@@ -687,7 +771,10 @@ public sealed partial class SetChartLayoutCommand
             if (existing >= 0)
                 entries[existing].ApplyTo(scratch);
             ApplyErrorBarFields(scratch, options);
-            var updated = ChartSeriesErrorBars.FromChart(scratch, target);
+            var updated = ChartSeriesErrorBars.FromChart(scratch, target) with
+            {
+                PreservedXml = existing >= 0 ? entries[existing].PreservedXml : null
+            };
             if (existing >= 0)
                 entries[existing] = updated;
             else

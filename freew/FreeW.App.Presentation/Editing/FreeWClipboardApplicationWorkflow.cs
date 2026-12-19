@@ -373,7 +373,7 @@ public static class FreeWClipboardApplicationWorkflow
 
         var document = new TextDocument();
         document.Blocks.Clear();
-        var wroteAnyRun = false;
+        var wroteAnyContent = false;
         foreach (var range in ranges)
         {
             var paragraph = range.Paragraph;
@@ -402,11 +402,13 @@ public static class FreeWClipboardApplicationWorkflow
                 sliced.Runs.Add(RevisionEditPlanner.CloneRunWithText(
                     run,
                     run.Text.Substring(overlapStart - runStart, overlapEnd - overlapStart)));
-                wroteAnyRun = true;
+                wroteAnyContent = true;
             }
 
-            if (sliced.Runs.Count > 0)
+            if (sliced.Runs.Count > 0 || range.IncludesParagraphMark || document.Blocks.Count > 0)
             {
+                // Empty paragraphs and a trailing paragraph boundary are part of a multi-paragraph selection.
+                wroteAnyContent |= range.IncludesParagraphMark;
                 // Bookmarks travel with the slice the same way DocumentModelCloner.CloneParagraphTextRange
                 // carries them for every other partial-paragraph clone path: whole-paragraph bookmark names
                 // (Paragraph.BookmarkNames) copy unconditionally -- they don't depend on run position -- and
@@ -440,7 +442,7 @@ public static class FreeWClipboardApplicationWorkflow
             }
         }
 
-        if (!wroteAnyRun)
+        if (!wroteAnyContent)
             return null;
 
         foreach (var (styleId, style) in source.Styles)
@@ -538,9 +540,47 @@ public static class FreeWClipboardApplicationWorkflow
     /// along lets <see cref="FreeW.Core.Model.DocumentMerge"/> clone and RENUMBER them on insertion, which
     /// is what it already does for a whole-document insert.
     /// </summary>
-    private static void CopyReferencedNotesAndComments(TextDocument source, TextDocument selection)
+    public static TextDocument BuildTableSelectionNativeDocument(TextDocument source, Table selection)
     {
-        var runs = selection.Paragraphs.SelectMany(paragraph => paragraph.Runs).ToList();
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(selection);
+        var document = new TextDocument();
+        document.Blocks.Clear();
+        DocumentModelCloner.CopyShellBase(source, document);
+        document.Theme = source.Theme;
+        document.ThemeScriptFonts = source.ThemeScriptFonts;
+        var table = (Table)DocumentModelCloner.CloneBlock(selection, RevisionClonePolicy.Preserve);
+        document.Blocks.Add(table);
+        CopyReferencedNotesAndComments(source, document, TableParagraphs(table));
+        return document;
+    }
+
+    public static TextDocument BuildTableSelectionRichDocument(TextDocument source, Table selection)
+    {
+        var document = BuildTableSelectionNativeDocument(source, selection);
+        foreach (var paragraph in TableParagraphs((Table)document.Blocks[0]))
+            foreach (var run in paragraph.Runs)
+                run.Formatting = DocumentRunFormattingResolver.Resolve(source, paragraph, run);
+        return document;
+    }
+
+    private static IEnumerable<Paragraph> TableParagraphs(Table table)
+    {
+        foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+        {
+            foreach (var paragraph in cell.Paragraphs) yield return paragraph;
+            foreach (var nested in cell.NestedTables)
+                foreach (var paragraph in TableParagraphs(nested)) yield return paragraph;
+        }
+    }
+
+    private static void CopyReferencedNotesAndComments(TextDocument source, TextDocument selection) =>
+        CopyReferencedNotesAndComments(source, selection, selection.Paragraphs);
+
+    private static void CopyReferencedNotesAndComments(TextDocument source, TextDocument selection,
+        IEnumerable<Paragraph> paragraphs)
+    {
+        var runs = paragraphs.SelectMany(paragraph => paragraph.Runs).ToList();
 
         foreach (var id in runs.Select(run => run.FootnoteId).OfType<int>().Distinct())
         {

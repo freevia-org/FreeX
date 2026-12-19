@@ -250,6 +250,7 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisTitleFontSize = snapshot.SecondaryAxisTitleFontSize;
         chart.SecondaryAxisLabelFontSize = snapshot.SecondaryAxisLabelFontSize;
         chart.SecondaryAxisLabelAngle = snapshot.SecondaryAxisLabelAngle;
+        chart.TitleOverlay = snapshot.TitleOverlay ?? false;
         chart.TitleLayout = snapshot.TitleLayout;
         chart.LegendLayout = snapshot.LegendLayout;
         chart.PlotAreaLayout = snapshot.PlotAreaLayout;
@@ -290,6 +291,8 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisMinorUnit = snapshot.XAxisMinorUnit;
         chart.XAxisLogScale = snapshot.XAxisLogScale ?? false;
         chart.XAxisNumberFormat = snapshot.XAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.XAxisNumberFormatCode = snapshot.XAxisNumberFormatCode;
+        chart.XAxisNumberFormatSourceLinked = snapshot.XAxisNumberFormatSourceLinked;
         chart.ShowXAxisMajorGridlines = snapshot.ShowXAxisMajorGridlines ?? false;
         chart.ShowXAxisMinorGridlines = snapshot.ShowXAxisMinorGridlines ?? false;
         chart.XAxisIsDateAxis = snapshot.XAxisIsDateAxis ?? false;
@@ -315,6 +318,8 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisMinorUnit = snapshot.YAxisMinorUnit;
         chart.YAxisLogScale = snapshot.YAxisLogScale ?? false;
         chart.YAxisNumberFormat = snapshot.YAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.YAxisNumberFormatCode = snapshot.YAxisNumberFormatCode;
+        chart.YAxisNumberFormatSourceLinked = snapshot.YAxisNumberFormatSourceLinked;
         chart.ShowYAxisMajorGridlines = snapshot.ShowYAxisMajorGridlines ?? false;
         chart.ShowYAxisMinorGridlines = snapshot.ShowYAxisMinorGridlines ?? false;
         chart.YAxisMajorGridlineColor = snapshot.YAxisMajorGridlineColor;
@@ -335,6 +340,8 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisMinorUnit = snapshot.SecondaryAxisMinorUnit;
         chart.SecondaryAxisLogScale = snapshot.SecondaryAxisLogScale;
         chart.SecondaryAxisNumberFormat = snapshot.SecondaryAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.SecondaryAxisNumberFormatCode = snapshot.SecondaryAxisNumberFormatCode;
+        chart.SecondaryAxisNumberFormatSourceLinked = snapshot.SecondaryAxisNumberFormatSourceLinked;
         chart.LegendPosition = snapshot.LegendPosition ?? ChartLegendPosition.Right;
         // io-chart-legend-6-3 (round 67): restore the provenance flag captured in Capture() too, or
         // an undo would leave a freshly-explicit chart's legend position looking like it was never
@@ -352,6 +359,8 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowDataLabelPercentage = snapshot.ShowDataLabelPercentage ?? false;
         chart.DataLabelSeparator = snapshot.DataLabelSeparator ?? ChartDataLabelSeparator.Comma;
         chart.DataLabelNumberFormat = snapshot.DataLabelNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.DataLabelNumberFormatCode = snapshot.DataLabelNumberFormatCode;
+        chart.DataLabelNumberFormatSourceLinked = snapshot.DataLabelNumberFormatSourceLinked;
         chart.ShowDataLabelCallouts = snapshot.ShowDataLabelCallouts ?? false;
         chart.DataLabelFillColor = snapshot.DataLabelFillColor;
         chart.DataLabelFillThemeColor = snapshot.DataLabelFillThemeColor;
@@ -368,7 +377,15 @@ public sealed partial class SetChartLayoutCommand
         chart.DataLabelLeaderLineDashStyle = snapshot.DataLabelLeaderLineDashStyle ?? ChartLineDashStyle.Solid;
         chart.ShowLinearTrendline = snapshot.ShowLinearTrendline ?? false;
         chart.SeriesTrendlines = snapshot.SeriesTrendlines?.ToList() ?? [];
+        chart.AdditionalSeriesTrendlinesXml = snapshot.AdditionalSeriesTrendlinesXml?.ToList() ?? [];
         chart.SeriesErrorBars = snapshot.SeriesErrorBars?.ToList() ?? [];
+        chart.AdditionalSeriesErrorBarsXml = snapshot.AdditionalSeriesErrorBarsXml?.ToList() ?? [];
+        chart.TrendlineName = snapshot.TrendlineDetails?.Name;
+        chart.TrendlineForward = snapshot.TrendlineDetails?.Forward;
+        chart.TrendlineBackward = snapshot.TrendlineDetails?.Backward;
+        chart.TrendlineIntercept = snapshot.TrendlineDetails?.Intercept;
+        chart.TrendlineLabelNumberFormatCode = snapshot.TrendlineDetails?.LabelFormat?.Code;
+        chart.TrendlineLabelNumberFormatSourceLinked = snapshot.TrendlineDetails?.LabelFormat?.SourceLinked;
         chart.TrendlineType = snapshot.TrendlineType ?? ChartTrendlineType.Linear;
         chart.TrendlinePeriod = snapshot.TrendlinePeriod ?? 2;
         chart.TrendlineOrder = snapshot.TrendlineOrder ?? 2;

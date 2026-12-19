@@ -114,6 +114,11 @@ public sealed partial class MainWindow
         var numberFormatCombo = CreateChartComboBox(260, numberFormatChoices);
         ApplyDescriptorAutomation(numberFormatCombo, ChartDataLabelsDialogFieldId.NumberFormat);
         numberFormatCombo.SelectedItem = state.NumberFormat ?? ChartDataLabelNumberFormat.General;
+        var initialNumberFormat = numberFormatCombo.SelectedItem;
+        var customNumberFormat = CreateChartTextBox(state.NumberFormatCode ?? "", 260);
+        AutomationProperties.SetAutomationId(customNumberFormat, "ChartDataLabelsCustomNumberFormatBox");
+        AutomationProperties.SetName(customNumberFormat, UiText.Get("ChartDataLabels_CustomNumberFormat"));
+        numberFormatCombo.SelectionChanged += (_, _) => customNumberFormat.Text = "";
 
         var showCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.ShowDataLabels, state.ShowDataLabels);
         var valueCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.Value, state.ShowValue);
@@ -191,6 +196,10 @@ public sealed partial class MainWindow
                 return;
             }
 
+            var customCode = string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim();
+            if (customCode != state.NumberFormatCode ||
+                (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null))
+                input = input with { FormatEdit = new ChartDataLabelFormatEdit(customCode) };
             dialog.Close((ChartDataLabelsInput?)input);
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartDataLabelsInput?)null);
@@ -211,6 +220,8 @@ public sealed partial class MainWindow
                 separatorCombo,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.NumberFormat),
                 numberFormatCombo,
+                new TextBlock { Text = UiText.Get("ChartDataLabels_CustomNumberFormat"), FontSize = 12 },
+                customNumberFormat,
                 calloutsCheck,
             },
         });
@@ -434,6 +445,11 @@ public sealed partial class MainWindow
         numberFormatCombo.SelectedItem =
             numberFormatChoices.FirstOrDefault(c => c.NumberFormat == state.NumberFormat)
             ?? (numberFormatChoices.Count > 0 ? numberFormatChoices[0] : null);
+        var initialNumberFormat = numberFormatCombo.SelectedItem;
+        var customNumberFormat = CreateChartTextBox(state.NumberFormatCode ?? "", ControlWidth);
+        AutomationProperties.SetAutomationId(customNumberFormat, "ChartAxisCustomNumberFormatBox");
+        AutomationProperties.SetName(customNumberFormat, UiText.Get("ChartAxisFormat_CustomNumberFormat"));
+        numberFormatCombo.SelectionChanged += (_, _) => customNumberFormat.Text = "";
 
         var majorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MajorGridlines, state.ShowMajorGridlines);
         var minorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MinorGridlines, state.ShowMinorGridlines);
@@ -564,6 +580,10 @@ public sealed partial class MainWindow
                 UseSecondaryAxis = state.UseSecondaryAxis,
                 DisplayUnits = editedUnits,
                 Position = position,
+                FormatEdit = (string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim()) != state.NumberFormatCode ||
+                    (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null)
+                    ? new ChartDataLabelFormatEdit(string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim())
+                    : null,
             }));
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
@@ -584,6 +604,8 @@ public sealed partial class MainWindow
                 logCheck,
                 MakeAxisDescriptorLabel(ChartAxisDialogFieldId.NumberFormat),
                 numberFormatCombo,
+                new TextBlock { Text = UiText.Get("ChartAxisFormat_CustomNumberFormat"), FontSize = 12 },
+                customNumberFormat,
             },
         });
 
@@ -958,10 +980,17 @@ public sealed partial class MainWindow
 
     // ---- Trendline (real, SetChartLayoutCommand via ChartTrendlinePlanner) ----------------------------
 
-    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
+    private Task ShowChartTrendlineDialog()
+    {
+        if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart &&
+            ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId) is { } chart &&
+            GetSelectedChartElement(chart) is { Kind: ChartElementKind.Trendline } element)
+            return ShowChartTrendlineDialog(element.SeriesIndex, element.TrendlineIndex);
+        return ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
+    }
 
     /// <param name="seriesIndex">The series whose trendline the dialog edits (Excel trendlines are per series); null edits the chart-wide trendline.</param>
-    private async Task ShowChartTrendlineDialog(int? seriesIndex)
+    private async Task ShowChartTrendlineDialog(int? seriesIndex, int trendlineIndex = 0)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -975,15 +1004,28 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = ChartTrendlinePlanner.Read(chart, seriesIndex);
-        var result = await ShowChartTrendlineDialogAsync(current);
+        var current = trendlineIndex > 0 && seriesIndex is { } index
+            ? ChartTrendlinePlanner.ReadAdditional(chart, index, trendlineIndex)
+            : ChartTrendlinePlanner.Read(chart, seriesIndex);
+        if (current is null)
+            return;
+        var result = await ShowChartTrendlineDialogAsync(current.Value);
         if (result is not { } edited)
             return;
 
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartTrendlinePlanner.Plan(edited, seriesIndex));
+        if (seriesIndex is { } target && trendlineIndex > 0)
+        {
+            if (ChartTrendlinePlanner.PlanAdditional(chart, target, trendlineIndex, edited) is { } options)
+                ApplyChartLayout(command, chart, options);
+        }
+        else if (!edited.ShowTrendline && seriesIndex is { } primary &&
+            ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, primary) is { } promotion)
+            ApplyChartLayout(command, chart, promotion);
+        else
+            ApplyChartLayout(command, chart, ChartTrendlinePlanner.Plan(edited, seriesIndex));
     }
 
     private async Task<ChartTrendlineInput?> ShowChartTrendlineDialogAsync(ChartTrendlineInput current)
@@ -1004,6 +1046,35 @@ public sealed partial class MainWindow
         var orderBox = MakeTrendlineDescriptorNumberBox(
             ChartTrendlineDialogFieldId.Order,
             current.Order.ToString(CultureInfo.InvariantCulture));
+
+        var details = current.Details;
+        var nameBox = CreateChartTextBox(details?.Name ?? "", 260);
+        var forwardBox = CreateChartTextBox(details?.Forward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var backwardBox = CreateChartTextBox(details?.Backward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var interceptBox = CreateChartTextBox(details?.Intercept?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var formatBox = CreateChartTextBox(details?.LabelFormat?.Code ?? "", 260);
+        AutomationProperties.SetAutomationId(nameBox, "ChartTrendlineNameBox");
+        AutomationProperties.SetAutomationId(forwardBox, "ChartTrendlineForwardBox");
+        AutomationProperties.SetAutomationId(backwardBox, "ChartTrendlineBackwardBox");
+        AutomationProperties.SetAutomationId(interceptBox, "ChartTrendlineInterceptBox");
+        AutomationProperties.SetAutomationId(formatBox, "ChartTrendlineLabelFormatBox");
+        TextBlock DetailLabel(string key, TextBox box)
+        {
+            var label = new TextBlock { Text = UiText.Get(key), FontSize = 12 };
+            AutomationProperties.SetName(box, label.Text ?? "");
+            return label;
+        }
+        static bool TryOptionalNumber(TextBox box, bool nonnegative, out double? value)
+        {
+            value = null;
+            if (string.IsNullOrWhiteSpace(box.Text))
+                return true;
+            if (!double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
+                !double.IsFinite(number) || (nonnegative && number < 0))
+                return false;
+            value = number;
+            return true;
+        }
 
         var equationCheck = MakeTrendlineDescriptorCheck(ChartTrendlineDialogFieldId.ShowEquation, current.ShowEquation);
         var rSquaredCheck = MakeTrendlineDescriptorCheck(ChartTrendlineDialogFieldId.ShowRSquared, current.ShowRSquared);
@@ -1054,6 +1125,26 @@ public sealed partial class MainWindow
                 return;
             }
 
+            if (!TryOptionalNumber(forwardBox, true, out var forward) ||
+                !TryOptionalNumber(backwardBox, true, out var backward) ||
+                !TryOptionalNumber(interceptBox, false, out var intercept))
+            {
+                var message = UiText.Get("ChartTrendline_InvalidDetailsMessage");
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? "");
+                var target = !TryOptionalNumber(forwardBox, true, out _) ? forwardBox
+                    : !TryOptionalNumber(backwardBox, true, out _) ? backwardBox : interceptBox;
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
+                return;
+            }
+            var formatCode = string.IsNullOrWhiteSpace(formatBox.Text) ? null : formatBox.Text.Trim();
+            input = input with { Details = new ChartTrendlineDetails(
+                string.IsNullOrWhiteSpace(nameBox.Text) ? null : nameBox.Text.Trim(), forward, backward, intercept)
+            {
+                LabelFormat = formatCode == details?.LabelFormat?.Code
+                    ? details?.LabelFormat
+                    : new ChartTrendlineLabelFormat(formatCode, formatCode is null ? null : false)
+            } };
             dialog.Close((ChartTrendlineInput?)input);
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartTrendlineInput?)null);
@@ -1063,14 +1154,19 @@ public sealed partial class MainWindow
             Children =
             {
                 showCheck,
+                DetailLabel("ChartTrendline_NameLabel", nameBox), nameBox,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Type),
                 typeCombo,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Period),
                 periodBox,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Order),
                 orderBox,
+                DetailLabel("ChartTrendline_ForwardLabel", forwardBox), forwardBox,
+                DetailLabel("ChartTrendline_BackwardLabel", backwardBox), backwardBox,
+                DetailLabel("ChartTrendline_InterceptLabel", interceptBox), interceptBox,
                 equationCheck,
                 rSquaredCheck,
+                DetailLabel("ChartTrendline_LabelNumberFormat", formatBox), formatBox,
             },
         });
 
@@ -1087,8 +1183,7 @@ public sealed partial class MainWindow
             },
         });
 
-        // WPF ChartTrendlineOptionsDialog is 380 wide; its 430 height is shorter than the two groups, so
-        // the Avalonia height follows the content.
+        // Keep the action buttons visible when the options exceed the available screen height.
         HostChartDialogContent(
             dialog,
             380,
@@ -1100,7 +1195,8 @@ public sealed partial class MainWindow
                     MakeTrendlineDescriptorGroup(ChartTrendlinePlanner.GetLineSection(), linePanel),
                 },
             },
-            buttonRow);
+            buttonRow,
+            scrollWpfHeight: 600);
 
         return await dialog.ShowDialog<ChartTrendlineInput?>(this);
 
@@ -1166,18 +1262,36 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = ChartErrorBarsPlanner.Read(chart, seriesIndex);
-        var result = await ShowChartErrorBarsDialogAsync(current);
-        if (result is not { } edited)
+        var hasAxisChoice = chart.Type is ChartType.Scatter or ChartType.Bubble;
+        var current = hasAxisChoice
+            ? ChartErrorBarsPlanner.ReadAxis(chart, seriesIndex, ChartErrorBarAxisDirection.Y)
+            : ChartErrorBarsPlanner.Read(chart, seriesIndex);
+        var result = await ShowChartErrorBarsDialogAsync(current, hasAxisChoice
+            ? axis => ChartErrorBarsPlanner.ReadAxis(chart, seriesIndex, axis) : null);
+        if (result is not { } edited || !IsCurrentChartTarget(chart))
             return;
 
-        if (!IsCurrentChartTarget(chart))
+        if (!hasAxisChoice)
+        {
+            ApplyChartLayout(command, chart, ChartErrorBarsPlanner.Plan(edited[ChartErrorBarAxisDirection.Y], seriesIndex));
             return;
+        }
 
-        ApplyChartLayout(command, chart, ChartErrorBarsPlanner.Plan(edited, seriesIndex));
+        var projection = chart.ShallowClone();
+        ChartLayoutOptions? options = null;
+        foreach (var (axis, input) in edited)
+        {
+            options = ChartErrorBarsPlanner.PlanAxis(projection, input, seriesIndex, axis);
+            projection.SeriesErrorBars = options.SeriesErrorBars!.ToList();
+            projection.AdditionalSeriesErrorBarsXml = options.AdditionalSeriesErrorBarsXml!.ToList();
+            projection.ShowErrorBars = options.ShowErrorBars == true;
+        }
+        if (options is not null)
+            ApplyChartLayout(command, chart, options);
     }
 
-    private async Task<ChartErrorBarsInput?> ShowChartErrorBarsDialogAsync(ChartErrorBarsInput current)
+    private async Task<Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?> ShowChartErrorBarsDialogAsync(
+        ChartErrorBarsInput current, Func<ChartErrorBarAxisDirection, ChartErrorBarsInput>? readAxis)
     {
         var showCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.ShowErrorBars, current.ShowErrorBars);
 
@@ -1208,90 +1322,162 @@ public sealed partial class MainWindow
         var minusRange = CreateChartTextBox(current.Ranges?.MinusFormula ?? "", 260);
         AutomationProperties.SetAutomationId(plusRange, "ChartErrorBarsPlusRange");
         AutomationProperties.SetAutomationId(minusRange, "ChartErrorBarsMinusRange");
+        var plusPicker = CreateDialogRangePickerButton("ChartErrorBarsPlusPicker", plusLabel.Text ?? "");
+        var minusPicker = CreateDialogRangePickerButton("ChartErrorBarsMinusPicker", minusLabel.Text ?? "");
+        var plusRow = BuildDialogRangePickerRow(plusRange, plusPicker);
+        var minusRow = BuildDialogRangePickerRow(minusRange, minusPicker);
+        var selectedKind = current.Kind;
+        var amounts = new Dictionary<ChartErrorBarKind, string>
+        {
+            [current.Kind] = valueBox.Text ?? "",
+        };
         void UpdateRangeVisibility()
         {
-            var custom = kindCombo.SelectedItem is ChartErrorBarKindChoice choice && choice.Kind == ChartErrorBarKind.Custom;
-            plusLabel.IsVisible = plusRange.IsVisible = minusLabel.IsVisible = minusRange.IsVisible = custom;
-            valueLabel.IsVisible = valueBox.IsVisible = !custom;
+            var kind = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind ?? ChartErrorBarKind.StandardError;
+            if (kind != selectedKind)
+            {
+                amounts[selectedKind] = valueBox.Text ?? "";
+                valueBox.Text = amounts.TryGetValue(kind, out var saved) ? saved
+                    : kind == ChartErrorBarKind.StdDev ? "1" : current.Value.ToString(CultureInfo.InvariantCulture);
+                selectedKind = kind;
+            }
+            var custom = kind == ChartErrorBarKind.Custom;
+            plusLabel.IsVisible = plusRow.IsVisible = minusLabel.IsVisible = minusRow.IsVisible = custom;
+            valueLabel.IsVisible = valueBox.IsVisible = kind is not (ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError);
         }
-        kindCombo.SelectionChanged += (_, _) => UpdateRangeVisibility();
+        var changingAxis = false;
+        kindCombo.SelectionChanged += (_, _) => { if (!changingAxis) UpdateRangeVisibility(); };
         UpdateRangeVisibility();
 
         var endCapsCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.EndCaps, current.EndCaps);
+        var axis = ChartErrorBarAxisDirection.Y;
+        var axisLabel = new TextBlock { Text = UiText.Get("ChartErrorBars_AxisLabel"), IsVisible = readAxis is not null };
+        var axisCombo = CreateChartComboBox(260, new[] { ChartErrorBarAxisDirection.Y, ChartErrorBarAxisDirection.X });
+        axisCombo.SelectedItem = axis;
+        axisCombo.IsVisible = readAxis is not null;
+        AutomationProperties.SetAutomationId(axisCombo, "ChartErrorBarsAxisCombo");
+        AutomationProperties.SetName(axisCombo, axisLabel.Text ?? "");
+        var drafts = new Dictionary<ChartErrorBarAxisDirection,
+            (ChartErrorBarsInput Original, bool? Show, object? Kind, object? Direction, string? Value, string? Plus, string? Minus, bool? Caps)>();
+        axisCombo.SelectionChanged += (_, _) =>
+        {
+            if (readAxis is null || axisCombo.SelectedItem is not ChartErrorBarAxisDirection next || next == axis)
+                return;
+            drafts[axis] = (current, showCheck.IsChecked, kindCombo.SelectedItem, directionCombo.SelectedItem,
+                valueBox.Text, plusRange.Text, minusRange.Text, endCapsCheck.IsChecked);
+            var draft = drafts.TryGetValue(next, out var saved) ? saved : default;
+            current = drafts.ContainsKey(next) ? draft.Original : readAxis(next);
+            axis = next;
+            changingAxis = true;
+            amounts.Clear();
+            valueBox.Text = drafts.ContainsKey(next) ? draft.Value : current.Value.ToString(CultureInfo.InvariantCulture);
+            kindCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Kind : kindChoices.First(c => c.Kind == current.Kind);
+            directionCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Direction : directionChoices.First(c => c.Direction == current.Direction);
+            showCheck.IsChecked = drafts.ContainsKey(next) ? draft.Show : current.ShowErrorBars;
+            endCapsCheck.IsChecked = drafts.ContainsKey(next) ? draft.Caps : current.EndCaps;
+            plusRange.Text = drafts.ContainsKey(next) ? draft.Plus : current.Ranges?.PlusFormula ?? "";
+            minusRange.Text = drafts.ContainsKey(next) ? draft.Minus : current.Ranges?.MinusFormula ?? "";
+            selectedKind = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind ?? current.Kind;
+            amounts[selectedKind] = valueBox.Text ?? "";
+            changingAxis = false;
+            UpdateRangeVisibility();
+        };
 
         var dialog = NewChartDialog(UiText.Get("ChartErrorBars_Title"), "ChartErrorBarsDialog", showCheck);
+        AttachDialogRangePicker(dialog, plusPicker, plusRange, "range.chart-error-bars.plus");
+        AttachDialogRangePicker(dialog, minusPicker, minusRange, "range.chart-error-bars.minus");
+
+        static string? Formula(string? text)
+        {
+            var value = text?.Trim().TrimStart('=');
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        bool ValidRange(string? formula) => formula is not null && !formula.Contains(',') &&
+            FreeX.App.Services.WorkbookReferenceNavigator.TryParseReferenceRange(formula, _session.ActiveSheet.Id,
+                name => _session.Workbook.GetSheet(name)?.Id, _session.Workbook.NamedRanges,
+                (name, sheet) => _session.Workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
+                out var reference) &&
+            (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col);
+
+        bool TryReadDraft(bool? show, object? kindItem, object? directionItem, string? value, string? plusText,
+            string? minusText, bool? caps, ChartErrorBarsInput original, out ChartErrorBarsInput input)
+        {
+            var kind = (kindItem as ChartErrorBarKindChoice)?.Kind ?? ChartErrorBarKind.StandardError;
+            var direction = (directionItem as ChartErrorBarDirectionChoice)?.Direction ?? ChartErrorBarDirection.Both;
+            if (!ChartErrorBarsPlanner.TryParseDialogInput(show == true, kind, direction,
+                kind is ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError
+                    ? original.Value.ToString(CultureInfo.InvariantCulture) : value,
+                caps == true, out input, out _))
+                return false;
+            if (kind != ChartErrorBarKind.Custom)
+            {
+                input = input with { Ranges = original.Ranges };
+                return true;
+            }
+            var plus = Formula(plusText);
+            var minus = Formula(minusText);
+            if ((direction != ChartErrorBarDirection.Minus && !ValidRange(plus)) ||
+                (direction == ChartErrorBarDirection.Minus && !ValidRange(minus)) ||
+                (plus is not null && !ValidRange(plus)) || (minus is not null && !ValidRange(minus)))
+                return false;
+            var old = original.Ranges;
+            input = input with { Ranges = new ChartErrorBarRanges(plus, minus,
+                plus == old?.PlusFormula ? old?.PlusCacheXml : null,
+                minus == old?.MinusFormula ? old?.MinusCacheXml : null) };
+            return true;
+        }
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartErrorBars");
         okButton.Click += (_, _) => RunGuarded(async () =>
         {
-            var kind = kindCombo.SelectedItem is ChartErrorBarKindChoice pickedKind ? pickedKind.Kind : ChartErrorBarKind.StandardError;
-            var direction = directionCombo.SelectedItem is ChartErrorBarDirectionChoice pickedDir ? pickedDir.Direction : ChartErrorBarDirection.Both;
-            if (!ChartErrorBarsPlanner.TryParseDialogInput(
-                    showCheck.IsChecked == true,
-                    kind,
-                    direction,
-                    kind == ChartErrorBarKind.Custom ? current.Value.ToString(CultureInfo.InvariantCulture) : valueBox.Text,
-                    endCapsCheck.IsChecked == true,
-                    out var input,
-                    out var issue))
+            if (!TryReadDraft(showCheck.IsChecked, kindCombo.SelectedItem, directionCombo.SelectedItem,
+                    valueBox.Text, plusRange.Text, minusRange.Text, endCapsCheck.IsChecked, current, out var input))
             {
-                var message = ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format);
+                var message = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind == ChartErrorBarKind.Custom
+                    ? UiText.Get("ChartErrorBars_InvalidRangeMessage")
+                    : ChartValidationPresentationPlanner.Describe(ChartErrorBarsParseIssue.Value).Message.Resolve(UiText.Get, UiText.Format);
                 RefreshShell(message);
-                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
-                AvaloniaCompactDialogChrome.FocusAndSelect(valueBox);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? "");
+                AvaloniaCompactDialogChrome.FocusAndSelect(
+                    (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind == ChartErrorBarKind.Custom ? plusRange : valueBox);
                 return;
             }
 
-            if (kind == ChartErrorBarKind.Custom)
+            var edits = new Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>();
+            foreach (var (draftAxis, draft) in drafts)
             {
-                static string? Formula(string? text)
+                if (draftAxis == axis)
+                    continue;
+                if (!TryReadDraft(draft.Show, draft.Kind, draft.Direction, draft.Value, draft.Plus, draft.Minus,
+                        draft.Caps, draft.Original, out var draftInput))
                 {
-                    var value = text?.Trim().TrimStart('=');
-                    return string.IsNullOrWhiteSpace(value) ? null : value;
-                }
-                var plus = Formula(plusRange.Text);
-                var minus = Formula(minusRange.Text);
-                bool ValidRange(string? formula) => formula is not null && !formula.Contains(',') &&
-                    FreeX.App.Services.WorkbookReferenceNavigator.TryParseReferenceRange(formula, _session.ActiveSheet.Id,
-                        name => _session.Workbook.GetSheet(name)?.Id, _session.Workbook.NamedRanges,
-                        (name, sheet) => _session.Workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
-                        out var reference) &&
-                    (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col);
-                var plusRequired = direction != ChartErrorBarDirection.Minus;
-                var minusRequired = direction == ChartErrorBarDirection.Minus;
-                if ((plusRequired && !ValidRange(plus)) || (minusRequired && !ValidRange(minus)) ||
-                    (plus is not null && !ValidRange(plus)) || (minus is not null && !ValidRange(minus)))
-                {
+                    axisCombo.SelectedItem = draftAxis;
                     await AvaloniaUserMessageDialog.ShowWarningAsync(dialog,
                         UiText.Get("ChartErrorBars_InvalidRangeMessage"), dialog.Title ?? "");
-                    AvaloniaCompactDialogChrome.FocusAndSelect(plusRequired && !ValidRange(plus) ? plusRange : minusRange);
                     return;
                 }
-                var old = current.Ranges;
-                input = input with { Ranges = new ChartErrorBarRanges(plus, minus,
-                    plus == old?.PlusFormula ? old?.PlusCacheXml : null,
-                    minus == old?.MinusFormula ? old?.MinusCacheXml : null) };
+                if (draftInput != draft.Original)
+                    edits[draftAxis] = draftInput;
             }
-            else
-                input = input with { Ranges = current.Ranges };
-
-            dialog.Close((ChartErrorBarsInput?)input);
+            edits[axis] = input;
+            dialog.Close(edits);
         });
-        cancelButton.Click += (_, _) => dialog.Close((ChartErrorBarsInput?)null);
+        cancelButton.Click += (_, _) => dialog.Close((Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?)null);
 
         var amountPanel = ApplyWpfChartFieldMetrics(new StackPanel
         {
             Children =
             {
                 showCheck,
+                axisLabel, axisCombo,
                 MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Kind),
                 kindCombo,
                 MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Direction),
                 directionCombo,
                 valueLabel,
                 valueBox,
-                plusLabel, plusRange,
-                minusLabel, minusRange,
+                plusLabel, plusRow,
+                minusLabel, minusRow,
                 endCapsCheck,
             },
         });
@@ -1304,7 +1490,7 @@ public sealed partial class MainWindow
             MakeErrorBarsDescriptorGroup(ChartErrorBarsPlanner.GetErrorAmountSection(), amountPanel),
             buttonRow);
 
-        return await dialog.ShowDialog<ChartErrorBarsInput?>(this);
+        return await dialog.ShowDialog<Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?>(this);
 
         static ChartErrorBarsDialogFieldDescriptor ErrorBarsField(ChartErrorBarsDialogFieldId fieldId) =>
             ChartErrorBarsPlanner.GetDialogField(fieldId);

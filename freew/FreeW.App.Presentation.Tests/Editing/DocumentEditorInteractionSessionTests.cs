@@ -205,6 +205,45 @@ public sealed class DocumentEditorInteractionSessionTests
     }
 
     [Fact]
+    public void HorizontalNavigation_UsesTextElementsAcrossRunBoundaries()
+    {
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("A\U0001F469\u200D"));
+        paragraph.Runs.Add(new Run("\U0001F4BBe\u0301Z"));
+        var table = NavigationTable();
+        table.Rows[0].Cells[0].Paragraphs[0] = paragraph;
+        var session = SessionWith(paragraph, table);
+
+        session.Interaction.NavigateBodyHorizontal(new DocumentTextPosition(0, 1), 1)
+            .BodyCaret.Should().Be(new DocumentTextPosition(0, 6));
+        session.Interaction.NavigateBodyHorizontal(new DocumentTextPosition(0, 8), -1)
+            .BodyCaret.Should().Be(new DocumentTextPosition(0, 6));
+        session.Interaction.NavigateTableHorizontal(new DocumentTableCaretPosition(1, 0, 0, 0, 6), -1)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 1));
+        session.Interaction.NavigateTableHorizontal(new DocumentTableCaretPosition(1, 0, 0, 0, 6), 1)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 8));
+        session.Interaction.NavigateBodyHorizontal(new DocumentTextPosition(0, 1), 2)
+            .BodyCaret.Should().Be(new DocumentTextPosition(0, 8));
+        session.Interaction.NavigateTableHorizontal(new DocumentTableCaretPosition(1, 0, 0, 0, 8), -2)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 1));
+    }
+
+    [Theory]
+    [InlineData(DocumentBodyDeleteDirection.Backward, 6, "Ae\u0301Z")]
+    [InlineData(DocumentBodyDeleteDirection.Forward, 1, "Ae\u0301Z")]
+    [InlineData(DocumentBodyDeleteDirection.Backward, 8, "A\U0001F469\u200D\U0001F4BBZ")]
+    public void BodyDeletion_RemovesWholeTextElements(DocumentBodyDeleteDirection direction, int offset, string expected)
+    {
+        var paragraph = new Paragraph("A\U0001F469\u200D\U0001F4BBe\u0301Z");
+        var session = SessionWith(paragraph);
+        var caret = new DocumentTextPosition(0, offset);
+        session.Body.TryApplyDeletion(new DocumentTextRange(caret, caret), direction, false, out _).Should().BeTrue();
+        ((Paragraph)session.Document.Blocks[0]).PlainText.Should().Be(expected);
+        session.Commands.Undo().Should().BeTrue();
+        ((Paragraph)session.Document.Blocks[0]).PlainText.Should().Be("A\U0001F469\u200D\U0001F4BBe\u0301Z");
+    }
+
+    [Fact]
     public void BodyHorizontalNavigationSkipsNonEditableBlocksAndClampsDocumentEdges()
     {
         var session = SessionWith(

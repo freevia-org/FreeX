@@ -220,7 +220,7 @@ public sealed partial class NativeJsonAdapter
             .ToList();
         chart.SeriesErrorBars = chart.SeriesErrorBars
             .Where(entry => entry.SeriesIndex >= 0 && entry.SeriesIndex < seriesCount)
-            .GroupBy(entry => entry.SeriesIndex)
+            .GroupBy(entry => (entry.SeriesIndex, entry.AxisDirection))
             .Select(group => group.Last())
             .OrderBy(entry => entry.SeriesIndex)
             .ToList();
@@ -236,11 +236,14 @@ public sealed partial class NativeJsonAdapter
                 && format.SeriesIndex < seriesCount
                 && format.PointIndex >= 0
                 && format.PointIndex < dataPointCount
-                && (format.FillColor is not null || format.FillThemeColor is not null))
+                && (format.FillColor is not null || format.FillThemeColor is not null || format.StrokeColor is not null
+                    || format.StrokeThemeColor is not null || format.StrokeThickness is not null || format.NoLine))
             .GroupBy(format => (format.SeriesIndex, format.PointIndex))
             .Select(group => group.Last() with
             {
-                FillAlpha = ClampNullableDouble(group.Last().FillAlpha, 0, 1)
+                FillAlpha = ClampNullableDouble(group.Last().FillAlpha, 0, 1),
+                StrokeAlpha = ClampNullableDouble(group.Last().StrokeAlpha, 0, 1),
+                StrokeThickness = ClampNullableDouble(group.Last().StrokeThickness, 0, 10)
             })
             .OrderBy(format => format.SeriesIndex)
             .ThenBy(format => format.PointIndex)

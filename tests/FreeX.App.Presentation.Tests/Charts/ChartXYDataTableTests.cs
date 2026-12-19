@@ -80,6 +80,66 @@ public sealed class ChartXYDataTableTests
     }
 
     [Fact]
+    public void NumericFallbacksUseAuthoredFormatsAndKeepSourceText()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Bubble, XAxisNumberFormatCode = "0.000",
+            DataLabelNumberFormatCode = "0.00"
+        };
+        ChartSeriesData[] series =
+        [
+            new() { SeriesIndex = 0, Name = "A", XValues = [1.25, 2.5], Values = [3.25, 4.5],
+                DisplayValues = ["source", "source"], SizeValues = [5.25, 6.5] }
+        ];
+        var rows = ChartXYDataTablePlanner.Build(chart, series);
+        Assert.Equal(new[] { "1.250", "source", "5.25" }, rows[1]);
+        Assert.Equal(new[] { "2.500", "source", "6.50" }, rows[2]);
+    }
+
+    [Fact]
+    public void EqualXCoordinatesWithDifferentSourceFormatsKeepBothDisplays()
+    {
+        var chart = new ChartModel { Type = ChartType.Scatter, DataTable = new ChartDataTableModel { ShowLegendKeys = true } };
+        ChartSeriesData[] series =
+        [
+            new() { SeriesIndex = 0, Name = "A", XValues = [1, 2], XDisplayValues = ["1.0", "2.0"], Values = [4, 5] },
+            new() { SeriesIndex = 1, Name = "B", XValues = [1, 2], XDisplayValues = ["01", "02"], Values = [6, 7] }
+        ];
+        var rows = ChartXYDataTablePlanner.Build(chart, series);
+        Assert.Equal(new[] { "A X", "* A", "B X", "* B" }, rows[0]);
+        Assert.Equal(new[] { "1.0", "4", "01", "6" }, rows[1]);
+        Assert.Equal(new[] { "2.0", "5", "02", "7" }, rows[2]);
+    }
+
+    [Fact]
+    public void ImplicitXCoordinatesMatchThePlottedPointIndexes()
+    {
+        var chart = new ChartModel { Type = ChartType.Scatter };
+        ChartSeriesData[] series = [new() { SeriesIndex = 0, Name = "A", Values = [4, 5] }];
+        var rows = ChartXYDataTablePlanner.Build(chart, series);
+        Assert.Equal(new[] { "0", "4" }, rows[1]);
+        Assert.Equal(new[] { "1", "5" }, rows[2]);
+    }
+
+    [Fact]
+    public void LegendKeysUseValueColumnsEvenWhenSeriesNamesStartWithAnAsterisk()
+    {
+        var chart = new ChartModel { Type = ChartType.Bubble, DataTable = new ChartDataTableModel { ShowLegendKeys = true } };
+        ChartSeriesData[] series =
+        [
+            new() { SeriesIndex = 3, Name = "* A", XValues = [1], Values = [4], SizeValues = [9] },
+            new() { SeriesIndex = 7, Name = "* B", XValues = [2], Values = [6], SizeValues = [8] }
+        ];
+        var rows = ChartXYDataTablePlanner.Build(chart, series);
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Series = series, Categories = [], PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+        Assert.Equal(new Dictionary<int, int> { [1] = 3, [4] = 7 }, ChartDataTableLegendKeyPlanner.GetKeys(chart, request, rows));
+    }
+
+    [Fact]
     public void IndependentCachedXValuesKeepTheirSeriesAndLegendKeys()
     {
         var chart = new ChartModel { Type = ChartType.Bubble, DataTable = new ChartDataTableModel { ShowLegendKeys = true } };

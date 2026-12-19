@@ -18,6 +18,32 @@ public sealed class ChartSeriesTableOrderTests
         return true;
     }
 
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Bar)]
+    public void CachedTableValuesUseTheirAssignedValueAxisFormat(ChartType type)
+    {
+        var chart = new ChartModel
+        {
+            Type = type, FirstRowIsHeader = false, FirstColIsCategories = false,
+            XAxisNumberFormatCode = "0.00", YAxisNumberFormatCode = "0.000",
+            SecondaryAxisNumberFormatCode = "0.0000", ShowSecondaryAxis = true,
+            SecondaryAxisSeriesIndexes = [4],
+            DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+            DataTable = new ChartDataTableModel(),
+            EmbeddedSeriesData = [new(2, "Primary", ["A"], [1.25]), new(4, "Secondary", ["A"], [2.5])]
+        };
+        static bool Missing(uint row, uint col, out double value, out string text)
+        {
+            value = 0;
+            text = string.Empty;
+            return false;
+        }
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Missing, new Measurer())!;
+        Assert.Equal(new[] { "A", type == ChartType.Bar ? "1.25" : "1.250", "2.5000" }, request.DataTableRows![1]);
+    }
+
     [Fact]
     public void LiveCategoryTable_UsesPlotOrderAndMatchingLegendKeys()
     {
@@ -58,6 +84,28 @@ public sealed class ChartSeriesTableOrderTests
         Assert.Equal(new[] { 1, 0 }, request.Series.Select(series => series.SeriesIndex));
         Assert.Equal(new[] { "", "* South", "* North" }, request.DataTableRows![0]);
         Assert.Equal(new[] { "A", "20", "10" }, request.DataTableRows[1]);
+    }
+
+    [Fact]
+    public void CachedCategoryTable_UsesAuthoredAxisFormatWhenSourceTextIsUnavailable()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line, FirstRowIsHeader = false, FirstColIsCategories = false,
+            YAxisNumberFormatCode = "0.000",
+            DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+            DataTable = new ChartDataTableModel(),
+            EmbeddedSeriesData = [new(0, "North", ["A"], [1.25])]
+        };
+        static bool Missing(uint row, uint col, out double value, out string text)
+        {
+            value = 0;
+            text = string.Empty;
+            return false;
+        }
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Missing, new Measurer())!;
+        Assert.Equal(new[] { "A", "1.250" }, request.DataTableRows![1]);
     }
 
     [Fact]

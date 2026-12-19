@@ -37,6 +37,27 @@ public static class PictureCropPlanner
     public const double DefaultHandleSize = 10;
     public const double DefaultHandleHitPadding = 3;
 
+    /// <summary>Maps a displayed point into the picture's unrotated, unflipped coordinates.</summary>
+    public static LayoutPoint ToPictureLocalPoint(
+        LayoutPoint point, LayoutRect pictureRect, double rotationDegrees, bool flipHorizontal, bool flipVertical)
+    {
+        var radians = double.IsFinite(rotationDegrees) ? -(rotationDegrees % 360) * Math.PI / 180 : 0;
+        var dx = point.X - pictureRect.Center.X;
+        var dy = point.Y - pictureRect.Center.Y;
+        var x = dx * Math.Cos(radians) - dy * Math.Sin(radians);
+        var y = dx * Math.Sin(radians) + dy * Math.Cos(radians);
+        return new LayoutPoint(pictureRect.Center.X + (flipHorizontal ? -x : x),
+            pictureRect.Center.Y + (flipVertical ? -y : y));
+    }
+
+    /// <summary>Maps a screen-space drag vector into the picture's source axes.</summary>
+    public static LayoutPoint ToPictureLocalDelta(
+        LayoutPoint delta, double rotationDegrees, bool flipHorizontal, bool flipVertical)
+    {
+        var origin = new LayoutRect(0, 0, 0, 0);
+        return ToPictureLocalPoint(delta, origin, rotationDegrees, flipHorizontal, flipVertical);
+    }
+
     public static PictureCropHandle HitTestHandle(
         LayoutPoint position,
         LayoutRect pictureRect,

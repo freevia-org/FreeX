@@ -286,6 +286,22 @@ public sealed partial class DocumentView
 
     internal Rect? CaretRectForTest => TryGetCaretRect(out var rect) ? rect : null;
 
+    internal (int Block, int Offset, int? CellOffset)? HitTextOffsetForTest(Point point) =>
+        TryHitTest(point, out var position) ? (position.Block, position.Offset, _cellCaret?.Offset) : null;
+
+    internal (string? Text, bool Continuation, double Width)[] TextElementPlacementsForTest() =>
+        _placed.Where(p => p.TextElement is not null || p.IsTextElementContinuation)
+            .Select(p => (p.TextElement, p.IsTextElementContinuation, p.W)).ToArray();
+
+    internal (int Offset, double X, double Width, bool Rtl)[] BidiPlacementsForTest() =>
+        _placed.Where(p => p.IsBidiGlyph && !p.IsTextElementContinuation)
+            .Select(p => (p.Offset, p.X, p.W, p.IsRightToLeft)).ToArray();
+
+    internal Rect? EquationBoundsForTest(Equation equation) => _nestedEquationVisuals
+        .Where(v => ReferenceEquals(v.Equation, equation)).Select(v => (Rect?)v.Bounds).FirstOrDefault() ?? _placed
+        .Where(p => ReferenceEquals(p.Equation, equation) && p.W > 0)
+        .Select(p => (Rect?)new Rect(p.X, p.Y, p.W, p.LineHeight)).FirstOrDefault();
+
     /// <summary>Insertion-point caret rect for the active shape-text edit, or null when not editing shape text
     /// or the caret has no matching layout stop -- mirrors <see cref="CaretRectForTest"/>/<see cref="HfCaretRectForTest"/>
     /// for the shape-text caret painted by DrawFloatingShape.</summary>
@@ -845,6 +861,16 @@ public sealed partial class DocumentView
 
     internal bool BodyTextDragPendingForTest => _bodyDragPending;
     internal bool BodyTextDragActiveForTest => _bodyDragActive;
+
+    internal bool TryArmCellTextDragForTest(Point point)
+    {
+        if (_laidOutWidth < 0) Relayout(FallbackWidth);
+        return TryArmCellTextDrag(point);
+    }
+
+    internal void UpdateCellTextDragForTest(Point point, bool copy = false) => UpdateCellTextDrag(point, copy);
+    internal void CommitCellTextDragForTest(Point point, bool copy = false) => CommitCellTextDrag(point, copy);
+    internal void CancelCellTextDragForTest() => CancelCellTextDrag();
 
     /// <summary>
     /// Simulates a pointer click at <paramref name="point"/> and returns the resolved

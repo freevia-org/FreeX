@@ -15,6 +15,7 @@ using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
 
 namespace FreeX.App.Avalonia;
 
@@ -200,6 +201,27 @@ public sealed partial class MainWindow
 
         if (TryHandleFocusedEditorShortcut(args))
             return true;
+
+        // Excel for Mac uses Cmd+E and Cmd+L for alignment, and Cmd+Shift+R for Sort.
+        // Resolve these before the shared Windows shortcuts, where Ctrl+E is Flash Fill.
+        if (!IsTextEditingEventSource(args) &&
+            GetMacWorksheetCommand(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers) is { } macCommand)
+        {
+            args.Handled = true;
+            switch (macCommand)
+            {
+                case MacWorksheetCommand.AlignCenter:
+                    ApplySelectedRangeHorizontalAlignment(CellHAlign.Center);
+                    break;
+                case MacWorksheetCommand.AlignLeft:
+                    ApplySelectedRangeHorizontalAlignment(CellHAlign.Left);
+                    break;
+                case MacWorksheetCommand.Sort:
+                    await ShowSortDialogAsync();
+                    break;
+            }
+            return true;
+        }
 
         // Excel for Mac: Control+U edits the active cell (underline is Cmd+U there), so the Windows
         // Ctrl+U underline chord is not routed on macOS.
@@ -427,6 +449,21 @@ public sealed partial class MainWindow
             }
             : null;
 
+    internal enum MacWorksheetCommand { AlignCenter, AlignLeft, Sort }
+
+    internal static MacWorksheetCommand? GetMacWorksheetCommand(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        !isMacOS ? null : (key, modifiers) switch
+        {
+            (Key.E, KeyModifiers.Meta) => MacWorksheetCommand.AlignCenter,
+            (Key.L, KeyModifiers.Meta) => MacWorksheetCommand.AlignLeft,
+            (Key.R, KeyModifiers.Meta | KeyModifiers.Shift) => MacWorksheetCommand.Sort,
+            _ => null
+        };
+
+    internal static bool IsMacSelectVisibleCellsOnlyShortcut(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        isMacOS && modifiers == (KeyModifiers.Meta | KeyModifiers.Shift) &&
+        key is Key.D8 or Key.Multiply;
+
     internal static bool IsMacDefineNameShortcut(bool isMacOS, Key key, KeyModifiers modifiers) =>
         isMacOS && key == Key.F3 && modifiers == KeyModifiers.Meta;
 
@@ -485,6 +522,8 @@ public sealed partial class MainWindow
             (Key.U, KeyModifiers.Control) => (Key.F2, KeyModifiers.None),
             // Cmd+Shift+F3 = Create names from selection.
             (Key.F3, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.F3, KeyModifiers.Control | KeyModifiers.Shift),
+            // Cmd+Shift+F2 opens a threaded comment in Excel for Mac.
+            (Key.F2, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.F2, KeyModifiers.Control | KeyModifiers.Shift),
             _ => null
         };
         if (mapped is not { } value)

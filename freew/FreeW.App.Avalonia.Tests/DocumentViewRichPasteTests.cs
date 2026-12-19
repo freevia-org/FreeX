@@ -15,6 +15,222 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewRichPasteTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Matching_merged_rectangles_paste_into_logical_cells(bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            static TableCell Merge(Table table, int row, int column, string text, VerticalMergeState state)
+            {
+                var cell = new TableCell(text) { GridSpan = 2, VerticalMerge = state };
+                table.Rows[row].Cells[column] = cell;
+                table.Rows[row].Cells.RemoveAt(column + 1);
+                return cell;
+            }
+
+            var destination = Table.Create(3, 4);
+            var merged = Merge(destination, 1, 1, "old merged", VerticalMergeState.Restart);
+            var continuation = Merge(destination, 2, 1, "", VerticalMergeState.Continue);
+            var right = destination.Rows[2].Cells[2];
+            right.Paragraphs.Clear();
+            right.Paragraphs.Add(new Paragraph("old right"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.SetCellBlockSelection(0, 1, 1, 2, 3);
+
+            var incoming = Table.Create(2, 3);
+            Merge(incoming, 0, 0, "new merged", VerticalMergeState.Restart);
+            Merge(incoming, 1, 0, "", VerticalMergeState.Continue);
+            incoming.Rows[1].Cells[1] = new TableCell("new right");
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            merged.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Text == "new merged");
+            right.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Text == "new right");
+            continuation.VerticalMerge.Should().Be(VerticalMergeState.Continue);
+            continuation.PlainText.Should().BeEmpty();
+            view.Undo();
+            merged.PlainText.Should().Be("old merged");
+            right.PlainText.Should().Be("old right");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Tracked_table_rectangle_paste_records_each_cell_and_undoes_together()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var destination = Table.Create(2, 2);
+            destination.Rows[0].Cells[0] = new TableCell("old A");
+            destination.Rows[1].Cells[1] = new TableCell("old D");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SetCellBlockSelection(0, 0, 0, 1, 1);
+            var incoming = Table.Create(2, 2);
+            incoming.Rows[0].Cells[0] = new TableCell("new A");
+            incoming.Rows[1].Cells[1] = new TableCell("new D");
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            foreach (var (cell, oldText, newText) in new[]
+            {
+                (destination.Rows[0].Cells[0], "old A", "new A"),
+                (destination.Rows[1].Cells[1], "old D", "new D")
+            })
+            {
+                var runs = cell.Paragraphs.SelectMany(p => p.Runs).ToArray();
+                runs.Should().Contain(r => r.Text == oldText && r.Revision == RevisionKind.Deleted);
+                runs.Should().Contain(r => r.Text == newText && r.Revision == RevisionKind.Inserted
+                    && r.RevisionAuthor == view.RevisionAuthor);
+            }
+            view.Undo();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+            view.Redo();
+            destination.Rows[1].Cells[1].Paragraphs.SelectMany(p => p.Runs)
+                .Should().Contain(r => r.Text == "new D" && r.Revision == RevisionKind.Inserted);
+            view.RejectAllRevisions();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Pasting_a_matching_table_rectangle_replaces_each_cell_and_undoes_together()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var destination = Table.Create(3, 3);
+            destination.Rows[1].Cells[1] = new TableCell("old");
+            destination.Rows[1].Cells[1].ShadingColorHex = "#123456";
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetCellBlockSelection(0, 1, 1, 2, 2);
+
+            var incoming = Table.Create(2, 2);
+            incoming.Rows[0].Cells[0] = new TableCell("A");
+            incoming.Rows[0].Cells[1] = new TableCell("B");
+            incoming.Rows[1].Cells[0] = new TableCell("C");
+            incoming.Rows[1].Cells[1] = new TableCell("D");
+            incoming.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            incoming.Rows[1].Cells[1].NestedTables.Add(Table.Create(1, 1));
+            incoming.Rows[1].Cells[1].NestedTableParagraphOffsets.Add(0);
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            destination.Rows[1].Cells[1].PlainText.Should().Be("A");
+            destination.Rows[1].Cells[2].PlainText.Should().Be("B");
+            destination.Rows[2].Cells[1].PlainText.Should().Be("C");
+            destination.Rows[2].Cells[2].PlainText.Should().Be("D");
+            destination.Rows[1].Cells[1].ShadingColorHex.Should().Be("#123456");
+            destination.Rows[1].Cells[1].Paragraphs[0].Runs[0].Formatting.Bold.Should().BeTrue();
+            destination.Rows[2].Cells[2].NestedTables.Should().ContainSingle()
+                .Which.Should().NotBeSameAs(incoming.Rows[1].Cells[1].NestedTables[0]);
+            view.Undo();
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old");
+            destination.Rows[2].Cells[2].NestedTables.Should().BeEmpty();
+            view.Redo();
+            destination.Rows[2].Cells[2].PlainText.Should().Be("D");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rich_paste_in_a_table_cell_preserves_blocks_and_caret(bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var cell = new TableCell("Head REPLACE tail");
+            var existing = Table.Create(1, 1);
+            cell.NestedTables.Add(existing);
+            cell.NestedTableParagraphOffsets.Add(1);
+            table.Rows[0].Cells[0] = cell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.PlaceCaretInCell(0, 0, 0, 0, 12);
+            view.SetCellSelectionAnchorForTest(0, 0, 0, 0, 5);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            var bold = Paragraph("bold");
+            bold.Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            source.Blocks.Add(bold);
+            source.Blocks.Add(Table.Create(1, 2));
+            source.Blocks.Add(Paragraph("Second"));
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            cell.NestedTables.Should().HaveCount(2);
+            cell.NestedTables[1].Should().BeSameAs(existing);
+            cell.NestedTableParagraphOffsets.Should().Equal(1, 2);
+            cell.Paragraphs[0].Runs.Should().Contain(r => r.Text == "bold" && r.Formatting.Bold);
+            view.CellCaretInfo!.Value.ParaIdx.Should().Be(1);
+            view.CellCaretInfo!.Value.Offset.Should().Be(6);
+            if (tracked)
+            {
+                cell.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Revision == RevisionKind.Deleted);
+                cell.Paragraphs[0].Runs.Should().Contain(r => r.Text == "bold" && r.Revision == RevisionKind.Inserted);
+            }
+            else cell.Paragraphs.Select(p => p.PlainText).Should().Equal("Head bold", "Second tail");
+            view.Undo();
+            cell.PlainText.Should().Be("Head REPLACE tail");
+            cell.NestedTables.Should().Equal(existing);
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Redo();
+            cell.NestedTables.Should().HaveCount(2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Rich_paste_replaces_a_cell_range_as_one_undo_step()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(2, 2);
+            table.Rows[0].Cells[0] = new TableCell("one");
+            table.Rows[1].Cells[1] = new TableCell("four");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetCellBlockSelection(0, 0, 0, 1, 1);
+            view.PasteKeepSourceFormatting(ClipboardDocument()).Should().BeTrue();
+            table.Rows[0].Cells[0].Paragraphs[0].Runs.Should().Contain(r => r.Control != null);
+            table.Rows[1].Cells[1].PlainText.Should().BeEmpty();
+            view.Undo();
+            table.Rows[0].Cells[0].PlainText.Should().Be("one");
+            table.Rows[1].Cells[1].PlainText.Should().Be("four");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public void Pasting_into_the_middle_of_a_paragraph_splices_the_clipboard_runs_in()
     {

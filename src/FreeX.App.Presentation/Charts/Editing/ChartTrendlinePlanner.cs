@@ -1,4 +1,5 @@
 using FreeX.Core.Commands;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Charts;
@@ -22,7 +23,10 @@ public readonly record struct ChartTrendlineInput(
     bool ShowRSquared,
     CellColor? Color = null,
     double? Thickness = null,
-    ChartLineDashStyle? DashStyle = null);
+    ChartLineDashStyle? DashStyle = null)
+{
+    public ChartTrendlineDetails? Details { get; init; }
+}
 
 public enum ChartTrendlineDialogControlKind
 {
@@ -173,7 +177,13 @@ public static class ChartTrendlinePlanner
             chart.ShowTrendlineRSquared,
             chart.TrendlineColor,
             chart.TrendlineThickness,
-            chart.TrendlineDashStyle));
+            chart.TrendlineDashStyle)) with
+        {
+            Details = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept)
+            {
+                LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
+            }
+        };
 
     /// <summary>
     /// Reads the trendline state of one series (Excel stores trendlines per series). A series without a
@@ -188,6 +198,78 @@ public static class ChartTrendlinePlanner
         return chart.ResolveTrendline(seriesIndex.Value) is { } projection
             ? Read(projection)
             : Read(chart) with { ShowTrendline = false };
+    }
+
+    private static int AdditionalIndex(ChartModel chart, int seriesIndex, int trendlineIndex)
+    {
+        if (trendlineIndex <= 0) return -1;
+        var ordinal = 0;
+        for (var i = 0; i < chart.AdditionalSeriesTrendlinesXml.Count; i++)
+            if (chart.AdditionalSeriesTrendlinesXml[i].SeriesIndex == seriesIndex && ++ordinal == trendlineIndex)
+                return i;
+        return -1;
+    }
+
+    public static ChartTrendlineInput? ReadAdditional(ChartModel chart, int seriesIndex, int trendlineIndex)
+    {
+        var index = AdditionalIndex(chart, seriesIndex, trendlineIndex);
+        if (index < 0 || ChartTrendlineXmlReader.Read(chart.AdditionalSeriesTrendlinesXml[index].RawXml, seriesIndex) is not { } entry)
+            return null;
+        var projection = chart.ShallowClone();
+        entry.ApplyTo(projection);
+        projection.ShowLinearTrendline = true;
+        return Read(projection);
+    }
+
+    public static ChartLayoutOptions? PlanAdditional(ChartModel chart, int seriesIndex, int trendlineIndex, ChartTrendlineInput input)
+    {
+        var index = AdditionalIndex(chart, seriesIndex, trendlineIndex);
+        if (index < 0) return null;
+        var entries = chart.AdditionalSeriesTrendlinesXml.ToList();
+        if (!input.ShowTrendline)
+            entries.RemoveAt(index);
+        else
+        {
+            var raw = entries[index];
+            if (ChartTrendlineXmlReader.Read(raw.RawXml, seriesIndex) is not { } entry) return null;
+            var normalized = Normalize(input);
+            var updated = entry with
+            {
+                Type = normalized.Type, Period = normalized.Period, Order = normalized.Order,
+                ShowEquation = normalized.ShowEquation, ShowRSquared = normalized.ShowRSquared,
+                Color = normalized.Color ?? entry.Color,
+                ThemeColor = normalized.Color is null ? entry.ThemeColor : null,
+                Thickness = normalized.Thickness ?? entry.Thickness,
+                DashStyle = normalized.DashStyle ?? entry.DashStyle,
+                Name = normalized.Details is { } details ? details.Name : entry.Name,
+                Forward = normalized.Details is { } forwardDetails ? forwardDetails.Forward : entry.Forward,
+                Backward = normalized.Details is { } backwardDetails ? backwardDetails.Backward : entry.Backward,
+                Intercept = normalized.Details is { } interceptDetails ? interceptDetails.Intercept : entry.Intercept,
+                LabelNumberFormatCode = normalized.Details?.LabelFormat is { } format ? format.Code : entry.LabelNumberFormatCode,
+                LabelNumberFormatSourceLinked = normalized.Details?.LabelFormat is { } linked ? linked.SourceLinked : entry.LabelNumberFormatSourceLinked
+            };
+            entries[index] = raw with { RawXml = ChartTrendlineXmlEditor.Update(raw.RawXml, updated) };
+        }
+        return new ChartLayoutOptions { AdditionalSeriesTrendlinesXml = entries };
+    }
+
+    /// <summary>Promotes the next imported trendline when the primary is removed.</summary>
+    public static ChartLayoutOptions? PlanRemovePrimaryWithAdditional(ChartModel chart, int seriesIndex)
+    {
+        var index = AdditionalIndex(chart, seriesIndex, 1);
+        if (index < 0 || ChartTrendlineXmlReader.Read(chart.AdditionalSeriesTrendlinesXml[index].RawXml, seriesIndex) is not { } promoted)
+            return null;
+        promoted = promoted with { PreservedXml = chart.AdditionalSeriesTrendlinesXml[index].RawXml };
+        var entries = chart.SeriesTrendlines.Where(t => t.SeriesIndex != seriesIndex).Append(promoted)
+            .OrderBy(t => t.SeriesIndex).ToArray();
+        var additional = chart.AdditionalSeriesTrendlinesXml.ToList();
+        additional.RemoveAt(index);
+        return new ChartLayoutOptions
+        {
+            SeriesTrendlines = entries,
+            AdditionalSeriesTrendlinesXml = additional,
+            ShowLinearTrendline = true
+        };
     }
 
     /// <summary>
@@ -297,7 +379,7 @@ public static class ChartTrendlinePlanner
             ShowTrendlineRSquared: normalized.ShowRSquared,
             TrendlineColor: normalized.Color,
             TrendlineThickness: normalized.Thickness,
-            TrendlineDashStyle: normalized.DashStyle);
+            TrendlineDashStyle: normalized.DashStyle) { TrendlineDetails = normalized.Details };
     }
 
     private static bool IsKnownType(ChartTrendlineType type)

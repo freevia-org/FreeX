@@ -106,7 +106,7 @@ public sealed class PrintPreviewPaginationContext
         if (pageIndex < GridPageCount)
         {
             var content = BuildContentPlan(pageIndex, overridePageNumber, overrideTotalPages);
-            return content is null ? null : PrintPreviewInstructionBuilder.Build(content);
+            return content is null ? null : PrintPreviewInstructionBuilder.Build(content, _textMeasurer);
         }
 
         var metrics = _renderPlan.Metrics;

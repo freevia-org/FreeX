@@ -1601,6 +1601,20 @@ public sealed partial class WorkbookSession : IDisposable
                 0, selectedRange, null, title);
         }
 
+        // Excel displays Quick Analysis % Total results as percentages. Preserve the
+        // destination's other formatting and include the format in the same cell edit
+        // so Undo/Redo restores both the formula and its number format together.
+        if (operation.Kind == QuickAnalysisHostOperationKind.InsertPercentTotalFormula)
+        {
+            foreach (var (address, cell) in allEdits)
+            {
+                var styleId = ActiveSheet.GetEffectiveStyleId(address.Row, address.Col);
+                var style = Workbook.GetStyle(styleId).Clone();
+                style.NumberFormat = "0%";
+                cell.StyleId = Workbook.RegisterStyle(style);
+            }
+        }
+
         var result = ExecuteRepeatableCommandPreservingSelection(
             () => new EditCellsCommand(ActiveSheet.Id, allEdits, applyStructuredTableEffects: false));
         if (!result.Success || result.IsNoOp)
@@ -3934,7 +3948,8 @@ public sealed partial class WorkbookSession : IDisposable
             text,
             addresses,
             useR1C1ReferenceStyle,
-            out var edits);
+            out var edits,
+            formulaAnchor: ActiveCell);
         if (failure is not null)
             return failure;
 
@@ -3954,13 +3969,15 @@ public sealed partial class WorkbookSession : IDisposable
         string text,
         IReadOnlyList<CellAddress> addresses,
         bool useR1C1ReferenceStyle,
-        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
+        CellAddress? formulaAnchor = null)
     {
         var plan = CellEntryCommitPlanner.BuildSelection(
             text,
             addresses,
             useR1C1ReferenceStyle,
-            Workbook);
+            Workbook,
+            formulaAnchor);
         if (!plan.Success)
         {
             edits = [];
@@ -4160,6 +4177,38 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
 
+        var failure = TryBuildAutoSumCommand(functionName, out var command, out var firstTarget);
+        if (failure is not null)
+            return failure;
+
+        // Rebuild on every repeat so the formula and its destination follow the current selection.
+        IWorkbookCommand? initialCommand = command!;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var repeatFailure = TryBuildAutoSumCommand(functionName, out var repeatCommand, out _);
+            return repeatFailure is null
+                ? repeatCommand!
+                : new FailedWorkbookCommand(repeatFailure.ErrorMessage ?? "AutoSum could not be completed.");
+        });
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulEditResult(result, firstTarget);
+        return result;
+    }
+
+    private WorkbookCellEditResult? TryBuildAutoSumCommand(
+        string functionName, out IWorkbookCommand? command, out CellAddress firstTarget)
+    {
+        command = null;
+        firstTarget = default;
         if (!AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans))
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
@@ -4167,8 +4216,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (AuthorizeProtectedEdit(edits.Select(edit => new GridRange(edit.Target, edit.Target))) is { } protectionFailure)
             return protectionFailure;
 
-        // Validate every destination before applying any totals, so a rejected cell leaves the
-        // entire operation unchanged.
+        // Validate every destination before applying any totals, including on repeat.
         foreach (var (target, cell) in edits)
         {
             var check = EvaluateDataValidationForEntry(cell, target);
@@ -4186,12 +4234,9 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, CreateEditCellsCommand(edits));
-        if (!result.Success)
-            return result;
-
-        ApplySuccessfulEditResult(result, plans[0].Target);
-        return result;
+        firstTarget = plans[0].Target;
+        command = CreateEditCellsCommand(edits);
+        return null;
     }
 
     public string CopyActiveCellText()
@@ -4462,8 +4507,9 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths = false,
         bool clipboardReadFailed = false,
-        string? html = null) =>
-        RecordPaste(PasteSpecialClipboardAtActiveCellCore(text: text, mode: mode, options: options, keepSourceColumnWidths: keepSourceColumnWidths, clipboardReadFailed: clipboardReadFailed, html: html));
+        string? html = null,
+        string? clipboardMarker = null) =>
+        RecordPaste(PasteSpecialClipboardAtActiveCellCore(text: text, mode: mode, options: options, keepSourceColumnWidths: keepSourceColumnWidths, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: clipboardMarker));
 
     private WorkbookCellEditResult PasteSpecialClipboardAtActiveCellCore(
         string? text,
@@ -4471,7 +4517,8 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths = false,
         bool clipboardReadFailed = false,
-        string? html = null)
+        string? html = null,
+        string? clipboardMarker = null)
     {
         if (!Enum.IsDefined(mode))
         {
@@ -4516,10 +4563,11 @@ public sealed partial class WorkbookSession : IDisposable
             return PasteExternalTextAtActiveCell(text, preserveText: false, options, html);
         }
 
-        if (text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal))
+        if (clipboardMarker is not null
+            ? !string.Equals(internalClipboard.Marker, clipboardMarker, StringComparison.Ordinal)
+            : text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal))
         {
-            // A FreeX-internal clipboard exists, but the live OS clipboard text no longer matches
-            // it (another app/window changed the platform clipboard since the FreeX copy). Matching
+            // The live clipboard marker or text identifies a different copy. Matching
             // the WPF host's ExecutePaste (which treats the shared session's
             // UseExternalClipboardText result as "clipboard changed externally" and falls through to
             // CreateExternalTextPasteCommand with the selected options), clear the stale internal
@@ -4550,8 +4598,22 @@ public sealed partial class WorkbookSession : IDisposable
         return PasteInternalClipboardAtActiveCell(internalClipboard, mode, options, keepSourceColumnWidths);
     }
 
-    public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text) =>
-        RecordPaste(PasteColumnWidthsFromClipboardAtActiveCellCore(text: text));
+    // Resolve the platform marker before entering commands that require captured FreeX cells.
+    // A mismatched marker invalidates the snapshot even when the clipboard text is identical.
+    private string? ResolveInternalPasteText(string? text, string? clipboardMarker)
+    {
+        if (clipboardMarker is not null)
+        {
+            var resolution = _workbookClipboardSession.ResolvePaste(
+                new WorkbookClipboardReadObservation(true, text, clipboardMarker, false));
+            return resolution.Snapshot?.Text;
+        }
+
+        return text;
+    }
+
+    public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text, string? clipboardMarker = null) =>
+        RecordPaste(PasteColumnWidthsFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker)));
 
     private WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCellCore(string? text)
     {
@@ -4564,6 +4626,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Column Widths requires copied FreeX cells.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            if (ranges.Any(range => range.ColCount != internalClipboard.SourceRange.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Column Widths"), [], RecalcReport: null);
+            // Apply the source sheet last so every grouped sheet reads the original source widths.
+            var commands = CurrentGroupedEditSheetIds()
+                .OrderBy(sheetId => sheetId == internalClipboard.SourceRange.Start.Sheet ? 1 : 0)
+                .Select(sheetId =>
+                new PasteColumnWidthsCommand(sheetId, internalClipboard.SourceRange,
+                    ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray(), internalClipboard.SourceAreas));
+            var batch = ToCommand("Paste Column Widths", commands.ToArray());
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4590,8 +4670,8 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false) =>
-        RecordPaste(PasteCommentsFromClipboardAtActiveCellCore(text: text, transpose: transpose));
+    public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null) =>
+        RecordPaste(PasteCommentsFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose));
 
     private WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCellCore(string? text, bool transpose = false)
     {
@@ -4604,6 +4684,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Comments requires copied FreeX cells.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Comments"), [], RecalcReport: null);
+            var batch = CreateGroupedSheetCommand("Paste Comments", sheetId =>
+            {
+                var targets = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray();
+                return new PasteCommentsCommand(sheetId, internalClipboard.SourceRange, targets[0], transpose,
+                    internalClipboard.SourceAreas, targets);
+            });
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4648,8 +4746,8 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false) =>
-        RecordPaste(PasteDataValidationFromClipboardAtActiveCellCore(text: text, transpose: transpose));
+    public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null) =>
+        RecordPaste(PasteDataValidationFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose));
 
     private WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCellCore(string? text, bool transpose = false)
     {
@@ -4662,6 +4760,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Validation requires copied FreeX cells.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Validation"), [], RecalcReport: null);
+            var batch = CreateGroupedSheetCommand("Paste Data Validation", sheetId =>
+            {
+                var targets = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray();
+                return new PasteDataValidationCommand(sheetId, internalClipboard.SourceRange, targets[0], transpose,
+                    internalClipboard.SourceAreas, targets);
+            });
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4807,8 +4923,9 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult PasteLinkFromClipboardAtActiveCell(
         string? text,
         bool transpose = false,
-        bool keepSourceColumnWidths = false) =>
-        RecordPaste(PasteLinkFromClipboardAtActiveCellCore(text: text, transpose: transpose, keepSourceColumnWidths: keepSourceColumnWidths));
+        bool keepSourceColumnWidths = false,
+        string? clipboardMarker = null) =>
+        RecordPaste(PasteLinkFromClipboardAtActiveCellCore(text: ResolveInternalPasteText(text, clipboardMarker), transpose: transpose, keepSourceColumnWidths: keepSourceColumnWidths));
 
     private WorkbookCellEditResult PasteLinkFromClipboardAtActiveCellCore(
         string? text,
@@ -4834,6 +4951,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Link source sheet was not found.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Link"), [], RecalcReport: null);
+            var targets = new List<CellAddress>();
+            var commands = ranges.Select(range => CreatePasteLinkCommand(internalClipboard, sourceSheet.Name,
+                range.Start, range, transpose, keepSourceColumnWidths, targets)).ToArray();
+            if (AuthorizeProtectedEdit(targets.Select(address => new GridRange(address, address)), grouped: false)
+                is { } multiProtectionFailure)
+                return multiProtectionFailure;
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, ToCommand("Paste Link", commands));
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4876,8 +5011,10 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult PastePictureFromClipboardAtActiveCell(
         string? text,
-        bool linkedPicture = false)
+        bool linkedPicture = false,
+        string? clipboardMarker = null)
     {
+        text = ResolveInternalPasteText(text, clipboardMarker);
         if (_workbookClipboardSession.Content is not { } internalClipboard ||
             (text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal)))
         {

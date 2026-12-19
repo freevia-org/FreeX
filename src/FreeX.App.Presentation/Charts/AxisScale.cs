@@ -103,7 +103,7 @@ public sealed class AxisScale
             ? new AutoAxisRange(dataLow, dataHigh, ExcelAxisAutoScale.ChooseMajorUnitForRange(dataLow, dataHigh, maxIntervals), dataLow, dataHigh)
             : ExcelAxisAutoScale.Compute(dataLow, dataHigh, maxIntervals);
 
-        var hasExplicitStep = explicitStep is { } s && s > 0;
+        var hasExplicitStep = explicitStep is { } s && double.IsFinite(s) && s > 0;
         var step = hasExplicitStep ? explicitStep!.Value : auto.MajorUnit;
 
         // An authored major unit re-rounds the automatic bounds onto its grid; otherwise the bounds are
@@ -155,7 +155,7 @@ public sealed class AxisScale
         double? logBase = null,
         bool reverseOrder = false)
     {
-        var effectiveBase = logBase is { } b && b > 1 ? b : 10;
+        var effectiveBase = logBase is { } b && double.IsFinite(b) && b > 1 ? b : 10;
 
         // Only positive values are meaningful on a log axis; non-positive data is guarded out.
         var positiveMin = dataMin > 0 ? dataMin : double.NaN;
@@ -304,30 +304,57 @@ public sealed class AxisScale
             // One major tick per decade: LogBase^Minimum-power .. LogBase^Maximum-power.
             var logMin = Math.Round(Math.Log(Minimum, LogBase));
             var logMax = Math.Round(Math.Log(Maximum, LogBase));
-            for (var power = logMin; power <= logMax + 1e-9; power++)
-                ticks.Add(Math.Pow(LogBase, power));
+            foreach (var power in EnumerateTickIndexes(logMin, logMax))
+            {
+                var value = Math.Pow(LogBase, power);
+                if (double.IsFinite(value) && value > 0 && (ticks.Count == 0 || ticks[^1] != value))
+                    ticks.Add(value);
+            }
             return ticks;
         }
 
-        if (MajorStep <= 0)
+        if (!double.IsFinite(MajorStep) || MajorStep <= 0)
         {
             ticks.Add(Minimum);
             return ticks;
         }
 
-        // Snap the first tick onto the step grid at or above the minimum.
-        var firstIndex = Math.Ceiling(Minimum / MajorStep - 1e-9);
-        var count = (int)Math.Floor((Maximum / MajorStep) - firstIndex + 1e-9) + 1;
-        for (var i = 0; i < count; i++)
+        // Snap the first tick onto the step grid at or above the minimum. An interval can be
+        // so small that even the grid indexes overflow. Use an automatic interval in that case.
+        var step = MajorStep;
+        var firstIndex = Math.Ceiling(Minimum / step - 1e-9);
+        var lastIndex = Math.Floor(Maximum / step + 1e-9);
+        if (!double.IsFinite(firstIndex) || !double.IsFinite(lastIndex) || !double.IsFinite(lastIndex - firstIndex))
         {
-            var value = (firstIndex + i) * MajorStep;
+            step = CalculateNiceStep(Maximum - Minimum, 7);
+            firstIndex = Math.Ceiling(Minimum / step - 1e-9);
+            lastIndex = Math.Floor(Maximum / step + 1e-9);
+        }
+        foreach (var index in EnumerateTickIndexes(firstIndex, lastIndex))
+        {
+            var value = index * step;
             // Clamp tiny negative/positive zero noise to exactly zero.
-            if (Math.Abs(value) < MajorStep * 1e-10)
+            if (Math.Abs(value) < step * 1e-10)
                 value = 0;
-            ticks.Add(value);
+            if (double.IsFinite(value) && (ticks.Count == 0 || ticks[^1] != value))
+                ticks.Add(value);
         }
 
         return ticks;
+    }
+
+    /// <summary>Enumerates a tick grid with a bounded number of whole-interval steps.</summary>
+    internal static IEnumerable<double> EnumerateTickIndexes(double firstIndex, double lastIndex)
+    {
+        var span = lastIndex - firstIndex;
+        if (!double.IsFinite(firstIndex) || !double.IsFinite(lastIndex) || !double.IsFinite(span) || span < 0)
+            yield break;
+
+        const int maximumTicks = 2000;
+        var stride = Math.Max(1, Math.Ceiling((span + 1) / maximumTicks));
+        var count = (int)Math.Min(maximumTicks, Math.Floor(span / stride) + 1);
+        for (var i = 0; i < count; i++)
+            yield return firstIndex + i * stride;
     }
 
     private static (double Min, double Max) SanitizeRange(double dataMin, double dataMax)

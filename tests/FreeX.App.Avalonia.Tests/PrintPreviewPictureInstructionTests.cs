@@ -88,6 +88,44 @@ public sealed class PrintPreviewPictureInstructionTests
     }
 
     [Fact]
+    public Task RenderedChartTextRemainsSelectableWithoutPaintingASecondCopy()
+    {
+        var workbook = new Workbook("Chart selection");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("North"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B2", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, Width = 300, Height = 100
+        };
+        sheet.Charts.Add(chart);
+        var block = new PageChartBlock(chart.Id, new LayoutRect(20, 30, 300, 100), null,
+            new(20, 30, 40), 1, []);
+        var visual = new PrintPreviewPaintInstruction(PrintPreviewPaintKind.Chart, 20, 30, 300, 100,
+            null, null, 0, "", default, PageTextAlignment.Left) { ChartBlock = block };
+        var label = PrintPreviewPaintInstruction.TextRun(new LayoutPoint(40, 100), 80, "North",
+            new PageTextFont("Arial", 12, false, false, new PresentationRgb(0, 0, 0)),
+            PageTextAlignment.Left) with { ChartBlock = block };
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, new[] { visual, label }, workbook]);
+            var text = canvas.Children.OfType<SelectableTextBlock>().Single();
+            ((ISolidColorBrush)text.Foreground!).Color.Should().Be(Colors.Transparent);
+            var match = new PrintPreviewTextMatch(0, 1, 0, 5);
+            canvas.GetType().GetMethod("SelectMatch")!.Invoke(canvas, [match]);
+            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be("North");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task ShapePreviewPreservesIndependentRunFormatting()
     {
         var workbook = new Workbook("Shape preview");
@@ -164,6 +202,42 @@ public sealed class PrintPreviewPictureInstructionTests
                 .Invoke(null, [wordArtCanvas, PrintPreviewInstructionBuilder.Build(wordArtLayout).Instructions, null]);
             var wordArtFrame = wordArtCanvas.Children.OfType<Canvas>().Single().Children.OfType<Border>().Single();
             wordArtFrame.Child!.GetType().Name.Should().Be("WordArtOutlineControl");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task RichTextBoxPreviewRendersAndSelectsIndependentRuns()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+            ]),
+            new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Second")],
+                DrawingShapeTextHAlign.Right)
+        ]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(20, 20, 160, 80), new(24, 24, 152, 72),
+            document.PlainText, null, 0, null, 0, new("Calibri", 12, false, false, new(0, 0, 0)))
+        {
+            RichText = ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        var layout = new PageContentLayout(1, new(0, 0, 200, 120), new(0, 0, 200, 120), new(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [box],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []);
+        return Session.Dispatch(() =>
+        {
+            var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            var measurer = new ProductionAvalonia::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer();
+            var instructions = PrintPreviewInstructionBuilder.Build(layout, measurer).Instructions;
+            main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, instructions, null]);
+            var runs = canvas.Children.OfType<SelectableTextBlock>().ToArray();
+            runs.Should().Contain(t => t.Text == "Bold " && t.FontWeight == FontWeight.Bold);
+            runs.Should().Contain(t => t.Text == "italic" && t.FontStyle == FontStyle.Italic);
+            canvas.GetType().GetMethod("SelectAllText")!.Invoke(canvas, null);
+            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be(document.PlainText);
             return true;
         }, CancellationToken.None);
     }

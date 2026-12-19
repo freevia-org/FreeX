@@ -196,10 +196,13 @@ public static class ChartFormatPanePlanner
                 // element carries no series).
                 var trend = element.SeriesIndex >= 0 ? chart.ResolveTrendline(element.SeriesIndex) : null;
                 var source = trend ?? chart;
+                var additional = element.TrendlineIndex > 0
+                    ? ChartTrendlinePlanner.ReadAdditional(chart, element.SeriesIndex, element.TrendlineIndex) : null;
                 rows.Add(Toggle(RowShowTrendline, "ChartFormatPane_ShowTrendline",
+                    element.TrendlineIndex > 0 ? additional is not null :
                     element.SeriesIndex >= 0 ? trend is not null : chart.ShowLinearTrendline));
-                rows.Add(Toggle(RowTrendlineEquation, "ChartFormatPane_TrendlineEquation", source.ShowTrendlineEquation));
-                rows.Add(Toggle(RowTrendlineRSquared, "ChartFormatPane_TrendlineRSquared", source.ShowTrendlineRSquared));
+                rows.Add(Toggle(RowTrendlineEquation, "ChartFormatPane_TrendlineEquation", additional?.ShowEquation ?? source.ShowTrendlineEquation));
+                rows.Add(Toggle(RowTrendlineRSquared, "ChartFormatPane_TrendlineRSquared", additional?.ShowRSquared ?? source.ShowTrendlineRSquared));
                 break;
             }
             case ChartElementKind.ErrorBars:
@@ -425,6 +428,23 @@ public static class ChartFormatPanePlanner
                 return element.Kind == ChartElementKind.SecondaryValueAxis
                     ? new ChartLayoutOptions { ClearSecondaryAxisBounds = true }
                     : horizontal ? new ChartLayoutOptions(ClearXAxisBounds: true) : new ChartLayoutOptions(ClearYAxisBounds: true);
+            case RowShowTrendline when element.Kind == ChartElementKind.Trendline && element.TrendlineIndex > 0:
+            case RowTrendlineEquation when element.Kind == ChartElementKind.Trendline && element.TrendlineIndex > 0:
+            case RowTrendlineRSquared when element.Kind == ChartElementKind.Trendline && element.TrendlineIndex > 0:
+            {
+                if (ChartTrendlinePlanner.ReadAdditional(chart, element.SeriesIndex, element.TrendlineIndex) is not { } current)
+                    return null;
+                var updated = rowId switch
+                {
+                    RowShowTrendline => current with { ShowTrendline = on },
+                    RowTrendlineEquation => current with { ShowEquation = on },
+                    _ => current with { ShowRSquared = on }
+                };
+                return ChartTrendlinePlanner.PlanAdditional(chart, element.SeriesIndex, element.TrendlineIndex, updated);
+            }
+            case RowShowTrendline when !on && element.Kind == ChartElementKind.Trendline && element.SeriesIndex >= 0:
+                return ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, element.SeriesIndex) ??
+                    new ChartLayoutOptions(ShowLinearTrendline: false) { TrendlineTargetSeriesIndex = element.SeriesIndex };
             case RowShowTrendline:
                 return new ChartLayoutOptions(ShowLinearTrendline: on) { TrendlineTargetSeriesIndex = TargetSeries(element) };
             case RowTrendlineEquation:

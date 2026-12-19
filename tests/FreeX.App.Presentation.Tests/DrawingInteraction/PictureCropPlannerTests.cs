@@ -37,6 +37,30 @@ public sealed class PictureCropPlannerTests
             .Should().Be(PictureCropHandle.None);
     }
 
+    [Theory]
+    [InlineData(90, false, false, 20, 0)]
+    [InlineData(90, true, false, -20, 0)]
+    [InlineData(90, false, true, 20, 0)]
+    [InlineData(-90, false, false, -20, 0)]
+    public void DragDeltaUsesPictureAxes(double rotation, bool flipX, bool flipY, double expectedX, double expectedY)
+    {
+        var delta = PictureCropPlanner.ToPictureLocalDelta(new LayoutPoint(0, 20), rotation, flipX, flipY);
+        delta.X.Should().BeApproximately(expectedX, 1e-8);
+        delta.Y.Should().BeApproximately(expectedY, 1e-8);
+    }
+
+    [Fact]
+    public void RotatedAndFlippedHandleIsHitInPictureCoordinates()
+    {
+        // The source left handle is displayed below the center after a horizontal flip and 90° rotation.
+        var local = PictureCropPlanner.ToPictureLocalPoint(new LayoutPoint(200, 190), Picture, 90, true, false);
+        PictureCropPlanner.HitTestHandle(local, Picture).Should().Be(PictureCropHandle.CropW);
+        var delta = PictureCropPlanner.ToPictureLocalDelta(new LayoutPoint(0, -20), 90, true, false);
+        var crop = PictureCropPlanner.CalculateCrop(PictureCropHandle.CropW, new PictureCropRatios(0.1, 0, 0.2, 0),
+            Picture, new LayoutPoint(0, 0), delta);
+        crop.Left.Should().BeApproximately(0.2, 1e-8);
+    }
+
     [Fact]
     public void CalculateCrop_LeftHandleAdjustsLeftCropByHorizontalRatio()
     {

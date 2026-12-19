@@ -127,6 +127,39 @@ public sealed class R41_ChartErrorBarsTrendlineDeepTests
     }
 
     [Fact]
+    public void ErrorBars_EditableAxesSurviveNativeAndXlsxRoundTrips()
+    {
+        var workbook = CreateThreeSeriesColumnWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.Type = ChartType.Scatter;
+        chart.ShowErrorBars = true;
+        chart.SeriesErrorBars =
+        [
+            new() { SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.X, Kind = ChartErrorBarKind.FixedValue, Value = 2 },
+            new() { SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.Y, Kind = ChartErrorBarKind.FixedValue, Value = 5 },
+        ];
+
+        using var native = new MemoryStream();
+        var adapter = new NativeJsonAdapter();
+        adapter.Save(workbook, native);
+        native.Position = 0;
+        var loaded = adapter.Load(native);
+        var nativeChart = loaded.GetSheetAt(0).Charts.Single();
+        nativeChart.SeriesErrorBars.Select(entry => (entry.AxisDirection, entry.Value))
+            .Should().BeEquivalentTo(new[] { (ChartErrorBarAxisDirection.X, 2d), (ChartErrorBarAxisDirection.Y, 5d) });
+
+        var saved = XlsxPackageTestHelper.SaveToBytes(loaded);
+        var elements = LoadChartXml(saved).Descendants(ChartNs + "errBars").ToArray();
+        elements.Should().HaveCount(2);
+        var reopened = ReloadSingleChart(saved);
+        var bars = reopened.SeriesErrorBars.Concat(reopened.AdditionalSeriesErrorBarsXml
+            .Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+            .OfType<ChartSeriesErrorBars>());
+        bars.Select(entry => (entry.AxisDirection, entry.Value))
+            .Should().BeEquivalentTo(new[] { (ChartErrorBarAxisDirection.X, 2d), (ChartErrorBarAxisDirection.Y, 5d) });
+    }
+
+    [Fact]
     public void ErrorBars_SingleDirectionOnly_StillRoundTripsWithNoPassthroughEntries()
     {
         // Already-working sibling: a series with only ONE set of error bars (the common case) must
@@ -209,6 +242,27 @@ public sealed class R41_ChartErrorBarsTrendlineDeepTests
         reloaded.SeriesTrendlines.Should().ContainSingle().Which.SeriesIndex.Should().Be(0);
         reloaded.AdditionalSeriesTrendlinesXml.Should().ContainSingle(entry => entry.SeriesIndex == 0);
         reloaded.AdditionalSeriesTrendlinesXml.Single().RawXml.Should().Contain("val=\"poly\"");
+    }
+
+    [Fact]
+    public void PromotedTrendlinePreservesUnknownXmlAndWritesEditedFields()
+    {
+        const string xml = """
+            <trendline xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <name>Promoted</name><trendlineType val="linear"/>
+              <extLst><ext uri="test"><custom xmlns="urn:test">keep</custom></ext></extLst>
+            </trendline>
+            """;
+        var workbook = CreateThreeSeriesColumnWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.ShowLinearTrendline = true;
+        var promoted = ChartTrendlineXmlReader.Read(xml, 0)! with { PreservedXml = xml, ShowEquation = true };
+        chart.SeriesTrendlines = [promoted];
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var trend = LoadChartXml(saved).Descendants(ChartNs + "trendline").Single();
+        trend.Descendants(XName.Get("custom", "urn:test")).Single().Value.Should().Be("keep");
+        trend.Element(ChartNs + "dispEq")!.Attribute("val")!.Value.Should().Be("1");
+        ReloadSingleChart(saved).ShowTrendlineEquation.Should().BeTrue();
     }
 
     [Fact]

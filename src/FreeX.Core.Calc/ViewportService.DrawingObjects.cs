@@ -325,7 +325,7 @@ public sealed partial class ViewportService
         {
             TextBoxStyle = new DrawingTextBoxStyle(textBox.TextFontFamily, textBox.TextFontSizePoints,
                 textBox.TextBold, textBox.TextItalic, textBox.ResolveTextColor(theme),
-                textBox.TextHAlign, textBox.TextVAnchor)
+                textBox.TextHAlign, textBox.TextVAnchor) { TextDocument = textBox.GetTextDocument() }
         });
     }
 

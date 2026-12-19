@@ -51,7 +51,11 @@ public sealed record SlicerLayoutModel(
     bool HasOverflow,
     LayoutRect MultiSelectIconRect,
     LayoutRect ClearFilterIconRect,
-    bool MultiSelectModeActive = false);
+    bool MultiSelectModeActive = false,
+    int FirstVisibleRow = 0,
+    int MaximumFirstVisibleRow = 0,
+    int VisibleRowCount = 0,
+    LayoutRect ScrollBarRect = default);
 
 /// <summary>
 /// The result of toggling a slicer tile: the new selection set ready to hand to the selection command.
@@ -151,7 +155,9 @@ public static class SlicerLayoutBuilder
         SlicerModel slicer,
         IEnumerable<string> availableItems,
         LayoutRect bounds,
-        bool multiSelectMode = false)
+        bool multiSelectMode = false,
+        int firstVisibleRow = 0,
+        bool showScrollBar = false)
     {
         ArgumentNullException.ThrowIfNull(slicer);
         ArgumentNullException.ThrowIfNull(availableItems);
@@ -167,7 +173,8 @@ public static class SlicerLayoutBuilder
         var headerRect = new LayoutRect(bounds.X, bounds.Y, bounds.Width, headerHeight);
         var bodyRect = bounds;
 
-        var tiles = BuildFullTiles(slicer, items, selected, bounds, showCaption);
+        var tiles = BuildFullTiles(slicer, items, selected, bounds, showCaption, firstVisibleRow, showScrollBar,
+            out var firstRow, out var maxFirstRow, out var visibleRows, out var scrollBarRect);
         var visibleCount = tiles.Count;
         var (multiSelectRect, clearFilterRect) = BuildHeaderIconRects(headerRect, showCaption);
         var captionRect = BuildCaptionRect(headerRect, multiSelectRect);
@@ -187,7 +194,11 @@ public static class SlicerLayoutBuilder
             HasOverflow: items.Count > visibleCount,
             MultiSelectIconRect: multiSelectRect,
             ClearFilterIconRect: clearFilterRect,
-            MultiSelectModeActive: multiSelectMode);
+            MultiSelectModeActive: multiSelectMode,
+            FirstVisibleRow: firstRow,
+            MaximumFirstVisibleRow: maxFirstRow,
+            VisibleRowCount: visibleRows,
+            ScrollBarRect: scrollBarRect);
     }
 
     // Lays out every available item across slicer.ColumnCount columns, capping the visible ROWS to what
@@ -197,8 +208,16 @@ public static class SlicerLayoutBuilder
         IReadOnlyList<string> items,
         IReadOnlySet<string>? selected,
         LayoutRect bounds,
-        bool showCaption)
+        bool showCaption,
+        int firstVisibleRow,
+        bool showScrollBar,
+        out int firstRow,
+        out int maxFirstRow,
+        out int visibleRows,
+        out LayoutRect scrollBarRect)
     {
+        firstRow = maxFirstRow = visibleRows = 0;
+        scrollBarRect = default;
         if (items.Count == 0)
             return [];
 
@@ -210,16 +229,22 @@ public static class SlicerLayoutBuilder
 
         var rowCount = (int)Math.Ceiling(items.Count / (double)columnCount);
         var rowsThatFit = Math.Max(1, (int)(availableHeight / (TileMinHeight + TileGap)));
-        var visibleRows = Math.Min(rowCount, rowsThatFit);
+        visibleRows = Math.Min(rowCount, rowsThatFit);
+        maxFirstRow = rowCount - visibleRows;
+        firstRow = Math.Clamp(firstVisibleRow, 0, maxFirstRow);
+        var scrollBarWidth = showScrollBar && maxFirstRow > 0 ? Math.Min(14, Math.Max(0, bounds.Width / 4)) : 0;
+        if (scrollBarWidth > 0)
+            scrollBarRect = new LayoutRect(bounds.Right - scrollBarWidth, tileTop, scrollBarWidth, availableHeight);
         var tileHeight = Math.Max(
             TileMinHeight,
             Math.Min(TileMaxHeight, (availableHeight - (visibleRows - 1) * TileGap) / visibleRows));
 
         var totalGap = TileGap * (columnCount - 1);
-        var tileWidth = Math.Max(1, (bounds.Width - TileHorizontalInset * 2 - totalGap) / columnCount);
+        var tileWidth = Math.Max(1, (bounds.Width - TileHorizontalInset * 2 - totalGap - scrollBarWidth) / columnCount);
 
         // No active filter => everything is "selected" (the unfiltered/all state).
-        var visibleTileCount = Math.Min(items.Count, visibleRows * columnCount);
+        var startIndex = firstRow * columnCount;
+        var visibleTileCount = Math.Min(items.Count - startIndex, visibleRows * columnCount);
         var tiles = new List<SlicerTileLayout>(visibleTileCount);
         for (var index = 0; index < visibleTileCount; index++)
         {
@@ -231,14 +256,15 @@ public static class SlicerLayoutBuilder
                 tileWidth,
                 tileHeight);
 
-            var caption = items[index];
+            var itemIndex = startIndex + index;
+            var caption = items[itemIndex];
             tiles.Add(new SlicerTileLayout(
                 rect,
                 caption,
                 IsSelected: selected is null || selected.Contains(caption),
                 IsEnabled: true,
                 IsAllPreview: false,
-                ItemIndex: index));
+                ItemIndex: itemIndex));
         }
 
         return tiles;

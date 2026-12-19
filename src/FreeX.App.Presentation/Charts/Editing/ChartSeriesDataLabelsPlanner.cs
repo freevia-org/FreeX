@@ -27,6 +27,7 @@ public static class ChartSeriesDataLabelsPlanner
                 "0%" => ChartDataLabelNumberFormat.Percent,
                 _ => defaults.NumberFormat
             },
+            NumberFormatCode = series?.NumberFormatCode ?? defaults.NumberFormatCode,
             Separator = series?.SeparatorText switch
             {
                 ", " => ChartDataLabelSeparator.Comma,
@@ -77,14 +78,16 @@ public static class ChartSeriesDataLabelsPlanner
             FontSize = edited.FontSize != initial.FontSize ? edited.FontSize : current.FontSize,
             SeparatorText = edited.Separator != initial.Separator && edited.Separator is { } separator
                 ? ChartDataLabelTextPlanner.GetDataLabelSeparatorText(separator) : current.SeparatorText,
-            NumberFormatCode = edited.NumberFormat != initial.NumberFormat ? edited.NumberFormat switch
+            NumberFormatCode = edited.FormatEdit?.Code is { } code ? code :
+                edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat ? edited.NumberFormat switch
             {
                 ChartDataLabelNumberFormat.Number => "0.00",
                 ChartDataLabelNumberFormat.Currency => "$#,##0.00",
                 ChartDataLabelNumberFormat.Percent => "0%",
                 _ => "General"
             } : current.NumberFormatCode,
-            NumberFormatSourceLinked = edited.NumberFormat != initial.NumberFormat ? false : current.NumberFormatSourceLinked,
+            NumberFormatSourceLinked = edited.FormatEdit is not null || edited.NumberFormat != initial.NumberFormat
+                ? false : current.NumberFormatSourceLinked,
         };
         formats[index] = updated;
         return visibility with { SeriesDataLabelFormats = formats };

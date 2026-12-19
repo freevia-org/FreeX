@@ -200,12 +200,17 @@ internal static partial class XlsxChartXmlWriter
                         textFill))));
     }
 
-    private static XElement? ToTrendlineXml(
+    internal static XElement? ToTrendlineXml(
         ChartModel sourceChart,
         int seriesIndex,
         XNamespace chartNs,
         XNamespace drawingNs)
     {
+        // A promoted imported trendline can contain metadata outside the modeled fields.
+        if (sourceChart.ShowLinearTrendline &&
+            sourceChart.SeriesTrendlines.FirstOrDefault(t => t.SeriesIndex == seriesIndex) is { PreservedXml: { } xml } entry)
+            return XElement.Parse(ChartTrendlineXmlEditor.Update(xml, entry));
+
         // Excel stores trendlines per series: only the series that carries one gets a <c:trendline>.
         if (sourceChart.ResolveTrendline(seriesIndex) is not { } chart)
             return null;
@@ -366,6 +371,14 @@ internal static partial class XlsxChartXmlWriter
         if (!SupportsErrorBars(sourceChart.Type) || sourceChart.ResolveErrorBars(seriesIndex) is not { } chart)
             return null;
 
+        if (sourceChart.SeriesErrorBars.FirstOrDefault(entry => entry.SeriesIndex == seriesIndex) is { PreservedXml: { } xml } entry)
+            return XElement.Parse(ChartErrorBarXmlEditor.Update(xml, entry));
+
+        return ToErrorBarsElement(chart, chartNs, drawingNs);
+    }
+
+    internal static XElement ToErrorBarsElement(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
+    {
         return new XElement(chartNs + "errBars",
             new XElement(chartNs + "errDir", new XAttribute("val", ToXlsxErrorBarAxisDirection(chart.ErrorBarAxisDirection))),
             new XElement(chartNs + "errBarType", new XAttribute("val", ToXlsxErrorBarDirection(chart.ErrorBarDirection))),

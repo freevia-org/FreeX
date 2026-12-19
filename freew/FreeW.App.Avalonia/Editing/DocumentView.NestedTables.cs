@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
+using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
@@ -12,7 +13,12 @@ public sealed partial class DocumentView
     private sealed record NestedCaretStop(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Caret, Rect Cell);
     private readonly List<NestedCaretStop> _nestedCaretStops = new();
+    private sealed record NestedEquationVisual(int Block, TableParagraphAddress Address, Paragraph Paragraph,
+        int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
+    private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
     private NestedCaretStop? _nestedCaret;
+    private NestedCaretStop? _nestedBlockAnchor;
+    private IPointer? _nestedDragPointer;
     private int _nestedAnchor;
     private int? _nestedAnchorParagraph;
     private RunFormatting? _nestedPendingFormat;
@@ -25,6 +31,18 @@ public sealed partial class DocumentView
         if (ResolveNestedParagraph(caret) is null) return true;
         edit(caret.Block, caret.Address);
         InvalidateLayoutAndVisual();
+        return true;
+    }
+
+    private bool EditNestedCellRange(Action<int, TableParagraphAddress, TableParagraphAddress> edit)
+    {
+        if (_nestedBlockAnchor is not { } anchor)
+            return false;
+        if (_nestedCaret is { } active && SameNestedTable(anchor, active))
+        {
+            edit(anchor.Block, anchor.Address, active.Address);
+            InvalidateLayoutAndVisual();
+        }
         return true;
     }
 
@@ -181,9 +199,14 @@ public sealed partial class DocumentView
                 foreach (var item in line.Items)
                 {
                     if (address is not null)
-                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset++, new Rect(x, y, 0, line.Height), cellRect));
-                    if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak)
+                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
+                    if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
+                        _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
+                            new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
+                            ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
+                    else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak)
                         _markers.Add((x, y, item.Ch.ToString(), ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
+                    offset += item.SourceLength;
                     x += item.Width;
                 }
                 if (address is not null)
@@ -207,9 +230,43 @@ public sealed partial class DocumentView
         return address;
     }
 
+    private NestedCaretStop? FindNestedParagraph(Paragraph paragraph, int offset)
+    {
+        for (var block = 0; block < _doc.Blocks.Count; block++)
+        {
+            if (_doc.Blocks[block] is not Table table) continue;
+            var found = Visit(table, block, Array.Empty<NestedCellStep>());
+            if (found is not null) return found;
+        }
+        return null;
+
+        NestedCaretStop? Visit(Table table, int block, IReadOnlyList<NestedCellStep> path)
+        {
+            if (path.Count > 64) return null;
+            for (var row = 0; row < table.Rows.Count; row++)
+            for (var cellIndex = 0; cellIndex < table.Rows[row].Cells.Count; cellIndex++)
+            {
+                var cell = table.Rows[row].Cells[cellIndex];
+                if (path.Count > 0)
+                {
+                    var index = cell.Paragraphs.FindIndex(p => ReferenceEquals(p, paragraph));
+                    if (index >= 0) return new(block, NestedParagraphAddress(path, row, cellIndex, index),
+                        paragraph, offset, default, default);
+                }
+                for (var nested = 0; nested < cell.NestedTables.Count; nested++)
+                {
+                    var found = Visit(cell.NestedTables[nested], block,
+                        path.Append(new NestedCellStep(row, cellIndex, nested)).ToArray());
+                    if (found is not null) return found;
+                }
+            }
+            return null;
+        }
+    }
+
     private static bool IsNestedTextParagraph(Paragraph paragraph) =>
         !paragraph.PlainText.Contains('\r') && !paragraph.PlainText.Contains('\n')
-        && paragraph.Runs.All(run => !RevisionEditPlanner.RunCarriesNonTextContent(run)
+        && paragraph.Runs.All(run => (!RevisionEditPlanner.RunCarriesNonTextContent(run) || run.Equation is not null)
             && !run.IsPageBreak && !run.IsColumnBreak);
 
     private Paragraph? ResolveNestedParagraph(NestedCaretStop stop)
@@ -240,6 +297,17 @@ public sealed partial class DocumentView
 
     private void MoveNestedCaretStops(Func<double, double, Point> move)
     {
+        for (var index = 0; index < _nestedEquationVisuals.Count; index++)
+        {
+            var visual = _nestedEquationVisuals[index];
+            var point = move(visual.Bounds.X, visual.Bounds.Y);
+            var cell = move(visual.Cell.X, visual.Cell.Y);
+            _nestedEquationVisuals[index] = visual with
+            {
+                Bounds = new Rect(point.X, point.Y, visual.Bounds.Width, visual.Bounds.Height),
+                Cell = new Rect(cell.X, cell.Y, visual.Cell.Width, visual.Cell.Height)
+            };
+        }
         for (var index = 0; index < _nestedCaretStops.Count; index++)
         {
             var stop = _nestedCaretStops[index];
@@ -263,10 +331,26 @@ public sealed partial class DocumentView
             return false;
         var sameCell = _nestedCaret is { } current && current.Block == hit.Block
             && SameNestedCell(current.Address, hit.Address) && CanSelectNestedParagraphs(current, hit);
-        if (extend && sameCell && _nestedCaret is { } previous)
+        var anchor = _nestedBlockAnchor ?? _nestedCaret;
+        if (extend && anchor is not null && SameNestedTable(anchor, hit)
+            && !SameNestedCell(anchor.Address, hit.Address))
+        {
+            _nestedBlockAnchor = anchor;
+            _nestedAnchor = hit.Offset;
+            _nestedAnchorParagraph = null;
+        }
+        else if (extend && _nestedBlockAnchor is { } blockAnchor
+            && SameNestedCell(blockAnchor.Address, hit.Address) && CanSelectNestedParagraphs(blockAnchor, hit))
+        {
+            _nestedBlockAnchor = null;
+            _nestedAnchor = blockAnchor.Offset;
+            _nestedAnchorParagraph = NestedLeaf(blockAnchor.Address).ParagraphIndex;
+        }
+        else if (extend && sameCell && _nestedCaret is { } previous)
             _nestedAnchorParagraph ??= NestedLeaf(previous.Address).ParagraphIndex;
         else
         {
+            _nestedBlockAnchor = null;
             _nestedAnchor = hit.Offset;
             _nestedAnchorParagraph = null;
         }
@@ -281,6 +365,31 @@ public sealed partial class DocumentView
         InvalidateVisual();
         CaretMoved?.Invoke();
         return true;
+    }
+
+    private static bool SameNestedTable(NestedCaretStop first, NestedCaretStop last) =>
+        first.Block == last.Block && WithNestedCell(first.Address, 0, 0) == WithNestedCell(last.Address, 0, 0);
+
+    private IEnumerable<(int Row, int Cell)> NestedBlockCells()
+    {
+        if (_nestedBlockAnchor is not { } anchor || _nestedCaret is not { } active
+            || !SameNestedTable(anchor, active) || ResolveNestedTable(anchor) is not { } table)
+            yield break;
+        var a = NestedLeaf(anchor.Address);
+        var b = NestedLeaf(active.Address);
+        var first = TableGridProjection.At(table.Rows[a.RowIndex], TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex));
+        var last = TableGridProjection.At(table.Rows[b.RowIndex], TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex));
+        if (first is not { } start || last is not { } end)
+            yield break;
+        for (var row = Math.Min(a.RowIndex, b.RowIndex); row <= Math.Max(a.RowIndex, b.RowIndex); row++)
+        {
+            foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+            {
+                if (cell.StartColumn < Math.Max(start.EndColumnExclusive, end.EndColumnExclusive)
+                    && cell.EndColumnExclusive > Math.Min(start.StartColumn, end.StartColumn))
+                    yield return (row, cell.CellIndex);
+            }
+        }
     }
 
     private Rect? NestedCaretRect()
@@ -327,7 +436,7 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<(TableParagraphAddress Address, Paragraph Paragraph, int Start, int End)> NestedSelectionRanges()
     {
-        if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table)
+        if (_nestedBlockAnchor is not null || _nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table)
             return [];
         var leaf = NestedLeaf(caret.Address);
         var anchorIndex = _nestedAnchorParagraph ?? leaf.ParagraphIndex;
@@ -349,7 +458,7 @@ public sealed partial class DocumentView
         return ranges;
     }
 
-    private bool HasNestedSelection() => NestedSelectionRanges() is { Count: > 0 } ranges
+    private bool HasNestedSelection() => _nestedBlockAnchor is null && NestedSelectionRanges() is { Count: > 0 } ranges
         && (ranges.Count > 1 || ranges[0].Start != ranges[0].End);
 
     private void SelectAllNestedText(NestedCaretStop caret)
@@ -401,7 +510,7 @@ public sealed partial class DocumentView
         if (current < 0)
             return;
         var next = current + (forward ? 1 : -1);
-        if (next == cells.Count && forward && IsEditable(paragraph))
+        if (next == cells.Count && forward && IsEditableCellParagraph(paragraph))
         {
             _bus.Execute(new AppendNestedTableRowCommand(caret.Block, caret.Address));
             cells = table.Rows.SelectMany((row, rowIndex) => TableGridProjection.ProjectRow(row)
@@ -441,6 +550,10 @@ public sealed partial class DocumentView
 
     private void MoveNestedTo(NestedCaretStop target, bool extend)
     {
+        ClearEquationSelection();
+        target = target with { Offset = SnapEquationCaretOffset(target.Paragraph, target.Offset,
+            _nestedCaret is { } currentCaret && target.Offset < currentCaret.Offset) };
+        _nestedBlockAnchor = null;
         if (extend && _nestedCaret is { } current)
             _nestedAnchorParagraph ??= NestedLeaf(current.Address).ParagraphIndex;
         else
@@ -525,11 +638,121 @@ public sealed partial class DocumentView
 
     private string NestedSelectedText()
     {
+        if (_nestedBlockAnchor is not null && _nestedCaret is { } active && ResolveNestedTable(active) is { } table)
+            return string.Join("\n", NestedBlockCells().GroupBy(c => c.Row).Select(row =>
+                string.Join("\t", row.Where(c => table.Rows[c.Row].Cells[c.Cell].VerticalMerge != VerticalMergeState.Continue)
+                    .Select(c => table.Rows[c.Row].Cells[c.Cell].PlainText))));
         return string.Join("\n", NestedSelectionRanges().Select(range => range.Paragraph.PlainText[range.Start..range.End]));
+    }
+
+    private IEnumerable<Paragraph> NestedBlockParagraphs()
+    {
+        if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table)
+            yield break;
+        foreach (var target in NestedBlockCells())
+            foreach (var paragraph in table.Rows[target.Row].Cells[target.Cell].Paragraphs)
+                yield return paragraph;
+    }
+
+    private IReadOnlyList<(TableParagraphAddress Address, Paragraph Paragraph, int Start, int End)> NestedFormattingRanges()
+    {
+        if (_nestedBlockAnchor is null)
+            return NestedSelectionRanges();
+        if (_nestedCaret is not { } active || ResolveNestedTable(active) is not { } table)
+            return [];
+        var ranges = new List<(TableParagraphAddress, Paragraph, int, int)>();
+        foreach (var cell in NestedBlockCells())
+        {
+            var paragraphs = table.Rows[cell.Row].Cells[cell.Cell].Paragraphs;
+            for (var index = 0; index < paragraphs.Count; index++)
+                ranges.Add((WithNestedParagraph(WithNestedCell(active.Address, cell.Row, cell.Cell), index),
+                    paragraphs[index], 0, paragraphs[index].PlainText.Length));
+        }
+        return ranges;
+    }
+
+    private bool CanClearNestedCell(TableCell cell) =>
+        cell.Paragraphs.Count > 0 && cell.Paragraphs.All(p => IsEditableCellParagraph(p) && IsNestedTextParagraph(p))
+        && cell.NestedTables.All(t => t.Rows.All(r => r.Cells.All(CanClearNestedCell)));
+
+    private bool ReplaceNestedBlock(string text)
+    {
+        if (_nestedBlockAnchor is null || _nestedCaret is not { } active)
+            return false;
+        if (IsEditingLocked || text.Contains('\r') || text.Contains('\n') || ResolveNestedTable(active) is not { } table)
+            return true;
+        var targets = NestedBlockCells()
+            .Where(c => table.Rows[c.Row].Cells[c.Cell].VerticalMerge != VerticalMergeState.Continue)
+            .Select(c => (Address: WithNestedCell(active.Address, c.Row, c.Cell), Cell: table.Rows[c.Row].Cells[c.Cell]))
+            .ToArray();
+        if (targets.Length == 0 || targets.Any(t => !CanClearNestedCell(t.Cell)
+                || (TrackChangesEnabled && t.Cell.NestedTables.Count > 0)))
+            return true;
+
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            foreach (var target in targets)
+            {
+                if (TrackChangesEnabled)
+                {
+                    for (var i = 0; i < target.Cell.Paragraphs.Count; i++)
+                    {
+                        var index = i;
+                        var paragraph = target.Cell.Paragraphs[index];
+                        if (paragraph.PlainText.Length == 0) continue;
+                        _bus.Execute(new ReplaceTableCellParagraphRunsCommand(active.Block,
+                            WithNestedParagraph(target.Address, index), p =>
+                            {
+                                var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
+                                p.Runs.Clear();
+                                p.Runs.AddRange(clone.Runs);
+                                RevisionEditPlanner.DeleteRangeAsRevision(p, 0, p.PlainText.Length,
+                                    RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+                            }));
+                    }
+                }
+                else
+                {
+                    var source = target.Cell.Paragraphs[0];
+                    _bus.Execute(new ClearTableCellContentsCommand(active.Block, target.Address,
+                        new Paragraph { Formatting = source.Formatting, StyleId = source.StyleId }));
+                }
+            }
+            var first = targets[0];
+            _nestedBlockAnchor = null;
+            _nestedCaret = active with { Address = first.Address, Paragraph = first.Cell.Paragraphs[0], Offset = 0 };
+            _nestedAnchor = 0;
+            _nestedAnchorParagraph = null;
+            _nestedPendingFormat = null;
+            if (text.Length > 0)
+                EditNestedText(text);
+            if (ownsGroup) _bus.CommitUndoGroup("Replace table block");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _nestedCaret = null;
+            _nestedBlockAnchor = null;
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        return true;
     }
 
     private void DrawNestedSelection(DrawingContext context)
     {
+        if (_nestedBlockAnchor is not null && _nestedCaret is { } active)
+        {
+            var cells = NestedBlockCells().Select(c => WithNestedCell(active.Address, c.Row, c.Cell)).ToHashSet();
+            foreach (var rect in _nestedCaretStops.Where(s => s.Block == active.Block
+                && cells.Contains(WithNestedCell(s.Address, NestedLeaf(s.Address).RowIndex, NestedLeaf(s.Address).CellIndex)))
+                .Select(s => s.Cell).Distinct())
+                context.FillRectangle(SelectionBrush, rect);
+            return;
+        }
         if (!HasNestedSelection())
             return;
         var ranges = NestedSelectionRanges();
@@ -551,10 +774,12 @@ public sealed partial class DocumentView
         _nestedPreferredX = null;
         if (_nestedCaret is not { } caret)
             return false;
+        if (_nestedBlockAnchor is not null)
+            return ReplaceNestedBlock(text);
         if (NestedSelectionRanges() is { Count: > 1 } ranges)
             return ReplaceNestedParagraphSelection(ranges, text);
         var paragraph = ResolveNestedParagraph(caret);
-        if (paragraph is null || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph)
+        if (paragraph is null || !IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph)
             || text.Contains('\r') || text.Contains('\n'))
             return true;
         var length = paragraph.PlainText.Length;
@@ -564,9 +789,13 @@ public sealed partial class DocumentView
         var count = Math.Abs(end - anchor);
         if (delete && count == 0)
         {
-            start = backward ? Math.Max(0, end - 1) : end;
-            count = backward ? end - start : Math.Min(1, length - end);
+            start = backward ? DocumentTextElements.Previous(paragraph.PlainText, end) : end;
+            count = backward ? end - start : DocumentTextElements.Next(paragraph.PlainText, end) - end;
         }
+        var snappedStart = SnapEquationCaretOffset(paragraph, start, backward: true);
+        var snappedEnd = SnapEquationCaretOffset(paragraph, start + count, backward: false);
+        start = snappedStart;
+        count = snappedEnd - start;
         if (count == 0 && text.Length == 0)
             return true;
 
@@ -578,6 +807,24 @@ public sealed partial class DocumentView
             var clone = DocumentModelCloner.CloneParagraph(p, RevisionClonePolicy.Preserve);
             p.Runs.Clear();
             p.Runs.AddRange(clone.Runs);
+            if (count > 0 && p.Runs.Any(run => run.Equation is not null))
+            {
+                var cells = ParaCells(p);
+                if (TrackChangesEnabled)
+                {
+                    var (marked, caretOffset) = MarkCellsDeleted(cells, start, start + count);
+                    SetRuns(p, marked);
+                    next = RevisionEditPlanner.InsertText(p, caretOffset, text, fmt,
+                        new(RevisionKind.Inserted, RevisionAuthor, _editingSession.RevisionDateXmlForEdit()));
+                }
+                else
+                {
+                    cells.RemoveRange(start, count);
+                    SetRuns(p, cells);
+                    next = RevisionEditPlanner.InsertText(p, start, text, fmt);
+                }
+                return;
+            }
             if (TrackChangesEnabled)
             {
                 if (count > 0)
@@ -607,7 +854,7 @@ public sealed partial class DocumentView
     {
         if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table
             || text.Contains('\r') || text.Contains('\n')
-            || ranges.Any(range => !IsEditable(range.Paragraph) || !IsNestedTextParagraph(range.Paragraph)
+            || ranges.Any(range => !IsEditableCellParagraph(range.Paragraph) || !IsNestedTextParagraph(range.Paragraph)
                 || (!TrackChangesEnabled && range.End > range.Start
                     && !RevisionEditPlanner.CanReplacePlainTextRange(range.Paragraph, range.Start, range.End - range.Start)))
             || (TrackChangesEnabled && ranges.Take(ranges.Count - 1).Any(range =>
@@ -674,11 +921,12 @@ public sealed partial class DocumentView
     {
         if (_nestedCaret is not { } caret)
             return false;
-        if (ResolveNestedParagraph(caret) is not { } paragraph || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+        if (ResolveNestedParagraph(caret) is not { } paragraph || !IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph))
             return true;
-        if (NestedSelectionRanges() is { Count: > 1 } ranges)
+        var ranges = NestedFormattingRanges();
+        if (ranges.Count > 1 || _nestedBlockAnchor is not null)
         {
-            if (ranges.Any(range => !IsEditable(range.Paragraph) || !IsNestedTextParagraph(range.Paragraph))) return true;
+            if (ranges.Any(range => !IsEditableCellParagraph(range.Paragraph) || !IsNestedTextParagraph(range.Paragraph))) return true;
             var ownsGroup = !_bus.IsUndoGroupOpen;
             if (ownsGroup) _bus.BeginUndoGroup();
             try
@@ -740,7 +988,7 @@ public sealed partial class DocumentView
         var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
         var firstIndex = leaf.ParagraphIndex - (backward ? 1 : 0);
         if (firstIndex < 0 || firstIndex + 1 >= cell.Paragraphs.Count
-            || !IsEditable(cell.Paragraphs[firstIndex]) || !IsEditable(cell.Paragraphs[firstIndex + 1]))
+            || !IsEditableCellParagraph(cell.Paragraphs[firstIndex]) || !IsEditableCellParagraph(cell.Paragraphs[firstIndex + 1]))
             return true;
         var firstAddress = backward ? PreviousNestedParagraph(caret.Address) : caret.Address;
         var offset = cell.Paragraphs[firstIndex].PlainText.Length;
@@ -760,6 +1008,8 @@ public sealed partial class DocumentView
 
     private bool SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
     {
+        if (_nestedBlockAnchor is not null)
+            return true;
         if (NestedSelectionRanges() is { Count: > 1 })
         {
             var ownsGroup = !_bus.IsUndoGroupOpen;
@@ -774,7 +1024,7 @@ public sealed partial class DocumentView
             }
             catch { if (ownsGroup) _bus.RollbackUndoGroup(); throw; }
         }
-        if (!IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+        if (!IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph))
             return false;
         var start = Math.Min(_nestedAnchor, caret.Offset);
         var count = Math.Abs(_nestedAnchor - caret.Offset);
@@ -795,10 +1045,93 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private bool PasteNestedDocument(TextDocument source)
+    {
+        if (_nestedCaret is not { } original || IsEditingLocked
+            || source is null || source.Blocks.Count == 0 || source.Blocks.Any(b => b is not Paragraph and not Table)
+            || ResolveNestedParagraph(original) is not { } paragraph
+            || !IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph))
+            return false;
+
+        var anchor = _nestedAnchor;
+        var anchorParagraph = _nestedAnchorParagraph;
+        var blockAnchor = _nestedBlockAnchor;
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            if (blockAnchor is not null)
+                ReplaceNestedBlock(string.Empty);
+            else if (HasNestedSelection())
+                EditNestedText(string.Empty, delete: true);
+            if (_nestedBlockAnchor is not null || HasNestedSelection()
+                || _nestedCaret is not { } caret || ResolveNestedParagraph(caret) is not { } destination
+                || !IsEditableCellParagraph(destination) || !IsNestedTextParagraph(destination))
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                _nestedCaret = original;
+                _nestedAnchor = anchor;
+                _nestedAnchorParagraph = anchorParagraph;
+                _nestedBlockAnchor = blockAnchor;
+                return false;
+            }
+
+            var blocks = DocumentMerge.CloneBlocksForInsertion(_doc, source);
+            if (TrackChangesEnabled)
+                foreach (var block in blocks) MarkPastedBlockAsInserted(block);
+            var command = new PasteTableCellBlocksCommand(caret.Block, caret.Address, caret.Offset, blocks,
+                TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+            _bus.Execute(command);
+            var address = WithNestedParagraph(caret.Address, command.ResultParagraphIndex);
+            if (!RecursiveTableCellAddress.TryGetCell(_doc, caret.Block, address, out _, out var cell, out var index))
+                throw new InvalidOperationException("The pasted cell paragraph could not be resolved.");
+            _nestedCaret = caret with { Address = address, Paragraph = cell.Paragraphs[index], Offset = command.ResultOffset };
+            _nestedAnchor = command.ResultOffset;
+            _nestedAnchorParagraph = null;
+            _nestedPendingFormat = null;
+            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _nestedCaret = original;
+            _nestedAnchor = anchor;
+            _nestedAnchorParagraph = anchorParagraph;
+            _nestedBlockAnchor = blockAnchor;
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
+    private void MarkPastedBlockAsInserted(Block block)
+    {
+        if (block is Table table)
+        {
+            foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+            {
+                foreach (var paragraph in cell.Paragraphs) MarkPastedBlockAsInserted(paragraph);
+                foreach (var nested in cell.NestedTables) MarkPastedBlockAsInserted(nested);
+            }
+        }
+        else if (block is Paragraph paragraph)
+        {
+            foreach (var run in paragraph.Runs.Where(r => r.Revision == RevisionKind.None))
+            {
+                run.Revision = RevisionKind.Inserted;
+                run.RevisionAuthor = RevisionAuthor;
+                run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+            }
+        }
+    }
+
     private bool PasteNestedLines(IReadOnlyList<string> lines, string undoLabel)
     {
         if (_nestedCaret is not { } original || ResolveNestedParagraph(original) is not { } paragraph
-            || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+            || !IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph))
             return false;
         var anchor = _nestedAnchor;
         var anchorParagraph = _nestedAnchorParagraph;
@@ -847,7 +1180,8 @@ public sealed partial class DocumentView
         var start = Math.Min(_nestedAnchor, caret.Offset);
         var end = Math.Max(_nestedAnchor, caret.Offset);
         var allSet = get(_nestedPendingFormat ?? ActiveFormatting(paragraph, start));
-        if (NestedSelectionRanges() is { Count: > 1 } ranges)
+        var ranges = NestedFormattingRanges();
+        if (ranges.Count > 1 || _nestedBlockAnchor is not null && ranges.Count > 0)
         {
             allSet = true;
             foreach (var range in ranges)
@@ -887,6 +1221,12 @@ public sealed partial class DocumentView
         }
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        if (_nestedBlockAnchor is not null && e.Key is Key.Back or Key.Delete or Key.Enter)
+        {
+            if (e.Key != Key.Enter) ReplaceNestedBlock(string.Empty);
+            e.Handled = true;
+            return true;
+        }
         if (!shift && e.Key is Key.Back or Key.Delete && MergeNestedAtBoundary(caret, paragraph, e.Key == Key.Back))
         {
             _nestedPreferredX = null;
@@ -984,7 +1324,7 @@ public sealed partial class DocumentView
             EditNestedText(string.Empty, delete: true);
         }
         else if (!ctrl && e.Key is Key.Back or Key.Delete) EditNestedText(string.Empty, e.Key == Key.Back, delete: true);
-        else if (e.Key == Key.Escape) { _nestedCaret = null; _nestedPendingFormat = null; }
+        else if (e.Key == Key.Escape) { _nestedCaret = null; _nestedBlockAnchor = null; _nestedPendingFormat = null; }
         // Do not let unsupported nested gestures edit the enclosing cell or body.
         else if (e.Key is Key.Enter or Key.Tab or Key.Up or Key.Down) { }
         else return false;

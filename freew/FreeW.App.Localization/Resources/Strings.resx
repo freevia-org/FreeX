@@ -1433,4 +1433,10 @@
   <data name="LegacyFormField_NoFieldAtCaret" xml:space="preserve"><value>Place the insertion point in a form field to change its options.</value></data>
   <data name="LegacyFormField_EditBlocked" xml:space="preserve"><value>Form field options can't be changed because document editing is restricted.</value></data>
   <data name="LegacyFormField_ChangeFailed" xml:space="preserve"><value>Form field options couldn't be applied because the document is protected or the field has changed.</value></data>
+  <data name="MailMerge_DraftExport_Title" xml:space="preserve"><value>Export mail drafts</value></data>
+  <data name="MailMerge_DraftExport_Progress" xml:space="preserve"><value>Creating unsent .eml drafts...</value></data>
+  <data name="MailMerge_DraftExport_FolderTitle" xml:space="preserve"><value>Choose a folder for unsent .eml drafts</value></data>
+  <data name="MailMerge_DraftExport_LocalFolderStatus" xml:space="preserve"><value>Choose a local folder for unsent .eml drafts.</value></data>
+  <data name="MailMerge_DraftExport_FailedFormat" xml:space="preserve"><value>Could not export drafts: {0}</value></data>
+  <data name="MailMerge_DraftExport_DidNotStart" xml:space="preserve"><value>Draft export did not start.</value></data>
 </root>

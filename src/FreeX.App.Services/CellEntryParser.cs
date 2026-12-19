@@ -19,7 +19,12 @@ public static class CellEntryParser
     /// (R87-formula-number-parse-locale-5-2, R87-formula-number-parse-locale-5-3). Callers that
     /// omit <paramref name="workbook"/> keep the original workbook-agnostic coercion behavior.
     /// </summary>
-    public static Cell CreateCell(string text, CellAddress address, bool useR1C1ReferenceStyle, Workbook? workbook = null)
+    public static Cell CreateCell(
+        string text,
+        CellAddress address,
+        bool useR1C1ReferenceStyle,
+        Workbook? workbook = null,
+        CellAddress? formulaAnchor = null)
     {
         // Excel stores Alt+Enter line breaks as a bare LF. Normalize legacy or externally supplied
         // CRLF text so committed cell values keep that representation across hosts and XLSX saves.
@@ -98,6 +103,18 @@ public static class CellEntryParser
             // (R120-formula-entry-nesting-length-validation). One traversal enforces both AST
             // constraints while retaining arity-first error precedence.
             FormulaEvaluator.ValidateFormulaEntryAst(parsedFormula);
+
+            if (!useR1C1ReferenceStyle && formulaAnchor is { } anchor && anchor.Sheet == address.Sheet && anchor != address)
+            {
+                // Ctrl+Enter copies the active cell's A1 formula to each selected cell. Shift
+                // after entry correction so a formula with an auto-closed parenthesis also moves.
+                var offset = new PasteOffsetOp((int)address.Row - (int)anchor.Row, (int)address.Col - (int)anchor.Col);
+                if (FormulaRewriter.Rewrite(formula, offset, string.Empty) is { } shifted)
+                {
+                    formula = shifted;
+                    parsedFormula = FormulaEvaluator.ParseFormula(formula);
+                }
+            }
 
             var formulaCell = Cell.FromFormula(formula);
 

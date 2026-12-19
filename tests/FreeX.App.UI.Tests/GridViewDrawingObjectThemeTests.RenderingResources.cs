@@ -75,7 +75,8 @@ public sealed partial class GridViewDrawingObjectThemeTests
         source.Should().Contain("private ImageBrush? _worksheetBackgroundBrushCache;");
         source.Should().Contain("private WorksheetBackgroundBrushCacheKey _worksheetBackgroundBrushCacheKey;");
         source.Should().Contain("private readonly record struct WorksheetBackgroundBrushCacheKey(");
-        renderWorksheetBackground.Should().Contain("var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image);");
+        renderWorksheetBackground.Should().Contain("var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image,");
+        renderWorksheetBackground.Should().Contain("x - Mod(column.Offset, image.Width), y - Mod(row.Offset, image.Height)");
         renderWorksheetBackground.Should().NotContain("new ImageBrush");
         getBrush.Should().Contain("_worksheetBackgroundBrushCache is { } cached && _worksheetBackgroundBrushCacheKey == key");
         getBrush.Should().Contain("new ImageBrush(image)");

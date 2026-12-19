@@ -15,6 +15,8 @@ namespace FreeX.Core.Model;
 public sealed record ChartSeriesTrendline
 {
     public int SeriesIndex { get; init; }
+    /// <summary>Original XML retained when an imported additional trendline becomes primary.</summary>
+    public string? PreservedXml { get; init; }
     public string? Name { get; init; }
     public ChartTrendlineType Type { get; init; } = ChartTrendlineType.Linear;
     public int Period { get; init; } = 2;
@@ -119,6 +121,8 @@ public sealed record ChartErrorBarRanges(
 public sealed record ChartSeriesErrorBars
 {
     public int SeriesIndex { get; init; }
+    /// <summary>Original imported XML, retained when editing modeled error-bar fields.</summary>
+    public string? PreservedXml { get; init; }
     public ChartErrorBarKind Kind { get; init; } = ChartErrorBarKind.StandardError;
     public ChartErrorBarAxisDirection AxisDirection { get; init; } = ChartErrorBarAxisDirection.Y;
     public ChartErrorBarDirection Direction { get; init; } = ChartErrorBarDirection.Both;

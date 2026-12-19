@@ -47,6 +47,27 @@ public sealed class LocTests
     }
 
     [Fact]
+    public void MailMergeDraftExport_UsesLocalizedShellTextAndPreservesErrorDetails()
+    {
+        string[] keys =
+        [
+            "MailMerge_DraftExport_Title", "MailMerge_DraftExport_Progress",
+            "MailMerge_DraftExport_FolderTitle", "MailMerge_DraftExport_LocalFolderStatus",
+            "MailMerge_DraftExport_DidNotStart"
+        ];
+        foreach (var key in keys)
+        {
+            var english = WithUiCulture("en-US", () => Loc.Get(key));
+            var french = WithUiCulture("fr-FR", () => Loc.Get(key));
+            english.Should().NotBeNullOrWhiteSpace();
+            french.Should().NotBe(english);
+        }
+
+        WithUiCulture("fr-FR", () => Loc.Format("MailMerge_DraftExport_FailedFormat", "detail"))
+            .Should().Contain("detail").And.Contain("Impossible");
+    }
+
+    [Fact]
     public void Get_PseudoCulture_ExpandsNeutralText()
     {
         var pseudo = WithUiCulture(Loc.PseudoLocalizationCultureName, () => Loc.Get("Common_Cancel"));
