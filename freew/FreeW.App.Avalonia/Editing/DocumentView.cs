@@ -4679,6 +4679,12 @@ public sealed partial class DocumentView : Control
 
         foreach (var item in _headerFooterItems)
         {
+            if (item.EquationPlan is { } equationPlan)
+            {
+                AddEquation(item.X, item.Y, item.Fmt, equationPlan, null,
+                    new Rect(item.X, item.Y, item.Width, item.Height));
+                continue;
+            }
             if (item.Image is { } image)
             {
                 var pageIndex = PageIndexFromPageSpaceY(item.Y + 0.01);
@@ -8330,6 +8336,25 @@ public sealed partial class DocumentView : Control
                 var fieldText = HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
                 var isField = fieldText is not null;
                 var text = fieldText ?? run.Text;
+                if (run.Equation is { } equation)
+                {
+                    FlushText();
+                    var plan = EquationVisualPlanner.Build(equation);
+                    var size = MeasureEquationPlan(plan, effectiveFormatting);
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex,
+                        EquationPlan = plan,
+                        Fmt = effectiveFormatting,
+                        ModelStart = modelOffset,
+                        RunIndex = runIndex,
+                        Width = size.Width,
+                        Height = size.Height,
+                    });
+                    modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
+                    continue;
+                }
                 if (run.Image is { } image)
                 {
                     FlushText();
@@ -8409,13 +8434,13 @@ public sealed partial class DocumentView : Control
 
             // Whether the paragraph contains any tab characters at all.
             var hasAnyTab = segments.Count > 1 || (segments.Count == 1 && stopIndex > 0);
-            var hasVisualObjects = segments.Any(s => s.Image is not null || s.EmbeddedObject is not null);
+            var hasVisualObjects = segments.Any(s => s.IsVisual);
 
             // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
             var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
             foreach (var segment in segments)
             {
-                if (segment.Image is not null || segment.EmbeddedObject is not null)
+                if (segment.IsVisual)
                 {
                     lineH = Math.Max(lineH, segment.Height);
                     continue;
@@ -8440,7 +8465,7 @@ public sealed partial class DocumentView : Control
             var defaultRightPx  = availWidth;
 
             double SegmentWidth(HfSegment segment) =>
-                segment.Image is not null || segment.EmbeddedObject is not null
+                segment.IsVisual
                     ? segment.Width
                     : string.IsNullOrEmpty(segment.Text)
                         ? 0
@@ -8451,7 +8476,7 @@ public sealed partial class DocumentView : Control
                 var width = 0.0;
                 foreach (var segment in group)
                 {
-                    if (segment.Image is null && segment.EmbeddedObject is null && segment.Text is { Length: > 0 } text)
+                    if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
                     {
                         var measured = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
                             0, text.Length, index => text[index], _ => 0);
@@ -8477,18 +8502,19 @@ public sealed partial class DocumentView : Control
                     ImageSignature   = segment.ImageSignature,
                     EmbeddedObject   = segment.EmbeddedObject,
                     EmbeddedObjectIcon = segment.EmbeddedObjectIcon,
+                    EquationPlan     = segment.EquationPlan,
                     RunIndex         = segment.RunIndex,
                     Control          = segment.Control,
                     Slot             = slot,
                     Width            = width,
-                    Height           = segment.Image is not null || segment.EmbeddedObject is not null
+                    Height           = segment.IsVisual
                         ? segment.Height
                         : lineH,
                     X                = itemX,
                     Y                = y,
                     AvailableWidth   = 0,
                     Alignment        = TextAlignment.Left,
-                    Target           = segment.Image is null && segment.EmbeddedObject is null ? paraTarget : null,
+                    Target           = segment.IsVisual ? null : paraTarget,
                     LineHeight       = lineH,
                     ModelStartOffset = segment.ModelStart,
                     OwnerTarget      = paraTarget,
@@ -8519,7 +8545,7 @@ public sealed partial class DocumentView : Control
             else if (!hasAnyTab)
             {
                 var visible = segments
-                    .Where(s => s.Image is not null || s.EmbeddedObject is not null || !string.IsNullOrEmpty(s.Text))
+                    .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
                     .ToList();
                 if (visible.Count == 0)
                 {
@@ -8556,7 +8582,7 @@ public sealed partial class DocumentView : Control
                 foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
                 {
                     var visible = group
-                        .Where(s => s.Image is not null || s.EmbeddedObject is not null || !string.IsNullOrEmpty(s.Text))
+                        .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
                         .ToList();
                     if (visible.Count == 0)
                         continue;
@@ -13355,6 +13381,11 @@ public sealed partial class DocumentView : Control
             foreach (var item in _headerFooterItems)
             {
                 DrawHeaderFooterSelection(context, item);
+                if (item.EquationPlan is { } equationPlan)
+                {
+                    DrawEquationPlan(context, equationPlan, new Point(item.X, item.Y), item.Fmt);
+                    continue;
+                }
                 if (item.Image is { } image)
                 {
                     var rect = new Rect(item.X, item.Y, Math.Max(1, item.Width), Math.Max(1, item.Height));
@@ -29181,6 +29212,8 @@ public sealed partial class DocumentView : Control
         public InlineImage? Image;
         public string? ImageSignature;
         public EmbeddedObjectVisualPlan? EmbeddedObject;
+        public EquationVisualPlan? EquationPlan;
+        public bool IsVisual => Image is not null || EmbeddedObject is not null || EquationPlan is not null;
         public AvaloniaRenderedImage? EmbeddedObjectIcon;
         public int RunIndex = -1;
         /// <summary>AV-CCEDIT: the content control this segment belongs to (null = ordinary text).</summary>
@@ -29207,6 +29240,7 @@ public sealed partial class DocumentView : Control
         public InlineImage? Image;
         public string? ImageSignature;
         public EmbeddedObjectVisualPlan? EmbeddedObject;
+        public EquationVisualPlan? EquationPlan;
         public AvaloniaRenderedImage? EmbeddedObjectIcon;
         public int RunIndex = -1;
         /// <summary>AV-CCEDIT: the content control this segment renders, so the band can shade it.</summary>

@@ -24,6 +24,32 @@ public sealed class DocumentViewPdfExportTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_ExportsHeaderAndFooterEquationsAsGeometry() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var header = new HeaderFooter();
+            var headerParagraph = new Paragraph();
+            headerParagraph.Runs.Add(new Run("Header\t"));
+            headerParagraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("a", "b")])));
+            header.Paragraphs.Add(headerParagraph);
+            document.FinalSectionHeadersFooters.Header = header;
+            var footer = new HeaderFooter();
+            var footerParagraph = new Paragraph();
+            footerParagraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("c", "d")])));
+            footer.Paragraphs.Add(footerParagraph);
+            document.FinalSectionHeadersFooters.Footer = footer;
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
+            foreach (var part in new[] { "a", "b", "c", "d" })
+                text.Should().Contain(part);
+            ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsFractionGeometryInBodyAndNestedCells() =>
         Session.Dispatch(() =>
         {
