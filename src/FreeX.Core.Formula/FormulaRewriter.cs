@@ -733,6 +733,31 @@ public static class FormulaRewriter
     }
 
     /// <summary>
+    /// The part of [<paramref name="start"/>..<paramref name="end"/>] left after removing
+    /// [<paramref name="removedStart"/>..<paramref name="removedEnd"/>], when the removed run covers
+    /// its start or its end but not all of it; null when there is nothing to trim or the run sits in
+    /// the middle (Excel then leaves the reference as it is).
+    /// </summary>
+    private static (uint Start, uint End)? TrimPartialOverlap(uint start, uint end, uint removedStart, uint removedEnd)
+    {
+        if (removedStart <= start && removedEnd >= start && removedEnd < end)
+            return (removedEnd + 1, end);
+        if (removedStart > start && removedStart <= end && removedEnd >= end)
+            return (start, removedStart - 1);
+        return null;
+    }
+
+    private static RangeRefNode WithColumns(RangeRefNode rr, CellRefNode endRef, uint lowCol, uint highCol)
+    {
+        var (startCol, endCol) = rr.Start.ColumnNumber <= endRef.ColumnNumber ? (lowCol, highCol) : (highCol, lowCol);
+        return rr with
+        {
+            Start = rr.Start with { ColumnName = CellAddress.NumberToColumnName(startCol) },
+            End = endRef with { ColumnName = CellAddress.NumberToColumnName(endCol) },
+        };
+    }
+
+    /// <summary>
     /// Delete Cells / Shift Up: a range ref that lies within the column band
     /// [<see cref="DeleteCellsShiftUpOp.RangeStartCol"/>..<see cref="DeleteCellsShiftUpOp.RangeEndCol"/>]
     /// and straddles the deleted row band must SHRINK to the surviving rows, not collapse to #REF!
@@ -753,9 +778,16 @@ public static class FormulaRewriter
         if (colStart < op.RangeStartCol || colStart > op.RangeEndCol ||
             colEnd < op.RangeStartCol || colEnd > op.RangeEndCol)
         {
-            // Range's columns aren't fully inside the deleted band's column scope: fall back to
-            // rewriting each endpoint independently, same as any other op.
-            return RewriteRangeGenericEndpoints(rr, endRef, op, hostSheetName, ref changed);
+            // Excel leaves a range that only partly overlaps the band's columns alone (A2:B4 stays
+            // A2:B4 when B2:C2 is deleted), except that a range lying inside the deleted rows loses
+            // the deleted columns at its start or end: B2:D2 becomes D2:D2.
+            uint rowLo = Math.Min(rr.Start.Row, endRef.Row), rowHi = Math.Max(rr.Start.Row, endRef.Row);
+            if (rowLo < op.DeletedStartRow || rowHi > op.DeletedEndRow ||
+                TrimPartialOverlap(colStart, colEnd, op.RangeStartCol, op.RangeEndCol) is not { } keptCols)
+                return rr;
+
+            changed = true;
+            return WithColumns(rr, endRef, keptCols.Start, keptCols.End);
         }
 
         // Likewise normalize the row endpoints (e.g. A5:A1) before the band/shrink math.
@@ -801,9 +833,17 @@ public static class FormulaRewriter
         if (rowStart < op.BandStartRow || rowStart > op.BandEndRow ||
             rowEnd < op.BandStartRow || rowEnd > op.BandEndRow)
         {
-            // Range's rows aren't fully inside the deleted band's row scope: fall back to
-            // rewriting each endpoint independently, same as any other op.
-            return RewriteRangeGenericEndpoints(rr, endRef, op, hostSheetName, ref changed);
+            // Excel leaves a range that only partly overlaps the band's rows alone (D2:D4 stays
+            // D2:D4 when B2:B3 is deleted), except that a range lying inside the deleted columns
+            // loses the deleted rows at its start or end: B2:B4 becomes B4:B4.
+            uint colLo = Math.Min(rr.Start.ColumnNumber, endRef.ColumnNumber), colHi = Math.Max(rr.Start.ColumnNumber, endRef.ColumnNumber);
+            if (colLo < op.DeletedStartCol || colHi > op.DeletedEndCol ||
+                TrimPartialOverlap(rowStart, rowEnd, op.BandStartRow, op.BandEndRow) is not { } keptRows)
+                return rr;
+
+            changed = true;
+            var (startRow, endRow) = rr.Start.Row <= endRef.Row ? (keptRows.Start, keptRows.End) : (keptRows.End, keptRows.Start);
+            return rr with { Start = rr.Start with { Row = startRow }, End = endRef with { Row = endRow } };
         }
 
         // Likewise normalize the column endpoints (e.g. B3:A1) before the band/shrink math.
