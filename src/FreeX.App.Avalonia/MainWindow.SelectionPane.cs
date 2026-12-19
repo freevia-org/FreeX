@@ -306,7 +306,7 @@ public sealed partial class MainWindow
 
             var outcome = session.HandleKeyboard(
                 ToSelectionPaneKeyboardKey(e.Key),
-                e.KeyModifiers.HasFlag(KeyModifiers.Control));
+                HasReorderModifier(e.KeyModifiers, OperatingSystem.IsMacOS()));
             if (outcome.StateChanged)
                 Rebind(session.SelectedId);
             if (outcome.FocusRename)

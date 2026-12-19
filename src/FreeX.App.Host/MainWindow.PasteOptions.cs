@@ -200,7 +200,9 @@ public partial class MainWindow
             return;
 
         DismissPasteOptions();
-        if (!ExecuteUndo())
+        SynchronizeWorkbookSessionSelection();
+        if (_session.LastPasteRange != pastedRange ||
+            !ApplyWorkbookSessionHistoryResult(_session.UndoLastPasteForOptions(), preservePasteCopy: true))
             return;
 
         _selectionAnchor = pastedRange.Start;

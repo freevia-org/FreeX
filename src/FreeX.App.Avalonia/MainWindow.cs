@@ -4559,10 +4559,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // rebuild would always see "nothing focused" and this would never re-focus the new cell.
         var gridHadFocus = IsGridFocused();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
+        var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
         if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
             FocusTextBoxInlineEditor();
+        else if (focusedFormControl is not null &&
+                 _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
+                     .FirstOrDefault(control => ReferenceEquals(control.Model, focusedFormControl)) is { } replacement)
+            replacement.Focus();
         else if (gridHadFocus)
             MoveFocusToActiveCellBorder();
         _sheetTabsHost.Content = BuildSheetTabs();
@@ -6482,6 +6487,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 drawingObject.RotationDegrees,
                 drawingObject.FlipHorizontal,
                 drawingObject.FlipVertical);
+        // The worksheet mirrors object positions on RTL sheets. Keep the drawing's
+        // authored orientation inside that mirrored coordinate system.
+        if (isSheetRightToLeft)
+        {
+            return new AvaloniaGrid
+            {
+                Width = Math.Max(1, width),
+                Height = Math.Max(1, height),
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                RenderTransform = new ScaleTransform(-1, 1),
+                Children = { visual }
+            };
+        }
         return visual;
     }
 
@@ -29724,6 +29743,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task MainWindow_KeyDownAsync(KeyEventArgs e)
     {
+        // Unhandled navigation keys on a form control belong to focus traversal or the control.
+        // Keep them away from the worksheet's cell-navigation and selection shortcuts.
+        if (e.Source is FormControlVisual &&
+            (e.KeyModifiers == KeyModifiers.None &&
+             e.Key is Key.Tab or Key.Space or Key.Enter or Key.Up or Key.Down or Key.Left or Key.Right ||
+             e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Tab))
+            return;
+
         // Shortcuts such as Option+Arrow can return before the ribbon dispatcher runs.
         CancelStandaloneAltCandidateForKey(e.Key);
 

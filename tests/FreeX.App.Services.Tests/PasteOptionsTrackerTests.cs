@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -10,6 +11,49 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class PasteOptionsTrackerTests
 {
+    [Fact]
+    public void RendererPaste_CanBeReplacedWithValues_WithoutLosingTheCopy()
+    {
+        var (session, sheet) = CreateSession();
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var destination = new CellAddress(sheet.Id, 3, 3);
+        session.SelectCell(source);
+        session.CommitCellText("=1+1").Success.Should().BeTrue();
+        var clipboard = session.CopySelectedRangeText();
+        var copiedCell = sheet.GetCell(source)!.Clone();
+
+        session.SelectCell(destination);
+        var paste = session.ExecuteRepeatableCommandPreservingSelection(
+            () => new EditCellsCommand(sheet.Id, [(destination, copiedCell)]));
+        paste.Success.Should().BeTrue();
+        paste.IsNoOp.Should().BeFalse();
+        session.RecordCompletedPaste(clipboardCutMoveCompleted: false);
+
+        session.CanReplaceLastPaste.Should().BeTrue();
+        session.LastPasteRange.Should().Be(new GridRange(destination, destination));
+        session.UndoLastPasteForOptions().Success.Should().BeTrue();
+        session.SelectCell(destination);
+        session.PasteSpecialClipboardAtActiveCell(clipboard, PasteCellsMode.Values, default)
+            .Success.Should().BeTrue();
+        sheet.GetCell(destination)!.FormulaText.Should().BeNullOrEmpty();
+        sheet.GetValue(destination).Should().Be(new NumberValue(2));
+        sheet.GetCell(source)!.FormulaText.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void RendererCutPaste_CannotBeReplaced()
+    {
+        var (session, sheet) = CreateSession();
+        var destination = new CellAddress(sheet.Id, 3, 3);
+        session.SelectCell(destination);
+        session.CommitCellText("123").Success.Should().BeTrue();
+        session.RecordCompletedPaste(clipboardCutMoveCompleted: true);
+
+        session.CanReplaceLastPaste.Should().BeFalse();
+        session.UndoLastPasteForOptions().Success.Should().BeFalse();
+        sheet.GetValue(destination).Should().Be(new NumberValue(123));
+    }
+
     [Fact]
     public void ShowsAfterAPaste_StaysOnSelectionChange_AndGoesAwayOnTheNextEdit()
     {

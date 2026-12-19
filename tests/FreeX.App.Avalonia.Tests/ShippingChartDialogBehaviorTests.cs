@@ -28,6 +28,33 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ShippingChartDialogBehaviorTests
 {
     [Theory]
+    [InlineData("CycleChartDataLabelText", ChartQuickCommand.DataLabelTextColor)]
+    [InlineData("CycleChartDataLabelBorder", ChartQuickCommand.DataLabelBorder)]
+    public Task DataLabelQuickFormatting_UsesSelectedSeries(string method, ChartQuickCommand command) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var first = new ChartSeriesDataLabelFormat(0, FontSize: 12);
+        f.Chart.SeriesDataLabelFormats = [first, new ChartSeriesDataLabelFormat(1, FontSize: 13)];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataLabels(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.SeriesDataLabelFormats.Single(format => format.SeriesIndex == 0).FontSize.Should().Be(12);
+            var actual = chart.SeriesDataLabelFormats.Single(format => format.SeriesIndex == 1);
+            actual.FontSize.Should().Be(13);
+            if (command == ChartQuickCommand.DataLabelTextColor)
+                actual.TextColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+            else
+                actual.BorderColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+        });
+    }, ChartType.Line);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task ChartTitles_OnlyApplyToTheChartThatOpenedTheDialog(bool changeSelection) => Run(async f =>

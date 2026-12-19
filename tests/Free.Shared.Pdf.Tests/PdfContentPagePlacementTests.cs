@@ -12,6 +12,8 @@ public sealed class PdfContentPagePlacementTests
         10,
         5,
         [new PdfGradientStop(0, Primary), new PdfGradientStop(1, Secondary)]);
+    private static readonly PdfRadialGradient RadialGradient = new(
+        3, 4, 2, 3, [new PdfGradientStop(0, Primary), new PdfGradientStop(1, Secondary)]);
     private static readonly PdfDashPattern Dash = new([1, 2], 0.5);
     private static readonly PdfPatternFill Pattern = new(
         PdfPatternKind.Brick,
@@ -25,6 +27,7 @@ public sealed class PdfContentPagePlacementTests
         var mapped = Place(
             new PdfFillRect(1, 2, 3, 4, Primary),
             new PdfFillRectPattern(1, 2, 3, 4, Pattern),
+            new PdfFillRectRadialGradient(1, 2, 3, 4, RadialGradient, Secondary),
             new PdfFillRectLinearGradient(1, 2, 3, 4, Gradient, Secondary),
             new PdfStrokeRect(1, 2, 3, 4, Primary, 0.5, Dash),
             new PdfStrokeRectLinearGradient(1, 2, 3, 4, Gradient, Secondary, 0.5, Dash),
@@ -34,11 +37,14 @@ public sealed class PdfContentPagePlacementTests
             new PdfStrokeEllipse(1, 2, 3, 4, Primary, 0.5, Dash),
             new PdfStrokeEllipseLinearGradient(1, 2, 3, 4, Gradient, Secondary, 0.5, Dash));
 
-        mapped.Should().HaveCount(10);
+        mapped.Should().HaveCount(11);
         mapped.Should().AllSatisfy(op => Bounds(op).Should().Be((12, 134, 6, 8)));
 
         mapped.OfType<PdfFillRectPattern>().Single().Pattern.UnitScale.Should().Be(3);
         mapped.OfType<PdfFillEllipsePattern>().Single().Pattern.UnitScale.Should().Be(3);
+        mapped.OfType<PdfFillRectRadialGradient>().Single().Should().Be(
+            new PdfFillRectRadialGradient(12, 134, 6, 8,
+                RadialGradient with { CenterX = 16, CenterY = 138, RadiusX = 4, RadiusY = 6 }, Secondary));
         mapped.OfType<PdfFillRectLinearGradient>().Single().Gradient.Should().Be(MappedGradient());
         mapped.OfType<PdfStrokeRectLinearGradient>().Single().Gradient.Should().Be(MappedGradient());
         mapped.OfType<PdfFillEllipseLinearGradient>().Single().Gradient.Should().Be(MappedGradient());
@@ -247,6 +253,7 @@ public sealed class PdfContentPagePlacementTests
         variants.Should().BeEquivalentTo(
             nameof(PdfFillRect),
             nameof(PdfFillRectPattern),
+            nameof(PdfFillRectRadialGradient),
             nameof(PdfFillRectLinearGradient),
             nameof(PdfFillRectRadialGradient),
             nameof(PdfStrokeRect),
@@ -287,6 +294,7 @@ public sealed class PdfContentPagePlacementTests
         {
             PdfFillRect value => (value.X, value.Y, value.Width, value.Height),
             PdfFillRectPattern value => (value.X, value.Y, value.Width, value.Height),
+            PdfFillRectRadialGradient value => (value.X, value.Y, value.Width, value.Height),
             PdfFillRectLinearGradient value => (value.X, value.Y, value.Width, value.Height),
             PdfStrokeRect value => (value.X, value.Y, value.Width, value.Height),
             PdfStrokeRectLinearGradient value => (value.X, value.Y, value.Width, value.Height),

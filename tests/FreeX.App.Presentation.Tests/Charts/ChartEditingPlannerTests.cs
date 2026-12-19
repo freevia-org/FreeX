@@ -7,6 +7,36 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartEditingPlannerTests
 {
+    [Theory]
+    [InlineData(ChartQuickCommand.DataLabelFill)]
+    [InlineData(ChartQuickCommand.DataLabelTextColor)]
+    [InlineData(ChartQuickCommand.DataLabelBorder)]
+    [InlineData(ChartQuickCommand.DataLabelFontSize)]
+    public void DataLabelQuickFormatting_ChangesOnlySelectedSeries(ChartQuickCommand command)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("D4", sheet.Id)),
+            FirstRowIsHeader = true, FirstColIsCategories = true
+        };
+        var first = new ChartSeriesDataLabelFormat(0, FontSize: 12);
+        var second = new ChartSeriesDataLabelFormat(1, FontSize: 13, ShowCategoryName: true);
+        chart.SeriesDataLabelFormats = [first, second];
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, FontSize: 15));
+        var plan = ChartQuickCommandPlanner.PlanDataLabelsForSeries(chart, command, 1, workbook.Theme);
+        plan.SeriesDataLabelFormats!.Single(f => f.SeriesIndex == 0).Should().Be(first);
+        var changed = plan.SeriesDataLabelFormats!.Single(f => f.SeriesIndex == 1);
+        changed.ShowCategoryName.Should().BeTrue();
+        changed.Should().NotBe(second);
+        if (command == ChartQuickCommand.DataLabelFontSize)
+            changed.FontSize.Should().Be(14);
+        chart.PointDataLabelFormats.Single().FontSize.Should().Be(15);
+        chart.ShowDataLabels.Should().BeFalse();
+    }
+
     [Fact]
     public void PointDataLabel_UpdatesOnlyTheRequestedPoint()
     {
