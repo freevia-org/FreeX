@@ -29476,9 +29476,31 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return files is not null && TryResolveOpenableLocalWorkbookPath(files, out _, out _, out _);
     }
 
-    private async void MainWindow_Drop(object? sender, DragEventArgs e)
+    private async void MainWindow_Drop(object? sender, DragEventArgs e) =>
+        await HandleWorkbookDropAsync(e);
+
+    internal async Task HandleWorkbookDropAsync(DragEventArgs e)
     {
         e.Handled = true;
+        if (!_isOpening && !_isSaving && e.DataTransfer.TryGetFiles() is { } files)
+        {
+            var openableFiles = ResolveNativeActivatedFiles(files.ToArray());
+            if (openableFiles.Count > 1)
+            {
+                e.DragEffects = DragDropEffects.Copy;
+                try
+                {
+                    // Preserve the current document and open each dropped workbook independently.
+                    await App.OpenFilesInIndependentWindowsAsync(this, openableFiles);
+                }
+                catch (Exception ex)
+                {
+                    ShowOpenIssue(UiText.Format("File_OpenFailedFormat", ex.Message));
+                }
+                return;
+            }
+        }
+
         if (!TrySelectDroppedWorkbookPath(e, out var path, out var storageItem, out var message))
         {
             ShowOpenIssue(message);
