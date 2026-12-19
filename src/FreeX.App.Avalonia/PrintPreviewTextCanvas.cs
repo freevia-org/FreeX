@@ -101,6 +101,26 @@ internal sealed class PrintPreviewTextCanvas : Canvas
 
     public void ClearSelection() => SetSelection(null, null);
 
+    public void SelectAllText()
+    {
+        EnsureReadingOrder();
+        if (_runs.Count == 0)
+            return;
+
+        SetSelection(new TextPosition(0, 0),
+            new TextPosition(_runs.Count - 1, _runs[^1].Block.Text?.Length ?? 0));
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Key.A && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
+        {
+            SelectAllText();
+            e.Handled = true;
+        }
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);

@@ -17,6 +17,24 @@ namespace FreeX.App.Services.Tests;
 public sealed class R86_ClipboardHtmlColspanRowspanTextFormatTests
 {
     [Fact]
+    public void PasteClipboardTextAtActiveCell_WithFullySpannedRows_PreservesFollowingRowPosition()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(new CellAddress(sheet.Id, 1, 1));
+
+        const string html = "<table><tr><td rowspan='3'>Header</td></tr>" +
+                            "<tr></tr><tr></tr><tr><td>After</td></tr></table>";
+        var result = session.PasteClipboardTextAtActiveCell("Header\nAfter", html: html);
+
+        result.Success.Should().BeTrue();
+        sheet.GetValue(new CellAddress(sheet.Id, 1, 1)).Should().Be(new TextValue("Header"));
+        sheet.GetValue(new CellAddress(sheet.Id, 4, 1)).Should().Be(new TextValue("After"));
+    }
+
+    [Fact]
     public void PasteClipboardTextAtActiveCell_WithColspanHeaderCell_KeepsSubsequentColumnsAligned()
     {
         var workbook = CreateWorkbook();

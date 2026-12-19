@@ -7366,7 +7366,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Inställningar</value>
+    <value>Inställningar</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Rensa</value>
+    <value>Rensa</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Välj från cell...</value>
+    <value>Välj från cell...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

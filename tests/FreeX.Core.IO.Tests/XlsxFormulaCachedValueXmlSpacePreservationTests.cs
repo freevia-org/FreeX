@@ -60,7 +60,7 @@ public sealed class XlsxFormulaCachedValueXmlSpacePreservationTests
     // ---- XlsxWorksheetFormulaCachedValueWriter.WriteSpillMemberCachedValue (spill-member path) ----
 
     [Fact]
-    public void FullSave_SpillMemberPaddedText_WritesXmlSpacePreserveOnInlineStringText()
+    public void FullSave_SpillMemberPaddedText_WritesXmlSpacePreserveOnCachedValue()
     {
         var workbook = new Workbook("SpillMemberPaddedText");
         var sheet = workbook.AddSheet("Data");
@@ -77,7 +77,9 @@ public sealed class XlsxFormulaCachedValueXmlSpacePreservationTests
 
         var spillMemberCell = SaveAndReadCellElement(workbook, "B3");
         var ns = spillMemberCell.Name.Namespace;
-        var inlineText = spillMemberCell.Element(ns + "is")?.Element(ns + "t");
+        // Excel stores a dynamic-array text member as a formula string (t="str" with a cached v).
+        ((string?)spillMemberCell.Attribute("t")).Should().Be("str");
+        var inlineText = spillMemberCell.Element(ns + "v");
         inlineText.Should().NotBeNull();
         inlineText!.Value.Should().Be(" Draft");
         inlineText.Attribute(XmlNs + "space").Should().NotBeNull();
@@ -102,7 +104,9 @@ public sealed class XlsxFormulaCachedValueXmlSpacePreservationTests
 
         var spillMemberCell = SaveAndReadCellElement(workbook, "B3");
         var ns = spillMemberCell.Name.Namespace;
-        var inlineText = spillMemberCell.Element(ns + "is")?.Element(ns + "t");
+        // Excel stores a dynamic-array text member as a formula string (t="str" with a cached v).
+        ((string?)spillMemberCell.Attribute("t")).Should().Be("str");
+        var inlineText = spillMemberCell.Element(ns + "v");
         inlineText.Should().NotBeNull();
         inlineText!.Value.Should().Be("Final");
         inlineText.Attribute(XmlNs + "space").Should().BeNull(

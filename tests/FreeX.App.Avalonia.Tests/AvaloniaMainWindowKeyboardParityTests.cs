@@ -62,7 +62,7 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
     }
 
     [Theory]
-    [InlineData(Key.T, KeyModifiers.Control | KeyModifiers.Shift)]
+    [InlineData(Key.T, KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt)]
     [InlineData(Key.F7, KeyModifiers.Shift)]
     [InlineData(Key.F11, KeyModifiers.Control)]
     [InlineData(Key.OemOpenBrackets, KeyModifiers.Alt)]

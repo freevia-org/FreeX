@@ -53,6 +53,7 @@ public partial class MainWindow
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.OpenErrorChecking, ErrorCheckBtn_Click);
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.ToggleFormulaBarExpansion, FormulaBarExpandBtn_Click);
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.ToggleFilter, FilterButton_Click);
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.ToggleTableTotalRow, TableDesignTotalRowBtn_Click);
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.ReapplyFilter, (_, _) => ReapplyAutoFilter());
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.QuickAnalysis, (_, _) => ShowQuickAnalysisMenu());
         RegisterPortableKeyboardCommand(KeyboardCommandShortcut.OpenPrintPreview, WorkbookShortcutRoute.PrintWorkbook);

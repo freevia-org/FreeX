@@ -7324,7 +7324,7 @@
     <value>Проверка на данни</value>
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Настройки</value>
+    <value>Настройки</value>
   </data>
   <data name="DataValidation_ValidationCriteria" xml:space="preserve">
     <value>Критерии за проверка</value>
@@ -7480,10 +7480,10 @@
     <value>_формат...</value>
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_ясно</value>
+    <value>ясно</value>
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Изберете от клетка...</value>
+    <value>Изберете от клетка...</value>
   </data>
   <data name="FindReplace_Replace" xml:space="preserve">
     <value>_Сменете</value>

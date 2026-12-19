@@ -5990,7 +5990,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>center section</value>
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>Choose From _Cell...</value>
+    <value>Choose From Cell...</value>
   </data>
   <data name="CellShift_DeleteTitle" xml:space="preserve">
     <value>Delete</value>
@@ -6344,7 +6344,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>File</value>
   </data>
   <data name="FindReplace_ReplaceWith" xml:space="preserve">
-    <value>_Replace with:</value>
+    <value>R_eplace with:</value>
   </data>
   <data name="ChartType_Scatter" xml:space="preserve">
     <value>Scatter</value>
@@ -7838,7 +7838,7 @@ Changing cell value: {2}</value>
     <value>Sheet name is invalid: it cannot exceed 31 characters.</value>
   </data>
   <data name="FindReplace_Options" xml:space="preserve">
-    <value>_Options &gt;&gt;</value>
+    <value>Op_tions &gt;&gt;</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
     <value>_Alignment</value>
@@ -8551,7 +8551,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Clear Item Filter</value>
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Settings</value>
+    <value>Settings</value>
   </data>
   <data name="MainWindow_Content_GetAddIns" xml:space="preserve">
     <value>Get Add-ins</value>
@@ -11114,7 +11114,7 @@ Saved PDF file:&#xD;
     <value>Choose commands from: Popular Commands</value>
   </data>
   <data name="FindReplace_MatchEntireCellContents" xml:space="preserve">
-    <value>Match entire cell _contents</value>
+    <value>Match entire cell c_ontents</value>
   </data>
   <data name="MainWindow_Text_Proofing" xml:space="preserve">
     <value>Proofing</value>
@@ -13433,7 +13433,7 @@ Send crash reports for this tester build?</value>
     <value>Reenter password to proceed.</value>
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Clear</value>
+    <value>Clear</value>
   </data>
   <data name="Protection_PasswordToUnprotectSheet" xml:space="preserve">
     <value>Password to unprotect sheet</value>
@@ -15977,7 +15977,7 @@ Continue saving?</value>
     <value>X Axis Bounds</value>
   </data>
   <data name="FindReplace_Within" xml:space="preserve">
-    <value>_Within:</value>
+    <value>Wit_hin:</value>
   </data>
   <data name="ManageConditionalFormats_RuleCellValue" xml:space="preserve">
     <value>Cell Value {0} {1}</value>
@@ -17388,7 +17388,7 @@ Continue saving?</value>
     <value>Right</value>
   </data>
   <data name="FindReplace_FindWhat" xml:space="preserve">
-    <value>_Find what:</value>
+    <value>Fi_nd what:</value>
   </data>
   <data name="TextToColumns_Other" xml:space="preserve">
     <value>_Other:</value>
@@ -19872,7 +19872,7 @@ and {0} more.</value>
     <value>Place subtotal rows below each group.</value>
   </data>
   <data name="FindReplace_OptionsExpanded" xml:space="preserve">
-    <value>_Options &lt;&lt;</value>
+    <value>Op_tions &lt;&lt;</value>
   </data>
   <data name="PivotValueFieldSettings_SelectBaseFieldMessage" xml:space="preserve">
     <value>Select a base field for this Show Values As calculation.</value>
@@ -22103,5 +22103,8 @@ and {0} more.</value>
   </data>
   <data name="ChartFormatPane_InvalidCrossingValue" xml:space="preserve">
     <value>Enter a finite axis crossing value.</value>
+  </data>
+  <data name="TextToColumns_OutsideWorksheetBounds" xml:space="preserve">
+    <value>The Text to Columns result falls outside the worksheet bounds. Choose a destination with more space.</value>
   </data>
 </root>

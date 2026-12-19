@@ -12,7 +12,8 @@ public enum TextToColumnsDialogValidationIssue
     MissingCustomDelimiter,
     InvalidDecimalSeparator,
     InvalidThousandsSeparator,
-    NoColumnsToWrite
+    NoColumnsToWrite,
+    OutsideWorksheetBounds
 }
 
 public enum TextToColumnsDialogFocusTarget
@@ -61,6 +62,9 @@ public static class TextToColumnsDialogPlanner
             TextToColumnsDialogValidationIssue.NoColumnsToWrite => Describe(
                 "TableLoc_TtcNoColumnsToWrite",
                 TextToColumnsDialogFocusTarget.Preview),
+            TextToColumnsDialogValidationIssue.OutsideWorksheetBounds => Describe(
+                "TextToColumns_OutsideWorksheetBounds",
+                TextToColumnsDialogFocusTarget.Destination),
             _ => throw new ArgumentOutOfRangeException(nameof(issue), issue, null)
         };
 

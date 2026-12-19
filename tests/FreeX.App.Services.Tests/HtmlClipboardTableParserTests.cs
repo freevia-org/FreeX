@@ -50,6 +50,36 @@ public sealed class HtmlClipboardTableParserTests
     }
 
     [Fact]
+    public void Parse_PreservesRowsEntirelyCoveredByRowspans()
+    {
+        const string html = """
+            <table><tr><td rowspan="3" colspan="2">Header</td></tr>
+            <tr></tr><tr></tr><tr><td>A</td><td>B</td></tr></table>
+            """;
+
+        var rows = HtmlClipboardTableParser.Parse(html);
+
+        rows.Should().NotBeNull();
+        rows!.Should().HaveCount(4);
+        rows[0].Should().Equal("Header", "Header");
+        rows[1].Should().Equal(string.Empty, string.Empty);
+        rows[2].Should().Equal(string.Empty, string.Empty);
+        rows[3].Should().Equal("A", "B");
+    }
+
+    [Fact]
+    public void Parse_PreservesEmptyRowsBetweenPopulatedRows()
+    {
+        var rows = HtmlClipboardTableParser.Parse(
+            "<table><tr><td>A</td></tr><tr></tr><tr><td>B</td></tr></table>");
+
+        rows.Should().NotBeNull();
+        rows!.Should().HaveCount(3);
+        rows[1].Should().BeEmpty();
+        rows[2].Should().Equal("B");
+    }
+
+    [Fact]
     public void Parse_DecodesEntitiesWhilePreservingInnerWhitespaceAndBreaks()
     {
         const string html = """

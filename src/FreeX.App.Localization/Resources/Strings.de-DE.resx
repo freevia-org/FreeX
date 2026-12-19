@@ -7359,7 +7359,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Einstellungen</value>
+    <value>Einstellungen</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7567,11 +7567,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Löschen</value>
+    <value>Löschen</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Aus Zelle auswählen...</value>
+    <value>Aus Zelle auswählen...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

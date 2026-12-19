@@ -1,0 +1,16 @@
+[
+ {"name":"insert-table-keytip","area":"Insert/Tables","seedPreset":"table","steps":[{"select":"A1:D4"},{"keyTips":"N T"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-filter-keytip","area":"Data/Sort & Filter","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"A T"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-filter-toggle-off-keytip","area":"Data/Sort & Filter","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"A T"},{"wait":800},{"keyTips":"A T"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-group-rows-keytip","area":"Data/Outline","seedPreset":"table","steps":[{"select":"A2:A3"},{"keys":"+ "},{"keyTips":"A G G"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-ungroup-rows-keytip","area":"Data/Outline","seedPreset":"table","steps":[{"select":"A2:A3"},{"keys":"+ "},{"keyTips":"A G G"},{"wait":800},{"select":"A2:A3"},{"keys":"+ "},{"keyTips":"A U U"},{"wait":800},{"select":"F1"}]},
+ {"name":"formulas-autosum-keytip","area":"Formulas/Function Library","seedPreset":"table","steps":[{"select":"C5"},{"keyTips":"M U S"},{"wait":600},{"keys":"{ENTER}"},{"wait":400},{"select":"F1"}]},
+ {"name":"formulas-calc-manual-keytip","area":"Formulas/Calculation","seedPreset":"table","steps":[{"keyTips":"M X M"},{"wait":600},{"select":"B2"},{"type":"30"},{"keys":"{ENTER}"},{"wait":400},{"select":"F1"}]},
+ {"name":"formulas-show-formulas-keytip","area":"Formulas/Auditing","seedPreset":"table","steps":[{"keyTips":"M H"},{"wait":800,"shot":"shown"},{"select":"F1"}]},
+ {"name":"page-insert-break-keytip","area":"Page Layout","seedPreset":"table","steps":[{"select":"A3"},{"keyTips":"P B I"},{"wait":800},{"select":"F1"}]},
+ {"name":"view-headings-off-keytip","area":"View","seedPreset":"table","steps":[{"keyTips":"W V H"},{"wait":800},{"select":"F1"}]},
+ {"name":"view-zoom-selection-keytip","area":"View","seedPreset":"table","steps":[{"select":"A1:D5"},{"keyTips":"W G"},{"wait":800},{"keyTips":"W J"},{"wait":800},{"select":"F1"}]},
+ {"name":"home-format-painter-keytip","area":"Home/Clipboard","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^b"},{"keyTips":"H F P"},{"wait":500},{"select":"A2"},{"wait":500},{"select":"F1"}]},
+ {"name":"review-protect-workbook-keytip","area":"Review/Protect","seedPreset":"table","steps":[{"keyTips":"R P W"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":800},{"select":"F1"}]},
+ {"name":"home-wrap-and-center-keytips","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A1:D1"},{"keyTips":"H W"},{"wait":400},{"keyTips":"H A C"},{"wait":400},{"keyTips":"H A T"},{"wait":400},{"select":"F1"}]}
+]

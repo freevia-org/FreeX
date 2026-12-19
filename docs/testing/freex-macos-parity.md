@@ -11,8 +11,17 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+PDF export now draws gradient data bars as smooth gradients over the cell fill. Focused PDF and vector checks passed 84/84, including raster pixel checks, portable PDF output, and negative and right-to-left directions. No WPF tests ran.
+
+Text to Columns rejects results that extend beyond the worksheet, including overflow on a grouped sheet. The wizard retains the workbook and allows destination correction. Focused shared checks passed 28/28 and Avalonia wizard checks passed 17/17. No WPF tests ran.
+
+Cell text overflow stops at vertical split dividers in both directions. Focused Avalonia overflow and split-pane checks passed 15/15. Native visual comparison remains open. No WPF tests ran.
+
+Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.
+
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
+| 2026-12-19 | HTML paste row positions | Shared service checks pass | Rows covered entirely by HTML rowspans and empty table rows retain their positions during paste. Focused parser and workbook paste checks passed 22/22. Native clipboard interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Quick Analysis conditional previews | Shared and Avalonia checks pass | Color scales and icon sets use the selected values and applied preset thresholds. Data bars show negative values against the zero axis. The Color Scale preset now supplies its 50th-percentile midpoint. Focused Quick Analysis checks passed 42/42, shared conditional-format checks 55/55, and Skia preview checks 19/19. Native visual comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Imported embedded packages | Core and Avalonia checks pass | Save Embedded File reads generic Package objects from the source XLSX on demand. Extraction survives sheet duplication and save/reopen. Linked objects and other OLE servers are excluded. Focused core checks passed 13/13 and Avalonia checks passed 46/46. Native interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Embedded package context menu | Avalonia checks pass | Right-click selects an OLE object and offers deletion and saving the original file for FreeX-authored generic packages. Package extraction and invalid payload handling are covered. Focused object and picker checks passed 46/46. Imported packages without a retained payload remain unsupported for extraction. Native interaction remains open. No WPF tests ran. |
