@@ -27071,6 +27071,8 @@ public sealed partial class DocumentView : Control
     internal void MoveCaret(int delta, bool extend)
     {
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
+        if (TryMoveVisualBidiCaret(delta, extend, out var logicalDelta)) return;
+        delta = logicalDelta;
         // AV-TBL: when caret is in a cell, navigate within the cell's paragraph, then cross to
         // adjacent cell paragraphs, then adjacent cells. Cross-row (up/down) navigation is handled
         // by MoveCaretVertical.
