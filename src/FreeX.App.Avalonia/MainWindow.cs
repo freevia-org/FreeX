@@ -6482,6 +6482,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 drawingObject.RotationDegrees,
                 drawingObject.FlipHorizontal,
                 drawingObject.FlipVertical);
+        // The worksheet mirrors object positions on RTL sheets. Keep the drawing's
+        // authored orientation inside that mirrored coordinate system.
+        if (isSheetRightToLeft)
+        {
+            return new AvaloniaGrid
+            {
+                Width = Math.Max(1, width),
+                Height = Math.Max(1, height),
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                RenderTransform = new ScaleTransform(-1, 1),
+                Children = { visual }
+            };
+        }
         return visual;
     }
 
