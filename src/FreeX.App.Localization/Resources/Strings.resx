@@ -8455,7 +8455,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>_Password:</value>
   </data>
   <data name="FillSeriesStep_Year" xml:space="preserve">
-    <value>Y_ear</value>
+    <value>_Year</value>
   </data>
   <data name="MainWindow_TooltipDescription_InsertASunburstChartToCompareHierarchicalRings" xml:space="preserve">
     <value>Insert a sunburst chart to compare hierarchical rings.</value>
@@ -9404,7 +9404,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Save the scenario using the scenario fields.</value>
   </data>
   <data name="FillSeriesStep_Day" xml:space="preserve">
-    <value>Da_y</value>
+    <value>D_ay</value>
   </data>
   <data name="MainWindow_Text_Zoom" xml:space="preserve">
     <value>Zoom</value>
@@ -16893,7 +16893,7 @@ Continue saving?</value>
     <value>Consolidate</value>
   </data>
   <data name="FillSeriesStep_AutoFill" xml:space="preserve">
-    <value>_AutoFill</value>
+    <value>Auto_Fill</value>
   </data>
   <data name="ChartStyle_NumberedOption" xml:space="preserve">
     <value>Style {0}</value>
@@ -18323,7 +18323,7 @@ Options: {1}</value>
     <value>Change the workbook theme heading and body fonts.</value>
   </data>
   <data name="FillSeriesStep_StepValueLabel" xml:space="preserve">
-    <value>Step _value:</value>
+    <value>_Step value:</value>
   </data>
   <data name="MainWindow_TooltipDescription_OpenPivotTableLayoutAndStyleOptions" xml:space="preserve">
     <value>Open PivotTable layout and style options.</value>
@@ -18440,10 +18440,10 @@ Options: {1}</value>
     <value>For error _values show:</value>
   </data>
   <data name="FillSeriesStep_StopValueLabel" xml:space="preserve">
-    <value>S_top value:</value>
+    <value>St_op value:</value>
   </data>
   <data name="FillSeriesStep_Trend" xml:space="preserve">
-    <value>Tre_nd</value>
+    <value>_Trend</value>
   </data>
   <data name="ScenarioManager_EnterAnOptionalCommentForTheScenario" xml:space="preserve">
     <value>Enter an optional comment for the scenario.</value>

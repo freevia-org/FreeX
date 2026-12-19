@@ -1633,7 +1633,7 @@
     <value>Value: {0}</value>
   </data>
   <data name="FillSeriesStep_AutoFill" xml:space="preserve">
-    <value>_AutoFill</value>
+    <value>Auto_Fill</value>
   </data>
   <data name="FillSeriesStep_Columns" xml:space="preserve">
     <value>_Columns</value>
@@ -1645,7 +1645,7 @@
     <value>Date unit</value>
   </data>
   <data name="FillSeriesStep_Day" xml:space="preserve">
-    <value>Da_y</value>
+    <value>D_ay</value>
   </data>
   <data name="FillSeriesStep_Growth" xml:space="preserve">
     <value>_Growth</value>
@@ -1675,7 +1675,7 @@
     <value>Enter the amount to increment each value in the series.</value>
   </data>
   <data name="FillSeriesStep_StepValueLabel" xml:space="preserve">
-    <value>Step _value:</value>
+    <value>_Step value:</value>
   </data>
   <data name="FillSeriesStep_StopValueAutomationName" xml:space="preserve">
     <value>Stop value</value>
@@ -1684,7 +1684,7 @@
     <value>Enter the optional final value for the series.</value>
   </data>
   <data name="FillSeriesStep_StopValueLabel" xml:space="preserve">
-    <value>S_top value:</value>
+    <value>St_op value:</value>
   </data>
   <data name="FillSeriesStep_Title" xml:space="preserve">
     <value>Series</value>
@@ -1696,7 +1696,7 @@
     <value>_Weekday</value>
   </data>
   <data name="FillSeriesStep_Year" xml:space="preserve">
-    <value>Y_ear</value>
+    <value>_Year</value>
   </data>
   <data name="ForecastSheet_CreateButton" xml:space="preserve">
     <value>_Create</value>

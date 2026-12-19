@@ -448,4 +448,35 @@ public sealed class FillSeriesPlannerTests
 
         FillSeriesPlanner.BuildGrowthSeriesEdits(sheet, range, step: 2, FillSeriesDirection.Rows).Should().BeEmpty();
     }
+
+    [Fact]
+    public void BuildDateSeriesEdits_ReadsAPlainNumberAsADateSerialAndWritesPlainNumbers()
+    {
+        // Excel (E2E run): 46053 (1/31/2026) in General, Date ▸ Month fills 46081, 46112, ...
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 1));
+        sheet.SetCell(range.Start, new NumberValue(46053));
+
+        var edits = FillSeriesPlanner.BuildDateSeriesEdits(sheet, range, 1, FillSeriesDirection.Columns, FillSeriesDateUnit.Month);
+
+        edits.Select(edit => edit.NewCell.Value).Should().Equal(
+            new NumberValue(46081), new NumberValue(46112), new NumberValue(46142));
+    }
+
+    [Fact]
+    public void ExtendSingleCellToStopValue_RunsASingleCellOutToTheStopValue()
+    {
+        // Excel (E2E run): 5 in A1 alone, Rows, step 5, stop 23 fills B1:D1 with 10, 15, 20.
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var cell = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1));
+        sheet.SetCell(cell.Start, new NumberValue(5));
+        var options = new FillSeriesOptions(Step: 5, SeriesIn: FillSeriesDirection.Rows, Type: FillSeriesType.Linear, StopValue: 23);
+
+        var range = FillSeriesPlanner.ExtendSingleCellToStopValue(cell, options);
+        var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
+
+        edits.Select(edit => (edit.Address.Col, edit.NewCell.Value)).Should().Equal(
+            (2u, (ScalarValue)new NumberValue(10)), (3u, new NumberValue(15)), (4u, new NumberValue(20)));
+        FillSeriesPlanner.ExtendSingleCellToStopValue(cell, options with { StopValue = null }).Should().Be(cell);
+    }
 }

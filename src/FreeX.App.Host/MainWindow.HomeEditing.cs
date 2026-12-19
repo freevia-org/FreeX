@@ -143,7 +143,8 @@ public partial class MainWindow
                         ? []
                         : FillSeriesPlanner.BuildSeriesEdits(
                             currentSheet,
-                            currentRange,
+                            // From one selected cell Excel runs the series out to the Stop value.
+                            FillSeriesPlanner.ExtendSingleCellToStopValue(currentRange, dialog.Result),
                             dialog.Result);
                     var targetSheetIds = CurrentGroupedEditSheetIds();
                     return targetSheetIds.Count > 1
