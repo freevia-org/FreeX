@@ -470,21 +470,8 @@ public sealed partial class DocumentView
             return;
         if (ResolveNestedParagraph(caret) is not { } paragraph)
         {
-            // A row reorder can move the same paragraph during undo or redo.
-            if (!RecursiveTableCellAddress.TryGetTable(_doc, caret.Block, caret.Address, out var movedTable))
-            {
-                _nestedCaret = null;
-                return;
-            }
-            TableParagraphAddress? moved = null;
-            for (var r = 0; r < movedTable.Rows.Count && moved is null; r++)
-                for (var c = 0; c < movedTable.Rows[r].Cells.Count && moved is null; c++)
-                {
-                    var paragraphs = movedTable.Rows[r].Cells[c].Paragraphs;
-                    var p = paragraphs.FindIndex(item => ReferenceEquals(item, caret.Paragraph));
-                    if (p >= 0)
-                        moved = WithNestedParagraph(WithNestedCell(caret.Address, r, c), p);
-                }
+            // Structural edits can move the same paragraph to another nested table.
+            var moved = FindNestedParagraphAddress(caret.Block, caret.Paragraph);
             if (moved is null)
             {
                 _nestedCaret = null;
@@ -503,6 +490,37 @@ public sealed partial class DocumentView
             else { _nestedAnchorParagraph = null; _nestedAnchor = _nestedCaret.Offset; }
         }
         else _nestedAnchor = Math.Clamp(_nestedAnchor, 0, paragraph.PlainText.Length);
+    }
+
+    private TableParagraphAddress? FindNestedParagraphAddress(int block, Paragraph paragraph)
+    {
+        if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table root)
+            return null;
+        var path = new List<NestedCellStep>();
+        return Find(root);
+
+        TableParagraphAddress? Find(Table table)
+        {
+            for (var r = 0; r < table.Rows.Count; r++)
+                for (var c = 0; c < table.Rows[r].Cells.Count; c++)
+                {
+                    var cell = table.Rows[r].Cells[c];
+                    if (path.Count > 0)
+                    {
+                        var p = cell.Paragraphs.FindIndex(item => ReferenceEquals(item, paragraph));
+                        if (p >= 0) return NestedParagraphAddress(path, r, c, p);
+                    }
+                    if (path.Count >= 32) continue;
+                    for (var n = 0; n < cell.NestedTables.Count; n++)
+                    {
+                        path.Add(new NestedCellStep(r, c, n));
+                        var found = Find(cell.NestedTables[n]);
+                        path.RemoveAt(path.Count - 1);
+                        if (found is not null) return found;
+                    }
+                }
+            return null;
+        }
     }
 
     private string NestedSelectedText()

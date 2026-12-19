@@ -3248,7 +3248,21 @@ public sealed partial class DocumentView : Control
 
     public void SplitTable()
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.SplitNestedTable(nested.Block, nested.Address) is { } address)
+            {
+                _nestedCaret = nested with { Address = address };
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
             || _doc.Blocks[cc.TableBlock] is not Table table)

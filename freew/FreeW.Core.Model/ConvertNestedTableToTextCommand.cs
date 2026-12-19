@@ -12,12 +12,12 @@ public sealed class ConvertNestedTableToTextCommand(int blockIndex, TableParagra
     public TableParagraphAddress? ResultAddress { get; private set; }
 
     public bool HasEffect(IDocumentCommandContext context) =>
-        TryGetContainer(context.Document, out var cell, out var index)
+        NestedTableContainer.TryGet(context.Document, blockIndex, address, out var cell, out var index)
         && index >= 0 && index < cell.NestedTables.Count && cell.NestedTables[index].Rows.Count > 0;
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (_paragraphs is not null || !TryGetContainer(context.Document, out var cell, out var index)
+        if (_paragraphs is not null || !NestedTableContainer.TryGet(context.Document, blockIndex, address, out var cell, out var index)
             || index < 0 || index >= cell.NestedTables.Count || cell.NestedTables[index].Rows.Count == 0)
             return;
 
@@ -36,13 +36,13 @@ public sealed class ConvertNestedTableToTextCommand(int blockIndex, TableParagra
             if (position > offset || (position == offset && i > index)) position += converted.Count;
             cell.NestedTableParagraphOffsets.Add(position);
         }
-        ResultAddress = ParentAddress(address, offset);
+        ResultAddress = NestedTableContainer.ParentAddress(address, offset);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
         if (_paragraphs is null || _tables is null || _offsets is null
-            || !TryGetContainer(context.Document, out var cell, out _))
+            || !NestedTableContainer.TryGet(context.Document, blockIndex, address, out var cell, out _))
             return;
         cell.Paragraphs.Clear();
         cell.Paragraphs.AddRange(_paragraphs);
@@ -58,7 +58,11 @@ public sealed class ConvertNestedTableToTextCommand(int blockIndex, TableParagra
 
     private int OffsetAt(int index) => Math.Clamp(index < _offsets!.Length ? _offsets[index] : 0, 0, _paragraphs!.Length);
 
-    private bool TryGetContainer(TextDocument document, out TableCell cell, out int index)
+}
+
+internal static class NestedTableContainer
+{
+    internal static bool TryGet(TextDocument document, int blockIndex, TableParagraphAddress address, out TableCell cell, out int index)
     {
         cell = null!;
         index = -1;
@@ -84,7 +88,7 @@ public sealed class ConvertNestedTableToTextCommand(int blockIndex, TableParagra
         return false;
     }
 
-    private static TableParagraphAddress ParentAddress(TableParagraphAddress current, int offset) =>
+    internal static TableParagraphAddress ParentAddress(TableParagraphAddress current, int offset) =>
         current.NestedParagraph?.NestedParagraph is not null
             ? current with { NestedParagraph = ParentAddress(current.NestedParagraph, offset) }
             : current with { ParagraphIndex = offset, NestedTableIndex = null, NestedParagraph = null };

@@ -92,11 +92,15 @@ public sealed class MailMergeSession
     public IReadOnlyDictionary<string, string> AugmentRow(
         IReadOnlyDictionary<string, string> row,
         string greetingFormat = "Dear")
+        => AugmentRow(row, Mapping ?? new FieldMapping(), greetingFormat);
+
+    public static IReadOnlyDictionary<string, string> AugmentRow(
+        IReadOnlyDictionary<string, string> row, FieldMapping mapping, string greetingFormat = "Dear")
     {
         ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(mapping);
 
         var augmented = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
-        var mapping = Mapping ?? new FieldMapping();
         if (!augmented.ContainsKey("AddressBlock"))
             augmented["AddressBlock"] = MailMerge.ComposeAddressBlock(row, mapping);
         if (!augmented.ContainsKey("GreetingLine"))

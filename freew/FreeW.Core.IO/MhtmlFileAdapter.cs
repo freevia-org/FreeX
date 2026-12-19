@@ -85,12 +85,15 @@ public sealed class MhtmlFileAdapter : IDocumentFileAdapter
 
     public void Save(TextDocument document, Stream stream)
     {
-        var result = HtmlFileAdapter.WriteHtml(document, HtmlImageMode.Cid);
         var message = new MimeMessage();
         message.Subject = "FreeW HTML document";
-        message.Body = BuildBody(result);
+        message.Body = CreateHtmlBody(document);
         message.WriteTo(stream);
     }
+
+    /// <summary>Creates HTML with related CID image parts for an enclosing MIME message.</summary>
+    public static MimeEntity CreateHtmlBody(TextDocument document) =>
+        BuildBody(HtmlFileAdapter.WriteHtml(document, HtmlImageMode.Cid));
 
     private static MimeEntity BuildBody(HtmlWriteResult result)
     {

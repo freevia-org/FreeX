@@ -135,4 +135,16 @@ public sealed class MailMergeDialogSurfaceTests
 
     private static string RepositoryFile(params string[] relativeParts) =>
         TestWorkspaceFileLocator.Find(relativeParts);
+
+    [Fact]
+    public void EmailMerge_RoutesRichDraftsToLocalFolderExport()
+    {
+        var window = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "MainWindow.cs"));
+        var engine = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "Ribbon", "MailMergeEngine.cs"));
+        window.Should().Contain("StorageProvider.OpenFolderPickerAsync(");
+        window.Should().Contain("_mailMerge.PrepareEmailDraftExport(intent, directory)");
+        window.Should().Contain("MailMergeEmlProgressDialog.RunAsync(this, request)");
+        window.Should().Contain("_mailMerge.PlanEmailMerge(intent)");
+        engine.Should().Contain("_workflow.PrepareEmailDraftExport(_editor.Document, intent, directory)");
+    }
 }

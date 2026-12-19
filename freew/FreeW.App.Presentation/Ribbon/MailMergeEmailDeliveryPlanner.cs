@@ -223,9 +223,28 @@ public static class MailMergeEmailDeliveryPlanner
         if (deliveryPlan.Intent.BodyFormat == MailMergeEmailBodyFormat.Html)
             warnings.Add("The default mail client receives merged plain text; HTML formatting is not available through mailto drafts.");
 
-        foreach (var recordIndex in deliveryPlan.DeliverableRecordIndexes)
+        var state = new MergeState { RecordPromptResolver = (_, _) => null };
+        var deliverable = deliveryPlan.DeliverableRecordIndexes.ToHashSet();
+        for (var cursor = 0; cursor < deliveryPlan.RecordIndexes.Count; cursor++)
         {
+            var recordIndex = deliveryPlan.RecordIndexes[cursor];
             var row = data.Rows[recordIndex];
+            state.SequenceNumber++;
+            var merged = MailMerge.MergeRecordWithRules(template, projectRow?.Invoke(row) ?? row, state, recordIndex + 1);
+            if (state.CancelRequested)
+            {
+                errors.Add("This template requires interactive merge answers; draft creation was stopped.");
+                drafts.Clear();
+                return new MailMergeEmailClientDraftPlan(drafts, errors, warnings);
+            }
+            if (state.SkipRecordRequested)
+            {
+                state.SequenceNumber--;
+                if (state.AdvanceRecordRequested) cursor++;
+                continue;
+            }
+            if (state.AdvanceRecordRequested) cursor++;
+            if (!deliverable.Contains(recordIndex)) continue;
             var address = row.First(pair => pair.Key.Equals(
                     deliveryPlan.Intent.RecipientAddressField,
                     StringComparison.OrdinalIgnoreCase))
@@ -236,7 +255,6 @@ public static class MailMergeEmailDeliveryPlanner
                 continue;
             }
 
-            var merged = MailMerge.MergeRecord(template, projectRow?.Invoke(row) ?? row);
             var body = merged.PlainText;
             var target = BuildMailtoTarget(parsedAddress.Address, deliveryPlan.Intent.Subject, body);
             if (target.Length > MaximumMailtoUriLength)
