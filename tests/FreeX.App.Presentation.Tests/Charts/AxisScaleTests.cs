@@ -106,6 +106,28 @@ public sealed class AxisScaleTests
         scale.GetMajorTickValues().Should().Equal(-40, -20, 0, 20, 40);
     }
 
+    [Theory]
+    [InlineData(1e-12)]
+    [InlineData(1e-30)]
+    [InlineData(double.Epsilon)]
+    public void GetMajorTickValues_handlesIntervalsBeyondIntegerAndDoubleIndexRanges(double interval)
+    {
+        var scale = AxisScale.CreateValueAxis(-10, 10, Plot, AxisSide.Left,
+            explicitMin: -10, explicitMax: 10, explicitStep: interval);
+        var ticks = scale.GetMajorTickValues();
+        ticks.Should().NotBeEmpty().And.HaveCountLessThanOrEqualTo(2000);
+        ticks.Should().OnlyContain(value => double.IsFinite(value));
+        ticks.Should().BeInAscendingOrder();
+    }
+
+    [Fact]
+    public void LogValueAxis_ignoresNonFiniteLogBase()
+    {
+        var scale = AxisScale.CreateLogValueAxis(1, 100, Plot, AxisSide.Left, logBase: double.PositiveInfinity);
+        scale.LogBase.Should().Be(10);
+        scale.GetMajorTickValues().Should().Equal(1, 10, 100);
+    }
+
     [Fact]
     public void IndexAxis_maps_index_range_onto_plot_extent()
     {
