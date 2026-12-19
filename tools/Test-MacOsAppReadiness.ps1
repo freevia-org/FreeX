@@ -2957,7 +2957,7 @@ function Test-SourceWiring {
                 "public WorkbookCellEditResult InsertAutoSumFormula(string functionName)",
                 "AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans)",
                 "CreateEditCellsCommand(edits)",
-                "ExecuteRepeatableEditCommand(Workbook, () =>",
+                "_cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>",
                 "ApplySuccessfulEditResult(result, firstTarget);",
                 "public bool CanFillSelectedRange(FillCellsDirection direction)",
                 "public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)",

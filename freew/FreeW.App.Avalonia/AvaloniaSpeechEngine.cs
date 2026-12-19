@@ -478,7 +478,10 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
 
         private async Task DrainStandardOutputAsync()
         {
-            try { await _process.StandardOutput.BaseStream.CopyToAsync(Stream.Null).ConfigureAwait(false); }
+            try
+            {
+                await _process.StandardOutput.BaseStream.CopyToAsync(Stream.Null).ConfigureAwait(false);
+            }
             catch (Exception) { }
         }
 
