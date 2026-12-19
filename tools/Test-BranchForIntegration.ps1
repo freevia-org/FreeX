@@ -106,7 +106,7 @@ if (-not $SkipBuild) {
     # preflight above takes its own slot, so the two never overlap in this process.
     $buildSlot = Enter-FreeXThrottle -Kind Build -Description 'dotnet build FreeX.slnx --configuration Release'
     try {
-        & dotnet build (Join-Path $repoRoot 'FreeX.slnx') --configuration Release
+        & dotnet build (Join-Path $repoRoot 'FreeX.slnx') --configuration Release -m:2 -nodeReuse:false -p:UseSharedCompilation=false
         $buildExitCode = $LASTEXITCODE
     }
     finally {
