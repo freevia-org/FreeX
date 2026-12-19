@@ -1,4 +1,5 @@
 using FreeX.Core.Model;
+using System.Globalization;
 
 namespace FreeX.App.Presentation.Charts;
 
@@ -29,7 +30,7 @@ public static class TrendlineAnnotationFormatter
             return lines;
 
         if (chart.ShowTrendlineEquation)
-            lines.Add(GetEquationText(chart, trendPoints));
+            lines.Add(GetEquationText(chart, sourcePoints, trendPoints));
 
         var logTransformY = chart.TrendlineType is ChartTrendlineType.Exponential or ChartTrendlineType.Power;
         if (chart.ShowTrendlineRSquared
@@ -39,12 +40,17 @@ public static class TrendlineAnnotationFormatter
         return lines;
     }
 
-    private static string GetEquationText(ChartModel chart, IReadOnlyList<TrendPoint> trendPoints)
+    private static string GetEquationText(ChartModel chart, IReadOnlyList<TrendPoint> sourcePoints, IReadOnlyList<TrendPoint> trendPoints)
     {
         if (chart.TrendlineType == ChartTrendlineType.MovingAverage)
             return $"Moving average ({Math.Max(2, chart.TrendlinePeriod)})";
         if (chart.TrendlineType == ChartTrendlineType.Polynomial)
-            return $"Polynomial (order {Math.Clamp(chart.TrendlineOrder, 2, 6)})";
+        {
+            var coefficients = TrendlineCalculator.GetPolynomialCoefficients(sourcePoints, chart.TrendlineOrder);
+            return coefficients is null
+                ? GetTitle(chart.TrendlineType)
+                : FormatPolynomialEquation(coefficients, sourcePoints);
+        }
         if (trendPoints.Count < 2)
             return GetTitle(chart.TrendlineType);
 
@@ -64,6 +70,27 @@ public static class TrendlineAnnotationFormatter
                 FormatPowerEquation(first, last),
             _ => FormatLinearEquation(first, last, dx),
         };
+    }
+
+    private static string FormatPolynomialEquation(IReadOnlyList<double> coefficients, IReadOnlyList<TrendPoint> source)
+    {
+        var maxX = Math.Max(1, source.Max(p => Math.Abs(p.X)));
+        var yScale = Math.Max(1, source.Max(p => Math.Abs(p.Y)));
+        var terms = new List<string>();
+        var powers = new[] { "", "", "²", "³", "⁴", "⁵", "⁶" };
+        for (var power = coefficients.Count - 1; power >= 0; power--)
+        {
+            var coefficient = coefficients[power];
+            // Ignore numerical noise only when its contribution across the data range is negligible.
+            if (Math.Abs(coefficient) * Math.Pow(maxX, power) <= yScale * 1e-10)
+                continue;
+            var magnitude = Math.Abs(coefficient);
+            var number = magnitude.ToString("G6", CultureInfo.CurrentCulture);
+            var term = power == 0 ? number : (number == "1" ? "" : number) + "x" + powers[power];
+            terms.Add(terms.Count == 0 ? (coefficient < 0 ? "-" : "") + term
+                : (coefficient < 0 ? " - " : " + ") + term);
+        }
+        return "y = " + (terms.Count == 0 ? "0" : string.Concat(terms));
     }
 
     private static string FormatLinearEquation(TrendPoint first, TrendPoint last, double dx)
