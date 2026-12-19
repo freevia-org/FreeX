@@ -24,6 +24,39 @@ public sealed class DocumentViewPdfExportTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_PreservesFormattingAcrossNoteContinuation() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.EndnoteReference(2));
+            document.Blocks.Add(body);
+
+            var note = new Footnote(1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}")) + " "));
+            paragraph.Runs.Add(new Run("boldtail", RunFormatting.Default with { Bold = true, ColorHex = "#AA1122" }));
+            note.Content.Add(paragraph);
+            document.Footnotes[1] = note;
+            var endnote = new Endnote(2);
+            var endParagraph = new Paragraph();
+            endParagraph.Runs.Add(new Run("italictail", RunFormatting.Default with { Italic = true }));
+            endnote.Content.Add(endParagraph);
+            document.Endnotes[2] = endnote;
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var text = pdf.Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            text.Should().Contain(op => op.Text.Contains("boldtail") && op.Face == PdfFontFace.Bold
+                && op.Color == new PdfColor(0xAA, 0x11, 0x22));
+            text.Should().Contain(op => op.Text.Contains("italictail") && op.Face == PdfFontFace.Italic);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsHeaderAndFooterEquationsAsGeometry() =>
         Session.Dispatch(() =>
         {
