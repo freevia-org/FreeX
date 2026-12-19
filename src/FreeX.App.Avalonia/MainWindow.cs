@@ -29677,7 +29677,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         args.Key == Key.OemPlus && args.KeyModifiers == KeyModifiers.Alt;
 
     private static bool IsSelectVisibleCellsOnlyShortcut(KeyEventArgs args) =>
-        args.Key == Key.Oem1 && args.KeyModifiers == KeyModifiers.Alt;
+        args.Key == Key.Oem1 && args.KeyModifiers == KeyModifiers.Alt ||
+        IsMacSelectVisibleCellsOnlyShortcut(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers);
 
     private static bool IsOpenActiveDropdownShortcut(KeyEventArgs args) =>
         args.Key == Key.Down && args.KeyModifiers == KeyModifiers.Alt;
@@ -29845,6 +29846,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        // Handle the Mac chord before the shared current-region shortcut.
+        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
+        {
+            e.Handled = true;
+            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
+            return;
+        }
+
         if (await TryHandleApplicationOrLocalShortcutAsync(e))
             return;
 
@@ -29879,13 +29888,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             e.Handled = true;
             InsertAutoSumFormula("SUM");
-            return;
-        }
-
-        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e))
-        {
-            e.Handled = true;
-            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
             return;
         }
 
