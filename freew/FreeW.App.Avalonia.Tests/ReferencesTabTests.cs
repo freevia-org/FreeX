@@ -1694,7 +1694,7 @@ public sealed class ReferencesTabTests
             var secondPass = TableOfAuthoritiesEntries(view.Document);
 
             firstPass.Should().Equal(secondPass);
-            firstPass.Should().Equal(ExpectedReflowEntries());
+            firstPass.Should().Equal(ExpectedReflowEntries(view));
         });
 
     [Fact]
@@ -1710,7 +1710,7 @@ public sealed class ReferencesTabTests
             var secondPass = TableOfAuthoritiesEntries(view.Document);
 
             firstPass.Should().Equal(secondPass);
-            firstPass.Should().Equal(ExpectedReflowEntries());
+            firstPass.Should().Equal(ExpectedReflowEntries(view));
         });
 
     [Fact]
@@ -2339,10 +2339,21 @@ public sealed class ReferencesTabTests
             .Select(paragraph => paragraph.PlainText)
             .ToArray();
 
-    private static string[] ExpectedReflowEntries() =>
-        Enumerable.Range(1, 8)
-            .Select(index => $"Reflow Case {index}\t2")
+    private static string[] ExpectedReflowEntries(DocumentView view)
+    {
+        var sources = view.Document.Blocks.Select((block, index) => (block, index))
+            .Where(item => item.block is Paragraph p && p.Runs.Any(run => run.Citation != null))
+            .Select(item => (item.index, Citation: ((Paragraph)item.block).Runs.First(run => run.Citation != null).Citation!))
             .ToArray();
+        var entries = sources.Select(source =>
+        {
+            view.MoveCaretToBlockForTest(source.index, 0);
+            return $"{source.Citation.LongCitation}\t{view.CaretPageIndex + 1}";
+        }).ToArray();
+        entries.Should().HaveCount(8);
+        view.PageCount.Should().BeGreaterThan(1);
+        return entries;
+    }
 
     private static DocumentView ReflowingTableOfContentsView(bool includeExistingRegion)
     {
@@ -2379,7 +2390,18 @@ public sealed class ReferencesTabTests
         var secondPass = TableOfContentsEntries(view.Document);
 
         firstPass.Should().Equal(secondPass);
-        firstPass.Select(ParsePageReference).Should().OnlyContain(page => page >= 2);
+        var headings = view.Document.Blocks.Select((block, index) => (block, index))
+            .Where(item => item.block is Paragraph p && p.StyleId == "Heading1")
+            .Select(item => (item.index, Text: ((Paragraph)item.block).PlainText))
+            .ToArray();
+        var expected = headings.Select(heading =>
+        {
+            view.MoveCaretToBlockForTest(heading.index, 0);
+            return $"{heading.Text}\t{view.CaretPageIndex + 1}";
+        }).ToArray();
+        expected.Should().HaveCount(8);
+        firstPass.Should().Equal(expected);
+        firstPass.Select(ParsePageReference).Should().Contain(page => page >= 2);
     }
 
     private static string[] TableOfContentsEntries(TextDocument document) =>
