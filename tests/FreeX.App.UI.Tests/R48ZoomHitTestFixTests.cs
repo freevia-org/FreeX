@@ -142,12 +142,14 @@ public sealed class R48ZoomHitTestFixTests
     {
         var source = AppUiSourceTestSupport.ReadAppUiSources("GridView.DrawingObjects.Pictures.cs");
 
-        source.Should().Contain(
-            "new Rect(ActualRowHeaderWidth, EffectiveColHeaderHeight, Math.Max(0, GetLogicalViewportWidth() - ActualRowHeaderWidth), Math.Max(0, GetLogicalViewportHeight() - EffectiveColHeaderHeight))",
-            "the worksheet background fill rect must be sized against the zoom-adjusted logical viewport, matching the outer render clip and other full-viewport overlays");
-        source.Should().NotContain(
-            "new Rect(ActualRowHeaderWidth, EffectiveColHeaderHeight, Math.Max(0, ActualWidth - ActualRowHeaderWidth), Math.Max(0, ActualHeight - EffectiveColHeaderHeight))",
-            "the raw (un-zoomed) background fill rect must no longer be used");
+        var render = source[source.IndexOf("private void RenderWorksheetBackground", StringComparison.Ordinal)..
+            source.IndexOf("internal ImageBrush GetWorksheetBackgroundBrush", StringComparison.Ordinal)];
+        render.Should().Contain("new Rect(ActualRowHeaderWidth, EffectiveColHeaderHeight,");
+        render.Should().Contain("Math.Max(0, GetLogicalViewportWidth() - ActualRowHeaderWidth),");
+        render.Should().Contain("Math.Max(0, GetLogicalViewportHeight() - EffectiveColHeaderHeight)");
+        render.Should().Contain("CalculateSplitPaneClipRects(viewport, GetLogicalViewportWidth(), GetLogicalViewportHeight())");
+        render.Should().NotContain("Math.Max(0, ActualWidth - ActualRowHeaderWidth)");
+        render.Should().NotContain("Math.Max(0, ActualHeight - EffectiveColHeaderHeight)");
     }
 
     // Sibling no-regression case: at 100% zoom the background fill rect's size is unchanged, since
