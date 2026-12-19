@@ -8,6 +8,47 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Multiline_paste_replaces_nested_selection_as_one_undo(bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abcdef");
+            cell.NestedTables.Add(Table.Create(1, 1));
+            cell.NestedTableParagraphOffsets.Add(1);
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "abcdef" && stop.Offset == 3).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Left, shift: true);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.PastePlainText("X\r\n\r\nY\n").Should().BeTrue();
+            if (tracked) view.AcceptAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("abX", "", "Y", "def");
+            cell.NestedTableParagraphOffsets.Should().Equal(4);
+            if (tracked) view.Undo();
+            view.Undo();
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abcdef");
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Redo();
+            cell.Paragraphs.Should().HaveCount(4);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Backspace_cancels_own_tracked_nested_paragraph_break()
     {

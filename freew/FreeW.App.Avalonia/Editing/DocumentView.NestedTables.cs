@@ -459,25 +459,67 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private void SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
+    private bool SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
     {
         if (!IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
-            return;
+            return false;
         var start = Math.Min(_nestedAnchor, caret.Offset);
         var count = Math.Abs(_nestedAnchor - caret.Offset);
         if (count > 0 && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, count))
-            return;
+            return false;
         var command = new SplitTableCellParagraphCommand(caret.Block, caret.Address, _nestedAnchor, caret.Offset,
             TrackChangesEnabled ? RevisionAuthor : null,
             TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
         _bus.Execute(command);
         if (command.SecondParagraph is not { } second)
-            return;
+            return false;
         _nestedCaret = caret with { Address = NextNestedParagraph(caret.Address), Paragraph = second, Offset = 0 };
         _nestedAnchor = 0;
         _nestedPendingFormat = null;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
+        return true;
+    }
+
+    private bool PasteNestedLines(IReadOnlyList<string> lines, string undoLabel)
+    {
+        if (_nestedCaret is not { } original || ResolveNestedParagraph(original) is not { } paragraph
+            || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+            return false;
+        var anchor = _nestedAnchor;
+        var start = Math.Min(anchor, original.Offset);
+        var count = Math.Abs(anchor - original.Offset);
+        if (!TrackChangesEnabled && count > 0 && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, count))
+            return false;
+        var format = _nestedPendingFormat ?? ActiveFormatting(paragraph, start);
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            EditNestedText(lines[0]);
+            for (var index = 1; index < lines.Count; index++)
+            {
+                if (_nestedCaret is not { } caret || ResolveNestedParagraph(caret) is not { } current
+                    || !SplitNestedParagraph(caret, current))
+                    throw new InvalidOperationException("Unable to split the nested cell for paste.");
+                _nestedPendingFormat = format;
+                if (lines[index].Length > 0) EditNestedText(lines[index]);
+            }
+            if (ownsGroup) _bus.CommitUndoGroup(undoLabel);
+        }
+        catch
+        {
+            if (ownsGroup)
+            {
+                _bus.RollbackUndoGroup();
+                _nestedCaret = original;
+                _nestedAnchor = anchor;
+                InvalidateLayoutAndVisual();
+            }
+            throw;
+        }
+        Focus();
+        return true;
     }
 
     private bool ToggleNestedFormatting(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
