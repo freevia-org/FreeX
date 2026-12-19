@@ -22966,6 +22966,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        _bus.EndTypingGroup();
         base.OnPointerPressed(e);
         _lineEdgeCaret = null;
 
@@ -23585,13 +23586,18 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
+        var initialBodyCharacter = _caret.Offset == 0 && NormalizedSelection() is null;
+        var inputBlock = _caret.Block;
         if (e.Text.Length == 1 && !CanFillLegacyFieldAtCaret() && TryAutoCorrect(e.Text[0]))
         {
+            // Sentence capitalization of the first character belongs to the typing sequence.
+            if (initialBodyCharacter && _caret.Block == inputBlock && _caret.Offset == 1)
+                _bus.AdoptInitialTypingEdit(inputBlock, 1);
             e.Handled = true;
             return;
         }
 
-        InsertText(e.Text);
+        InsertUserText(e.Text);
         e.Handled = true;
     }
 
@@ -23742,6 +23748,10 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt)) != 0
+            || e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+                or Key.PageUp or Key.PageDown or Key.Tab or Key.Enter or Key.Back or Key.Delete or Key.Escape)
+            _bus.EndTypingGroup();
         base.OnKeyDown(e);
         if ((e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None
                 || e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt)
