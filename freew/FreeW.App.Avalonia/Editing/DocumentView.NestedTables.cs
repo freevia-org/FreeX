@@ -19,6 +19,15 @@ public sealed partial class DocumentView
     private double? _nestedPreferredX;
     private enum NestedTableMutation { RowBefore, RowAfter, DeleteRow, ColumnBefore, ColumnAfter, DeleteColumn }
 
+    private bool EditNestedCellFormatting(Func<int, TableParagraphAddress, IDocumentCommand> create)
+    {
+        if (_nestedCaret is not { } caret) return false;
+        if (ResolveNestedParagraph(caret) is null) return true;
+        _bus.Execute(create(caret.Block, caret.Address));
+        InvalidateLayoutAndVisual();
+        return true;
+    }
+
     private void MutateNestedTable(NestedTableMutation mutation)
     {
         if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table) return;
@@ -112,9 +121,15 @@ public sealed partial class DocumentView
                 {
                     var border = TableCellBorderVisualPlanner.Build(cell.Cell.Borders, PxPerPoint);
                     var rect = new Rect(cell.X, y, cell.Width, rowHeight);
-                    _rects.Add((rect, null,
+                    var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
+                        TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
+                    _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
                         table.Formatting.Borders || _showTableGridlines, border.HasVisibleEdges ? border : null));
-                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad,
+                    var contentHeight = LayoutNestedCell(cell.Cell, blockIndex, 0, 0, cell.InnerWidth, false, depth);
+                    var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
+                    var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
+                        rowHeight, contentHeight, (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
+                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad + offset,
                         cell.InnerWidth, true, depth, path, rowIndex, cell.Index, rect);
                 }
             }
@@ -150,7 +165,9 @@ public sealed partial class DocumentView
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
             foreach (var line in WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true))
             {
-                var x = left;
+                var remaining = Math.Max(0, width - line.Items.Sum(item => item.Width));
+                var x = left + (spacing.Alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
+                    : spacing.Alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
                 foreach (var item in line.Items)
                 {
                     if (address is not null)

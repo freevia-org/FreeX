@@ -11,6 +11,12 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Paste Link requests protected-range passwords only for cells receiving formulas. Unselected gaps retain their contents without prompting. Focused session checks passed 6/6, including grouped sheets and undo. No WPF tests ran.
+
+- 2026-12-19: Paste Link and Paste Column Widths retain disjoint copied columns and leave destination gaps unchanged. Focused session checks passed 8/8, including undo. No WPF tests ran.
+
+- 2026-12-19: Paste Special Comments and Validation preserve disjoint copied areas, excluding metadata in the gaps. Focused session checks passed 6/6, including undo. No WPF tests ran.
+
 The Combo Chart Series button toggles the selected series or data point’s series and preserves other line overlays. With the base series or no series selected, the existing cycle remains available. Focused planner checks passed 1/1 and shipping Avalonia checks passed 2/2 with undo, redo and XLSX reopen. No WPF tests ran.
 
 Worksheet linear and path gradients now render in print preview and PDF. Focused shared PDF, presentation, service and Avalonia checks passed 3/3, 2/2, 3/3 and 2/2. A PDF raster check verified the elliptical shading. Conditional fills and black-and-white printing suppress the gradient. No WPF tests ran.
@@ -470,6 +476,8 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Avalonia scatter markers use the scatter stroke default even in combo charts. Explicit series and point widths retain precedence. Focused marker geometry and renderer checks passed 18/18. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Goal Seek requests the changing cell’s allowed-range password before solving. Data Tables request passwords only for the result body. Cancellation and incorrect passwords leave the workbook unchanged. Focused session checks passed 47/47, including undo and redo. No WPF tests ran.
+
+- 2026-12-19: Advanced Filter copy requests protected-range passwords for the full destination, including stale rows cleared by the operation. Locked columns beyond the source width are rejected. Cancellation leaves data unchanged. Session checks passed 44/44 and core filter checks passed 20/20 with one benchmark skipped. No WPF tests ran.
 
 ## Open checks
 

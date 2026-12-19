@@ -456,6 +456,7 @@ internal sealed partial class OptionsDialog
 
 internal sealed partial class NotesPane
 {
+    internal void SelectNoteForTest(int index) => _list.SelectedIndex = index;
     internal static NotesPane CreateForVisualHarness(DocumentView editor)
     {
         var pane = new NotesPane(editor);

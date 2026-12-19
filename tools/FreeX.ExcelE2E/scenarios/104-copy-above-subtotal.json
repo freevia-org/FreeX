@@ -1,0 +1,9 @@
+[
+ {"name":"grid-ctrl-apostrophe-copy-formula-above","area":"Grid/Entry","seed":{"Sheet1":{"A1":1,"A2":2,"B1":"=A1*2"}},"steps":[{"select":"B2"},{"keys":"^'"},{"keys":"{ENTER}"},{"wait":400},{"select":"D1"}]},
+ {"name":"grid-ctrl-shift-quote-copy-value-above","area":"Grid/Entry","seed":{"Sheet1":{"A1":1,"A2":2,"B1":"=A1*2"}},"steps":[{"select":"B2"},{"keys":"^+'"},{"keys":"{ENTER}"},{"wait":400},{"select":"D1"}]},
+ {"name":"home-increase-decimal-keytip","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H 0"},{"wait":400},{"keyTips":"H 0"},{"wait":400},{"select":"F1"}]},
+ {"name":"home-decrease-decimal-keytip","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H 9"},{"wait":400},{"select":"F1"}]},
+ {"name":"formulas-autosum-average-keytip","area":"Formulas/AutoSum","seedPreset":"table","steps":[{"select":"B6"},{"keyTips":"M U A"},{"wait":500},{"keys":"{ENTER}"},{"wait":400},{"select":"F1"}]},
+ {"name":"data-subtotal-sum-default","area":"Data/Outline","seed":{"Sheet1":{"A1":"Fruit","B1":"Qty","A2":"Apple","B2":3,"A3":"Apple","B3":4,"A4":"Pear","B4":5,"A5":"Pear","B5":6}},"steps":[{"select":"A1:B5"},{"keyTips":"A B"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}","excelKeys":"+{TAB}+{TAB}{ENTER}"},{"wait":900},{"select":"D1"}]},
+ {"name":"formulas-autosum-two-rows-under-total","area":"Formulas/AutoSum","seedPreset":"table","steps":[{"select":"B7"},{"keyTips":"M U S"},{"wait":600},{"keys":"{ENTER}"},{"wait":400},{"select":"F1"}]}
+]

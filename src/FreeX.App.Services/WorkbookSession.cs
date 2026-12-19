@@ -2155,7 +2155,14 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, plan.CreateCommand());
+        var command = plan.CreateCommand();
+        if (AllowEditRangePasswordResolver is not null &&
+            Workbook.GetSheet(plan.ListRange.Start.Sheet) is { IsProtected: true } &&
+            command.GetCopyDestinationRange(Workbook) is { } destination &&
+            AuthorizeProtectedEdit([destination], grouped: false) is { } failure)
+            return failure;
+
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
 
@@ -3479,7 +3486,13 @@ public sealed partial class WorkbookSession : IDisposable
             "Workbook View",
             targetSheetIds,
             sheetId => new SetWorksheetViewModeCommand(sheetId, viewMode),
-            sheetId => _viewModeOverrides[sheetId] = viewMode);
+            sheetId =>
+            {
+                _viewModeOverrides[sheetId] = viewMode;
+                // Switching view restores that view's own zoom (SetWorksheetViewModeCommand).
+                if (Workbook.GetSheet(sheetId) is { } sheet)
+                    _viewZoomOverrides[sheetId] = sheet.ZoomPercent;
+            });
     }
 
     public WorkbookCellEditResult SetZoomPercent(int zoomPercent)
@@ -4560,7 +4573,8 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetId,
                 internalClipboard.SourceRange,
                 RemapAddressToSheet(destination, sheetId).Col,
-                RemapRangeToSheet(destinationRange, sheetId).ColCount));
+                RemapRangeToSheet(destinationRange, sheetId).ColCount,
+                internalClipboard.SourceAreas));
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
@@ -4617,7 +4631,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 
@@ -4674,7 +4689,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 
@@ -4821,16 +4837,19 @@ public sealed partial class WorkbookSession : IDisposable
         // cell (R36-commands-paste-special-4-2).
         var destinationRange = GetSinglePasteDestinationRange(destination);
         var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
-        if (AuthorizePaste([destinationRange], pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
-            return protectionFailure;
-
+        var protectedTargets = new List<CellAddress>();
         var command = CreatePasteLinkCommand(
             internalClipboard,
             sourceSheet.Name,
             destination,
             destinationRange,
             transpose,
-            keepSourceColumnWidths);
+            keepSourceColumnWidths,
+            protectedTargets);
+        // Link gaps are left untouched, so only request passwords for cells receiving formulas.
+        if (AuthorizeProtectedEdit(protectedTargets.Select(address => new GridRange(address, address)), grouped: false)
+            is { } protectionFailure)
+            return protectionFailure;
 
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
@@ -7295,7 +7314,8 @@ public sealed partial class WorkbookSession : IDisposable
                     "Paste Special",
                     [
                         command,
-                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col)
+                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col,
+                            clipboard.SourceRange.ColCount, clipboard.SourceAreas)
                     ]);
             }
 
@@ -7335,7 +7355,8 @@ public sealed partial class WorkbookSession : IDisposable
         CellAddress destination,
         GridRange destinationRange,
         bool transpose,
-        bool keepSourceColumnWidths)
+        bool keepSourceColumnWidths,
+        List<CellAddress> protectedTargets)
     {
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>(targetSheetIds.Count);
@@ -7348,7 +7369,10 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetDestination,
                 sheetDestinationRange,
                 sourceSheetName,
-                transpose);
+                transpose,
+                clipboard.SourceAreas);
+            if (AllowEditRangePasswordResolver is not null && Workbook.GetSheet(sheetId) is { IsProtected: true })
+                protectedTargets.AddRange(linkedCells.Select(edit => edit.Address));
             IWorkbookCommand command = new EditCellsCommand(sheetId, linkedCells);
             if (keepSourceColumnWidths)
             {
@@ -7360,7 +7384,8 @@ public sealed partial class WorkbookSession : IDisposable
                             sheetId,
                             clipboard.SourceRange,
                             sheetDestination.Col,
-                            sheetDestinationRange.ColCount)
+                            sheetDestinationRange.ColCount,
+                            clipboard.SourceAreas)
                     ]);
             }
 

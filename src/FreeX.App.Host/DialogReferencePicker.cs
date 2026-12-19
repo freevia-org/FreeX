@@ -36,6 +36,8 @@ internal static class DialogReferencePicker
         var pickerButton = new Button
         {
             Content = "...",
+            // Like Excel's RefEdit collapse button: clickable, but Tab moves on to the next field.
+            IsTabStop = false,
             Width = width ?? 28,
             Margin = margin ?? new Thickness(0, 0, 6, 0),
             Tag = new DialogReferencePickerRequest(textBox, automationName, textBox.Text),

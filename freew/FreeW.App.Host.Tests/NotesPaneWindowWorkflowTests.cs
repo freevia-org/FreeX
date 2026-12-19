@@ -1,4 +1,6 @@
 using System.Linq;
+using Free.Shared.AppServices;
+using FreeW.Core.IO;
 using FreeW.App.Presentation.Panes;
 using FreeW.Core.Model;
 using Xunit;
@@ -11,6 +13,134 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class NotesPaneWindowWorkflowTests
 {
+    [StaFact]
+    public void PendingNote_SnapshotAndDeleteUndoPreserveLatestContent()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NotesSnapshot-");
+        var store = new AutosaveSnapshotStore(temp.Path);
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" latest");
+                var autosave = window.CreateNotesAutosaveForTest(store);
+                autosave.SnapshotNowForTests();
+                var snapshotPath = store.GetSnapshotPath(autosave.SnapshotIdForTests);
+                DocxReader.Read(snapshotPath)
+                    .Footnotes[1].PlainText.Should().Be("first footnote latest");
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" again");
+                autosave.SnapshotNowForTests();
+                DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("first footnote latest again");
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" deleted");
+                window.DeleteNoteForTest();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote latest again deleted");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
+    public void FocusedNoteEdit_MarksDirtyAndSaveCopyFlushesOnce()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NotesSave-");
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.IsFileDirtyForNotesTest.Should().BeTrue();
+                var path = System.IO.Path.Combine(temp.Path, "copy.docx");
+                window.SaveNotesCopyForTest(path).Should().BeTrue();
+                DocxReader.Read(path).Footnotes[1].PlainText.Should().Be("first footnote edited");
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
+    public void Refresh_DoesNotLosePendingEdit_AndProtectedNotesCannotBeChanged()
+    {
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.OpenNotesPaneAtNoteForTests(true, 2);
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+                body.SetProtection(ProtectionMode.ReadOnly);
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                sub.IsReadOnly.Should().BeTrue();
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
+    public void SwitchingNotes_CommitsThePreviousNoteOnce_AndKeepsUndoSeparate()
+    {
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.OpenNotesPaneAtNoteForTests(true, 2);
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+                body.Model.Footnotes[2].PlainText.Should().Be("second footnote");
+                window.NotesPaneStateForTests.SelectedNote!.Key.Should().Be(new DocumentNoteKey(true, 2));
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote");
+                body.Redo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
     [StaFact]
     public void OpeningThePaneAtANote_ThenLeavingIt_CommitsTheTypedNoteAsOneUndoUnit()
     {

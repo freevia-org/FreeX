@@ -46,7 +46,10 @@ public static class AutoFitSizingService
     private const double CharacterWidthToLineHeightRatio = 0.6;
 
     private const double ExcelLinePoints = 14.5;
-    private const double RotatedMarginPoints = 2.75;
+    private const double RotatedMarginPoints = 0.1;
+    private const double RotatedMarginPointsPerSine = 5.1;
+    private const double RotatedProjectionScale = 0.95;
+    private const double StackedMarginPoints = 1.0;
 
     // Calibri advance widths in 1/2048 em for ASCII letters and space; digits and anything else
     // use the digit width (1038), which is close for most punctuation and wide for i/l-like ones.
@@ -243,8 +246,10 @@ public static class AutoFitSizingService
         // Stacked/vertical text (raw rotation 255): Excel stacks one glyph per line (see
         // CellTextOrientationLayoutPlanner.PrepareDisplayText, which splits the run onto one line
         // per character for rendering), so the row needs one line-height per character.
+        // Excel adds 1pt to the stacked run: 3 glyphs AutoFit to 44.5pt, 5 to 73.5pt, 20 to 291pt
+        // (Calibri 11, 14.5pt lines).
         if (textRotation == 255)
-            return longestLine;
+            return longestLine + StackedMarginPoints / ExcelLinePoints;
 
         // Any other out-of-range value (shouldn't occur for normalized model data) renders
         // unrotated, matching CellTextOrientationLayoutPlanner.NormalizeRotationForDisplay.
@@ -266,7 +271,12 @@ public static class AutoFitSizingService
 
         var radians = Math.Abs(textRotation) * Math.PI / 180.0;
         var runWidthUnits = longestEm * DefaultFontSizePoints / ExcelLinePoints;
-        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians) + RotatedMarginPoints / ExcelLinePoints;
+        // Least-squares fit to Excel 365 AutoFit (Calibri 11) at 90 and 45 degrees: Excel scales the
+        // projected box by about 0.95 and adds a margin that grows with the angle, about 5pt at 90
+        // degrees ("Price" 27.5, "Quantity" 42.5, "A longer header text" 92.5) and 3.7pt at 45.
+        var sine = Math.Sin(radians);
+        var projectedHeightUnits = RotatedProjectionScale * (runWidthUnits * sine + Math.Cos(radians))
+            + (RotatedMarginPointsPerSine * sine + RotatedMarginPoints) / ExcelLinePoints;
         return Math.Max(1, projectedHeightUnits);
     }
 

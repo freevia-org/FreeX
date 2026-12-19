@@ -205,8 +205,18 @@ public partial class ColorPickerDialog : Window
             ? UiText.Format("ColorPicker_ColorSwatchAutomationName", swatch.Hex)
             : UiText.Format("ColorPicker_GroupSwatchAutomationName", groupName, swatch.Hex);
 
+    /// <summary>Starts keyboard focus on the No Color button (Font Color's Automatic), as Excel does.</summary>
+    public bool FocusNoColorButtonFirst { get; init; }
+
     private void FocusInitialKeyboardTarget()
     {
+        if (FocusNoColorButtonFirst && AllowNoColor)
+        {
+            NoColorButton.Focus();
+            Keyboard.Focus(NoColorButton);
+            return;
+        }
+
         _initialFocusButton?.Focus();
         if (_initialFocusButton is not null)
             Keyboard.Focus(_initialFocusButton);
