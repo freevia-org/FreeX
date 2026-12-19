@@ -453,7 +453,7 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
         {
             var started = _process.Start();
             if (started && _process.StartInfo.RedirectStandardOutput)
-                _ = DrainStandardOutputAsync();
+                AvaloniaUiTaskGuard.Run(DrainStandardOutputAsync);
             return started;
         }
 
