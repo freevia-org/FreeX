@@ -205,10 +205,15 @@ public sealed class WorkbookClipboardSession
                 snapshot);
         }
 
-        var plan = ClipboardPastePlanner.PlanPaste(
-            snapshot.Text,
-            observation.Text,
-            observation.ReadFailed);
+        // A different application marker identifies a different copy even when its text
+        // happens to match. Missing markers retain the text fallback for platforms that
+        // cannot preserve application clipboard formats.
+        var plan = !observation.ReadFailed && observation.Marker is not null
+            ? ClipboardPastePlan.UseExternalClipboardText
+            : ClipboardPastePlanner.PlanPaste(
+                snapshot.Text,
+                observation.Text,
+                observation.ReadFailed);
         if (plan == ClipboardPastePlan.UseExternalClipboardText)
             Clear();
 

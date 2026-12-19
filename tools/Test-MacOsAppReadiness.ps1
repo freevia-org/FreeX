@@ -1661,7 +1661,7 @@ function Test-SourceWiring {
                 "HasNativeMergeAndCenterMenuItem: HasNativeMenuItem(_mergeAndCenterMenuItem, NativeMenuItemId.MergeAndCenter)",
                 "HasNativeUnmergeCellsMenuItem: HasNativeMenuItem(_unmergeCellsMenuItem, NativeMenuItemId.UnmergeCells)",
                 "CreateNativePasteSpecialMenu()",
-                "PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html)",
+                "PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)",
                 "CreatePasteCommentsMenuItem(`"Comments and Notes`")",
                 "CreatePasteDataValidationMenuItem(`"Validation`")",
                 "CreatePasteSpecialMenuItem(`"All Except Borders`", PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.AllExceptBorders))",

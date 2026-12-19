@@ -54,6 +54,28 @@ public sealed class R23_PasteSpecialExternalClipboardFallbackTests
     }
 
     [Fact]
+    public void PasteSpecialClipboardAtActiveCell_DifferentMarkerWithSameText_UsesExternalText()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(a1, new NumberValue(99));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(a1);
+        var copy = session.TryCopySelectedRangeText();
+        session.SelectCell(c1);
+
+        var result = session.PasteSpecialClipboardAtActiveCell(
+            copy.Text, PasteCellsMode.Formats, default, clipboardMarker: "another-copy");
+
+        result.Success.Should().BeTrue();
+        // An external text paste must not use the captured cell's format-only command.
+        sheet.GetValue(c1).Should().Be(new NumberValue(99));
+    }
+
+    [Fact]
     public void PasteSpecialClipboardAtActiveCell_StaleInternalClipboardWithEmptyText_StillRejects()
     {
         var workbook = CreateWorkbook();
