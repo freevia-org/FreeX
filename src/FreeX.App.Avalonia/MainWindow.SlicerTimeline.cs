@@ -465,7 +465,7 @@ public sealed partial class MainWindow
                 Margin = new Thickness(bar.Left * zoomFactor, bar.Top * zoomFactor, 0, 0)
             };
             scroll.LargeChange = scroll.ViewportSize;
-            AutomationProperties.SetName(scroll, $"{layout.Caption} timeline scroll");
+            AutomationProperties.SetName(scroll, UiText.Format("Timeline_ScrollAutomationNameFormat", layout.Caption));
             void CommitScrollPosition()
             {
                 var fraction = scroll.Value / scroll.Maximum;
