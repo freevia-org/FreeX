@@ -1992,6 +1992,8 @@ public static partial class WorkbookPdfContentBuilder
         {
             if (series.ErrorBars is { } errorBars)
                 AddChartErrorBarOps(workbook, chartBlock.Bounds, errorBars, ops, pageHeightPoints, scaleX, scaleY);
+            foreach (var additional in series.AdditionalErrorBars)
+                AddChartErrorBarOps(workbook, chartBlock.Bounds, additional, ops, pageHeightPoints, scaleX, scaleY);
         }
 
         AddChartAxisLineOps(chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);

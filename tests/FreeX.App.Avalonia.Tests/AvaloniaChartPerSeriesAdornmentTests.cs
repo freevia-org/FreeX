@@ -141,6 +141,35 @@ public sealed class AvaloniaChartPerSeriesAdornmentTests
     }
 
     [Fact]
+    public async Task Scatter_rendersBothErrorBarDirections()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Scatter, ShowLegend = false, ShowErrorBars = true,
+                SeriesErrorBars = [new ChartSeriesErrorBars
+                {
+                    SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.X,
+                    Kind = ChartErrorBarKind.FixedValue, Value = 1, Thickness = 3, EndCaps = false
+                }],
+                AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(0,
+                    """
+                    <errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                      <errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="2"/>
+                      <spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:ln w="63500"/></spPr>
+                    </errBars>
+                    """)]
+            };
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart));
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            canvas.Children.OfType<Line>().Count(line => line.StrokeThickness == 3).Should().Be(8);
+            canvas.Children.OfType<Line>().Count(line => line.StrokeThickness == 5).Should().Be(16, "each vertical whisker has two end caps");
+            layout.Series[0].AdditionalErrorBars.Should().ContainSingle();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ErrorBar_endCaps_useWpfPerpendicularCategoryAxisOffset()
     {
         await Session.Dispatch(() =>

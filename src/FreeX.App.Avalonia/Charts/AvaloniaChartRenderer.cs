@@ -174,8 +174,12 @@ public sealed class AvaloniaChartRenderer
 
         // Whiskers overlay all series, including later stacked or overlapping bars.
         foreach (var series in layout.Series)
+        {
             if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
                 RenderErrorBars(canvas, errorBars);
+            foreach (var additional in series.AdditionalErrorBars)
+                RenderErrorBars(canvas, additional);
+        }
 
         RenderLegend(canvas, layout.Legend, layout.Series);
         RenderFreeLabels(canvas, layout.FreeLabels);

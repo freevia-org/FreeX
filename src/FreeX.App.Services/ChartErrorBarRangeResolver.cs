@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using FreeX.App.Presentation.Charts;
 using FreeX.Core.Calc;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
@@ -65,9 +66,22 @@ public static class ChartErrorBarRangeResolver
         }
 
         var projection = chart.ShallowClone();
-        if (chart.SeriesErrorBars.Count > 0)
+        // Keep the workbook's raw XML intact. The rendering projection can carry both
+        // directions as typed entries, including live custom-range values.
+        if (chart.Type is ChartType.Scatter or ChartType.Bubble && chart.AdditionalSeriesErrorBarsXml.Count > 0)
         {
-            projection.SeriesErrorBars = chart.SeriesErrorBars.Select(entry => entry.Kind == ChartErrorBarKind.Custom
+            var entries = chart.SeriesErrorBars.Count > 0
+                ? chart.SeriesErrorBars.ToList()
+                : request.Series.Select(series => ChartSeriesErrorBars.FromChart(chart, series.SeriesIndex)).ToList();
+            foreach (var raw in chart.AdditionalSeriesErrorBarsXml)
+                if (ChartErrorBarXmlReader.Read(raw.RawXml, raw.SeriesIndex) is { } entry)
+                    entries.Add(entry);
+            projection.SeriesErrorBars = entries;
+            projection.AdditionalSeriesErrorBarsXml = [];
+        }
+        if (projection.SeriesErrorBars.Count > 0)
+        {
+            projection.SeriesErrorBars = projection.SeriesErrorBars.Select(entry => entry.Kind == ChartErrorBarKind.Custom
                 ? entry with
                 {
                     PlusRangeCacheXml = Resolve(entry.PlusRangeFormula, entry.PlusRangeCacheXml),

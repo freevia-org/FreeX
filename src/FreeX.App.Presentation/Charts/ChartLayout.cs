@@ -331,6 +331,9 @@ public sealed record SeriesLayout
     /// </summary>
     public ErrorBarLayout? ErrorBars { get; init; }
 
+    /// <summary>Additional error-bar directions on the same series.</summary>
+    public IReadOnlyList<ErrorBarLayout> AdditionalErrorBars { get; init; } = [];
+
     /// <summary>
     /// True when this series is plotted against the chart's secondary value axis (combo charts).
     /// Consumers map the series with <see cref="ChartLayout.SecondaryValueAxis"/> when set.
