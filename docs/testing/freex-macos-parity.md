@@ -672,3 +672,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Imported text boxes retain independent rich runs in the Avalonia worksheet and PDF output, including font styles, color and rotation. Focused PDF and source-loaded text-box checks passed 53/53 and 6/6. Print preview still uses plain text for these boxes. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Print preview positions imported text-box runs using the shared rich-text layout, retaining font styles, color, paragraph alignment and rotation. Selection and search retain source offsets. Focused presentation and Avalonia preview checks passed 19/19 and 9/9. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.
