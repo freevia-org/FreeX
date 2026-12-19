@@ -36,6 +36,10 @@ public static class ChartTrendlineXmlEditor
             }
         }
 
+        if (original.Name != updated.Name) Replace("name");
+        if (original.Forward != updated.Forward) Replace("forward");
+        if (original.Backward != updated.Backward) Replace("backward");
+        if (original.Intercept != updated.Intercept) Replace("intercept");
         if (original.Type != updated.Type) Replace("trendlineType");
         if (original.Type != updated.Type || original.Order != updated.Order) Replace("order");
         if (original.Type != updated.Type || original.Period != updated.Period) Replace("period");

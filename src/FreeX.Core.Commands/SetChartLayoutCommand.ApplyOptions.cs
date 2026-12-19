@@ -651,6 +651,13 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyTrendlineFields(ChartModel target, ChartLayoutOptions options)
     {
+        if (options.TrendlineDetails is { } details)
+        {
+            target.TrendlineName = details.Name;
+            target.TrendlineForward = details.Forward is { } forward && double.IsFinite(forward) && forward >= 0 ? forward : null;
+            target.TrendlineBackward = details.Backward is { } backward && double.IsFinite(backward) && backward >= 0 ? backward : null;
+            target.TrendlineIntercept = details.Intercept is { } intercept && double.IsFinite(intercept) ? intercept : null;
+        }
         if (options.TrendlineType is not null)
             target.TrendlineType = ValidEnumOrDefault(options.TrendlineType.Value, ChartTrendlineType.Linear);
         if (options.TrendlinePeriod is not null)

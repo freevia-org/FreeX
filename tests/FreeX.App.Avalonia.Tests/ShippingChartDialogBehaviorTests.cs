@@ -514,6 +514,63 @@ public sealed class ShippingChartDialogBehaviorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task Trendline_NameForecastAndInterceptSurviveHistoryAndXlsx(bool clear) => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline
+        {
+            SeriesIndex = 1, Name = "Original", Forward = 2, Backward = 1, Intercept = 3,
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartTrendlineDialog", "ChartTrendlineDialog", seriesTarget: true);
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text.Should().Be("Original");
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text = clear ? "" : "Forecast";
+        Find<TextBox>(dialog, "ChartTrendlineForwardBox").Text = clear ? "" : "4.5";
+        Find<TextBox>(dialog, "ChartTrendlineBackwardBox").Text = clear ? "" : "2";
+        Find<TextBox>(dialog, "ChartTrendlineInterceptBox").Text = clear ? "" : "-3";
+        Click(dialog, "ChartTrendlineOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var trend = chart.ResolveTrendline(1)!;
+            trend.TrendlineName.Should().Be(clear ? null : "Forecast");
+            trend.TrendlineForward.Should().Be(clear ? null : 4.5);
+            trend.TrendlineBackward.Should().Be(clear ? null : 2);
+            trend.TrendlineIntercept.Should().Be(clear ? null : -3);
+        });
+    });
+
+    [Fact]
+    public Task Trendline_AdditionalForecastEditsPreserveOtherTrendlines() => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 1, Name = "Primary" }];
+        f.Chart.AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(1,
+            """<trendline xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><name>Extra</name><trendlineType val="linear"/><forward val="1"/><extLst><ext uri="test"/></extLst></trendline>""")];
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartTrendlineDialog", BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, types: [typeof(int?), typeof(int)], modifiers: null)!;
+        var pending = (Task)method.Invoke(f.Window, [(int?)1, 1])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text = "Extra forecast";
+        Find<TextBox>(dialog, "ChartTrendlineForwardBox").Text = "3";
+        Click(dialog, "ChartTrendlineOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ResolveTrendline(1)!.TrendlineName.Should().Be("Primary");
+            var raw = chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.RawXml;
+            raw.Should().Contain("extLst");
+            var extra = ChartTrendlineXmlReader.Read(raw, 1)!;
+            extra.Name.Should().Be("Extra forecast");
+            extra.Forward.Should().Be(3);
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task ErrorBars_PreservedScatterAxisCanBeEditedOrRemoved(bool remove) => Run(async f =>
     {
         f.Chart.Type = ChartType.Scatter;
