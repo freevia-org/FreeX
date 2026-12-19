@@ -466,6 +466,7 @@ public sealed partial class MainWindow
             (true, Key.Down, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Bottom,
             (true, Key.Left, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Left,
             (true, Key.D0, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Outside,
+            (true, Key.OemMinus, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.ClearOutside,
             _ => null
         };
 

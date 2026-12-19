@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Command+Option+hyphen clears the selection perimeter and matching neighboring edges while retaining interior borders. Shared border checks passed 47/47 and Avalonia shortcut checks passed 10/10. Undo restores the perimeter. Native keyboard comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Command+Option+arrows apply the corresponding outside border edge, and Command+Option+0 applies the outline. Focused Avalonia shortcut and undo checks passed 33/33 on macOS. Native keyboard comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Command+T cycles formula references in the formula bar, inline editor and worksheet point mode. Outside editing it still creates a table. The Flash Fill native menu now displays Control+E, fixing a missing menu gesture after the alignment shortcut change. Focused shared and Avalonia keyboard checks passed 131/131 and 20/20 on macOS. No WPF tests ran.
