@@ -11,6 +11,18 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
+
+- 2026-12-19: The Selection Pane accepts Command+Up/Down for object reordering on macOS and retains Control+Up/Down. Focused Avalonia keyboard and source checks passed 8/8. Native shortcut interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia worksheet chart raster checks passed 2/2, confirming ascending column categories retain their authored order on both LTR and RTL sheets. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: RTL worksheets preserve drawing orientation while mirroring object positions. Picture editing previews use the same orientation. Focused Avalonia raster checks passed 5/5, including authored horizontal flips in both sheet directions. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet arrows, Shift+arrows and Ctrl+arrows follow displayed columns. Protected-cell skipping uses the same direction. Tab retains worksheet order. Shared navigation checks passed 84/84. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet grids and screen-picture captures now mirror column order. The worksheet host uses the same logical coordinates for pointer resolution. Focused Avalonia layout and pointer checks passed 16/16. Native visual comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Paste Link requests protected-range passwords only for cells receiving formulas. Unselected gaps retain their contents without prompting. Focused session checks passed 6/6, including grouped sheets and undo. No WPF tests ran.
 
 - 2026-12-19: Paste Link and Paste Column Widths retain disjoint copied columns and leave destination gaps unchanged. Focused session checks passed 8/8, including undo. No WPF tests ran.

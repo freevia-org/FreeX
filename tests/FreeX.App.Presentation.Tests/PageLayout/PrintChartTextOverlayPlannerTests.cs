@@ -214,6 +214,77 @@ public sealed class PrintChartTextOverlayPlannerTests
         Plan(12).Should().Contain(overlay => overlay.Text == "PDF pie Jan, 24%" && overlay.Role == PrintChartTextOverlayRole.DataLabel);
     }
 
+    [Fact]
+    public void Build_PieLabelAnchorsFollowClockwiseSlicesAndPointOverrides()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Pie,
+            DataRange = Range(30, 30, 33, 31),
+            FirstSliceAngle = 90,
+            DataLabelPosition = ChartDataLabelPosition.Center,
+            ShowLegend = false,
+            ShowDataLabels = true,
+            ShowDataLabelCategoryName = true,
+            ShowDataLabelValue = false
+        };
+
+        PrintChartTextOverlayPlan Label() => PrintChartTextOverlayPlanner.Build(
+            chart, WorkbookTheme.Office, new LayoutRect(24, 24, 800, 480),
+            ChartDataCellsFor(ChartType.Pie), new Dictionary<(uint Row, uint Col), DisplayCell>(),
+            (text, _) => new(text.Length * 2, text.Length * 2), dataSheet: null)
+            .Single(overlay => overlay.Text == "PDF pie Jan" && overlay.Role == PrintChartTextOverlayRole.DataLabel);
+
+        static double CenterX(PrintChartTextOverlayPlan label) => label.X + label.Text.Length;
+        static double CenterY(PrintChartTextOverlayPlan label) => label.Y + label.FontSize / 2;
+
+        var center = Label();
+        var angle = (90 + (8d / 33 * 180)) * Math.PI / 180;
+        const double radius = 184.8;
+        CenterX(center).Should().BeApproximately(460 + Math.Sin(angle) * radius * 0.5, 0.001);
+        CenterY(center).Should().BeApproximately(237.6 - Math.Cos(angle) * radius * 0.5, 0.001);
+
+        chart.PointDataLabelFormats = [new ChartPointDataLabelFormat(0, 0, Position: ChartDataLabelPosition.InsideEnd)];
+        chart.ExplodedSliceIndex = 0;
+        chart.ExplodedSliceDistance = 0.1;
+        var exploded = Label();
+        CenterX(exploded).Should().BeApproximately(460 + Math.Sin(angle) * radius * 0.9, 0.001);
+        CenterY(exploded).Should().BeApproximately(237.6 - Math.Cos(angle) * radius * 0.9, 0.001);
+    }
+
+    [Theory]
+    [InlineData(90, true)]
+    [InlineData(270, false)]
+    public void Build_OutsidePieLabelsKeepTheirLeaderEdgeWhenTextWidthChanges(double firstAngle, bool right)
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Pie,
+            DataRange = Range(30, 30, 33, 31),
+            FirstSliceAngle = firstAngle,
+            DataLabelPosition = ChartDataLabelPosition.OutsideEnd,
+            ShowLegend = false,
+            ShowDataLabels = true,
+            ShowDataLabelCategoryName = true,
+            ShowDataLabelValue = false
+        };
+
+        double Edge(double characterWidth)
+        {
+            var label = PrintChartTextOverlayPlanner.Build(
+                chart, WorkbookTheme.Office, new LayoutRect(24, 24, 800, 480),
+                ChartDataCellsFor(ChartType.Pie), new Dictionary<(uint Row, uint Col), DisplayCell>(),
+                (text, _) => new(text.Length * characterWidth, text.Length * characterWidth), dataSheet: null)
+                .Single(overlay => overlay.Text == "PDF pie Jan" && overlay.Role == PrintChartTextOverlayRole.DataLabel);
+            return right ? label.X : label.X + label.Text.Length * characterWidth;
+        }
+
+        var angle = (firstAngle + (8d / 33 * 180)) * Math.PI / 180;
+        var expectedEdge = 460 + Math.Sin(angle) * (184.8 + 6) + (right ? 12 : -12);
+        Edge(2).Should().BeApproximately(expectedEdge, 0.001);
+        Edge(4).Should().BeApproximately(expectedEdge, 0.001);
+    }
+
     [Theory]
     [InlineData(ChartType.Pie)]
     [InlineData(ChartType.Column)]
