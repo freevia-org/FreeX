@@ -2028,6 +2028,36 @@ public sealed class PptxPackageRetentionTests
         reloaded.AdditionalPlotGroups[0].DataLabels!.ShowValue.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, "b", "l")]
+    [InlineData(false, "t", "r")]
+    public void ComboXyGroups_RespectAuthoredAxisPositions(bool secondary, string xPosition, string yPosition)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter,
+            XAxis = new ChartAxis { AxisPosition = xPosition },
+            YAxis = new ChartAxis { AxisPosition = yPosition }
+        });
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = secondary };
+        series.XValues.Add(2);
+        series.Values.Add(3);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var group = xml.Descendants(ChartNs + "scatterChart").Single();
+        var ids = group.Elements(ChartNs + "axId").Select(e => (string)e.Attribute("val")!).ToArray();
+        var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(e => (string)e.Element(ChartNs + "axId")!.Attribute("val")!);
+        axes[ids[0]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be(xPosition);
+        axes[ids[1]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be(yPosition);
+    }
+
     [Fact]
     public void PlotGroupLabels_PrecedeChartSpecificOptions()
     {

@@ -1566,10 +1566,11 @@ internal static class PptxChartWriter
                 additionalGroups.Add(groupElement);
                 if (scatterLike)
                 {
+                    bool xySecondary = members.Any(s => s.OnSecondaryAxis);
                     if (emittedAxisIds.Add(xAxisId))
-                        xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: secondary ? "t" : "b"));
+                        xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: xySecondary ? "t" : "b"));
                     if (emittedAxisIds.Add(yAxisId))
-                        xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId, axPos: secondary ? "r" : "l"));
+                        xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId, axPos: xySecondary ? "r" : "l"));
                 }
             }
         }
