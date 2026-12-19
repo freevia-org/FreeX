@@ -204,6 +204,10 @@ internal sealed class Runner(RunOptions options)
             if (OpenWindows(app).Count != 0)
                 throw new InvalidOperationException("Go To dialog did not close after selecting " + step.Select);
 
+            // FreeX applies the Go To selection after its dialog has closed; give it a moment so the
+            // next key tip does not act on the previous selection.
+            Thread.Sleep(250);
+
             if (step.VerifySelection)
                 RequireSelectedCell(app, step.Select);
         }
@@ -244,9 +248,10 @@ internal sealed class Runner(RunOptions options)
                 throw new InvalidOperationException($"Expected foreground '{step.WaitForWindow}' dialog before sending input.");
         }
 
-        if (step.Keys is not null)
+        var keys = app.Name == "Excel" && step.ExcelKeys is not null ? step.ExcelKeys : step.Keys;
+        if (keys is not null)
         {
-            Input.Send(app, step.Keys);
+            Input.Send(app, keys);
         }
 
         if (step.WaitForWindow is not null)
