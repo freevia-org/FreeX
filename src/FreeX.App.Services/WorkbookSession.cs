@@ -3934,7 +3934,8 @@ public sealed partial class WorkbookSession : IDisposable
             text,
             addresses,
             useR1C1ReferenceStyle,
-            out var edits);
+            out var edits,
+            formulaAnchor: ActiveCell);
         if (failure is not null)
             return failure;
 
@@ -3954,13 +3955,15 @@ public sealed partial class WorkbookSession : IDisposable
         string text,
         IReadOnlyList<CellAddress> addresses,
         bool useR1C1ReferenceStyle,
-        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
+        CellAddress? formulaAnchor = null)
     {
         var plan = CellEntryCommitPlanner.BuildSelection(
             text,
             addresses,
             useR1C1ReferenceStyle,
-            Workbook);
+            Workbook,
+            formulaAnchor);
         if (!plan.Success)
         {
             edits = [];

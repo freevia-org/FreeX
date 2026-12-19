@@ -59,6 +59,28 @@ public sealed class WorkbookSessionCellCommitOwnershipTests
     }
 
     [Fact]
+    public void CommitCellTextAcrossSelection_ShiftsFromActiveCellAndUndoesAsOneEdit()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(120, 160);
+        var sheet = session.ActiveSheet;
+        var selected = Range(sheet.Id, 3, 3, 4, 4);
+        var active = selected.End;
+        session.SynchronizeSelectionState(sheet.Id, selected, [selected], active);
+
+        session.CommitCellTextAcrossSelection("=B3").Success.Should().BeTrue();
+
+        sheet.GetCell(3, 3)!.FormulaText.Should().Be("A2");
+        sheet.GetCell(4, 4)!.FormulaText.Should().Be("B3");
+        session.ActiveCell.Should().Be(active);
+        session.SelectedRange.Should().Be(selected);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(3, 3).Should().BeNull();
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(3, 3)!.FormulaText.Should().Be("A2");
+        sheet.GetCell(4, 4)!.FormulaText.Should().Be("B3");
+    }
+
+    [Fact]
     public void CommitCellText_UsesSynchronizedCrossSheetFormulaEditAddress()
     {
         using var session = new WorkbookSessionFactory().CreateNew(120, 160);
