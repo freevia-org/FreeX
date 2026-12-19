@@ -26530,6 +26530,8 @@ public sealed partial class DocumentView : Control
     {
         if (_nestedCaret is not null)
             return PasteNestedDocument(source);
+        if (SelectedCellRange is not null || _cellCaret is not null)
+            return PasteCellDocument(source);
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked

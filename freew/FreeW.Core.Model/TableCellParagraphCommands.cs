@@ -7,6 +7,10 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
     private Paragraph[]? _paragraphs;
     private Table[]? _tables;
     private int[]? _offsets;
+    private Paragraph? _source;
+    private List<Paragraph>? _replacement;
+    private List<(int Offset, Table Table)>? _insertedTables;
+    public Paragraph? FirstReplacement => _replacement?.FirstOrDefault();
     public int ResultParagraphIndex { get; private set; }
     public int ResultOffset { get; private set; }
     public string Label => "Paste into table cell";
@@ -16,12 +20,14 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
         blocks.Count > 0 && blocks.All(b => b is Paragraph or Table)
         && RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out _, out _);
 
-    public void Apply(IDocumentCommandContext context)
+    public bool Prepare(TextDocument document)
     {
         if (blocks.Count == 0 || blocks.Any(b => b is not Paragraph and not Table)
-            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index))
-            return;
+            || !RecursiveTableCellAddress.TryGetCell(document, blockIndex, address, out _, out var cell, out var index))
+            return false;
         var source = cell.Paragraphs[index];
+        if (ReferenceEquals(_source, source) && _replacement is not null)
+            return true;
         var head = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
         var split = Math.Clamp(offset, 0, head.PlainText.Length);
         var bookmarks = BookmarkBoundaryMapper.Capture(head);
@@ -68,6 +74,19 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
                 paragraph.MarkRevisionAuthor = revisionAuthor;
                 paragraph.MarkRevisionDateXml = revisionDateXml;
             }
+
+        _source = source;
+        _replacement = paragraphs;
+        _insertedTables = tables;
+        return true;
+    }
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!Prepare(context.Document) || _replacement is not { } paragraphs || _insertedTables is not { } inserted
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index))
+            return;
+        var tables = new List<(int Offset, Table Table)>(inserted);
 
         _paragraphs = [.. cell.Paragraphs];
         _tables = [.. cell.NestedTables];
