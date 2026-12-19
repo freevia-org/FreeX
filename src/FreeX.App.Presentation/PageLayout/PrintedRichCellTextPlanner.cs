@@ -1,6 +1,5 @@
 using System.Globalization;
 using FreeX.App.Presentation.ConditionalFormatting;
-using FreeX.App.Presentation.Rendering;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Calc;
 using FreeX.Core.Model;
@@ -37,17 +36,7 @@ public static class PrintedRichCellTextPlanner
         if (runs.Count == 0 || string.Concat(runs.Select(r => r.Text)) != displayText)
             return null;
 
-        // Runs without their own script inherit the cell's script formatting.
-        var cellScript = style.Superscript ? CellTextRunVertAlign.Superscript
-            : style.Subscript ? CellTextRunVertAlign.Subscript : CellTextRunVertAlign.None;
-        if (cellScript != CellTextRunVertAlign.None)
-            runs = runs.Select(run => run.VertAlign == CellTextRunVertAlign.None
-                ? run with
-                {
-                    VertAlign = cellScript,
-                    RenderedFontSize = run.BaseFontSize * CellTextMaterializationPlanner.ScriptFontSizeFactor
-                }
-                : run).ToArray();
+        runs = CellRichRunLayoutPlanner.ApplyCellScript(runs, style);
 
         if (CellTextOrientationLayoutPlanner.IsStackedTextRotation(style.TextRotation))
         {
