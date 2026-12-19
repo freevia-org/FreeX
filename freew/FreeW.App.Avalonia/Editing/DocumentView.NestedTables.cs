@@ -375,13 +375,15 @@ public sealed partial class DocumentView
 
     private void SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
     {
-        if (TrackChangesEnabled || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+        if (!IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
             return;
         var start = Math.Min(_nestedAnchor, caret.Offset);
         var count = Math.Abs(_nestedAnchor - caret.Offset);
         if (count > 0 && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, count))
             return;
-        var command = new SplitTableCellParagraphCommand(caret.Block, caret.Address, _nestedAnchor, caret.Offset);
+        var command = new SplitTableCellParagraphCommand(caret.Block, caret.Address, _nestedAnchor, caret.Offset,
+            TrackChangesEnabled ? RevisionAuthor : null,
+            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
         _bus.Execute(command);
         if (command.SecondParagraph is not { } second)
             return;

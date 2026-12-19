@@ -9,6 +9,57 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task Tracked_nested_split_can_be_reviewed_and_undone()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abcdef");
+            var original = cell.Paragraphs[0];
+            original.BookmarkNames.Add("target");
+            original.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 0, "target"));
+            original.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.End, original.Runs.Count));
+            cell.NestedTables.Add(Table.Create(1, 1));
+            cell.NestedTableParagraphOffsets.Add(1);
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var start = view.NestedCaretStopsForTest.Single(stop => stop.Text == "abcdef" && stop.Offset == 3);
+            view.PlaceNestedCaretForTest(start.Point).Should().BeTrue();
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SimulateKeyForTest(Key.Left, shift: true);
+            view.SimulateKeyForTest(Key.Enter);
+            cell.Paragraphs[0].MarkRevision.Should().Be(RevisionKind.Inserted);
+            cell.Paragraphs[1].Runs.Should().Contain(run => run.Revision == RevisionKind.Deleted && run.Text == "c");
+            var mark = RevisionList.Enumerate(document).Single(e => e.Run is null && e.Kind == RevisionEntryKind.Insertion);
+            view.RejectRevision(mark).Should().BeTrue();
+            cell.Paragraphs.Should().ContainSingle();
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            cell.Paragraphs[0].BookmarkBoundaries.Should().HaveCount(2);
+            view.Undo();
+            cell.Paragraphs.Should().HaveCount(2);
+            cell.NestedTableParagraphOffsets.Should().Equal(2);
+            view.RejectAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abcdef");
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Undo();
+            view.AcceptAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("ab", "def");
+            cell.NestedTableParagraphOffsets.Should().Equal(2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Enter_splits_nested_cell_selection_and_preserves_table_order_on_undo()
     {
         var ran = await HeadlessUiThread.Run(() =>
