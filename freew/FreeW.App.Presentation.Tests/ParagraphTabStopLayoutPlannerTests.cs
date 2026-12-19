@@ -7,6 +7,20 @@ public sealed class ParagraphTabStopLayoutPlannerTests
 {
     private const double DipPerPoint = 96.0 / 72.0;
 
+    [Theory]
+    [InlineData("123.45", 3, 97)]
+    [InlineData("7,8", 1, 99)]
+    [InlineData("123", null, 97)]
+    public void DecimalPlacement_UsesMeasuredPrefixOrRightEdge(string text, int? separator, double expectedStart)
+    {
+        var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+            0, text.Length, i => text[i], _ => 1);
+        segment.DecimalOffsetDip.Should().Be(separator is { } index ? (double?)index : null);
+        ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
+            100, TabStopAlignment.Decimal, segment.WidthDip, segment.DecimalOffsetDip)
+            .Should().Be(expectedStart);
+    }
+
     [Fact]
     public void FollowingSegment_ScansPastVisualWrapAndStopsAtNextTab()
     {

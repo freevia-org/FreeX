@@ -427,6 +427,10 @@ public sealed partial class MainWindow
             }
             : null;
 
+    internal static bool IsMacSelectVisibleCellsOnlyShortcut(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        isMacOS && modifiers == (KeyModifiers.Meta | KeyModifiers.Shift) &&
+        key is Key.D8 or Key.Multiply;
+
     internal static bool IsMacDefineNameShortcut(bool isMacOS, Key key, KeyModifiers modifiers) =>
         isMacOS && key == Key.F3 && modifiers == KeyModifiers.Meta;
 

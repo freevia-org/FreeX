@@ -9,6 +9,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using Free.Shared.Drawing;
@@ -8364,6 +8365,26 @@ public sealed partial class DocumentView : Control
                         ? 0
                         : Build(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
 
+            double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
+            {
+                var width = 0.0;
+                foreach (var segment in group)
+                {
+                    if (segment.Image is null && segment.EmbeddedObject is null && segment.Text is { Length: > 0 } text)
+                    {
+                        var measured = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                            0, text.Length, index => text[index], _ => 0);
+                        if (measured.DecimalOffsetDip is not null)
+                        {
+                            var separator = text.IndexOfAny(['.', ',']);
+                            return width + (separator == 0 ? 0 : Build(text[..separator], segment.Fmt).WidthIncludingTrailingWhitespace);
+                        }
+                    }
+                    width += SegmentWidth(segment);
+                }
+                return totalWidth;
+            }
+
             void AddSegmentItem(HfSegment segment, double itemX)
             {
                 var width = SegmentWidth(segment);
@@ -8491,7 +8512,8 @@ public sealed partial class DocumentView : Control
                     {
                         TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
                         TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
-                        TabStopAlignment.Decimal => _contentLeft + stopX - groupWidth, // approximation: treat as right
+                        TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
+                            stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
                         _                        => _contentLeft + stopX,
                     };
                     // Clamp to content area so text never overflows the page edge.
@@ -9822,7 +9844,7 @@ public sealed partial class DocumentView : Control
         PrepareDisplayTextElements(cells);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
-        var alignment = pf.Alignment;
+        var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
         var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
@@ -9963,6 +9985,9 @@ public sealed partial class DocumentView : Control
                 }
             }
         }
+
+        if (CanShapeBidi(cells, 0, cells.Count, pf.Rtl))
+            MeasureBidiElements(ShapeBidiLine(cells, 0, cells.Count, pf.Rtl), measured, 0);
 
         var automaticHyphenationText = new string(cells.Select(cell =>
             !cell.IsPageBreak
@@ -10249,6 +10274,15 @@ public sealed partial class DocumentView : Control
             ? Math.Max(0, boundaryIndex)
             : inlineFlowPlan.SourceOffsetAtBoundary(boundaryIndex);
 
+        BidiLine? bidiLine = null;
+        if (automaticHyphenWidth == 0 && _wrapExclusions.Count == 0 && alignment != TextAlignment.Justify
+            && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
+            && CanShapeBidi(cells, from, to, pf.Rtl))
+        {
+            bidiLine = ShapeBidiLine(cells, from, to, pf.Rtl);
+            MeasureBidiElements(bidiLine, measured, from);
+        }
+
         double lineWidth = automaticHyphenWidth;
         // Natural line height: use the tallest glyph but also respect line-spacing rule.
         double naturalHeight = DefaultFontSizePt * PxPerPoint * 1.3;
@@ -10440,6 +10474,8 @@ public sealed partial class DocumentView : Control
         }
 
         var reviewPolicy = CurrentReviewDisplayPolicy;
+        var firstPlaced = _placed.Count;
+        var lineOrigin = x;
         for (var c = from; c < to; c++)
         {
             if (usesSplitFloatFragments && c == splitAt)
@@ -10495,6 +10531,29 @@ public sealed partial class DocumentView : Control
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
                 x += wordGap;
+        }
+
+        if (bidiLine is not null)
+        {
+            foreach (var element in bidiLine.Elements)
+            {
+                for (var k = 0; k < element.Length; k++)
+                {
+                    var index = firstPlaced + element.Start + k;
+                    var pc = _placed[index];
+                    _placed[index] = pc with
+                    {
+                        X = lineOrigin + element.X,
+                        W = k == 0 ? element.Width : 0,
+                        IsBidiGlyph = true,
+                        IsRightToLeft = element.Rtl,
+                        BidiLayout = element.Start == 0 && k == 0 ? bidiLine.Layout : null,
+                        BidiOriginOffset = -element.X
+                    };
+                }
+            }
+            var last = bidiLine.Elements[^1];
+            x = lineOrigin + (last.Rtl ? last.X : last.X + last.Width);
         }
 
         if (automaticHyphenWidth > 0
@@ -13042,11 +13101,11 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            var ft = Build(pc.TextElement ?? pc.Ch.ToString(), drawFmt);
             drawY += baselineOffsetDip;
             if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
-            context.DrawText(ft, new Point(pc.X, drawY));
+            if (!pc.IsBidiGlyph)
+                context.DrawText(Build(pc.TextElement ?? pc.Ch.ToString(), drawFmt), new Point(pc.X, drawY));
 
             DrawCharacterBorder(context, placedIndex, pc, decorationPlan);
             if (drawFmt.Underline)
@@ -13063,6 +13122,10 @@ public sealed partial class DocumentView : Control
                     DrawProofingSquiggle(context, positionedPc);
             }
         }
+
+        foreach (var pc in _placed)
+            if (pc.BidiLayout is { } layout)
+                layout.Draw(context, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
 
         foreach (var glyph in _automaticHyphenGlyphs)
         {
@@ -17725,7 +17788,7 @@ public sealed partial class DocumentView : Control
                 if (pc.Block == cc.TableBlock && pc.CellRow == cc.Row && pc.CellCol == cc.Col
                     && pc.CellParaIdx == cc.ParaIdx && pc.CellParaOffset == cc.Offset)
                 {
-                    rect = new Rect(pc.X, pc.Y, 1.5, pc.LineHeight);
+                    rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);
                     return true;
                 }
             }
@@ -17736,7 +17799,7 @@ public sealed partial class DocumentView : Control
                 if (pc.Block == cc.TableBlock && pc.CellRow == cc.Row && pc.CellCol == cc.Col
                     && pc.CellParaIdx == cc.ParaIdx && pc.Sentinel)
                 {
-                    rect = new Rect(pc.X, pc.Y, 1.5, pc.LineHeight);
+                    rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);
                     return true;
                 }
             }
@@ -17751,7 +17814,7 @@ public sealed partial class DocumentView : Control
             var pc = _placed[i];
             if (pc.Block == _caret.Block && pc.Offset == _caret.Offset)
             {
-                rect = new Rect(pc.X, pc.Y, 1.5, pc.LineHeight);
+                rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);
                 return true;
             }
         }
@@ -27136,7 +27199,9 @@ public sealed partial class DocumentView : Control
                     != RenderedPageIndexForPoint(pc.X, pc.Y))
                 continue;
             var dy = point.Y < pc.Y ? pc.Y - point.Y : point.Y > pc.Y + pc.LineHeight ? point.Y - (pc.Y + pc.LineHeight) : 0;
-            var dx = Math.Abs(point.X - pc.X);
+            var dx = pc.IsBidiGlyph
+                ? Math.Max(0, Math.Max(pc.X - point.X, point.X - (pc.X + pc.W)))
+                : Math.Abs(point.X - pc.X);
             var score = dy * 1000 + dx;
             if (score < bestScore)
             {
@@ -27180,6 +27245,14 @@ public sealed partial class DocumentView : Control
         }
 
         _cellCaret = null;
+        if (b.IsBidiGlyph)
+        {
+            var start = DocumentTextElements.Floor(paragraph.PlainText, b.Offset);
+            var end = DocumentTextElements.Next(paragraph.PlainText, start);
+            var trailing = b.IsRightToLeft ? point.X < b.X + b.W / 2 : point.X > b.X + b.W / 2;
+            pos = new DocPosition(b.Block, trailing ? end : start);
+            return true;
+        }
         // Snap to the nearer edge of the hit glyph.
         var bodyOffset = b.Offset;
         if (!b.Sentinel && point.X > b.X + b.W / 2)
@@ -28832,10 +28905,16 @@ public sealed partial class DocumentView : Control
         ModelContentControl? Control = null,
         bool IsLegacyFormField = false,
         string? TextElement = null,
-        bool IsTextElementContinuation = false)
+        bool IsTextElementContinuation = false,
+        bool IsBidiGlyph = false,
+        bool IsRightToLeft = false,
+        TextLayout? BidiLayout = null,
+        double BidiOriginOffset = 0)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
+
+        public double CaretX => IsRightToLeft ? X + W : X;
 
         /// <summary>True when this glyph is part of a hyperlink span.</summary>
         public bool IsHyperlink => Link is { HasTarget: true };
