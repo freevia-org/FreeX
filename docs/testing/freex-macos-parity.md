@@ -11,6 +11,9 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Analysis totals preview calculated destination values without editing the workbook. Aggregate, percentage and running-total previews share formula construction with insertion. Focused planner checks passed 12/12 and Avalonia selection checks passed 30/30. Native Windows comparison remains open. No WPF tests ran.
+
+
 - 2026-12-19: Quick Analysis chart previews render the selected worksheet data using the insertion chart defaults and Avalonia chart renderer. A focused UI check changes a selected value and verifies the preview geometry changes without inserting a chart. Quick Analysis selection and interaction checks passed 29/29. Native Windows comparison remains open. No WPF tests ran.
 
 

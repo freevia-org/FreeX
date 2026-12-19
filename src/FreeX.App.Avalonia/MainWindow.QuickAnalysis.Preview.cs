@@ -9,6 +9,7 @@ using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.Sparklines;
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -48,16 +49,18 @@ public sealed partial class MainWindow
         foreach (var area in areas)
         {
             var preview = area.Preview;
+            GridRange? totalData = null;
             if (item.HoverPreview.PreviewKind == QuickAnalysisPreviewKind.Total)
             {
                 var description = QuickAnalysisSelectionReader.Describe(_session.ActiveSheet, area.Source);
                 if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var data))
                     continue;
+                totalData = data;
                 if (item.HoverPreview.Route.TotalOrientation != QuickAnalysisTotalOrientation.Row && area.Source.End.Col < CellAddress.MaxCol)
                     preview = new GridRange(new CellAddress(data.Start.Sheet, data.Start.Row, area.Source.End.Col + 1),
                         new CellAddress(data.Start.Sheet, data.End.Row, area.Source.End.Col + 1));
             }
-            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat, item.Action.ChartType);
+            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route, item.Action.ChartType, totalData);
         }
 
         if (layer.Children.Count == 0)
@@ -67,7 +70,8 @@ public sealed partial class MainWindow
     }
 
     private void AddQuickAnalysisPreviewArea(
-        Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind, QuickAnalysisConditionalFormatCommand? command, ChartType? chartType)
+        Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind,
+        QuickAnalysisCommandRoute route, ChartType? chartType, GridRange? totalData)
     {
         var initialChildCount = layer.Children.Count;
         var viewport = _session.Viewport;
@@ -85,7 +89,7 @@ public sealed partial class MainWindow
             return;
 
         var sheet = _session.ActiveSheet;
-        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, command);
+        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, route.ConditionalFormat);
         var selectionLeft = columns.Min(metric => metric.LeftOffset * zoom) + rowHeaderWidth;
         var selectionTop = rows.Min(metric => metric.TopOffset * zoom) + columnHeaderHeight;
         var selectionRight = columns.Max(metric => metric.LeftOffset * zoom + GetDisplayedColumnWidth(metric, zoom)) + rowHeaderWidth;
@@ -136,6 +140,7 @@ public sealed partial class MainWindow
         }
         else
         {
+            var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
             foreach (var row in rows)
             foreach (var column in columns)
             {
@@ -183,6 +188,32 @@ public sealed partial class MainWindow
                         Canvas.SetTop(icon, layout.IconTop);
                         layer.Children.Add(icon);
                     }
+                }
+                else if (kind == QuickAnalysisPreviewVisualKind.TotalFormula && totalData is { } data && evaluator is not null)
+                {
+                    var destination = new CellAddress(sheet.Id, row.Row, column.Col);
+                    var formula = QuickAnalysisTotalsPlanner.PreviewFormula(data, sourceRange, destination, route);
+                    if (formula is null || _session.SelectedRanges.Any(area => area.Contains(destination)) ||
+                        sheet.StructuredTables.Any(table => table.Range.Contains(destination)))
+                        continue;
+                    AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
+                    var value = evaluator.Evaluate(formula, sheet, _session.Workbook, destination);
+                    var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row.Row, column.Col));
+                    var label = new TextBlock
+                    {
+                        Text = NumberFormatter.Format(value, style.NumberFormat),
+                        Width = width,
+                        Height = height,
+                        FontSize = Math.Max(1, 11 * zoom),
+                        TextAlignment = TextAlignment.Right,
+                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                        Foreground = Brush(55, 86, 35),
+                        IsHitTestVisible = false,
+                        ClipToBounds = true
+                    };
+                    Canvas.SetLeft(label, left);
+                    Canvas.SetTop(label, top);
+                    layer.Children.Add(label);
                 }
                 else if (!ReferenceEquals(cellOverlayFill, Brushes.Transparent))
                 {
