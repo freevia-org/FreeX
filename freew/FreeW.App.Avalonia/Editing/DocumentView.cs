@@ -563,6 +563,7 @@ public sealed partial class DocumentView : Control
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         _editingSession.Changed += OnModelChanged;
         CaretMoved += RaiseAutomationSelectionChanged;
+        CaretMoved += () => { if (_selectedEquation is not null && SelectedEquation() is null) _selectedEquation = null; };
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
     }
@@ -762,6 +763,8 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        _equationWindow?.Close();
+        _selectedEquation = null;
         _editingSession.LoadDocument(document);
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
@@ -10526,7 +10529,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -13052,6 +13055,8 @@ public sealed partial class DocumentView : Control
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
             if (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
+                context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
+            if (pc.Equation is not null && _caret == _equationSelectionCaret && ReferenceEquals(pc.Equation, _selectedEquation))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
 
             // Character shading takes precedence over highlight; both fill behind glyphs.
@@ -18666,6 +18671,14 @@ public sealed partial class DocumentView : Control
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && TrySelectEquation(point, e.ClickCount == 2))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearEquationSelection();
+
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBeginRulerInteraction(point, e.Pointer))
         {
             e.Handled = true;
@@ -19359,6 +19372,10 @@ public sealed partial class DocumentView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.Key == Key.OemPlus && e.KeyModifiers == KeyModifiers.Alt)
+        { BeginNewEquation(); e.Handled = true; return; }
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && SelectedEquation() is not null)
+        { BeginEditEquation(); e.Handled = true; return; }
         if (HandleNestedKey(e))
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
@@ -25743,7 +25760,7 @@ public sealed partial class DocumentView : Control
     public void InsertEquation(Equation? equation = null)
     {
         var eq = equation ?? EquationPresetCatalog.CreateDefaultEquation();
-        InsertObjectRun(Run.FromEquation(eq));
+        InsertEquationAtCaret(eq);
         Focus();
     }
 
@@ -27070,6 +27087,7 @@ public sealed partial class DocumentView : Control
 
     internal void MoveCaret(int delta, bool extend)
     {
+        ClearEquationSelection();
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
         if (TryMoveVisualBidiCaret(delta, extend, out var logicalDelta)) return;
         delta = logicalDelta;
@@ -28042,9 +28060,12 @@ public sealed partial class DocumentView : Control
 
     private void AddEquationDisplayCells(Equation equation, RunFormatting baseFormatting, List<Cell> cells)
     {
+        var first = cells.Count;
         var plan = EquationVisualPlanner.Build(equation);
         foreach (var element in plan.Elements)
             AddEquationVisualElement(element, baseFormatting, cells);
+        for (var i = first; i < cells.Count; i++)
+            cells[i] = cells[i] with { Equation = equation };
     }
 
     private void AddEquationVisualElement(
@@ -28844,7 +28865,8 @@ public sealed partial class DocumentView : Control
         ModelContentControl? Control = null,
         bool IsLegacyFormField = false,
         string? TextElement = null,
-        bool IsTextElementContinuation = false);
+        bool IsTextElementContinuation = false,
+        Equation? Equation = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -28952,7 +28974,8 @@ public sealed partial class DocumentView : Control
         bool IsBidiGlyph = false,
         bool IsRightToLeft = false,
         TextLayout? BidiLayout = null,
-        double BidiOriginOffset = 0)
+        double BidiOriginOffset = 0,
+        Equation? Equation = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

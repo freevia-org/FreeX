@@ -2364,7 +2364,8 @@ public sealed partial class MainWindow : Window
         var contextSource = new CompositeRibbonContextSource(
             new TableRibbonContextSource(_editor),
             new HeaderFooterRibbonContextSource(_editor),
-            new FloatingRibbonContextSource(_editor));
+            new FloatingRibbonContextSource(_editor),
+            new EquationRibbonContextSource(_editor));
         // The shared Avalonia renderer owns the shell File tab so its F key tip can route
         // through the same Backstage callback as FreeP. FreeW's canonical definition keeps
         // its Avalonia-only File command group for the portable catalog, but it must not be

@@ -6,11 +6,13 @@ using System.Runtime.CompilerServices;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.VisualTree;
 
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Rendering;
 using FreeX.App.Presentation.SlicerTimeline;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
@@ -23,9 +25,44 @@ public sealed partial class MainWindow
     {
         public int FirstRow { get; set; }
         public bool MultiSelect { get; set; }
+        public int FocusedItemIndex { get; set; } = -1;
     }
 
+    private sealed record SlicerFocusTarget(SlicerModel Slicer, string Part, int ItemIndex = -1);
+    private sealed record TimelineFocusTarget(TimelineModel Timeline, bool Clear);
+
     private readonly ConditionalWeakTable<SlicerModel, SlicerViewState> _slicerViewStates = new();
+
+    private SlicerFocusTarget? CaptureSlicerFocus() =>
+        (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.Tag as SlicerFocusTarget;
+
+    private void RestoreSlicerFocus(SlicerFocusTarget target)
+    {
+        var controls = _sheetGridHost.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.Tag is SlicerFocusTarget candidate && ReferenceEquals(candidate.Slicer, target.Slicer))
+            .ToArray();
+        var replacement = controls.FirstOrDefault(control =>
+            control.Tag is SlicerFocusTarget candidate && candidate.Part == target.Part &&
+            candidate.ItemIndex == target.ItemIndex && control.IsEffectivelyEnabled);
+        // Clearing a filter disables its button. Return focus to the current tile in that case.
+        replacement ??= controls.FirstOrDefault(control =>
+            control.Tag is SlicerFocusTarget { Part: "tile" } && control.IsTabStop);
+        replacement?.Focus();
+    }
+
+    private TimelineFocusTarget? CaptureTimelineFocus() =>
+        (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.Tag as TimelineFocusTarget;
+
+    private void RestoreTimelineFocus(TimelineFocusTarget target)
+    {
+        var controls = _sheetGridHost.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.Tag is TimelineFocusTarget candidate && ReferenceEquals(candidate.Timeline, target.Timeline))
+            .ToArray();
+        var replacement = controls.FirstOrDefault(control =>
+            control.Tag is TimelineFocusTarget candidate && candidate.Clear == target.Clear && control.IsEffectivelyEnabled);
+        replacement ??= controls.FirstOrDefault(control => control.Tag is TimelineFocusTarget { Clear: false });
+        replacement?.Focus();
+    }
 
     private const double EmusPerPixel = 9525.0;
 
@@ -83,7 +120,7 @@ public sealed partial class MainWindow
             foreach (var (bounds, clip) in ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor,
                          showHeadings, zoomFactor, wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, showFormulas: _session.IsShowingFormulas))
             {
-                var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
+                var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity, scrollable: true);
                 var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor);
                 ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
                 Canvas.SetLeft(visual, bounds.Left);
@@ -126,22 +163,77 @@ public sealed partial class MainWindow
         if (slicer.ShowCaption)
             AddHeaderCaption(canvas, layout.Caption, width, headerHeight, headerTextBrush);
 
-        var tileLayer = new Canvas { Width = width, Height = height, IsHitTestVisible = false };
+        var state = _slicerViewStates.GetValue(slicer, static _ => new SlicerViewState());
+        var tileLayer = new Canvas { Width = width, Height = height, IsHitTestVisible = interactive };
         canvas.Children.Add(tileLayer);
+        ScrollBar? scroll = null;
+
+        void UpdateTileFocus()
+        {
+            var tabIndex = layout.Tiles.Any(item => item.ItemIndex == state.FocusedItemIndex)
+                ? state.FocusedItemIndex : layout.Tiles.FirstOrDefault().ItemIndex;
+            for (var index = 0; index < Math.Min(tileLayer.Children.Count, layout.Tiles.Count); index++)
+            {
+                if (tileLayer.Children[index] is not Border border)
+                    continue;
+                var tile = layout.Tiles[index];
+                border.IsTabStop = interactive && tile.ItemIndex == tabIndex;
+                border.BorderBrush = SlicerHeaderBrush;
+                border.BorderThickness = new Thickness(border.IsFocused ? Math.Max(1, zoomFactor) : 0);
+            }
+        }
 
         void RenderTiles()
         {
             tileLayer.Children.Clear();
             foreach (var tile in layout.Tiles)
-                tileLayer.Children.Add(CreateTileControl(tile, zoomFactor, tileBrush, selectedTileBrush, itemTextBrush));
+            {
+                var border = CreateTileControl(tile, zoomFactor, tileBrush, selectedTileBrush, itemTextBrush);
+                if (interactive)
+                {
+                    border.Focusable = true;
+                    border.Tag = new SlicerFocusTarget(slicer, "tile", tile.ItemIndex);
+                    AutomationProperties.SetName(border, tile.Caption);
+                    border.GotFocus += (_, _) =>
+                    {
+                        state.FocusedItemIndex = tile.ItemIndex;
+                        UpdateTileFocus();
+                    };
+                    border.LostFocus += (_, _) => UpdateTileFocus();
+                }
+                tileLayer.Children.Add(border);
+            }
+            UpdateTileFocus();
+        }
+
+        void FocusItem(int itemIndex)
+        {
+            if (itemIndex < 0 || itemIndex >= layout.TotalItemCount)
+                return;
+            state.FocusedItemIndex = itemIndex;
+            var columns = Math.Max(1, slicer.ColumnCount);
+            var row = itemIndex / columns;
+            if (scroll is not null && (row < layout.FirstVisibleRow || row >= layout.FirstVisibleRow + layout.VisibleRowCount))
+            {
+                var first = row < layout.FirstVisibleRow ? row : row - layout.VisibleRowCount + 1;
+                scroll.Value = Math.Clamp(first, 0, layout.MaximumFirstVisibleRow);
+            }
+            for (var index = 0; index < layout.Tiles.Count; index++)
+            {
+                if (layout.Tiles[index].ItemIndex == itemIndex && tileLayer.Children[index] is Border border)
+                {
+                    UpdateTileFocus();
+                    border.Focus();
+                    return;
+                }
+            }
         }
 
         RenderTiles();
-        var state = _slicerViewStates.GetValue(slicer, static _ => new SlicerViewState());
         if (interactive && layout.MaximumFirstVisibleRow > 0 && layout.ScrollBarRect.Width > 0)
         {
             var rect = layout.ScrollBarRect;
-            var scroll = new ScrollBar
+            scroll = new ScrollBar
             {
                 Orientation = global::Avalonia.Layout.Orientation.Vertical,
                 Width = rect.Width * zoomFactor,
@@ -161,11 +253,18 @@ public sealed partial class MainWindow
                 if (row == layout.FirstVisibleRow)
                     return;
 
+                var hadTileFocus = tileLayer.Children.OfType<Border>().Any(border => border.IsFocused);
                 state.FirstRow = row;
                 layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems,
                     new LayoutRect(0, 0, width / zoomFactor, height / zoomFactor),
                     state.MultiSelect, row, showScrollBar: true);
                 RenderTiles();
+                if (hadTileFocus && layout.Tiles.Count > 0)
+                {
+                    var focused = layout.Tiles.Any(tile => tile.ItemIndex == state.FocusedItemIndex)
+                        ? state.FocusedItemIndex : layout.Tiles[0].ItemIndex;
+                    FocusItem(focused);
+                }
             };
             canvas.PointerWheelChanged += (_, args) =>
             {
@@ -200,6 +299,7 @@ public sealed partial class MainWindow
                     Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
                     IsChecked = state.MultiSelect
                 };
+                button.Tag = new SlicerFocusTarget(slicer, "multi");
                 AutomationProperties.SetName(button, UiText.Get("Slicer_MultiSelect"));
                 ToolTip.SetTip(button, UiText.Get("Slicer_MultiSelect"));
                 button.Click += (_, _) =>
@@ -230,22 +330,41 @@ public sealed partial class MainWindow
 
         if (slicer.ShowCaption && layout.ClearFilterIconRect.Width > 0)
         {
-            // Clear-filter icon: full opacity when filter is active, semi-transparent otherwise.
-            var hasFilter = layout.HasActiveFilter;
-            var clearBrush = hasFilter ? headerTextBrush : new SolidColorBrush(Color.FromArgb(128, 255, 255, 255));
-            var clearIcon = new TextBlock
+            var rect = layout.ClearFilterIconRect;
+            var clearBrush = layout.HasActiveFilter ? headerTextBrush : new SolidColorBrush(Color.FromArgb(128, 255, 255, 255));
+            var glyph = new TextBlock
             {
                 Text = "×",
                 FontSize = Math.Max(1, 8 * zoomFactor),
                 Foreground = clearBrush,
-                Width = Math.Max(1, layout.ClearFilterIconRect.Width * zoomFactor),
-                Height = Math.Max(1, layout.ClearFilterIconRect.Height * zoomFactor),
-                Margin = new Thickness(layout.ClearFilterIconRect.Left * zoomFactor, layout.ClearFilterIconRect.Top * zoomFactor, 0, 0),
-                VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
-                IsHitTestVisible = false,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center
             };
-            canvas.Children.Add(clearIcon);
+            if (interactive)
+            {
+                var clear = new Button
+                {
+                    Content = glyph, IsEnabled = layout.HasActiveFilter,
+                    Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
+                    Width = Math.Max(1, rect.Width * zoomFactor),
+                    Height = Math.Max(1, rect.Height * zoomFactor),
+                    Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0)
+                };
+                clear.Tag = new SlicerFocusTarget(slicer, "clear");
+                AutomationProperties.SetName(clear, UiText.Get("MainWindow_AutomationName_ClearSlicerFilter"));
+                ToolTip.SetTip(clear, UiText.Get("MainWindow_AutomationName_ClearSlicerFilter"));
+                clear.Click += (_, _) => HandleSlicerPointer(slicer, availableItems, layout, rect.Center);
+                canvas.Children.Add(clear);
+            }
+            else
+            {
+                glyph.Width = Math.Max(1, rect.Width * zoomFactor);
+                glyph.Height = Math.Max(1, rect.Height * zoomFactor);
+                glyph.Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0);
+                glyph.IsHitTestVisible = false;
+                canvas.Children.Add(glyph);
+            }
         }
 
         AutomationProperties.SetAutomationId(canvas, $"Slicer{slicer.Name}");
@@ -258,13 +377,54 @@ public sealed partial class MainWindow
                 var point = args.GetCurrentPoint(canvas).Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
                 if (SlicerLayoutBuilder.HitTestMultiSelectIcon(layout, layoutPoint) ||
+                    layout.ClearFilterIconRect.Width > 0 && layoutPoint.X >= layout.ClearFilterIconRect.Left &&
+                    layoutPoint.X <= layout.ClearFilterIconRect.Right && layoutPoint.Y >= layout.ClearFilterIconRect.Top &&
+                    layoutPoint.Y <= layout.ClearFilterIconRect.Bottom ||
                     layout.ScrollBarRect.Width > 0 && layoutPoint.X >= layout.ScrollBarRect.Left &&
                     layoutPoint.Y >= layout.ScrollBarRect.Top && layoutPoint.Y <= layout.ScrollBarRect.Bottom)
                     return;
 
+                var hit = SlicerLayoutBuilder.HitTest(layout, layoutPoint);
+                if (hit is { } tile)
+                    FocusItem(tile.ItemIndex);
+
                 var additive = state.MultiSelect || args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
                     OperatingSystem.IsMacOS() && args.KeyModifiers.HasFlag(KeyModifiers.Meta);
                 HandleSlicerPointer(slicer, availableItems, layout, layoutPoint, additive);
+                args.Handled = true;
+            };
+            canvas.KeyDown += (_, args) =>
+            {
+                if (args.Source is not Border border || !tileLayer.Children.Contains(border))
+                    return;
+
+                var index = state.FocusedItemIndex;
+                var columns = Math.Max(1, slicer.ColumnCount);
+                var target = args.Key switch
+                {
+                    Key.Left => index - 1,
+                    Key.Right => index + 1,
+                    Key.Up => index - columns,
+                    Key.Down => index + columns,
+                    Key.Home => 0,
+                    Key.End => layout.TotalItemCount - 1,
+                    _ => -1
+                };
+                if (args.Key is Key.Space or Key.Enter)
+                {
+                    var tile = layout.Tiles.FirstOrDefault(item => item.ItemIndex == index);
+                    if (tile.ItemIndex == index && index >= 0)
+                        HandleSlicerPointer(slicer, availableItems, layout, tile.Rect.Center,
+                            state.MultiSelect || args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+                            OperatingSystem.IsMacOS() && args.KeyModifiers.HasFlag(KeyModifiers.Meta));
+                }
+                else if (target >= 0 || args.Key is Key.Left or Key.Up)
+                {
+                    FocusItem(Math.Clamp(target, 0, Math.Max(0, layout.TotalItemCount - 1)));
+                }
+                else
+                    return;
+
                 args.Handled = true;
             };
         }
@@ -363,6 +523,7 @@ public sealed partial class MainWindow
                     Margin = new Thickness(layout.GranularityDropdownRect.Left * zoomFactor, layout.GranularityDropdownRect.Top * zoomFactor, 0, 0),
                     Flyout = BuildTimelineGranularityFlyout(timeline, layout.Granularity),
                 };
+                button.Tag = new TimelineFocusTarget(timeline, false);
                 AutomationProperties.SetAutomationId(button, $"TimelineGranularityDropdown_{timeline.Name}");
                 AutomationProperties.SetName(
                     button,
@@ -372,21 +533,42 @@ public sealed partial class MainWindow
             }
         }
 
-        // Clear-filter (×) icon — shown when a date range filter is active.
         if (layout.HasActiveFilter && layout.ClearFilterIconRect.Width > 0)
         {
-            canvas.Children.Add(new TextBlock
+            var rect = layout.ClearFilterIconRect;
+            var glyph = new TextBlock
             {
                 Text = layout.ClearFilterGlyph,
                 FontSize = Math.Max(1, 9 * zoomFactor),
                 Foreground = Brushes.White,
-                Width = Math.Max(1, layout.ClearFilterIconRect.Width * zoomFactor),
-                Height = Math.Max(1, layout.ClearFilterIconRect.Height * zoomFactor),
-                Margin = new Thickness(layout.ClearFilterIconRect.Left * zoomFactor, layout.ClearFilterIconRect.Top * zoomFactor, 0, 0),
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
                 IsHitTestVisible = false,
-            });
+            };
+            if (interactive)
+            {
+                var clear = new Button
+                {
+                    Content = glyph, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
+                    Width = Math.Max(1, rect.Width * zoomFactor),
+                    Height = Math.Max(1, rect.Height * zoomFactor),
+                    Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+                    Tag = new TimelineFocusTarget(timeline, true)
+                };
+                AutomationProperties.SetAutomationId(clear, $"TimelineClearFilter_{timeline.Name}");
+                AutomationProperties.SetName(clear, UiText.Get("MainWindow_AutomationName_ClearTimelineFilter"));
+                ToolTip.SetTip(clear, UiText.Get("MainWindow_AutomationName_ClearTimelineFilter"));
+                clear.Click += (_, _) => HandleTimelinePointer(timeline, layout, rect.Center);
+                canvas.Children.Add(clear);
+            }
+            else
+            {
+                glyph.Width = Math.Max(1, rect.Width * zoomFactor);
+                glyph.Height = Math.Max(1, rect.Height * zoomFactor);
+                glyph.Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0);
+                canvas.Children.Add(glyph);
+            }
         }
 
         if (layout.YearBannerRect.Height > 0)
@@ -431,11 +613,79 @@ public sealed partial class MainWindow
         var selection = CreateTrackRect(layout.SelectionRect, SlicerSelectionBrush, zoomFactor);
         var startHandle = CreateTimelineHandle(layout.StartHandle, zoomFactor);
         var endHandle = CreateTimelineHandle(layout.EndHandle, zoomFactor);
+        selection.IsVisible = layout.IsSelectionVisible;
+        startHandle.IsVisible = layout.IsStartHandleVisible;
+        endHandle.IsVisible = layout.IsEndHandleVisible;
         canvas.Children.Add(selection);
         canvas.Children.Add(startHandle);
         canvas.Children.Add(endHandle);
 
-        if (layout.ScrollbarRect.Height > 0)
+        if (interactive && layout.ScrollbarRect.Height > 0 &&
+            TimelineLayoutBuilder.GetScrollRange(layout) is { } range && range.Last > range.First)
+        {
+            var bar = layout.ScrollbarRect;
+            var scroll = new ScrollBar
+            {
+                Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+                Focusable = true,
+                IsTabStop = true,
+                Minimum = 0,
+                Maximum = range.Last.DayNumber - range.First.DayNumber,
+                ViewportSize = Math.Max(1, (layout.WindowEnd ?? range.Last).DayNumber - (layout.WindowStart ?? range.First).DayNumber),
+                Value = Math.Clamp((layout.WindowStart ?? range.First).DayNumber - range.First.DayNumber,
+                    0, range.Last.DayNumber - range.First.DayNumber),
+                SmallChange = layout.Granularity switch
+                {
+                    TimelineGranularity.Year => 365,
+                    TimelineGranularity.Quarter => 90,
+                    TimelineGranularity.Month => 30,
+                    _ => 1
+                },
+                Width = bar.Width * zoomFactor,
+                Height = bar.Height * zoomFactor,
+                Margin = new Thickness(bar.Left * zoomFactor, bar.Top * zoomFactor, 0, 0)
+            };
+            scroll.LargeChange = scroll.ViewportSize;
+            AutomationProperties.SetName(scroll, UiText.Format("Timeline_ScrollAutomationNameFormat", layout.Caption));
+            void CommitScrollPosition()
+            {
+                var fraction = scroll.Value / scroll.Maximum;
+                if (TimelineLayoutBuilder.GetScrollPosition(layout, fraction) is not { } position ||
+                    position == (layout.WindowStart ?? range.First))
+                    return;
+
+                var command = new SetTimelineScrollPositionCommand(timeline.Name,
+                    position.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                CommitFilterPlan(PivotApplication.PlanMutation(null, command, timeline.Name), $"Timeline: {layout.Caption}");
+            }
+
+            scroll.Scroll += (_, args) =>
+            {
+                if (args.ScrollEventType != ScrollEventType.ThumbTrack)
+                    CommitScrollPosition();
+            };
+            scroll.KeyDown += (_, args) =>
+            {
+                var value = args.Key switch
+                {
+                    Key.Left or Key.Down => scroll.Value - scroll.SmallChange,
+                    Key.Right or Key.Up => scroll.Value + scroll.SmallChange,
+                    Key.PageDown => scroll.Value - scroll.LargeChange,
+                    Key.PageUp => scroll.Value + scroll.LargeChange,
+                    Key.Home => scroll.Minimum,
+                    Key.End => scroll.Maximum,
+                    _ => double.NaN
+                };
+                if (double.IsNaN(value))
+                    return;
+
+                scroll.Value = Math.Clamp(value, scroll.Minimum, scroll.Maximum);
+                args.Handled = true;
+                CommitScrollPosition();
+            };
+            canvas.Children.Add(scroll);
+        }
+        else if (layout.ScrollbarRect.Height > 0)
         {
             var bar = layout.ScrollbarRect;
             canvas.Children.Add(CreateTrackRect(bar, SlicerTrackBrush, zoomFactor));
@@ -512,7 +762,13 @@ public sealed partial class MainWindow
                     return;
                 var point = current.Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
-                if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint))
+                if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint) ||
+                    layout.ClearFilterIconRect.Width > 0 && layoutPoint.X >= layout.ClearFilterIconRect.Left &&
+                    layoutPoint.X <= layout.ClearFilterIconRect.Right && layoutPoint.Y >= layout.ClearFilterIconRect.Top &&
+                    layoutPoint.Y <= layout.ClearFilterIconRect.Bottom ||
+                    layout.ScrollbarRect.Height > 0 && layoutPoint.X >= layout.ScrollbarRect.Left &&
+                    layoutPoint.X <= layout.ScrollbarRect.Right && layoutPoint.Y >= layout.ScrollbarRect.Top &&
+                    layoutPoint.Y <= layout.ScrollbarRect.Bottom)
                     return;
 
                 var hit = TimelineLayoutBuilder.HitTest(layout, layoutPoint);

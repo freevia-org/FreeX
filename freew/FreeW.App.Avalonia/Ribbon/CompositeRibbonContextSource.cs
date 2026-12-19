@@ -48,6 +48,7 @@ internal sealed class CompositeRibbonContextSource : IRibbonContextSource
         FloatingRibbonContextSource.DrawingContextKey,
         FloatingRibbonContextSource.ChartContextKey,
         FloatingRibbonContextSource.SmartArtContextKey,
+        EquationRibbonContextSource.ContextKey,
     ];
 
     public CompositeRibbonContextSource(params IRibbonContextSource[] sources)
