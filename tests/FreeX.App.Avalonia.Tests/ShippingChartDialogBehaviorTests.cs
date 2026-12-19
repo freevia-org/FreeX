@@ -1294,22 +1294,16 @@ public sealed class ShippingChartDialogBehaviorTests
         }
         internal async Task<Window> OpenNamedAsync(string opener, string automationId, bool seriesTarget = false)
         {
-            // Series-targeted openers take the series index first; any later parameters are optional
-            // (e.g. ShowChartTrendlineDialog(int? seriesIndex, int trendlineIndex = 0)) and use their defaults.
-            var method = typeof(ShippingMainWindow)
-                .GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
-                .Single(candidate =>
-                {
-                    if (candidate.Name != opener)
-                        return false;
-                    var parameters = candidate.GetParameters();
-                    return seriesTarget
-                        ? parameters.Length > 0 && parameters[0].ParameterType == typeof(int?) &&
-                          parameters.Skip(1).All(parameter => parameter.IsOptional)
-                        : parameters.Length == 0;
-                });
-            object?[]? arguments = seriesTarget
-                ? [(int?)1, .. method.GetParameters().Skip(1).Select(parameter => parameter.DefaultValue)]
+            // Series-targeted openers take the series index first and may add optional parameters
+            // (the trendline opener also takes a trendline index), so match on the first parameter
+            // and fill the rest with their defaults.
+            var method = typeof(ShippingMainWindow).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+                .Single(m => m.Name == opener && (seriesTarget
+                    ? m.GetParameters() is [{ ParameterType: var first }, ..] rest && first == typeof(int?) &&
+                      rest.Skip(1).All(p => p.IsOptional)
+                    : m.GetParameters().Length == 0));
+            var arguments = seriesTarget
+                ? method.GetParameters().Select((p, i) => i == 0 ? (object?)(int?)1 : p.DefaultValue).ToArray()
                 : null;
             PendingOpener = (Task)method.Invoke(_window, arguments)!;
             await DrainAsync();

@@ -11,31 +11,21 @@ FreeX is a free spreadsheet app for local workbook files. It opens and saves sta
 
 ## Downloads
 
-Tester builds are published on the [FreeX releases page](https://github.com/freevia-org/FreeX/releases). The current tester release is **v0.8.192** (2026-11-21), published for all three apps on Windows, Linux, and macOS.
+FreeX is published on the [FreeX releases page](https://github.com/freevia-org/FreeX/releases). The current release is **FreeX v0.9.1** (2026-12-18), for Windows, Linux, and macOS.
 
-FreeX v0.8.192 downloads (each asset has a matching `.sha256`):
+FreeX v0.9.1 downloads (each asset has a matching `.sha256`):
 
-- [FreeX-v0.8.192-win-x64.exe](https://github.com/freevia-org/FreeX/releases/download/freex-v0.8.192/FreeX-v0.8.192-win-x64.exe)
-- [FreeX-v0.8.192-linux-x64.zip](https://github.com/freevia-org/FreeX/releases/download/freex-v0.8.192/FreeX-v0.8.192-linux-x64.zip) / [linux-arm64](https://github.com/freevia-org/FreeX/releases/download/freex-v0.8.192/FreeX-v0.8.192-linux-arm64.zip)
-- [FreeX-v0.8.192-osx-arm64.zip](https://github.com/freevia-org/FreeX/releases/download/freex-v0.8.192/FreeX-v0.8.192-osx-arm64.zip) / [osx-x64](https://github.com/freevia-org/FreeX/releases/download/freex-v0.8.192/FreeX-v0.8.192-osx-x64.zip)
+- Windows: [FreeX-v0.9.1-win-x64-setup.exe](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-win-x64-setup.exe) (installer) / [FreeX-v0.9.1-win-x64.exe](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-win-x64.exe) (portable)
+- macOS: [FreeX-v0.9.1-osx-arm64-apps.zip](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-osx-arm64-apps.zip) (Apple silicon) / [osx-x64-apps](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-osx-x64-apps.zip) (Intel)
+- Linux: [FreeX-v0.9.1-linux-x64.zip](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-linux-x64.zip) / [linux-arm64](https://github.com/freevia-org/FreeX/releases/download/freex-v0.9.1/FreeX-v0.9.1-linux-arm64.zip)
 
-The macOS builds are **unsigned and unnotarized** -- no Apple Developer ID is configured for this project yet -- so Gatekeeper refuses to open them by double-click. Either right-click the app and choose Open, or clear the quarantine attribute first:
+The macOS `FreeX.app` is Developer ID signed, notarized by Apple, and stapled, so it opens normally after macOS's usual first-launch confirmation. Run the included `install.sh` or drag the app to Applications.
 
-```bash
-xattr -dr com.apple.quarantine /Applications/FreeX.app
-```
+Release tag: [FreeX v0.9.1](https://github.com/freevia-org/FreeX/releases/tag/freex-v0.9.1). FreeW, FreeP, and the Free Suite installer have not had a 0.9.x release yet; their latest builds are on the [releases page](https://github.com/freevia-org/FreeX/releases).
 
-Per-app release tags, all non-prerelease:
+Note: link to the versioned assets above rather than `releases/latest/download/...`. Releases are published per app (`freex-`/`freew-`/`freep-` tags), so GitHub's repo-wide `releases/latest` redirect resolves to whichever app published most recently and is not FreeX-specific.
 
-- [FreeX v0.8.192](https://github.com/freevia-org/FreeX/releases/tag/freex-v0.8.192)
-- [FreeW v0.8.192](https://github.com/freevia-org/FreeX/releases/tag/freew-v0.8.192)
-- [FreeP v0.8.192](https://github.com/freevia-org/FreeX/releases/tag/freep-v0.8.192)
-- [Free Suite v0.8.192](https://github.com/freevia-org/FreeX/releases/tag/free-suite-v0.8.192) - all three apps in one installer per platform
-
-Note: link to the versioned assets above rather than `releases/latest/download/...`. Releases are now published per app (`freex-`/`freew-`/`freep-` tags), so GitHub's repo-wide `releases/latest` redirect resolves to whichever app published most recently and is not FreeX-specific.
-
-Store editions (Microsoft Store and Mac App Store) are being prepared; see the
-[app store publishing guide](docs/release/app-store-publishing.md).
+Store editions are published as **FreeX by Freevia**: the [Microsoft Store listing](https://apps.microsoft.com/detail/9N4R6ZP5D6GP) is live, and the Mac App Store version is in Apple's review. See the [app store publishing guide](docs/release/app-store-publishing.md).
 
 ## Documentation
 

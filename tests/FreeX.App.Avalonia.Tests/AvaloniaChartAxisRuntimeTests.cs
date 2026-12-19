@@ -81,8 +81,17 @@ public sealed class AvaloniaChartAxisRuntimeTests
             chart.XAxisLabelAngle.Should().Be(-45);
             commands["X Axis Line"]();
             chart.XAxisLineThickness.Should().Be(1.5);
+            chart.XAxisNumberFormatCode = "0.000";
+            chart.XAxisNumberFormatSourceLinked = true;
             commands["X Axis Number Format"]();
             chart.XAxisNumberFormat.Should().Be(ChartDataLabelNumberFormat.Number);
+            chart.XAxisNumberFormatCode.Should().BeNull();
+            chart.XAxisNumberFormatSourceLinked.Should().BeFalse();
+            window.Session.UndoLastEdit().Success.Should().BeTrue();
+            chart.XAxisNumberFormatCode.Should().Be("0.000");
+            chart.XAxisNumberFormatSourceLinked.Should().BeTrue();
+            window.Session.RedoLastEdit().Success.Should().BeTrue();
+            chart.XAxisNumberFormatCode.Should().BeNull();
             commands["X Gridline Style"]();
             chart.XAxisGridlineThickness.Should().Be(1);
             commands["Y Log Scale"]();
