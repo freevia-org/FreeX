@@ -1,0 +1,91 @@
+using System.Reflection;
+using System.Threading;
+
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+using FluentAssertions;
+
+using FreeX.App.Presentation.Dialogs;
+using Free.Shared.Ribbon;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class FormulaLibraryMenuTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task ChoosingLibraryFunction_OpensArgumentsAndPromotesItInRecentMenu()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var createMenu = typeof(MainWindow).GetMethod("CreateFormulaLibraryFlyout",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var names = InsertFunctionCatalogPlanner.FunctionLibraryNames("Math & Trig");
+                names.Should().Contain("ABS");
+                var menu = (MenuFlyout)createMenu.Invoke(window, [names])!;
+                menu.Items.OfType<MenuItem>().Select(item => item.Header).Should().Equal(names.Cast<object>());
+                var abs = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "ABS"));
+                abs.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await DrainAsync();
+
+                var dialog = window.OwnedWindows.Single(child =>
+                    AutomationProperties.GetAutomationId(child) == "FunctionArgumentsDialog");
+                var argument = dialog.GetVisualDescendants().OfType<TextBox>().Single(box =>
+                    AutomationProperties.GetAutomationId(box) == "FunctionArgumentBox0");
+                argument.Text = "A1";
+                var ok = dialog.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "FunctionArgumentsOkButton");
+                ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                var recent = (IReadOnlyList<string>)typeof(MainWindow)
+                    .GetField("_insertFunctionMostRecentlyUsed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                recent[0].Should().Be("ABS");
+                var registry = (IRibbonCommandRegistry)typeof(MainWindow)
+                    .GetField("_ribbonCommandRegistry", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                registry.TryGet(new RibbonCommandId("Recently Used"), out var command).Should().BeTrue();
+                command!.Execute(RibbonCommandContext.Empty);
+                await DrainAsync();
+                var recentMenu = (MenuFlyout)typeof(MainWindow)
+                    .GetField("_formulaLibraryFlyout", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(window)!;
+                recentMenu.IsOpen.Should().BeTrue();
+                recentMenu.Items.OfType<MenuItem>().Select(item => item.Header).Should().Equal(recent.Cast<object>());
+                recentMenu.Hide();
+                var formulaBox = (TextBox)typeof(MainWindow)
+                    .GetField("_formulaBox", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+                formulaBox.Text.Should().Be("=ABS(A1)");
+            }
+            finally
+            {
+                foreach (var child in window.OwnedWindows.ToArray())
+                    child.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static async Task DrainAsync()
+    {
+        for (var i = 0; i < 4; i++)
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+    }
+}
