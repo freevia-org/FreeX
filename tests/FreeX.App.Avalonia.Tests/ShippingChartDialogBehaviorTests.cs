@@ -170,6 +170,30 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task ComboSeriesQuickCommand_TogglesSelectedSeriesOnly(ChartElementKind kind) => Run(async f =>
+    {
+        f.Chart.UseComboLineForSecondarySeries = true;
+        f.Chart.ComboLineSeriesIndexes = [2];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var invoke = type.GetMethod("CycleChartComboSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        invoke.Invoke(f.Window, null);
+        f.Chart.ComboLineSeriesIndexes.Should().Equal(1, 2);
+        invoke.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.UseComboLineForSecondarySeries.Should().BeTrue();
+            chart.ComboLineSeriesIndexes.Should().Equal(2);
+        });
+    });
+
+    [Theory]
     [InlineData("CycleChartSeriesWidth", ChartElementKind.Series)]
     [InlineData("CycleChartSeriesDash", ChartElementKind.DataPoint)]
     [InlineData("CycleChartMarkerSize", ChartElementKind.Series)]
