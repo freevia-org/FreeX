@@ -949,23 +949,23 @@ public sealed class AvaloniaChartRenderer
             if (string.IsNullOrEmpty(label) || _chart.HideXAxis || !_chart.ShowXAxisLabels)
                 continue;
 
-            var anchor = Polar(radar.Center, spoke.AngleDegrees, radar.OuterRadius + 10);
             var text = new TextBlock
             {
                 Text = label,
                 FontFamily = ChartUiFontFamily,
                 FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: true),
+                MaxWidth = Math.Max(1, radar.PlotBounds.Width),
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: true) is { } color
                     ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
-            var width = text.DesiredSize.Width;
-            var height = text.DesiredSize.Height;
-            // Centre the name on its spoke direction: push it sideways by half its width on the left/right.
-            var sin = Math.Sin(spoke.AngleDegrees * Math.PI / 180);
-            var cos = Math.Cos(spoke.AngleDegrees * Math.PI / 180);
-            Canvas.SetLeft(text, anchor.X - (width / 2) + (sin * width / 2));
-            Canvas.SetTop(text, anchor.Y - (height / 2) - (cos * height / 2));
+            var rotation = RadarLabelPlacement.Rotation(_chart.XAxisLabelAngle);
+            ApplyRadarLabelRotation(text, rotation);
+            var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees,
+                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
+            Canvas.SetLeft(text, origin.X);
+            Canvas.SetTop(text, origin.Y);
             canvas.Children.Add(text);
         }
 
@@ -986,14 +986,28 @@ public sealed class AvaloniaChartRenderer
                 ? value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)
                 : ChartDataLabelTextPlanner.FormatAxisValue(_chart.YAxisNumberFormat, value, formatCode),
             FontFamily = ChartUiFontFamily,
+            MaxWidth = Math.Max(1, RadarLabelPlacement.ValueLabelWidth(radar)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false),
             Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: false) is { } color
                 ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
-        Canvas.SetLeft(text, radar.Center.X - text.DesiredSize.Width - 3);
-        Canvas.SetTop(text, radar.Center.Y - radius - (text.DesiredSize.Height / 2));
+        var rotation = RadarLabelPlacement.Rotation(_chart.YAxisLabelAngle);
+        ApplyRadarLabelRotation(text, rotation);
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radius,
+            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
+        Canvas.SetLeft(text, origin.X);
+        Canvas.SetTop(text, origin.Y);
         canvas.Children.Add(text);
+    }
+
+    private static void ApplyRadarLabelRotation(TextBlock label, double angle)
+    {
+        if (Math.Abs(angle) < 0.5)
+            return;
+        label.RenderTransformOrigin = RelativePoint.Center;
+        label.RenderTransform = new RotateTransform(angle);
     }
 
     private void RenderRadar(Canvas canvas, SeriesLayout series)

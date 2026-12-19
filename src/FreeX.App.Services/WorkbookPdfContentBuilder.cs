@@ -4140,13 +4140,11 @@ public static partial class WorkbookPdfContentBuilder
                 var label = radar.CategoryLabels[spoke.CategoryIndex];
                 if (string.IsNullOrWhiteSpace(label))
                     continue;
-                var radians = spoke.AngleDegrees * Math.PI / 180;
-                var radius = radar.OuterRadius + 10;
-                var anchorX = radar.Center.X + radius * Math.Sin(radians);
-                var anchorY = radar.Center.Y - radius * Math.Cos(radians);
+                var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: true);
+                label = RadarLabelPlacement.Fit(label, radar.PlotBounds.Width, measurer, fontSize, PrintChartTextOverlayPlanner.FontFamily);
                 var size = Measure(label, horizontal: true);
-                AddLabel(label, anchorX - size.Width / 2 + Math.Sin(radians) * size.Width / 2,
-                    anchorY - size.Height / 2 - Math.Cos(radians) * size.Height / 2, size, horizontal: true);
+                var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees, size, chart.XAxisLabelAngle);
+                AddLabel(label, origin.X, origin.Y, size, horizontal: true);
             }
         }
         if (!chart.HideYAxis && chart.ShowYAxisLabels)
@@ -4162,8 +4160,12 @@ public static partial class WorkbookPdfContentBuilder
                         chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
                 ? value.ToString("0.##", CultureInfo.CurrentCulture)
                 : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value, chart.YAxisNumberFormatCode);
+            var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: false);
+            label = RadarLabelPlacement.Fit(label, RadarLabelPlacement.ValueLabelWidth(radar), measurer,
+                fontSize, PrintChartTextOverlayPlanner.FontFamily);
             var size = Measure(label, horizontal: false);
-            AddLabel(label, radar.Center.X - size.Width - 3, radar.Center.Y - radius - size.Height / 2, size, horizontal: false);
+            var origin = RadarLabelPlacement.ValueOrigin(radar, radius, size, chart.YAxisLabelAngle);
+            AddLabel(label, origin.X, origin.Y, size, horizontal: false);
         }
 
         TextSize Measure(string label, bool horizontal) => measurer.Measure(label, PrintChartTextOverlayPlanner.FontFamily,
@@ -4172,10 +4174,16 @@ public static partial class WorkbookPdfContentBuilder
         void AddLabel(string label, double left, double top, TextSize size, bool horizontal)
         {
             var color = ChartAxisLabelStyle.Color(chart, workbook.Theme, horizontal) ?? new CellColor(0x40, 0x40, 0x40);
-            ops.Add(new PdfText(ToPdfX(bounds.Left + left, scaleX),
+            var text = new PdfText(ToPdfX(bounds.Left + left, scaleX),
                 ToPdfY(bounds.Top + top + size.Height, pageHeight, scaleY),
                 ChartAxisLabelStyle.FontSize(chart, horizontal) * scaleY, PdfFontFace.Regular,
-                ToPdfColor(color), PdfWinAnsiTextCapability.Truncate(label, 128), PrintChartTextOverlayPlanner.FontFamily));
+                ToPdfColor(color), PdfWinAnsiTextCapability.Truncate(label, 128), PrintChartTextOverlayPlanner.FontFamily);
+            var angle = RadarLabelPlacement.Rotation(horizontal ? chart.XAxisLabelAngle : chart.YAxisLabelAngle);
+            if (Math.Abs(angle) < 0.5)
+                ops.Add(text);
+            else
+                ops.Add(new PdfRotationGroup(ToPdfX(bounds.Left + left + size.Width / 2, scaleX),
+                    ToPdfY(bounds.Top + top + size.Height / 2, pageHeight, scaleY), angle, [text]));
         }
     }
 

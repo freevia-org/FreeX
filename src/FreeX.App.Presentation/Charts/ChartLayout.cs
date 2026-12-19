@@ -499,6 +499,7 @@ public sealed class ChartLayout
 public sealed class RadarLayout
 {
     public required LayoutPoint Center { get; init; }
+    public LayoutRect PlotBounds { get; init; }
     public required double OuterRadius { get; init; }
     public required IReadOnlyList<RadarSpoke> Spokes { get; init; }
 

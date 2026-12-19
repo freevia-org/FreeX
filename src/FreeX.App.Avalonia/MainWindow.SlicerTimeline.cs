@@ -29,6 +29,7 @@ public sealed partial class MainWindow
     }
 
     private sealed record SlicerFocusTarget(SlicerModel Slicer, string Part, int ItemIndex = -1);
+    private sealed record TimelineFocusTarget(TimelineModel Timeline, bool Clear);
 
     private readonly ConditionalWeakTable<SlicerModel, SlicerViewState> _slicerViewStates = new();
 
@@ -46,6 +47,20 @@ public sealed partial class MainWindow
         // Clearing a filter disables its button. Return focus to the current tile in that case.
         replacement ??= controls.FirstOrDefault(control =>
             control.Tag is SlicerFocusTarget { Part: "tile" } && control.IsTabStop);
+        replacement?.Focus();
+    }
+
+    private TimelineFocusTarget? CaptureTimelineFocus() =>
+        (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.Tag as TimelineFocusTarget;
+
+    private void RestoreTimelineFocus(TimelineFocusTarget target)
+    {
+        var controls = _sheetGridHost.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.Tag is TimelineFocusTarget candidate && ReferenceEquals(candidate.Timeline, target.Timeline))
+            .ToArray();
+        var replacement = controls.FirstOrDefault(control =>
+            control.Tag is TimelineFocusTarget candidate && candidate.Clear == target.Clear && control.IsEffectivelyEnabled);
+        replacement ??= controls.FirstOrDefault(control => control.Tag is TimelineFocusTarget { Clear: false });
         replacement?.Focus();
     }
 
@@ -508,6 +523,7 @@ public sealed partial class MainWindow
                     Margin = new Thickness(layout.GranularityDropdownRect.Left * zoomFactor, layout.GranularityDropdownRect.Top * zoomFactor, 0, 0),
                     Flyout = BuildTimelineGranularityFlyout(timeline, layout.Granularity),
                 };
+                button.Tag = new TimelineFocusTarget(timeline, false);
                 AutomationProperties.SetAutomationId(button, $"TimelineGranularityDropdown_{timeline.Name}");
                 AutomationProperties.SetName(
                     button,
@@ -517,21 +533,42 @@ public sealed partial class MainWindow
             }
         }
 
-        // Clear-filter (×) icon — shown when a date range filter is active.
         if (layout.HasActiveFilter && layout.ClearFilterIconRect.Width > 0)
         {
-            canvas.Children.Add(new TextBlock
+            var rect = layout.ClearFilterIconRect;
+            var glyph = new TextBlock
             {
                 Text = layout.ClearFilterGlyph,
                 FontSize = Math.Max(1, 9 * zoomFactor),
                 Foreground = Brushes.White,
-                Width = Math.Max(1, layout.ClearFilterIconRect.Width * zoomFactor),
-                Height = Math.Max(1, layout.ClearFilterIconRect.Height * zoomFactor),
-                Margin = new Thickness(layout.ClearFilterIconRect.Left * zoomFactor, layout.ClearFilterIconRect.Top * zoomFactor, 0, 0),
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
                 IsHitTestVisible = false,
-            });
+            };
+            if (interactive)
+            {
+                var clear = new Button
+                {
+                    Content = glyph, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
+                    Width = Math.Max(1, rect.Width * zoomFactor),
+                    Height = Math.Max(1, rect.Height * zoomFactor),
+                    Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+                    Tag = new TimelineFocusTarget(timeline, true)
+                };
+                AutomationProperties.SetAutomationId(clear, $"TimelineClearFilter_{timeline.Name}");
+                AutomationProperties.SetName(clear, UiText.Get("MainWindow_AutomationName_ClearTimelineFilter"));
+                ToolTip.SetTip(clear, UiText.Get("MainWindow_AutomationName_ClearTimelineFilter"));
+                clear.Click += (_, _) => HandleTimelinePointer(timeline, layout, rect.Center);
+                canvas.Children.Add(clear);
+            }
+            else
+            {
+                glyph.Width = Math.Max(1, rect.Width * zoomFactor);
+                glyph.Height = Math.Max(1, rect.Height * zoomFactor);
+                glyph.Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0);
+                canvas.Children.Add(glyph);
+            }
         }
 
         if (layout.YearBannerRect.Height > 0)
@@ -726,6 +763,9 @@ public sealed partial class MainWindow
                 var point = current.Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
                 if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint) ||
+                    layout.ClearFilterIconRect.Width > 0 && layoutPoint.X >= layout.ClearFilterIconRect.Left &&
+                    layoutPoint.X <= layout.ClearFilterIconRect.Right && layoutPoint.Y >= layout.ClearFilterIconRect.Top &&
+                    layoutPoint.Y <= layout.ClearFilterIconRect.Bottom ||
                     layout.ScrollbarRect.Height > 0 && layoutPoint.X >= layout.ScrollbarRect.Left &&
                     layoutPoint.X <= layout.ScrollbarRect.Right && layoutPoint.Y >= layout.ScrollbarRect.Top &&
                     layoutPoint.Y <= layout.ScrollbarRect.Bottom)
