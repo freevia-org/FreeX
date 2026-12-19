@@ -63,6 +63,26 @@ public sealed class TrendlineAnnotationFormatterTests
     }
 
     [Theory]
+    [InlineData("0.00%", "R² = 100.00%")]
+    [InlineData("0.000", "R² = 1.000")]
+    public void RSquared_honors_the_trendline_label_number_format(string format, string expected)
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = new ChartModel
+        {
+            ShowTrendlineRSquared = true,
+            TrendlineType = ChartTrendlineType.Linear,
+            TrendlineLabelNumberFormatCode = format,
+            TrendlineLabelNumberFormatSourceLinked = false
+        };
+        var source = Points((0, 1), (1, 3), (2, 5));
+        var trend = Points((0, 1), (2, 5));
+
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().Equal(expected);
+    }
+
+    [Theory]
     [InlineData("bg-BG")]
     [InlineData("de-DE")]
     public void Annotation_numbers_follow_the_current_decimal_comma_culture(string cultureName)
@@ -99,6 +119,42 @@ public sealed class TrendlineAnnotationFormatterTests
         lines.Should().HaveCount(2);
         lines[0].Should().StartWith("y = ");
         lines[1].Should().StartWith("R² = ");
+    }
+
+    [Fact]
+    public void Equation_coefficients_honor_the_trendline_label_number_format()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = new ChartModel
+        {
+            ShowTrendlineEquation = true,
+            ShowTrendlineRSquared = true,
+            TrendlineType = ChartTrendlineType.Linear,
+            TrendlineLabelNumberFormatCode = "0.00"
+        };
+        var source = Points((0, -1), (1, 1), (2, 3));
+        var trend = Points((0, -1), (2, 3));
+
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().Equal("y = 2.00x - 1.00", "R² = 1.00");
+    }
+
+    [Fact]
+    public void Polynomial_coefficients_honor_the_trendline_label_number_format()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = new ChartModel
+        {
+            ShowTrendlineEquation = true,
+            TrendlineType = ChartTrendlineType.Polynomial,
+            TrendlineOrder = 2,
+            TrendlineLabelNumberFormatCode = "0.00"
+        };
+        var source = Points((-1, 4), (0, 1), (1, 0), (2, 1));
+        var trend = TrendlineCalculator.Calculate(ChartTrendlineType.Polynomial, source, 2, 2);
+
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().ContainSingle().Which.Should().Be("y = 1.00x² - 2.00x + 1.00");
     }
 
     [Fact]

@@ -72,6 +72,49 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Fact]
+    public Task IndividualDataLabelCustomNumberFormatSurvivesHistoryAndXlsx() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataLabel(1, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartDataLabelsDialog", "ChartDataLabelsDialog");
+        Find<TextBox>(dialog, "ChartDataLabelsCustomNumberFormatBox").Text = "0.000%";
+        Click(dialog, "ChartDataLabelsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointDataLabelFormats.Single(p => p.SeriesIndex == 1 && p.PointIndex == 1)
+                .NumberFormatCode.Should().Be("0.000%");
+            chart.SeriesDataLabelFormats.Should().BeEmpty();
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DataLabelCustomNumberFormatSurvivesHistoryAndXlsx(bool perSeries) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync(perSeries ? "ShowChartDataLabelsDialogForSeries" : "ShowChartDataLabelsDialog",
+            "ChartDataLabelsDialog", seriesTarget: perSeries);
+        Find<TextBox>(dialog, "ChartDataLabelsCustomNumberFormatBox").Text = "#,##0.000";
+        Click(dialog, "ChartDataLabelsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            if (perSeries)
+                chart.SeriesDataLabelFormats.Single(p => p.SeriesIndex == 1).NumberFormatCode.Should().Be("#,##0.000");
+            else
+                chart.DataLabelNumberFormatCode.Should().Be("#,##0.000");
+        });
+    });
+
+    [Fact]
     public Task IndividualDataLabelDialog_ChangesOnlySelectedPoint() => Run(async f =>
     {
         f.Chart.ShowDataLabels = true;
@@ -511,6 +554,198 @@ public sealed class ShippingChartDialogBehaviorTests
         });
     }, type);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Trendline_NameForecastAndInterceptSurviveHistoryAndXlsx(bool clear) => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline
+        {
+            SeriesIndex = 1, Name = "Original", Forward = 2, Backward = 1, Intercept = 3,
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartTrendlineDialog", "ChartTrendlineDialog", seriesTarget: true);
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text.Should().Be("Original");
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text = clear ? "" : "Forecast";
+        Find<TextBox>(dialog, "ChartTrendlineForwardBox").Text = clear ? "" : "4.5";
+        Find<TextBox>(dialog, "ChartTrendlineBackwardBox").Text = clear ? "" : "2";
+        Find<TextBox>(dialog, "ChartTrendlineInterceptBox").Text = clear ? "" : "-3";
+        Click(dialog, "ChartTrendlineOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var trend = chart.ResolveTrendline(1)!;
+            trend.TrendlineName.Should().Be(clear ? null : "Forecast");
+            trend.TrendlineForward.Should().Be(clear ? null : 4.5);
+            trend.TrendlineBackward.Should().Be(clear ? null : 2);
+            trend.TrendlineIntercept.Should().Be(clear ? null : -3);
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Trendline_LabelNumberFormatSurvivesHistoryAndXlsx(bool clear) => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline
+        {
+            SeriesIndex = 1, ShowEquation = true, ShowRSquared = true,
+            LabelNumberFormatCode = "0.000", LabelNumberFormatSourceLinked = true
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartTrendlineDialog", "ChartTrendlineDialog", seriesTarget: true);
+        var format = Find<TextBox>(dialog, "ChartTrendlineLabelFormatBox");
+        format.Text.Should().Be("0.000");
+        format.Text = clear ? "" : "0.00%";
+        Click(dialog, "ChartTrendlineOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var trend = chart.ResolveTrendline(1)!;
+            trend.TrendlineLabelNumberFormatCode.Should().Be(clear ? null : "0.00%");
+            trend.TrendlineLabelNumberFormatSourceLinked.Should().Be(clear ? null : false);
+        });
+    });
+
+    [Fact]
+    public Task Trendline_AdditionalForecastEditsPreserveOtherTrendlines() => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 1, Name = "Primary" }];
+        f.Chart.AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(1,
+            """<trendline xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><name>Extra</name><trendlineType val="linear"/><forward val="1"/><extLst><ext uri="test"/></extLst></trendline>""")];
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartTrendlineDialog", BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, types: [typeof(int?), typeof(int)], modifiers: null)!;
+        var pending = (Task)method.Invoke(f.Window, [(int?)1, 1])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(dialog, "ChartTrendlineNameBox").Text = "Extra forecast";
+        Find<TextBox>(dialog, "ChartTrendlineForwardBox").Text = "3";
+        Find<TextBox>(dialog, "ChartTrendlineLabelFormatBox").Text = "0.00";
+        Click(dialog, "ChartTrendlineOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ResolveTrendline(1)!.TrendlineName.Should().Be("Primary");
+            var raw = chart.AdditionalSeriesTrendlinesXml.Should().ContainSingle().Which.RawXml;
+            raw.Should().Contain("extLst");
+            var extra = ChartTrendlineXmlReader.Read(raw, 1)!;
+            extra.Name.Should().Be("Extra forecast");
+            extra.Forward.Should().Be(3);
+            extra.LabelNumberFormatCode.Should().Be("0.00");
+            extra.LabelNumberFormatSourceLinked.Should().BeFalse();
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ErrorBars_PreservedScatterAxisCanBeEditedOrRemoved(bool remove) => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars
+        {
+            SeriesIndex = 1, AxisDirection = ChartErrorBarAxisDirection.Y,
+            Kind = ChartErrorBarKind.FixedValue, Value = 3,
+        }];
+        f.Chart.AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(1,
+            """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="x"/><errBarType val="both"/><errValType val="fixedVal"/><val val="6"/></errBars>""")];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo").SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text.Should().Be("6");
+        if (remove)
+            Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = false;
+        else
+            Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "8";
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars.Concat(chart.AdditionalSeriesErrorBarsXml
+                .Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                .OfType<ChartSeriesErrorBars>()).Where(entry => entry.SeriesIndex == 1).ToArray();
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y).Value.Should().Be(3);
+            if (remove)
+                bars.Should().NotContain(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X);
+            else
+                bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X).Value.Should().Be(8);
+        });
+    });
+
+    [Fact]
+    public Task ErrorBars_ScatterAxesCanBeEditedTogetherAndRoundTrip() => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars
+        {
+            SeriesIndex = 1, AxisDirection = ChartErrorBarAxisDirection.Y,
+            Kind = ChartErrorBarKind.FixedValue, Value = 3,
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        var axis = Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo");
+        var kind = Find<ComboBox>(dialog, "ChartErrorBarsKindCombo");
+        var value = Find<TextBox>(dialog, "ChartErrorBarsValueBox");
+        axis.SelectedItem.Should().Be(ChartErrorBarAxisDirection.Y);
+        value.Text.Should().Be("3");
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = true;
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.FixedValue);
+        value.Text = "7";
+        axis.SelectedItem = ChartErrorBarAxisDirection.Y;
+        value.Text = "4";
+        axis.SelectedItem = ChartErrorBarAxisDirection.X;
+        value.Text.Should().Be("7", "switching axes retains pending edits");
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars
+                .Concat(chart.AdditionalSeriesErrorBarsXml.Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                    .OfType<ChartSeriesErrorBars>())
+                .Where(entry => entry.SeriesIndex == 1).ToArray();
+            bars.Should().HaveCount(2);
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X).Value.Should().Be(7);
+            bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y).Value.Should().Be(4);
+        });
+    });
+
+    [Fact]
+    public Task ErrorBars_EditingImportedAxesPreservesUnmodeledXml() => Run(async f =>
+    {
+        const string yXml = """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="3"/><extLst><ext uri="y-extension"/></extLst></errBars>""";
+        const string xXml = """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="x"/><errBarType val="both"/><errValType val="fixedVal"/><val val="6"/><extLst><ext uri="x-extension"/></extLst></errBars>""";
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [ChartErrorBarXmlReader.Read(yXml, 1)!];
+        f.Chart.AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(1, xXml)];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "4";
+        Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo").SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "8";
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars.Concat(chart.AdditionalSeriesErrorBarsXml
+                .Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                .OfType<ChartSeriesErrorBars>()).Where(entry => entry.SeriesIndex == 1).ToArray();
+            var y = bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y);
+            var x = bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X);
+            y.Value.Should().Be(4);
+            x.Value.Should().Be(8);
+            y.PreservedXml.Should().Contain("y-extension");
+            x.PreservedXml.Should().Contain("x-extension");
+        });
+    });
+
     [Fact]
     public Task ErrorBars_StandardDeviationMultiplierSurvivesHistoryAndXlsx() => Run(async f =>
     {
@@ -610,6 +845,31 @@ public sealed class ShippingChartDialogBehaviorTests
         Click(dialog, "ChartErrorBarsOkButton");
         await f.AwaitClosedAsync();
         await f.AssertHistoryAndRoundTripAsync(before, 1, chart => AssertErrorBars(chart, perSeries));
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task AxisCustomNumberFormatSurvivesHistoryAndXlsx(bool xAxis, bool secondary) => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [1];
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartAxisFormatDialog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [xAxis, "Axis", secondary])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(dialog, "ChartAxisCustomNumberFormatBox").Text = "0.000";
+        Click(dialog, "ChartAxisFormatOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            (secondary ? chart.SecondaryAxisNumberFormatCode : xAxis ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode)
+                .Should().Be("0.000");
+            (xAxis ? chart.YAxisNumberFormatCode : chart.XAxisNumberFormatCode).Should().NotBe("0.000");
+        });
     });
 
     [Theory]

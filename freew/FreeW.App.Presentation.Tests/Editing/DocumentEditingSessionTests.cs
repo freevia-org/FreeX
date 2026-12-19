@@ -4,6 +4,28 @@ namespace FreeW.App.Presentation.Tests.Editing;
 
 public sealed class DocumentEditingSessionTests
 {
+    [Fact]
+    public void TrackedMultilinePaste_RecordsNewBreaksAndPreservesTheDestinationMark()
+    {
+        var target = DocumentWith("abcd");
+        var original = (Paragraph)target.Blocks[0];
+        original.MarkRevision = RevisionKind.Deleted;
+        original.MarkRevisionAuthor = "Earlier";
+        var session = new DocumentEditingSession();
+        session.LoadDocument(target);
+
+        session.TryInsertDocumentAtBodyCaret(new DocumentTextPosition(0, 2),
+            DocumentWith("one", "", "two"), out _, trackChanges: true).Should().BeTrue();
+
+        var paragraphs = target.Blocks.Cast<Paragraph>().ToArray();
+        paragraphs.Select(p => p.PlainText).Should().Equal("abone", "", "twocd");
+        paragraphs.Take(2).Should().OnlyContain(p => p.MarkRevision == RevisionKind.Inserted);
+        paragraphs[2].MarkRevision.Should().Be(RevisionKind.Deleted);
+        paragraphs[2].MarkRevisionAuthor.Should().Be("Earlier");
+        session.Commands.Undo().Should().BeTrue();
+        target.Blocks.Single().Should().BeSameAs(original);
+    }
+
     /// <summary>
     /// r166 remediation. DocumentMerge.CloneBlocksForInsertion transfers exactly the styles the cloned
     /// content references, renaming any whose display Name collides with a target style under a

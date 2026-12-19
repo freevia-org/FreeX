@@ -92,9 +92,7 @@ public sealed partial class DocumentView
             PlaceCaretInCell(drag.Press.TableBlock, drag.Press.Row, drag.Press.Col, drag.Press.ParaIdx, drag.Press.Offset);
             return;
         }
-        // Tracked moves can remove previously inserted text and change destination offsets.
-        // Copies need no source deletion and use the normal tracked rich-paste path.
-        if (IsEditingLocked || (TrackChangesEnabled && !copy) || _bus.IsUndoGroupOpen || drag.Cell.NestedTables.Count > 0)
+        if (IsEditingLocked || _bus.IsUndoGroupOpen || drag.Cell.NestedTables.Count > 0)
             return;
 
         var start = CompareCellEndpoints(drag.Anchor, drag.Caret) < 0 ? drag.Anchor : drag.Caret;
@@ -102,6 +100,11 @@ public sealed partial class DocumentView
         if (start.ParaIdx < 0 || end.ParaIdx >= drag.Cell.Paragraphs.Count
             || drag.Cell.Paragraphs.Skip(start.ParaIdx).Take(end.ParaIdx - start.ParaIdx + 1)
                 .Any(p => !IsEditable(p) || !IsNestedTextParagraph(p) || p.Runs.Any(r => r.Control is not null)))
+            return;
+        // Deleting an existing insertion can shrink the source and invalidate the drop address.
+        if (TrackChangesEnabled && !copy && drag.Cell.Paragraphs.Skip(start.ParaIdx)
+            .Take(end.ParaIdx - start.ParaIdx + 1)
+            .Any(p => p.MarkRevision != RevisionKind.None || p.Runs.Any(r => r.Revision != RevisionKind.None)))
             return;
         if (!TryHitTest(point, out var bodyDrop)) { RestoreCellTextDrag(drag); return; }
         var cellDrop = _cellCaret;
@@ -127,10 +130,21 @@ public sealed partial class DocumentView
         {
             if (!copy && (!DeleteCellSelection(drag.Caret, beginUndoGroup: false) || !IsCellTextDragCurrentAfterDelete(drag)))
                 return;
+            if (!copy && TrackChangesEnabled)
+            {
+                // Text deletion retains characters; each selected paragraph break needs its own revision.
+                for (var index = start.ParaIdx; index < end.ParaIdx; index++)
+                {
+                    if (!IsCellTextDragCurrentAfterDelete(drag)) return;
+                    drag.Bus.Execute(new SetCellParagraphMarkRevisionCommand(start.TableBlock, start.Row, start.Col,
+                        index, RevisionKind.Deleted, RevisionAuthor, _editingSession.RevisionDateXmlForEdit()));
+                }
+            }
             if (cellDrop is { } target)
             {
                 if (!ReferenceEquals(CellAt(target.TableBlock, target.Row, target.Col), destinationCell)) return;
-                if (!copy && ReferenceEquals(destinationCell, drag.Cell) && CompareCellEndpoints(target, end) > 0)
+                if (!copy && !TrackChangesEnabled && ReferenceEquals(destinationCell, drag.Cell)
+                    && CompareCellEndpoints(target, end) > 0)
                 {
                     target = target.ParaIdx == end.ParaIdx
                         ? target with { ParaIdx = start.ParaIdx, Offset = start.Offset + target.Offset - end.Offset }

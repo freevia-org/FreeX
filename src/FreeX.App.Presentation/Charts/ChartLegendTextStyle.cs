@@ -64,5 +64,6 @@ public static class ChartLegendTextStyle
     public static bool Bold(ChartModel chart, ChartLegendEntryModel? entry) => entry?.TextBold ?? chart.LegendBold ?? false;
     public static bool Italic(ChartModel chart, ChartLegendEntryModel? entry) => entry?.TextItalic ?? chart.LegendItalic ?? false;
     public static CellColor? Color(ChartModel chart, WorkbookTheme theme, ChartLegendEntryModel? entry) =>
-        entry?.TextThemeColor?.Resolve(theme) ?? entry?.TextColor ?? chart.ResolveLegendTextColor(theme);
+        entry?.TextThemeColor?.Resolve(theme) ?? entry?.TextColor ?? chart.ResolveLegendTextColor(theme)
+        ?? chart.ResolveChartDefaultTextColor(theme);
 }

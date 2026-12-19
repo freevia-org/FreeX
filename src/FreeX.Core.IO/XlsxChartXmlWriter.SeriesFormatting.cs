@@ -371,6 +371,14 @@ internal static partial class XlsxChartXmlWriter
         if (!SupportsErrorBars(sourceChart.Type) || sourceChart.ResolveErrorBars(seriesIndex) is not { } chart)
             return null;
 
+        if (sourceChart.SeriesErrorBars.FirstOrDefault(entry => entry.SeriesIndex == seriesIndex) is { PreservedXml: { } xml } entry)
+            return XElement.Parse(ChartErrorBarXmlEditor.Update(xml, entry));
+
+        return ToErrorBarsElement(chart, chartNs, drawingNs);
+    }
+
+    internal static XElement ToErrorBarsElement(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
+    {
         return new XElement(chartNs + "errBars",
             new XElement(chartNs + "errDir", new XAttribute("val", ToXlsxErrorBarAxisDirection(chart.ErrorBarAxisDirection))),
             new XElement(chartNs + "errBarType", new XAttribute("val", ToXlsxErrorBarDirection(chart.ErrorBarDirection))),

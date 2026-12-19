@@ -104,6 +104,9 @@ internal static partial class XlsxChartXmlWriter
             var scatterSecondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
             if (chart.Type == ChartType.Scatter && scatterSecondaryIndexes.Count > 0)
             {
+                var secondaryHasOwnNumberFormat = chart.SecondaryAxisNumberFormatSourceLinked is not null
+                    || !string.IsNullOrWhiteSpace(chart.SecondaryAxisNumberFormatCode)
+                    || chart.SecondaryAxisNumberFormat != ChartDataLabelNumberFormat.General;
                 yield return ToValueAxisXml(
                     null,
                     null,
@@ -118,9 +121,9 @@ internal static partial class XlsxChartXmlWriter
                     chart.YAxisLogScale,
                     chart.YAxisLogBase,
                     chart.YAxisReverseOrder,
-                    chart.YAxisNumberFormat,
-                    chart.YAxisNumberFormatCode,
-                    chart.YAxisNumberFormatSourceLinked,
+                    secondaryHasOwnNumberFormat ? chart.SecondaryAxisNumberFormat : chart.YAxisNumberFormat,
+                    secondaryHasOwnNumberFormat ? chart.SecondaryAxisNumberFormatCode : chart.YAxisNumberFormatCode,
+                    chart.SecondaryAxisNumberFormatSourceLinked ?? chart.YAxisNumberFormatSourceLinked,
                     false,
                     false,
                     null,
@@ -267,10 +270,10 @@ internal static partial class XlsxChartXmlWriter
             // a chart built programmatically (never read from an XLSX file).
             var secondaryAxisMinimum = chart.SecondaryAxisMinimum ?? chart.YAxisMinimum;
             var secondaryAxisMaximum = chart.SecondaryAxisMaximum ?? chart.YAxisMaximum;
-            var secondaryHasOwnNumberFormat = !string.IsNullOrWhiteSpace(chart.SecondaryAxisNumberFormatCode)
+            var secondaryHasOwnNumberFormat = chart.SecondaryAxisNumberFormatSourceLinked is not null || !string.IsNullOrWhiteSpace(chart.SecondaryAxisNumberFormatCode)
                 || chart.SecondaryAxisNumberFormat != ChartDataLabelNumberFormat.General;
             var secondaryAxisNumberFormat = secondaryHasOwnNumberFormat ? chart.SecondaryAxisNumberFormat : valueAxisNumberFormat.Format;
-            var secondaryAxisNumberFormatCode = chart.SecondaryAxisNumberFormatCode ?? valueAxisNumberFormat.FormatCode;
+            var secondaryAxisNumberFormatCode = secondaryHasOwnNumberFormat ? chart.SecondaryAxisNumberFormatCode : valueAxisNumberFormat.FormatCode;
             var secondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked ?? valueAxisNumberFormat.SourceLinked;
             // R36-io-chart-axis-scaling-2-2: same "prefer own captured value, else clone primary (Y)
             // axis" pattern as the number-format fields above, extended to orientation/log-scale/
