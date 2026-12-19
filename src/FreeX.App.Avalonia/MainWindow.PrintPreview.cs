@@ -2662,9 +2662,23 @@ public sealed partial class MainWindow
         Canvas.SetLeft(text, left);
         Canvas.SetTop(text, top);
         canvas.RegisterText(instructionIndex, text, instruction.TextSource);
+        if (instruction.TextBoxTextClip is { } textClip)
+        {
+            if (Math.Abs(instruction.RotationDegrees) <= 0.001 && instruction.Clip is { } body)
+            {
+                var clipLeft = Math.Max(textClip.Left, body.Left);
+                var clipTop = Math.Max(textClip.Top, body.Top);
+                textClip = new LayoutRect(clipLeft, clipTop, Math.Max(0, Math.Min(textClip.Right, body.Right) - clipLeft),
+                    Math.Max(0, Math.Min(textClip.Bottom, body.Bottom) - clipTop));
+            }
+            text.Clip = new RectangleGeometry(new Rect(textClip.Left - left, textClip.Top - top,
+                Math.Max(0, textClip.Width), Math.Max(0, textClip.Height)));
+        }
         if (Math.Abs(instruction.RotationDegrees) > 0.001 && instruction.Baseline is { } rotatedBaseline)
         {
-            text.RenderTransformOrigin = new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
+            text.RenderTransformOrigin = instruction.TextBoxRotationCenter is { } center
+                ? new RelativePoint(center.X - left, center.Y - top, RelativeUnit.Absolute)
+                : new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
             text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
             var host = new Canvas { Width = canvas.Width, Height = canvas.Height };
             if (instruction.Clip is { } rotatedClip)
@@ -2675,7 +2689,7 @@ public sealed partial class MainWindow
         }
         else
         {
-            if (instruction.Clip is { } clip)
+            if (instruction.TextBoxTextClip is null && instruction.Clip is { } clip)
                 text.Clip = new RectangleGeometry(new Rect(
                     clip.Left - left, clip.Top - top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
             canvas.Children.Add(text);

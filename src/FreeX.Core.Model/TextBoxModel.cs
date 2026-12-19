@@ -37,6 +37,14 @@ public sealed class TextBoxModel
     // allows undo to recover removed runs and fields after any number of saves.
     internal DrawingShapeTextDocument? SourceTextDocument { get; set; }
     internal ImmutableList<string> SourceTextEdits { get; set; } = ImmutableList<string>.Empty;
+
+    /// <summary>Returns the authored text runs with subsequent plain-text edits applied.</summary>
+    public DrawingShapeTextDocument? GetTextDocument()
+    {
+        if (SourceTextDocument is not { } document) return null;
+        foreach (var edit in SourceTextEdits) document = document.WithPlainText(edit);
+        return document.WithPlainText(Text);
+    }
     public string? Title { get; set; }
     public string? AltText { get; set; }
 
