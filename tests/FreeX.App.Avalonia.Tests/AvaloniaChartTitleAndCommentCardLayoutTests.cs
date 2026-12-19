@@ -105,6 +105,42 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ManuallySizedAxisTitle_FitsItsRotatedBox(bool vertical)
+    {
+        await Session.Dispatch(() =>
+        {
+            var manual = new ChartManualLayoutModel
+            {
+                XMode = "edge", YMode = "edge", X = .2, Y = .3,
+                Width = vertical ? .1 : .25, Height = vertical ? .3 : .12
+            };
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                XAxisTitle = vertical ? null : "Regional revenue",
+                YAxisTitle = vertical ? "Regional revenue" : null,
+                XAxisTitleFontSize = 24, YAxisTitleFontSize = 24,
+                XAxisTitleLayout = vertical ? null : manual,
+                YAxisTitleLayout = vertical ? manual : null
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 320, 220);
+            var title = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Regional revenue");
+            title.FontSize.Should().BeLessThan(24);
+            (Canvas.GetLeft(title) + title.DesiredSize.Width / 2).Should().BeApproximately(320 * (.2 + manual.Width!.Value / 2), .5);
+            (Canvas.GetTop(title) + title.DesiredSize.Height / 2).Should().BeApproximately(220 * (.3 + manual.Height!.Value / 2), .5);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task AxisDisplayUnitCaption_RespectsVisibility(bool showCaption)
     {
         await Session.Dispatch(() =>

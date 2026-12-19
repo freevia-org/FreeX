@@ -57,6 +57,27 @@ public sealed class PrintChartTextOverlayPlannerTests
     }
 
     [Fact]
+    public void Build_ManualVerticalTitleSizeFitsAndCentersRotatedText()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, YAxisTitle = "Regional revenue", YAxisTitleFontSize = 24,
+            YAxisTitleLayout = new ChartManualLayoutModel
+            {
+                XMode = "edge", YMode = "edge", X = .2, Y = .3, Width = .1, Height = .3
+            }
+        };
+        var overlays = PrintChartTextOverlayPlanner.Build(chart, WorkbookTheme.Office,
+            new LayoutRect(24, 24, 380, 210), null, new Dictionary<(uint Row, uint Col), DisplayCell>(),
+            (text, font) => new PrintChartOverlayTextMetrics(text.Length * font / 2, text.Length * font / 2), null);
+        var title = overlays.Single(item => item.Role == PrintChartTextOverlayRole.ValueAxisTitle);
+        title.FontSize.Should().BeLessThan(24);
+        title.RotationDegrees.Should().Be(-90);
+        (title.X + title.FontSize / 2).Should().BeApproximately(24 + 380 * .2 + 380 * .1 / 2, 1e-8);
+        (title.Y - title.Text.Length * title.FontSize / 4).Should().BeApproximately(24 + 210 * .3 + 210 * .3 / 2, 1e-8);
+    }
+
+    [Fact]
     public void Build_ManualTitleSizeFitsAndCentersPrintedTextInAuthoredBox()
     {
         var chart = new ChartModel
