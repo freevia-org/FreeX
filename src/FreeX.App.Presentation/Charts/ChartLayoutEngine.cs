@@ -1932,10 +1932,13 @@ public static class ChartLayoutEngine
                 var (sin, cos) = Math.SinCos(angle);
                 // Label bounds relative to the center at radius zero, using the same
                 // outward alignment as the Avalonia and PDF radar renderers.
-                var left = 10 * sin + (sin - 1) * size.Width / 2;
-                var right = 10 * sin + (sin + 1) * size.Width / 2;
-                var top = -10 * cos - (1 + cos) * size.Height / 2;
-                var bottom = -10 * cos + (1 - cos) * size.Height / 2;
+                var rotated = RadarLabelPlacement.RotatedSize(size, chart.XAxisLabelAngle);
+                var centerX = 10 * sin + sin * size.Width / 2;
+                var centerY = -10 * cos - cos * size.Height / 2;
+                var left = centerX - rotated.Width / 2;
+                var right = centerX + rotated.Width / 2;
+                var top = centerY - rotated.Height / 2;
+                var bottom = centerY + rotated.Height / 2;
                 if (sin > 1e-8)
                     outerRadius = Math.Min(outerRadius, (plot.Width / 2 - right) / sin);
                 else if (sin < -1e-8)
