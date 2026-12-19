@@ -241,6 +241,8 @@ public sealed record ChartLayoutOptions(
     public string? XAxisNumberFormatCode { get; init; }
     public string? YAxisNumberFormatCode { get; init; }
     public string? SecondaryAxisNumberFormatCode { get; init; }
+    public string? DataLabelNumberFormatCode { get; init; }
+    public bool? DataLabelNumberFormatSourceLinked { get; init; }
     public bool? XAxisNumberFormatSourceLinked { get; init; }
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
@@ -570,6 +572,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisNumberFormatCode = chart.XAxisNumberFormatCode,
             YAxisNumberFormatCode = chart.YAxisNumberFormatCode,
             SecondaryAxisNumberFormatCode = chart.SecondaryAxisNumberFormatCode,
+            DataLabelNumberFormatCode = chart.DataLabelNumberFormatCode,
+            DataLabelNumberFormatSourceLinked = chart.DataLabelNumberFormatSourceLinked,
             XAxisNumberFormatSourceLinked = chart.XAxisNumberFormatSourceLinked,
             YAxisNumberFormatSourceLinked = chart.YAxisNumberFormatSourceLinked,
             SecondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked,
