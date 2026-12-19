@@ -6292,7 +6292,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     drawingObject.CropLeft,
                     drawingObject.CropTop,
                     drawingObject.CropRight,
-                    drawingObject.CropBottom))
+                    drawingObject.CropBottom),
+                drawingObject.RotationDegrees, drawingObject.FlipHorizontal, drawingObject.FlipVertical)
             : selected
                 ? CreateDrawingObjectSelectionAdorner(width, height, drawingObject.RotationDegrees)
                 : null;
