@@ -86,7 +86,7 @@ public sealed class FormulaCommandSourceTests
         var nameManagerSource = DialogSourceTestSupport.ReadHostSources("MainWindow.DataFilterCommands.cs");
         var backstageSource = DialogSourceTestSupport.ReadHostSources("MainWindow.Backstage.cs");
 
-        source.Should().Contain("var dlg = new InsertFunctionDialog();");
+        source.Should().Contain("var dlg = new InsertFunctionDialog(_insertFunctionMostRecentlyUsed);");
         source.Should().Contain("dlg.SelectedFunction is not { } function");
         source.Should().Contain("InsertFormulaFunction(function);");
         nameManagerSource.Should().Contain("new NamedRangeDialog(");
@@ -130,5 +130,18 @@ public sealed class FormulaCommandSourceTests
         source.Should().Contain("ShowOptionsDialog(OptionsDialogInitialSection.FormulaErrorChecking)");
         backstageSource.Should().Contain("private void ErrorCheckingOptionsBtn_Click(object sender, RoutedEventArgs e)");
         backstageSource.Should().Contain("ShowOptionsDialog(OptionsDialogInitialSection.FormulaErrorChecking)");
+    }
+
+    [Fact]
+    public void RecentlyUsedFunctions_UsesTheSameRecentListForRibbonDialogAndAcceptedInsertions()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.FormulaCommands.cs");
+        var insertion = source.Substring(source.IndexOf("private void InsertFormulaFunction(InsertFunctionCatalogEntry function)", StringComparison.Ordinal));
+
+        source.Should().Contain("OpenFormulaFunctionMenu(sender, _insertFunctionMostRecentlyUsed)");
+        source.Should().Contain("new InsertFunctionDialog(_insertFunctionMostRecentlyUsed)");
+        insertion.IndexOf("ShowOwnedDialog(argumentsDialog)", StringComparison.Ordinal).Should().BeLessThan(
+            insertion.IndexOf("InsertFunctionCatalogPlanner.UpdateMostRecentlyUsed(", StringComparison.Ordinal));
+        insertion.Should().Contain("_insertFunctionMostRecentlyUsed, function.Name");
     }
 }
