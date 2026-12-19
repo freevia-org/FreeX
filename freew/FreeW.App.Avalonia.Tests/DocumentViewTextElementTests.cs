@@ -8,6 +8,41 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewTextElementTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pointer_hits_snap_to_whole_text_elements(bool cell)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            const string text = "A\U0001F469\u200D\U0001F4BBe\u0301Z";
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell(text);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(cell ? table : new Paragraph(text));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            Rect At(int offset)
+            {
+                if (cell) view.PlaceCaretInCell(0, 0, 0, 0, offset);
+                else view.MoveCaretToBlockForTest(0, offset);
+                return view.CaretRectForTest!.Value;
+            }
+            var start = At(1);
+            var end = At(6);
+            (end.X > start.X).Should().BeTrue();
+            foreach (var (fraction, expected) in new[] { (0.25, 1), (0.75, 6) })
+            {
+                var hit = view.HitTextOffsetForTest(new Point(start.X + (end.X - start.X) * fraction,
+                    start.Y + start.Height / 2))!.Value;
+                (cell ? hit.CellOffset : hit.Offset).Should().Be(expected);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

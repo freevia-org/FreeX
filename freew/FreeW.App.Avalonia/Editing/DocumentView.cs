@@ -27145,6 +27145,8 @@ public sealed partial class DocumentView : Control
             var cellPara = GetCellParagraph(b.Block, b.CellRow, b.CellCol, b.CellParaIdx);
             var maxOffset = cellPara != null ? ParaCells(cellPara).Count : 0;
             cellOffset = Math.Clamp(cellOffset, 0, maxOffset);
+            if (cellPara is not null)
+                cellOffset = SnapHitTextElement(b, cellPara.PlainText, b.CellParaOffset, cellOffset, point);
 
             // Find the PlacedChar that matches the target cell address+offset so we can use its
             // PlacedChar.Offset as _caret.Offset (needed for TryGetCaretRect lookup).
@@ -27167,8 +27169,32 @@ public sealed partial class DocumentView : Control
         var bodyOffset = b.Offset;
         if (!b.Sentinel && point.X > b.X + b.W / 2)
             bodyOffset = b.Offset + 1;
-        pos = new DocPosition(b.Block, Math.Clamp(bodyOffset, 0, BlockLength(b.Block)));
+        bodyOffset = Math.Clamp(bodyOffset, 0, BlockLength(b.Block));
+        pos = new DocPosition(b.Block, SnapHitTextElement(b, paragraph.PlainText, b.Offset, bodyOffset, point));
         return true;
+    }
+
+    private int SnapHitTextElement(PlacedChar hit, string text, int glyphOffset, int fallback, Point point)
+    {
+        if (hit.Sentinel || glyphOffset < 0 || glyphOffset >= text.Length) return fallback;
+        var start = DocumentTextElements.Floor(text, glyphOffset);
+        var end = DocumentTextElements.Next(text, start);
+        if (end - start <= 1) return fallback;
+
+        // Layout records UTF-16 offsets; use the full element's visual extent for its hit midpoint.
+        var left = hit.X;
+        var right = hit.X + hit.W;
+        foreach (var glyph in _placed)
+        {
+            if (glyph.Block != hit.Block || glyph.Y != hit.Y || glyph.Sentinel
+                || glyph.CellRow != hit.CellRow || glyph.CellCol != hit.CellCol
+                || glyph.CellParaIdx != hit.CellParaIdx) continue;
+            var offset = hit.IsCell ? glyph.CellParaOffset : glyph.Offset;
+            if (offset < start || offset >= end) continue;
+            left = Math.Min(left, glyph.X);
+            right = Math.Max(right, glyph.X + glyph.W);
+        }
+        return point.X <= (left + right) / 2 ? start : end;
     }
 
     // AV-TBL: find the PlacedChar.Offset value (unique within the table block) for a given cell
