@@ -9819,6 +9819,7 @@ public sealed partial class DocumentView : Control
         var cells = rawCells
             .Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, paragraph, c.StyleId), Ch = DisplayGlyph(c) })
             .ToList();
+        PrepareDisplayTextElements(cells);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         var alignment = pf.Alignment;
@@ -9918,6 +9919,8 @@ public sealed partial class DocumentView : Control
 
         for (var c = 0; c < cells.Count; c++)
         {
+            if (cells[c].IsTextElementContinuation)
+                continue;
             if (cells[c].IsPageBreak || cells[c].IsColumnBreak)
             {
                 measured[c] = 0;
@@ -9954,7 +9957,7 @@ public sealed partial class DocumentView : Control
                 var decision = reviewPolicy.RevisionDecision(cells[c].Revision);
                 if (decision.IsTextVisible)
                 {
-                    var ft = BuildForLayout(cells[c].Ch.ToString(), cells[c].Fmt);
+                    var ft = BuildForLayout(cells[c].TextElement ?? cells[c].Ch.ToString(), cells[c].Fmt);
                     measured[c] = ft.WidthIncludingTrailingWhitespace;
                     heights[c] = ft.Height;
                 }
@@ -10139,7 +10142,7 @@ public sealed partial class DocumentView : Control
                 if (heights[c2] > lineH2) lineH2 = heights[c2];
             var lineAvail = PeekLineAvail(lineH2, lineAlignWidth);
 
-            if (lineWidth + measured[i] > lineAvail && i > lineStart)
+            if (!cells[i].IsTextElementContinuation && lineWidth + measured[i] > lineAvail && i > lineStart)
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
@@ -10487,7 +10490,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -11080,7 +11083,8 @@ public sealed partial class DocumentView : Control
                             var placedFormatting = hidden ? fmt with { Hidden = true } : fmt;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
-                                Control: item.Control));
+                                Control: item.Control, TextElement: item.TextElement,
+                                IsTextElementContinuation: item.IsTextElementContinuation));
                             glyphOffset++;
                             paraCharOffset++;
                             tx += w;
@@ -11981,8 +11985,12 @@ public sealed partial class DocumentView : Control
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run)
                     : run.Text;
+            var elementStarts = StringInfo.ParseCombiningCharacters(text);
+            var elementIndex = 0;
             for (var textIndex = 0; textIndex < text.Length; textIndex++)
             {
+                while (elementIndex + 1 < elementStarts.Length && elementStarts[elementIndex + 1] <= textIndex)
+                    elementIndex++;
                 var ch = text[textIndex];
                 // A DOCX w:br is retained as a newline in the portable run text. It is a hard
                 // line boundary, not a printable glyph: treating it as ordinary text collapsed
@@ -11995,7 +12003,14 @@ public sealed partial class DocumentView : Control
                 var isHardBreak = ch is '\r' or '\n';
                 // AV-CCEDIT: a check box owns its glyph here too — see DisplayGlyph.
                 var glyph = DisplayGlyph(new Cell(ch, runFmt, Control: run.Control));
-                var width = hidden || isHardBreak ? 0 : Build(glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                var elementStart = elementStarts[elementIndex];
+                var elementEnd = elementIndex + 1 < elementStarts.Length ? elementStarts[elementIndex + 1] : text.Length;
+                var shaped = !hidden && run.Control is null && elementEnd - elementStart > 1
+                    && !char.IsControl(text[elementStart]);
+                var continuation = shaped && textIndex != elementStart;
+                var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
+                var width = hidden || isHardBreak || continuation ? 0
+                    : Build(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 items.Add(new CellWrappedItem(
                     glyph,
                     width,
@@ -12004,7 +12019,7 @@ public sealed partial class DocumentView : Control
                     null,
                     runIndex,
                     run.Control,
-                    IsHardBreak: isHardBreak));
+                    IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation));
             }
         }
 
@@ -12032,7 +12047,7 @@ public sealed partial class DocumentView : Control
 
             foreach (var item in items)
             {
-                if (lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
+                if (!item.IsTextElementContinuation && lineItems.Count > 0 && objectLineWidth + item.Width > maxInner)
                     FlushLine();
                 lineItems.Add(item);
                 objectLineWidth += item.Width;
@@ -12082,7 +12097,7 @@ public sealed partial class DocumentView : Control
             if (!items[index].Hidden && items[index].Ch == ' ')
                 lastSpace = index;
 
-            if (currentWidth + measured[index] > maxInner && index > lineStart)
+            if (!items[index].IsTextElementContinuation && currentWidth + measured[index] > maxInner && index > lineStart)
             {
                 var spaceBreakAt = lastSpace > lineStart ? lastSpace : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
@@ -12925,7 +12940,7 @@ public sealed partial class DocumentView : Control
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
             var pc = _placed[placedIndex];
-            if (pc.Sentinel)
+            if (pc.Sentinel || pc.IsTextElementContinuation)
                 continue;
             var revisionDecision = reviewPolicy.RevisionDecision(pc.Revision);
             if (!revisionDecision.IsTextVisible)
@@ -13027,7 +13042,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            var ft = Build(pc.Ch.ToString(), drawFmt);
+            var ft = Build(pc.TextElement ?? pc.Ch.ToString(), drawFmt);
             drawY += baselineOffsetDip;
             if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
@@ -28658,6 +28673,26 @@ public sealed partial class DocumentView : Control
     // AV-TRACKEDIT: Revision/RevisionAuthor/RevisionDateXml carry a per-character tracked-change mark so
     // recorded insertions/deletions survive the cell round-trip (ParaCells → edit → SetRuns). Defaulted to
     // an un-tracked character so all existing Cell(ch, fmt[, commentId]) construction is unchanged.
+    private static void PrepareDisplayTextElements(List<Cell> cells)
+    {
+        var text = new string(cells.Select(cell => cell.Ch).ToArray());
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        for (var index = 0; index < starts.Length; index++)
+        {
+            var start = starts[index];
+            var end = index + 1 < starts.Length ? starts[index + 1] : text.Length;
+            if (end - start <= 1) continue;
+            var first = cells[start];
+            if (first.EquationElement is not null || first.IsPageBreak || first.IsColumnBreak
+                || first.Control is not null || char.IsControl(first.Ch)) continue;
+            if (Enumerable.Range(start + 1, end - start - 1)
+                .Any(i => cells[i] with { Ch = first.Ch } != first)) continue;
+            cells[start] = first with { TextElement = text[start..end] };
+            for (var i = start + 1; i < end; i++)
+                cells[i] = cells[i] with { IsTextElementContinuation = true };
+        }
+    }
+
     private readonly record struct Cell(
         char Ch,
         RunFormatting Fmt,
@@ -28691,7 +28726,9 @@ public sealed partial class DocumentView : Control
         // SameContentControl): ContentControl is a record, so two distinct but identically-configured
         // fields would otherwise merge into one on an unrelated edit.
         ModelContentControl? Control = null,
-        bool IsLegacyFormField = false);
+        bool IsLegacyFormField = false,
+        string? TextElement = null,
+        bool IsTextElementContinuation = false);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -28724,7 +28761,9 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: the content control this cell glyph belongs to, so a field inside a table renders with
         // the same chrome (shade, tooltip, check-box glyph) as one in the body.
         ModelContentControl? Control = null,
-        bool IsHardBreak = false);
+        bool IsHardBreak = false,
+        string? TextElement = null,
+        bool IsTextElementContinuation = false);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -28791,7 +28830,9 @@ public sealed partial class DocumentView : Control
         // AV-CCEDIT: the content control this glyph belongs to (null = ordinary text), so the render can
         // shade the field's region and the pointer can offer its tooltip / click affordance.
         ModelContentControl? Control = null,
-        bool IsLegacyFormField = false)
+        bool IsLegacyFormField = false,
+        string? TextElement = null,
+        bool IsTextElementContinuation = false)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
