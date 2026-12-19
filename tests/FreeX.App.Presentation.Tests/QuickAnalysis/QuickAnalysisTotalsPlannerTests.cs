@@ -106,4 +106,38 @@ public sealed class QuickAnalysisTotalsPlannerTests
         edits[0].NewCell.FormulaText.Should().Be("SUM(B2:B4)");
     }
 
+    [Fact]
+    public void PreviewFormulaMatchesEveryInsertedTotal()
+    {
+        var routes = new[]
+        {
+            new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula,
+                TotalFormulaKind: QuickAnalysisTotalFormulaKind.Aggregate, TotalFunction: "SUM"),
+            new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula,
+                TotalFormulaKind: QuickAnalysisTotalFormulaKind.Aggregate, TotalFunction: "AVERAGE",
+                TotalOrientation: QuickAnalysisTotalOrientation.Row),
+            new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula,
+                TotalFormulaKind: QuickAnalysisTotalFormulaKind.PercentTotal),
+            new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula,
+                TotalFormulaKind: QuickAnalysisTotalFormulaKind.RunningTotal)
+        };
+        foreach (var route in routes)
+        {
+            var sheetModel = new Workbook("Totals").AddSheet("Data");
+            var actualSelection = new GridRange(new CellAddress(sheetModel.Id, 1, 2), new CellAddress(sheetModel.Id, 4, 4));
+            var actualData = new GridRange(new CellAddress(sheetModel.Id, 2, 2), actualSelection.End);
+            IReadOnlyList<(CellAddress Address, Cell NewCell)> edits = route.TotalFormulaKind switch
+            {
+                QuickAnalysisTotalFormulaKind.Aggregate => QuickAnalysisTotalsPlanner.BuildAggregateEdits(
+                    actualData, route.TotalFunction!, route.TotalOrientation, actualSelection.End.Row + 1),
+                QuickAnalysisTotalFormulaKind.PercentTotal => QuickAnalysisTotalsPlanner.BuildPercentTotalEdits(actualData),
+                _ => QuickAnalysisTotalsPlanner.BuildRunningTotalEdits(actualData)
+            };
+            foreach (var edit in edits)
+                QuickAnalysisTotalsPlanner.PreviewFormula(actualData, actualSelection, edit.Address, route)
+                    .Should().Be(edit.NewCell.FormulaText);
+            QuickAnalysisTotalsPlanner.PreviewFormula(actualData, actualSelection, actualData.Start, route).Should().BeNull();
+        }
+    }
+
 }

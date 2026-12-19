@@ -158,8 +158,6 @@ public sealed partial class DocumentView : Control
     // stacked in a synthetic section after the last body page. Separator rules are stored alongside.
     private readonly List<NoteRenderItem> _noteItems = new();
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
-    // AV-NOTERENDER: extra page-space height reserved below the last body page for the endnotes section.
-    private double _endnoteExtentDip;
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
@@ -6863,6 +6861,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -6887,7 +6886,6 @@ public sealed partial class DocumentView : Control
         _headerFooterItems.Clear();
         _noteItems.Clear();           // AV-NOTERENDER
         _noteSeparators.Clear();      // AV-NOTERENDER
-        _endnoteExtentDip = 0;        // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
@@ -7043,6 +7041,9 @@ public sealed partial class DocumentView : Control
 
         if (_viewMode == DocumentViewMode.PrintLayout)
         {
+            BuildFootnoteItems();
+            BuildEndnoteItems();
+            _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (!_doc.DoNotDisplayPageBoundaries)
             {
                 BuildHeaderFooterItems();
@@ -7050,13 +7051,6 @@ public sealed partial class DocumentView : Control
                 // must survive the "does this layout hold a field at all" short-circuit.
                 _hasContentControlGlyphs |= _headerFooterItems.Any(item => item.Control is not null);
             }
-
-            // AV-NOTERENDER: footnotes render in the bottom margin band of the page hosting their
-            // reference; endnotes render in a synthetic section after the last body page. Endnotes
-            // extend the scrollable content height, so add their measured extent afterwards.
-            BuildFootnoteItems();
-            BuildEndnoteItems();
-            _contentHeight += _endnoteExtentDip;
         }
 
         ApplyProjectedPageFlowTransform();
@@ -7485,9 +7479,7 @@ public sealed partial class DocumentView : Control
         if (_selectedFloatingGroupChild is { } selectedChild)
             _selectedFloatingGroupChild = selectedChild with { Rect = MoveRect(selectedChild.Rect) };
 
-        _contentHeight = _surfacePlan.ScrollableHeightForPages(
-            _pageCount,
-            Math.Max(0, _endnoteExtentDip));
+        _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
         _pageFlowProjected = true;
     }
 
@@ -7916,6 +7908,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -8652,7 +8645,6 @@ public sealed partial class DocumentView : Control
     private const double EndnoteAfterBodyGap = 20.0;
     private const double EndnoteSeparatorToTextGap = 7.0;
     private const double EndnoteInterNoteSpacing = 15.0;
-    private const double EndnoteTrailingPadding = 6.0;
 
     /// <summary>
     /// DB2: Measures the true wrapped height of a single note's content (number prefix + paragraph text)
@@ -9096,8 +9088,7 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// AV-NOTERENDER (endnotes): appends numbered endnote text after the final body paragraph when the
-    /// last physical page has room. A synthetic section remains as the overflow fallback. The synthetic
-    /// section's vertical extent is recorded in <see cref="_endnoteExtentDip"/>.
+    /// last physical page has room. Overflow is laid out on dedicated physical pages.
     /// <para>
     /// DB3: endnote numbers use <see cref="ComputeNoteDisplayNumber"/> with the document's
     /// <see cref="TextDocument.EndnoteNumbering"/> options (Word defaults to LowerRoman for endnotes).
@@ -9107,56 +9098,44 @@ public sealed partial class DocumentView : Control
     {
         if (_doc.Endnotes.Count == 0) return;
 
-        if (TryGetFinalPageEndnoteSeparatorY(out var separatorY))
+        var lineHeight = Math.Max(1, Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height);
+        var page = _pageCount - 1;
+        if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight))
         {
-            LayoutEndnoteRegion(separatorY);
-            return;
+            page++;
+            separatorY = _surfacePlan.PageTopDip(page) + _marginTopDip;
         }
 
-        // Overflow fallback: retain a distinct section after the last physical body page.
-        var lastPageBottom = _surfacePlan.PageTopDip(_pageCount - 1) + _pageHeightPx;
-        var startY = lastPageBottom + PageGap + _marginTopDip * 0.25;
+        var firstTextItem = _noteItems.Count;
+        var textStart = separatorY + EndnoteSeparatorToTextGap;
+        LayoutEndnoteRegion(separatorY);
 
-        var headingFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt + 2, Bold = true };
-        var endnotesHeading = UiText.Get("Editor_Endnotes_Heading");
-        var headingH = Math.Max(1, Build(endnotesHeading, headingFmt).Height);
-
-        // Heading.
-        _noteItems.Add(new NoteRenderItem { Text = endnotesHeading, Fmt = headingFmt, X = _contentLeft, Y = startY });
-        var y = startY + headingH + 2;
-
-        // Separator rule beneath the heading.
-        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-        _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, y));
-        y += 6;
-
-        // DB3: endnote numbering options — Word defaults to LowerRoman; users may override.
-        // AV-NUMRESTART: sequence-by-id honors NoteNumberRestart.EachSection (endnotes have no
-        // EachPage option in the options dialog, so no page grouping is passed here).
-        var opts = _doc.EndnoteNumbering;
-        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
-
-        foreach (var id in _doc.Endnotes.Keys.OrderBy(k => k))
+        // Move whole lines together; continuation pages do not repeat number markers.
+        var sourceTop = textStart;
+        var targetTop = textStart;
+        var bottom = _surfacePlan.PageTopDip(page) + _marginTopDip + _surfacePlan.TextAreaHeightDip;
+        for (var index = firstTextItem; index < _noteItems.Count; index++)
         {
-            var note = _doc.Endnotes[id];
-            // DB3: compute display number from EndnoteNumbering options.
-            var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
-                ? resolvedSequence
-                : Math.Max(1, opts.StartAt);
-            var displayNum = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, opts)
-                : string.Empty;
-            y = LayoutNoteContent(displayNum,
-                note.Content.Count > 0 ? note.Content : new List<Paragraph> { new Paragraph(string.Empty) },
-                _contentLeft, y, _contentWidth);
-            y += 2; // small gap between endnotes
+            var item = _noteItems[index];
+            var sourceY = item.Y;
+            var targetY = targetTop + sourceY - sourceTop;
+            if (targetY + lineHeight > bottom)
+            {
+                page++;
+                sourceTop = sourceY;
+                var pageTop = _surfacePlan.PageTopDip(page) + _marginTopDip;
+                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
+                _noteSeparators.Add((_contentLeft, _contentLeft + separator, pageTop));
+                targetTop = pageTop + EndnoteSeparatorToTextGap;
+                bottom = pageTop + _surfacePlan.TextAreaHeightDip;
+                targetY = targetTop;
+            }
+            item.Y = targetY;
         }
-
-        // Record how far past the last body page the endnotes section extends.
-        _endnoteExtentDip = Math.Max(0, y - lastPageBottom) + DeskPadding;
+        _pageCount = Math.Max(_pageCount, page + 1);
     }
 
-    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY)
+    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY, double lineHeight)
     {
         separatorY = 0;
         var finalPage = Math.Max(0, _pageCount - 1);
@@ -9171,32 +9150,9 @@ public sealed partial class DocumentView : Control
         var pageTop = _surfacePlan.PageTopDip(finalPage);
         var usableBottom = pageTop + _pageHeightPx - _marginBottomDip;
         separatorY = Math.Max(pageTop + _marginTopDip, finalBodyBottom + EndnoteAfterBodyGap);
-        return separatorY + MeasureEndnoteRegionHeight() <= usableBottom;
+        return separatorY + EndnoteSeparatorToTextGap + lineHeight <= usableBottom;
     }
 
-    private double MeasureEndnoteRegionHeight()
-    {
-        var height = EndnoteSeparatorToTextGap;
-        var options = _doc.EndnoteNumbering;
-        var ids = _doc.Endnotes.Keys.OrderBy(id => id).ToList();
-        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
-        for (var index = 0; index < ids.Count; index++)
-        {
-            var note = _doc.Endnotes[ids[index]];
-            var content = note.Content.Count > 0
-                ? note.Content
-                : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
-            var sequence = sequenceById.TryGetValue(ids[index], out var resolvedSequence)
-                ? resolvedSequence
-                : Math.Max(1, options.StartAt);
-            var displayNumber = note.HasAutomaticReferenceMark
-                ? ComputeNoteDisplayNumber(sequence, options)
-                : string.Empty;
-            height += MeasureNoteContentHeight(displayNumber, content, _contentLeft, _contentWidth);
-            height += index == ids.Count - 1 ? EndnoteTrailingPadding : EndnoteInterNoteSpacing;
-        }
-        return height;
-    }
 
     private void LayoutEndnoteRegion(double separatorY)
     {
@@ -11157,13 +11113,16 @@ public sealed partial class DocumentView : Control
                             var ch = item.Ch;
                             var w = item.Width;
                             var hidden = item.Hidden;
-                            var placedFormatting = hidden ? fmt with { Hidden = true } : fmt;
+                            var itemFmt = item.Equation is not null && pIdx < cellModel.Paragraphs.Count
+                                ? ResolveRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx]) : fmt;
+                            var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 Control: item.Control, TextElement: item.TextElement,
-                                IsTextElementContinuation: item.IsTextElementContinuation));
-                            glyphOffset++;
-                            paraCharOffset++;
+                                IsTextElementContinuation: item.IsTextElementContinuation, Equation: item.Equation,
+                                EquationPlan: item.EquationPlan));
+                            glyphOffset += item.SourceLength;
+                            paraCharOffset += item.SourceLength;
                             tx += w;
                         }
 
@@ -12057,6 +12016,15 @@ public sealed partial class DocumentView : Control
             var run = paragraph.Runs[runIndex];
             var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
+            if (run.Equation is { } equation)
+            {
+                var plan = EquationVisualPlanner.Build(equation);
+                var equationFmt = ResolveRunFmt(run, paragraph);
+                var size = MeasureEquationPlan(plan, equationFmt);
+                items.Add(new CellWrappedItem('\uFFFC', size.Width, size.Height, Hidden: false,
+                    null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length));
+                continue;
+            }
             if (run.EmbeddedObject is { } embeddedObject)
             {
                 var plan = EmbeddedObjectVisualPlanner.Build(embeddedObject);
@@ -12174,7 +12142,7 @@ public sealed partial class DocumentView : Control
         void AddLine(int from, int to, double automaticHyphenWidth = 0)
         {
             result.Add(new CellWrappedLine(
-                useRunFormatting ? items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max() : lineHeight,
+                Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
                 items.Skip(from).Take(to - from).ToList(),
                 automaticHyphenWidth));
         }
@@ -13117,6 +13085,11 @@ public sealed partial class DocumentView : Control
                 ? pc
                 : pc with { Y = pc.Y + baselineOffsetDip };
 
+            if (pc.EquationPlan is { } equationPlan)
+            {
+                DrawEquationPlan(context, equationPlan, new Point(pc.X, pc.Y), drawFmt);
+                continue;
+            }
             if (pc.EquationElement is { } equationElement)
             {
                 DrawEquationVisualElement(
@@ -13257,6 +13230,14 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+
+        foreach (var visual in _nestedEquationVisuals)
+        {
+            using var clip = context.PushClip(visual.Cell);
+            if (SelectedEquation() == visual.Equation)
+                context.DrawRectangle(SelectionBrush, null, visual.Bounds);
+            DrawEquationPlan(context, visual.Plan, new Point(visual.Bounds.X, visual.Bounds.Y), visual.Format);
+        }
 
         // AV-COMMENT: draw the comment-anchor decorations on top of the text — an amber underline under
         // every commented glyph (the in-text anchor mark) plus, for each anchor line, a minimal marker in
@@ -19773,7 +19754,7 @@ public sealed partial class DocumentView : Control
                 }
                 var para = GetCellParagraph(replacementCaret.TableBlock, replacementCaret.Row,
                     replacementCaret.Col, replacementCaret.ParaIdx);
-                if (para == null || !IsEditable(para))
+                if (para == null || !IsEditableCellParagraph(para))
                     return;
                 var offset = replacementCaret.Offset;
                 var nextOffset = offset;
@@ -19824,7 +19805,7 @@ public sealed partial class DocumentView : Control
         {
             var witness = CaptureCellCaretWitness();
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
-            if (para == null || !IsEditable(para))
+            if (para == null || !IsEditableCellParagraph(para))
                 return;
             var offset = cc.Offset;
             var nextOffset = offset;
@@ -21020,6 +21001,11 @@ public sealed partial class DocumentView : Control
                 var text = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)?.PlainText ?? "";
                 var offset = DocumentTextElements.Ceiling(text, cc.Offset);
                 var start = DocumentTextElements.Previous(text, cc.Offset);
+                if (GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx) is { } equationParagraph)
+                {
+                    start = SnapEquationCaretOffset(equationParagraph, start, backward: true);
+                    offset = SnapEquationCaretOffset(equationParagraph, offset, backward: false);
+                }
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                 {
                     if (TrackChangesEnabled)
@@ -21170,14 +21156,14 @@ public sealed partial class DocumentView : Control
             if (_cellCaret is not { } current) return;
             cc = current;
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
-            if (para == null || !IsEditable(para))
+            if (para == null || !IsEditableCellParagraph(para))
                 return;
             var len = ParaCells(para).Count;
             if (cc.Offset < len)
             {
                 var witness = CaptureCellCaretWitness();
-                var offset = DocumentTextElements.Floor(para.PlainText, cc.Offset);
-                var end = DocumentTextElements.Next(para.PlainText, cc.Offset);
+                var offset = SnapEquationCaretOffset(para, DocumentTextElements.Floor(para.PlainText, cc.Offset), backward: true);
+                var end = SnapEquationCaretOffset(para, DocumentTextElements.Next(para.PlainText, cc.Offset), backward: false);
                 if (TrackChangesEnabled)
                 {
                     var removed = 0;
@@ -21368,7 +21354,7 @@ public sealed partial class DocumentView : Control
 
                 var para = GetCellParagraph(selectedCaret.TableBlock, selectedCaret.Row,
                     selectedCaret.Col, selectedCaret.ParaIdx);
-                if (para == null || !IsEditable(para))
+                if (para == null || !IsEditableCellParagraph(para))
                     return;
                 var chars = ParaCells(para);
                 var first = new Paragraph { Formatting = para.Formatting, StyleId = para.StyleId };
@@ -27088,6 +27074,13 @@ public sealed partial class DocumentView : Control
     internal void MoveCaret(int delta, bool extend)
     {
         ClearEquationSelection();
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
+        {
+            MoveNestedTo(nested with { Offset = Math.Clamp(nested.Offset + delta, 0, nestedParagraph.PlainText.Length) }, extend);
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
         if (TryMoveVisualBidiCaret(delta, extend, out var logicalDelta)) return;
         delta = logicalDelta;
@@ -27163,6 +27156,14 @@ public sealed partial class DocumentView : Control
 
         if (navigation.TableCaret is { } tableCaret)
         {
+            if (GetCellParagraph(tableCaret.TableBlockIndex, tableCaret.RowIndex, tableCaret.GridColumnIndex,
+                    tableCaret.ParagraphIndex) is { } paragraph)
+            {
+                var previous = _cellCaret is { } current && current.TableBlock == tableCaret.TableBlockIndex
+                    && current.Row == tableCaret.RowIndex && current.Col == tableCaret.GridColumnIndex
+                    && current.ParaIdx == tableCaret.ParagraphIndex ? current.Offset : 0;
+                tableCaret = tableCaret with { Offset = SnapEquationCaretOffset(paragraph, tableCaret.Offset, tableCaret.Offset < previous) };
+            }
             PrepareCellCaretPlacement();
             StoreCellCaret((
                 tableCaret.TableBlockIndex,
@@ -27747,6 +27748,12 @@ public sealed partial class DocumentView : Control
         && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         && IsPlainTextEditable(paragraph);
 
+    private bool IsEditableCellParagraph(Paragraph paragraph) => !IsEditingLocked
+        && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+        && !HasLockedContentControl(paragraph)
+        && paragraph.Runs.All(r => r.Image is null && r.FieldKind == RunFieldKind.None
+            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null && !IsFloatingDrawingRun(r));
+
     // AV-CCEDIT: a content control no longer blocks field insertion — InsertRunAtOffset places the new
     // run beside the field rather than splitting it, so the w:sdt stays whole.
     private bool IsFieldInsertable(Paragraph paragraph) =>
@@ -27933,7 +27940,8 @@ public sealed partial class DocumentView : Control
                     // AV-CCEDIT: carry the run's content control so the field survives an edit to the
                     // body text around it.
                     Control: run.Control,
-                    IsLegacyFormField: run.ComplexField?.FormField is not null));
+                    IsLegacyFormField: run.ComplexField?.FormField is not null,
+                    Equation: run.Equation, EquationRun: run.Equation is null ? null : run));
         }
         return cells;
     }
@@ -28185,6 +28193,22 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].EquationRun is { } equationRun)
+            {
+                var cell = cells[i];
+                if (cell.Revision != equationRun.Revision || cell.RevisionAuthor != equationRun.RevisionAuthor
+                    || cell.RevisionDateXml != equationRun.RevisionDateXml)
+                {
+                    equationRun = DocumentModelCloner.CloneRun(equationRun, RevisionClonePolicy.Preserve);
+                    equationRun.Revision = cell.Revision;
+                    equationRun.RevisionAuthor = cell.RevisionAuthor;
+                    equationRun.RevisionDateXml = cell.RevisionDateXml;
+                }
+                paragraph.Runs.Add(equationRun);
+                var source = cells[i].EquationRun;
+                do { i++; } while (i < cells.Count && ReferenceEquals(cells[i].EquationRun, source));
+                continue;
+            }
             var fmt = cells[i].Fmt;
             // AV-COMMENT: also break runs on a comment-id boundary so the anchoring CommentId is preserved
             // across edits (a run is one contiguous run of equal Fmt AND equal CommentId).
@@ -28211,6 +28235,7 @@ public sealed partial class DocumentView : Control
             var start = i;
             while (i < cells.Count
                    && cells[i].Fmt.Equals(fmt)
+                   && cells[i].EquationRun is null
                    && cells[i].CommentId == commentId
                    && cells[i].Revision == revision
                    && cells[i].RevisionAuthor == revisionAuthor
@@ -28866,7 +28891,8 @@ public sealed partial class DocumentView : Control
         bool IsLegacyFormField = false,
         string? TextElement = null,
         bool IsTextElementContinuation = false,
-        Equation? Equation = null);
+        Equation? Equation = null,
+        Run? EquationRun = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -28901,7 +28927,10 @@ public sealed partial class DocumentView : Control
         ModelContentControl? Control = null,
         bool IsHardBreak = false,
         string? TextElement = null,
-        bool IsTextElementContinuation = false);
+        bool IsTextElementContinuation = false,
+        Equation? Equation = null,
+        EquationVisualPlan? EquationPlan = null,
+        int SourceLength = 1);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -28975,7 +29004,8 @@ public sealed partial class DocumentView : Control
         bool IsRightToLeft = false,
         TextLayout? BidiLayout = null,
         double BidiOriginOffset = 0,
-        Equation? Equation = null)
+        Equation? Equation = null,
+        EquationVisualPlan? EquationPlan = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

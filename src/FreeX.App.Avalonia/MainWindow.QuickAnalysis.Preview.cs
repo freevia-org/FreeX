@@ -3,9 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 
+using FreeX.App.Avalonia.Charts;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.Sparklines;
+using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -36,7 +40,12 @@ public sealed partial class MainWindow
         };
         // Formatting and adjacent outputs operate on each selected area. Charts
         // and tables use the active range, so their previews retain that scope.
-        var areas = _session.SelectedRanges.Count > 1 &&
+        var tablePreview = item.Action.Kind == QuickAnalysisShellActionKind.CreateTable
+            ? QuickAnalysisTablePreview.Create(_session.ActiveSheet, _session.SelectedRange, _session.Workbook.Theme)
+            : null;
+        var areas = tablePreview is not null
+            ? [(Source: tablePreview.Range, Preview: tablePreview.Range)]
+            : _session.SelectedRanges.Count > 1 &&
             item.HoverPreview.PreviewKind is QuickAnalysisPreviewKind.ConditionalFormat or
                 QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline
             ? _session.SelectedRanges.Distinct().Select(area =>
@@ -45,16 +54,18 @@ public sealed partial class MainWindow
         foreach (var area in areas)
         {
             var preview = area.Preview;
+            GridRange? totalData = null;
             if (item.HoverPreview.PreviewKind == QuickAnalysisPreviewKind.Total)
             {
                 var description = QuickAnalysisSelectionReader.Describe(_session.ActiveSheet, area.Source);
                 if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var data))
                     continue;
+                totalData = data;
                 if (item.HoverPreview.Route.TotalOrientation != QuickAnalysisTotalOrientation.Row && area.Source.End.Col < CellAddress.MaxCol)
                     preview = new GridRange(new CellAddress(data.Start.Sheet, data.Start.Row, area.Source.End.Col + 1),
                         new CellAddress(data.Start.Sheet, data.End.Row, area.Source.End.Col + 1));
             }
-            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
+            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route, item.Action.ChartType, totalData, tablePreview);
         }
 
         if (layer.Children.Count == 0)
@@ -64,7 +75,8 @@ public sealed partial class MainWindow
     }
 
     private void AddQuickAnalysisPreviewArea(
-        Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind, QuickAnalysisConditionalFormatCommand? command)
+        Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind,
+        QuickAnalysisCommandRoute route, ChartType? chartType, GridRange? totalData, QuickAnalysisTablePreview? tablePreview)
     {
         var initialChildCount = layer.Children.Count;
         var viewport = _session.Viewport;
@@ -82,7 +94,7 @@ public sealed partial class MainWindow
             return;
 
         var sheet = _session.ActiveSheet;
-        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, command);
+        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, route.ConditionalFormat);
         var selectionLeft = columns.Min(metric => metric.LeftOffset * zoom) + rowHeaderWidth;
         var selectionTop = rows.Min(metric => metric.TopOffset * zoom) + columnHeaderHeight;
         var selectionRight = columns.Max(metric => metric.LeftOffset * zoom + GetDisplayedColumnWidth(metric, zoom)) + rowHeaderWidth;
@@ -114,6 +126,14 @@ public sealed partial class MainWindow
             _ => Brushes.Transparent,
         };
 
+        if (route.Kind == QuickAnalysisCommandKind.PivotTable)
+        {
+            var pivot = QuickAnalysisPivotPreview.Create(sheet, sourceRange);
+            if (pivot is not null)
+                AddPivotQuickAnalysisPreview(layer, pivot, selectionLeft, selectionTop, selectionBottom);
+            return;
+        }
+
         if (kind is QuickAnalysisPreviewVisualKind.ColumnChart or
             QuickAnalysisPreviewVisualKind.StackedColumnChart or
             QuickAnalysisPreviewVisualKind.LineChart or
@@ -122,7 +142,8 @@ public sealed partial class MainWindow
             QuickAnalysisPreviewVisualKind.AreaChart or
             QuickAnalysisPreviewVisualKind.ScatterChart)
         {
-            AddChartQuickAnalysisPreview(layer, kind, selectionLeft, selectionTop, selectionRight, selectionBottom);
+            if (chartType is { } type)
+                AddChartQuickAnalysisPreview(layer, type, sourceRange, selectionLeft, selectionTop, selectionRight, selectionBottom);
         }
         else if (kind is QuickAnalysisPreviewVisualKind.LineSparkline or
                  QuickAnalysisPreviewVisualKind.ColumnSparkline or
@@ -132,6 +153,7 @@ public sealed partial class MainWindow
         }
         else
         {
+            var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
             foreach (var row in rows)
             foreach (var column in columns)
             {
@@ -179,6 +201,39 @@ public sealed partial class MainWindow
                         Canvas.SetTop(icon, layout.IconTop);
                         layer.Children.Add(icon);
                     }
+                }
+                else if (kind == QuickAnalysisPreviewVisualKind.Table)
+                {
+                    if (tablePreview is not null)
+                        AddTableQuickAnalysisPreviewCell(layer, tablePreview, sheet, row.Row, column.Col,
+                            cellLeft, cellTop, cellWidth, cellHeight, zoom);
+                    // PivotTable creation uses a separate destination and field layout.
+                }
+                else if (kind == QuickAnalysisPreviewVisualKind.TotalFormula && totalData is { } data && evaluator is not null)
+                {
+                    var destination = new CellAddress(sheet.Id, row.Row, column.Col);
+                    var formula = QuickAnalysisTotalsPlanner.PreviewFormula(data, sourceRange, destination, route);
+                    if (formula is null || _session.SelectedRanges.Any(area => area.Contains(destination)) ||
+                        sheet.StructuredTables.Any(table => table.Range.Contains(destination)))
+                        continue;
+                    AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
+                    var value = evaluator.Evaluate(formula, sheet, _session.Workbook, destination);
+                    var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row.Row, column.Col));
+                    var label = new TextBlock
+                    {
+                        Text = NumberFormatter.Format(value, style.NumberFormat),
+                        Width = width,
+                        Height = height,
+                        FontSize = Math.Max(1, 11 * zoom),
+                        TextAlignment = TextAlignment.Right,
+                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                        Foreground = Brush(55, 86, 35),
+                        IsHitTestVisible = false,
+                        ClipToBounds = true
+                    };
+                    Canvas.SetLeft(label, left);
+                    Canvas.SetTop(label, top);
+                    layer.Children.Add(label);
                 }
                 else if (!ReferenceEquals(cellOverlayFill, Brushes.Transparent))
                 {
@@ -236,161 +291,149 @@ public sealed partial class MainWindow
         canvas.Children.Add(rectangle);
     }
 
-    private static void AddChartQuickAnalysisPreview(
-        Canvas canvas,
-        QuickAnalysisPreviewVisualKind kind,
-        double left,
-        double top,
-        double right,
-        double bottom)
+    private void AddPivotQuickAnalysisPreview(
+        Canvas layer, QuickAnalysisPivotPreview preview, double left, double top, double bottom)
     {
-        var width = Math.Max(0, right - left);
-        var height = Math.Max(0, bottom - top);
-        if (width < 24 || height < 20)
+        if (preview.Rows.Count == 0 || layer.Width <= 0 || layer.Height <= 0)
             return;
 
-        var chartLeft = left + Math.Min(12, width * 0.12);
-        var chartTop = top + Math.Min(10, height * 0.18);
-        var chartWidth = width * 0.72;
-        var chartHeight = height * 0.58;
-        if (chartWidth <= 0 || chartHeight <= 0)
-            return;
-        var chartRight = chartLeft + chartWidth;
-        var chartBottom = chartTop + chartHeight;
-        var axis = Brush(89, 89, 89);
-        var series = Brush(170, 68, 114, 196);
-        var previewPen = Brush(47, 117, 181);
-        var linePoints = new (double X, double Y)[] { (0, .74), (.32, .32), (.66, .56), (1, .18) };
-        var areaPoints = new (double X, double Y)[] { (0, .78), (.28, .36), (.62, .52), (1, .2) };
-        var scatterPoints = new (double X, double Y)[] { (.18, .72), (.35, .42), (.55, .62), (.78, .28) };
-        var columnHeights = new[] { .42, .76, .58, .9 };
-        var stackedHeights = new[] { .68, .84, .58, .92 };
-        var topSegments = new[] { .36, .48, .42, .31 };
-        var barWidths = new[] { .48, .86, .64, .72 };
-        if (kind != QuickAnalysisPreviewVisualKind.PieChart)
+        var accent = _session.Workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent1);
+        var content = new StackPanel { Spacing = 1 };
+        content.Children.Add(new TextBlock
         {
-            AddPreviewLine(canvas, new Point(chartLeft, chartBottom),
-                kind == QuickAnalysisPreviewVisualKind.BarChart ? new Point(chartLeft, chartTop) : new Point(chartRight, chartBottom), axis, 1);
-        }
-        if (kind == QuickAnalysisPreviewVisualKind.PieChart)
+            Text = UiText.Get(preview.SourceSampled ? "QuickAnalysis_PivotPreviewSampled" : "QuickAnalysis_PivotPreviewTitle"),
+            FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Brushes.Black,
+            Margin = new Thickness(4, 3)
+        });
+        foreach (var (row, index) in preview.Rows.Select((row, index) => (row, index)))
         {
-            var diameter = Math.Min(width, height) * 0.55;
-            var center = new Point(left + Math.Min(width * .52, width - diameter / 2), top + height / 2);
-            var radius = diameter / 2;
-            var pie = new Ellipse { Width = diameter, Height = diameter, Fill = series };
-            Canvas.SetLeft(pie, center.X - radius);
-            Canvas.SetTop(pie, center.Y - radius);
-            canvas.Children.Add(pie);
-            var wedge = new PathFigure { StartPoint = center };
-            wedge.Segments!.Add(new LineSegment { Point = new Point(center.X, center.Y - radius) });
-            wedge.Segments!.Add(new ArcSegment
+            var line = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, Spacing = 1 };
+            foreach (var value in row)
             {
-                Point = new Point(center.X + radius * .92, center.Y + radius * .39),
-                Size = new Size(radius, radius),
-                SweepDirection = SweepDirection.Clockwise,
-                IsLargeArc = false,
-            });
-            wedge.IsClosed = true;
-            var wedgePath = new global::Avalonia.Controls.Shapes.Path
-            {
-                Data = MakePathGeometry(wedge),
-                Fill = Brush(176, 237, 125, 49),
-            };
-            Canvas.SetLeft(wedgePath, 0);
-            Canvas.SetTop(wedgePath, 0);
-            canvas.Children.Add(wedgePath);
-
-            // WPF paints the pie outline after the accent wedge so the wedge cannot cover its edge.
-            var outline = new Ellipse
-            {
-                Width = diameter,
-                Height = diameter,
-                Fill = Brushes.Transparent,
-                Stroke = axis,
-                StrokeThickness = 1,
-            };
-            Canvas.SetLeft(outline, center.X - radius);
-            Canvas.SetTop(outline, center.Y - radius);
-            canvas.Children.Add(outline);
-        }
-        else if (kind is QuickAnalysisPreviewVisualKind.ColumnChart or QuickAnalysisPreviewVisualKind.StackedColumnChart)
-        {
-            var gap = Math.Min(5, chartWidth / 14);
-            var barWidth = Math.Max(2, (chartWidth - 3 * gap) / 4);
-            for (var i = 0; i < 4; i++)
-            {
-                var total = chartHeight * (kind == QuickAnalysisPreviewVisualKind.ColumnChart ? columnHeights[i] : stackedHeights[i]);
-                var x = chartLeft + i * (barWidth + gap);
-                if (kind == QuickAnalysisPreviewVisualKind.StackedColumnChart)
+                line.Children.Add(new Border
                 {
-                    var topHeight = total * topSegments[i];
-                    AddPreviewRectangle(canvas, x, chartBottom - total, barWidth, topHeight, Brush(96, 255, 235, 156), Brushes.Transparent, 0);
-                    AddPreviewRectangle(canvas, x, chartBottom - (total - topHeight), barWidth, total - topHeight, series, Brushes.Transparent, 0);
-                }
-                else
-                    AddPreviewRectangle(canvas, x, chartBottom - total, barWidth, total, series, Brushes.Transparent, 0);
-            }
-        }
-        else if (kind == QuickAnalysisPreviewVisualKind.BarChart)
-        {
-            var gap = Math.Min(4, chartHeight / 14);
-            var barHeight = Math.Max(2, (chartHeight - 3 * gap) / 4);
-            for (var i = 0; i < 4; i++)
-            {
-                AddPreviewRectangle(canvas, chartLeft, chartTop + i * (barHeight + gap), chartWidth * barWidths[i], barHeight, series, Brushes.Transparent, 0);
-            }
-        }
-        else
-        {
-            var factors = kind == QuickAnalysisPreviewVisualKind.AreaChart ? areaPoints : kind == QuickAnalysisPreviewVisualKind.ScatterChart ? scatterPoints : linePoints;
-            var points = factors.Select(factor => new Point(chartLeft + chartWidth * factor.X, chartTop + chartHeight * factor.Y)).ToArray();
-            if (kind == QuickAnalysisPreviewVisualKind.AreaChart && points.Length > 0)
-            {
-                var areaFigure = new PathFigure { StartPoint = new Point(points[0].X, chartBottom) };
-                for (var index = 1; index < points.Length; index++)
-                    areaFigure.Segments!.Add(new LineSegment { Point = points[index] });
-                areaFigure.Segments!.Insert(0, new LineSegment { Point = points[0] });
-                areaFigure.Segments!.Add(new LineSegment { Point = new Point(points[^1].X, chartBottom) });
-                areaFigure.IsClosed = true;
-                canvas.Children.Add(new global::Avalonia.Controls.Shapes.Path
-                {
-                    Data = MakePathGeometry(areaFigure),
-                    Fill = Brush(96, 68, 114, 196),
-                    Stroke = previewPen,
-                    StrokeThickness = 2,
+                    Width = 84, Height = 21,
+                    Background = index == 0 ? Brush(accent.R, accent.G, accent.B) : Brushes.White,
+                    Child = new TextBlock
+                    {
+                        Text = value, FontSize = 11, FontWeight = index == 0 ? FontWeight.Bold : FontWeight.Normal,
+                        Foreground = index == 0 ? Brushes.White : Brushes.Black,
+                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                        Margin = new Thickness(3, 0), ClipToBounds = true
+                    }
                 });
             }
-            else if (kind == QuickAnalysisPreviewVisualKind.ScatterChart)
-            {
-                AddPreviewLine(canvas, new Point(chartLeft, chartTop), new Point(chartLeft, chartBottom), axis, 1);
-                foreach (var point in points)
-                {
-                    var dot = new Ellipse { Width = 6, Height = 6, Fill = Brush(190, 112, 173, 71) };
-                    Canvas.SetLeft(dot, point.X - 3);
-                    Canvas.SetTop(dot, point.Y - 3);
-                    canvas.Children.Add(dot);
-                }
-            }
-            else
-            {
-                for (var index = 1; index < points.Length; index++)
-                    AddPreviewLine(canvas, points[index - 1], points[index], previewPen, 2);
-                foreach (var point in points)
-                {
-                    var dot = new Ellipse { Width = 5, Height = 5, Fill = series };
-                    Canvas.SetLeft(dot, point.X - 2.5);
-                    Canvas.SetTop(dot, point.Y - 2.5);
-                    canvas.Children.Add(dot);
-                }
-            }
+            content.Children.Add(line);
         }
+        if (preview.OutputTruncated)
+            content.Children.Add(new TextBlock { Text = UiText.Get("QuickAnalysis_PivotPreviewTruncated"), FontSize = 10, Margin = new Thickness(4, 2) });
+
+        content.Measure(Size.Infinity);
+        var natural = content.DesiredSize;
+        var width = Math.Min(natural.Width + 4, layer.Width);
+        var height = Math.Min(natural.Height + 4, layer.Height);
+        var card = new Border
+        {
+            Width = width, Height = height, Background = Brushes.White,
+            BorderBrush = Brush(47, 117, 181), BorderThickness = new Thickness(1),
+            IsHitTestVisible = false, Child = new Viewbox { Stretch = Stretch.Uniform, Child = content }
+        };
+        Canvas.SetLeft(card, Math.Clamp(left, 0, Math.Max(0, layer.Width - width)));
+        var preferredTop = bottom + height <= layer.Height ? bottom : top - height;
+        Canvas.SetTop(card, Math.Clamp(preferredTop, 0, Math.Max(0, layer.Height - height)));
+        layer.Children.Add(card);
     }
 
-    private static PathGeometry MakePathGeometry(PathFigure figure)
+    private void AddTableQuickAnalysisPreviewCell(
+        Canvas layer, QuickAnalysisTablePreview preview, Sheet sheet, uint row, uint col,
+        double left, double top, double width, double height, double zoom)
     {
-        var geometry = new PathGeometry();
-        geometry.Figures!.Add(figure);
-        return geometry;
+        if (!preview.Range.Contains(new CellAddress(sheet.Id, row, col)))
+            return;
+
+        var header = row == preview.Range.Start.Row;
+        var fill = preview.Fill(row);
+        var border = preview.Banding.Border;
+        AddPreviewRectangle(layer, left, top, width, height,
+            Brush(fill.R, fill.G, fill.B),
+            border is { } color ? Brush(color.R, color.G, color.B) : Brushes.Transparent,
+            border is null ? 0 : 1);
+
+        var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
+        var value = sheet.GetValue(row, col);
+        var label = new TextBlock
+        {
+            Text = NumberFormatter.Format(value, style.NumberFormat),
+            FontFamily = new FontFamily(style.FontName),
+            FontSize = Math.Max(1, style.FontSize * 4 / 3 * zoom),
+            FontWeight = header ? FontWeight.Bold : FontWeight.Normal,
+            Foreground = header
+                ? Brush(preview.Banding.HeaderFontColor.R, preview.Banding.HeaderFontColor.G, preview.Banding.HeaderFontColor.B)
+                : Brushes.Black,
+            Width = Math.Max(0, width - (header ? 20 * zoom : 6 * zoom)),
+            Height = height,
+            TextAlignment = !header && value is NumberValue ? TextAlignment.Right : TextAlignment.Left,
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            ClipToBounds = true,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(label, left + 3 * zoom);
+        Canvas.SetTop(label, top);
+        layer.Children.Add(label);
+
+        if (!header || width < 20 * zoom || height < 12 * zoom)
+            return;
+
+        // The newly created table has filter buttons on its header row.
+        var buttonSize = Math.Min(14 * zoom, height - 2);
+        var buttonLeft = left + width - buttonSize - 2;
+        var buttonTop = top + (height - buttonSize) / 2;
+        AddPreviewRectangle(layer, buttonLeft, buttonTop, buttonSize, buttonSize,
+            Brushes.White, Brush(142, 153, 166), 1);
+        var centerX = buttonLeft + buttonSize / 2;
+        var centerY = buttonTop + buttonSize / 2;
+        var pen = Brush(45, 55, 65);
+        AddPreviewLine(layer, new Point(centerX - buttonSize / 4, centerY - buttonSize / 8),
+            new Point(centerX, centerY + buttonSize / 8), pen, 1);
+        AddPreviewLine(layer, new Point(centerX, centerY + buttonSize / 8),
+            new Point(centerX + buttonSize / 4, centerY - buttonSize / 8), pen, 1);
+    }
+
+    private void AddChartQuickAnalysisPreview(
+        Canvas layer, ChartType type, GridRange selection, double left, double top, double right, double bottom)
+    {
+        // Use the insertion source range and detached model so the preview never changes the workbook.
+        var sheet = _session.ActiveSheet;
+        var range = ChartInsertionPlanner.ResolveDataRange(sheet, selection);
+        var chart = AddChartCommand.CreateChartModel(range, type);
+        var inset = 28d;
+        var plot = new PlotRect(inset, inset, chart.Width - 2 * inset, chart.Height - 2 * inset);
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, plot, BuildChartSourceAccessor(chart), ChartTextMeasurer,
+            sheet, FreeX.App.Services.ChartSeriesNameResolver.Create(_session.Workbook, chart),
+            FreeX.App.Services.ChartSeriesValueResolver.Create(_session.Workbook, chart));
+        if (request is null || layer.Width <= 0 || layer.Height <= 0)
+            return;
+
+        var width = Math.Min(240, layer.Width);
+        var height = Math.Min(width * chart.Height / chart.Width, layer.Height);
+        width = height * chart.Width / chart.Height;
+        var visual = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, chart.Width, chart.Height);
+        var preview = new Border
+        {
+            Width = width,
+            Height = height,
+            Background = Brushes.White,
+            BorderBrush = Brush(47, 117, 181),
+            BorderThickness = new Thickness(1),
+            IsHitTestVisible = false,
+            Child = new Viewbox { Stretch = Stretch.Fill, Child = visual.Canvas }
+        };
+        var x = Math.Clamp(left, 0, Math.Max(0, layer.Width - width));
+        var preferredTop = bottom + height <= layer.Height ? bottom : top - height;
+        var y = Math.Clamp(preferredTop, 0, Math.Max(0, layer.Height - height));
+        Canvas.SetLeft(preview, x);
+        Canvas.SetTop(preview, y);
+        layer.Children.Add(preview);
     }
 
     private void AddSparklineQuickAnalysisPreview(

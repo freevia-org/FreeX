@@ -321,6 +321,13 @@ public sealed class AvaloniaChartRenderer
         var maxTitleHeight = Math.Max(0, (_chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
             ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(measuredWidth, maxTitleWidth), Math.Min(measuredHeight, _canvasHeight), topMargin);
+            maxTitleWidth = Math.Min(maxTitleWidth, box.Width);
+            maxTitleHeight = Math.Min(maxTitleHeight, box.Height);
+        }
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
             fontSize, measuredWidth, maxTitleWidth, measuredHeight, maxTitleHeight);
         if (fittedFontSize < fontSize)
@@ -356,7 +363,26 @@ public sealed class AvaloniaChartRenderer
 
         var titleLeft = (canvasWidth - labelWidth) / 2;
         var titleTop = topMargin;
-        if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(labelWidth, maxTitleWidth), tb.DesiredSize.Height, topMargin);
+            titleLeft = box.Left;
+            titleTop = box.Top;
+            if (_chart.TitleLayout!.Width is { } w && double.IsFinite(w) && w > 0)
+            {
+                tb.Width = box.Width;
+                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                tb.ClipToBounds = true;
+            }
+            if (_chart.TitleLayout.Height is { } h && double.IsFinite(h) && h > 0)
+            {
+                tb.Height = box.Height;
+                tb.Padding = new Thickness(0, Math.Max(0, (box.Height - tb.DesiredSize.Height) / 2), 0, 0);
+                tb.ClipToBounds = true;
+            }
+        }
+        else if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
         {
             var moved = ChartManualLayoutGeometry.ClampInside(
                 new LayoutRect(manualTitle.X, manualTitle.Y, labelWidth, tb.DesiredSize.Height),
@@ -960,8 +986,10 @@ public sealed class AvaloniaChartRenderer
                     ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
+            var rotation = RadarLabelPlacement.Rotation(_chart.XAxisLabelAngle);
+            ApplyRadarLabelRotation(text, rotation);
             var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees,
-                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height));
+                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
             Canvas.SetLeft(text, origin.X);
             Canvas.SetTop(text, origin.Y);
             canvas.Children.Add(text);
@@ -984,14 +1012,28 @@ public sealed class AvaloniaChartRenderer
                 ? value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)
                 : ChartDataLabelTextPlanner.FormatAxisValue(_chart.YAxisNumberFormat, value, formatCode),
             FontFamily = ChartUiFontFamily,
+            MaxWidth = Math.Max(1, RadarLabelPlacement.ValueLabelWidth(radar)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false),
             Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: false) is { } color
                 ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
-        Canvas.SetLeft(text, radar.Center.X - text.DesiredSize.Width - 3);
-        Canvas.SetTop(text, radar.Center.Y - radius - (text.DesiredSize.Height / 2));
+        var rotation = RadarLabelPlacement.Rotation(_chart.YAxisLabelAngle);
+        ApplyRadarLabelRotation(text, rotation);
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radius,
+            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
+        Canvas.SetLeft(text, origin.X);
+        Canvas.SetTop(text, origin.Y);
         canvas.Children.Add(text);
+    }
+
+    private static void ApplyRadarLabelRotation(TextBlock label, double angle)
+    {
+        if (Math.Abs(angle) < 0.5)
+            return;
+        label.RenderTransformOrigin = RelativePoint.Center;
+        label.RenderTransform = new RotateTransform(angle);
     }
 
     private void RenderRadar(Canvas canvas, SeriesLayout series)
@@ -2153,20 +2195,28 @@ public sealed class AvaloniaChartRenderer
             : AxisLabelBrush;
         var authoredRotation = ChartAxisTitleStyle.Rotation(_chart, horizontal, isSecondary);
         var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
-        var title = new TextBlock
+        TextBlock CreateTitle(double size) => new()
         {
             Text = axis.Title,
             FontFamily = ChartUiFontFamily,
-            FontSize = fontSize,
+            FontSize = size,
             FontWeight = FontWeight.SemiBold,
             Foreground = foreground,
             TextAlignment = TextAlignment.Center,
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
         };
+        var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
         var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
         var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+            title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
+        if (fitted < fontSize)
+        {
+            title = CreateTitle(fitted);
+            title.Measure(Size.Infinity);
+        }
         var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         Canvas.SetLeft(title, bounds.Left);
