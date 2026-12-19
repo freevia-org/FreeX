@@ -2030,7 +2030,12 @@ public sealed partial class MainWindow
         {
             var instruction = instructions[index];
             if (instruction.ChartBlock is { } fallbackChart && renderedCharts.Contains(fallbackChart.Id))
+            {
+                // Keep chart text available to Find and selection while the chart visual supplies its color.
+                if (instruction.Kind == PrintPreviewPaintKind.Text)
+                    AddPreviewText(canvas, index, instruction, transparent: true);
                 continue;
+            }
 
             switch (instruction.Kind)
             {
@@ -2591,7 +2596,7 @@ public sealed partial class MainWindow
         canvas.Children.Add(line);
     }
 
-    private static void AddPreviewText(PrintPreviewTextCanvas canvas, int instructionIndex, PrintPreviewPaintInstruction instruction)
+    private static void AddPreviewText(PrintPreviewTextCanvas canvas, int instructionIndex, PrintPreviewPaintInstruction instruction, bool transparent = false)
     {
         if (string.IsNullOrEmpty(instruction.Text))
             return;
@@ -2604,7 +2609,7 @@ public sealed partial class MainWindow
             FontSize = font.FontSize > 0 ? font.FontSize : 9,
             FontWeight = font.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = font.Italic ? FontStyle.Italic : FontStyle.Normal,
-            Foreground = PreviewBrush(font.Color),
+            Foreground = transparent ? Brushes.Transparent : PreviewBrush(font.Color),
             TextAlignment = ToTextAlignment(instruction.Alignment),
             TextTrimming = TextTrimming.None,
             TextWrapping = TextWrapping.NoWrap,
