@@ -262,7 +262,14 @@ public sealed partial class ViewportService
             return;
         }
 
-        bounds.Add(new DrawingObjectBounds(
+        bounds.Add(CreatePictureDrawingBounds(picture, left, top, width, height));
+    }
+
+    /// <summary>Projects a picture for worksheet and clipboard rendering.</summary>
+    public static DrawingObjectBounds CreatePictureDrawingBounds(
+        PictureModel picture, double left, double top, double width, double height)
+    {
+        return new DrawingObjectBounds(
             SelectionPaneObjectKind.Picture,
             picture.Id,
             GetObjectDisplayName("Picture", picture.Name),
@@ -288,7 +295,7 @@ public sealed partial class ViewportService
             SourceColumnCount: picture.SourceColumnCount,
             PictureCells: picture.Kind == PictureKind.CellRangeSnapshot
                 ? picture.Cells.ToArray()
-                : []));
+                : []);
     }
 
     private static void AddTextBoxBounds(
