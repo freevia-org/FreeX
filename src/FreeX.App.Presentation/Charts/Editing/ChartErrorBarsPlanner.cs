@@ -12,8 +12,8 @@ public sealed record ChartErrorBarDirectionChoice(ChartErrorBarDirection Directi
 
 /// <summary>
 /// The error-bar show/kind/direction/amount state read from a chart and edited back through the dialog.
-/// The amount applies to the fixed-value and percentage kinds (it is a numeric amount or a percent); it is
-/// ignored for the standard-error kind. Carries only the fields the cross-platform "Error Bars" dialog exposes.
+/// The amount applies to fixed values, percentages and standard-deviation multiples.
+/// It is ignored for the standard-error kind. Carries only the fields the cross-platform "Error Bars" dialog exposes.
 /// </summary>
 public readonly record struct ChartErrorBarsInput(
     bool ShowErrorBars,
@@ -76,6 +76,7 @@ public static class ChartErrorBarsPlanner
     private static readonly ChartErrorBarKindChoice[] KindCatalog =
     [
         new(ChartErrorBarKind.StandardError, "Standard error"),
+        new(ChartErrorBarKind.StdDev, "Standard deviation"),
         new(ChartErrorBarKind.Percentage, "Percentage"),
         new(ChartErrorBarKind.FixedValue, "Fixed value"),
         new(ChartErrorBarKind.Custom, "Custom"),
