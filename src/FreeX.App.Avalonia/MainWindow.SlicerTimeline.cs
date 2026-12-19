@@ -389,8 +389,69 @@ public sealed partial class MainWindow
             });
         }
 
+        if (layout.YearBannerRect.Height > 0)
+        {
+            foreach (var (year, startX, spanWidth) in TimelineLayoutBuilder.GetYearBannerSpans(layout))
+            {
+                if (spanWidth >= 4)
+                    AddTimelineLabel(canvas, year.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        new LayoutRect(startX, layout.YearBannerRect.Top, spanWidth, layout.YearBannerRect.Height),
+                        zoomFactor, 9, TextAlignment.Left, bold: true);
+            }
+        }
+
+        if (layout.TickLabelRect.Height > 0)
+        {
+            // Avoid generating a label for every day in a range too dense to display.
+            var start = layout.WindowStart ?? layout.RangeStart;
+            var end = layout.WindowEnd ?? layout.RangeEnd;
+            var days = start is { } first && end is { } last ? Math.Max(0, last.DayNumber - first.DayNumber) : 0;
+            var estimatedTicks = layout.Granularity switch
+            {
+                TimelineGranularity.Year => days / 365d + 2,
+                TimelineGranularity.Quarter => days / 90d + 2,
+                TimelineGranularity.Day => days + 1d,
+                _ => days / 30d + 2
+            };
+            if (layout.TrackRect.Width / estimatedTicks >= 5)
+            {
+                var ticks = TimelineLayoutBuilder.GetTickLabels(layout);
+                var labelWidth = ticks.Count > 0 ? Math.Min(40, layout.TrackRect.Width / ticks.Count) : 0;
+                if (labelWidth >= 6)
+                {
+                    foreach (var (label, centerX) in ticks)
+                        AddTimelineLabel(canvas, label,
+                            new LayoutRect(centerX - labelWidth / 2, layout.TickLabelRect.Top, labelWidth, layout.TickLabelRect.Height),
+                            zoomFactor, 8, TextAlignment.Center);
+                }
+            }
+        }
+
         canvas.Children.Add(CreateTrackRect(layout.TrackRect, SlicerTrackBrush, zoomFactor));
         canvas.Children.Add(CreateTrackRect(layout.SelectionRect, SlicerSelectionBrush, zoomFactor));
+        canvas.Children.Add(CreateTimelineHandle(layout.StartHandle, zoomFactor));
+        canvas.Children.Add(CreateTimelineHandle(layout.EndHandle, zoomFactor));
+
+        if (layout.ScrollbarRect.Height > 0)
+        {
+            var bar = layout.ScrollbarRect;
+            canvas.Children.Add(CreateTrackRect(bar, SlicerTrackBrush, zoomFactor));
+            var arrowWidth = bar.Width > 32 ? 14d : 0d;
+            var innerWidth = Math.Max(0, bar.Width - 2 * arrowWidth);
+            if (arrowWidth > 0)
+            {
+                AddTimelineLabel(canvas, "‹", new LayoutRect(bar.Left, bar.Top, arrowWidth, bar.Height),
+                    zoomFactor, 10, TextAlignment.Center);
+                AddTimelineLabel(canvas, "›", new LayoutRect(bar.Right - arrowWidth, bar.Top, arrowWidth, bar.Height),
+                    zoomFactor, 10, TextAlignment.Center);
+            }
+            if (innerWidth > 0 && layout.ScrollThumbWidthRatio > 0)
+            {
+                var thumb = new LayoutRect(bar.Left + arrowWidth + innerWidth * layout.ScrollThumbLeftRatio,
+                    bar.Top + 2, innerWidth * layout.ScrollThumbWidthRatio, Math.Max(1, bar.Height - 4));
+                canvas.Children.Add(CreateTrackRect(thumb, SlicerBorderBrush, zoomFactor));
+            }
+        }
 
         AutomationProperties.SetAutomationId(canvas, $"Timeline{timeline.Name}");
         AutomationProperties.SetName(canvas, UiText.Format("Timeline_AutomationNameFormat", layout.Caption));
@@ -410,6 +471,41 @@ public sealed partial class MainWindow
         }
 
         return canvas;
+    }
+
+    private static void AddTimelineLabel(Canvas canvas, string text, LayoutRect rect, double zoomFactor,
+        double fontSize, TextAlignment alignment, bool bold = false)
+    {
+        canvas.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = Math.Max(1, fontSize * zoomFactor),
+            FontWeight = bold ? FontWeight.Bold : FontWeight.Normal,
+            Foreground = SlicerMutedTextBrush,
+            Width = Math.Max(1, rect.Width * zoomFactor),
+            Height = Math.Max(1, rect.Height * zoomFactor),
+            Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            TextAlignment = alignment,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            IsHitTestVisible = false
+        });
+    }
+
+    private static Border CreateTimelineHandle(TimelineHandleLayout handle, double zoomFactor)
+    {
+        var rect = handle.Rect;
+        return new Border
+        {
+            Width = Math.Max(1, rect.Width * zoomFactor),
+            Height = Math.Max(1, rect.Height * zoomFactor),
+            Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+            Background = Brushes.White,
+            BorderBrush = SlicerBorderBrush,
+            BorderThickness = new Thickness(Math.Max(1, zoomFactor)),
+            CornerRadius = new CornerRadius(Math.Max(1, zoomFactor)),
+            IsHitTestVisible = false
+        };
     }
 
     private static Border CreateTrackRect(LayoutRect rect, IBrush fill, double zoomFactor) =>
