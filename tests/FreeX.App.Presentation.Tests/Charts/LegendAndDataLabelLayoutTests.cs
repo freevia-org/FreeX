@@ -142,6 +142,31 @@ public sealed class LegendAndDataLabelLayoutTests
         layout.Legend.Bounds.Right.Should().BeLessThanOrEqualTo(chartWidth);
     }
 
+    [Theory]
+    [InlineData(ChartLegendPosition.Left)]
+    [InlineData(ChartLegendPosition.Right)]
+    [InlineData(ChartLegendPosition.TopRight)]
+    public void Tall_side_legends_flow_into_columns_inside_the_chart(ChartLegendPosition position)
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = position;
+        });
+        var series = Enumerable.Range(0, 12).Select(i => Series(i, $"Series {i}", i + 1)).ToArray();
+        var request = Request(chart, ["A"], series, new PlotRect(0, 0, 400, 90)).WithChartSize(400, 110);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.Legend.Entries.Should().HaveCount(12);
+        layout.Legend.Entries.Select(e => e.SwatchRect.Left).Distinct().Count().Should().BeGreaterThan(1);
+        foreach (var entry in layout.Legend.Entries)
+        {
+            entry.SwatchRect.Left.Should().BeGreaterThanOrEqualTo(layout.Legend.Bounds.Left);
+            entry.LabelRect.Right.Should().BeLessThanOrEqualTo(layout.Legend.Bounds.Right + 1e-6);
+            entry.SwatchRect.Bottom.Should().BeLessThanOrEqualTo(layout.Legend.Bounds.Bottom + 1e-6);
+            entry.LabelRect.Bottom.Should().BeLessThanOrEqualTo(layout.Legend.Bounds.Bottom + 1e-6);
+        }
+    }
+
     [Fact]
     public void TopRight_legend_is_vertical_and_anchored_to_the_plot_corner()
     {

@@ -11,6 +11,9 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Analysis PivotTable previews render default field aggregates using an isolated workbook snapshot. Large sources are labelled as sampled and output is limited to the preview card. Shared checks passed 3/3 and Avalonia selection checks passed 32/32. Native Windows comparison remains open. No WPF tests ran.
+
+
 - 2026-12-19: Quick Analysis Format as Table previews the insertion range, theme-specific header and row bands, and filter indicators without creating a table. Focused shared checks passed 11/11 and Avalonia selection checks passed 31/31. Native Windows comparison remains open. No WPF tests ran.
 
 

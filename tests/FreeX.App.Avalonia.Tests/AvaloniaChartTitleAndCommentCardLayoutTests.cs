@@ -105,6 +105,42 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ManuallySizedAxisTitle_FitsItsRotatedBox(bool vertical)
+    {
+        await Session.Dispatch(() =>
+        {
+            var manual = new ChartManualLayoutModel
+            {
+                XMode = "edge", YMode = "edge", X = .2, Y = .3,
+                Width = vertical ? .1 : .25, Height = vertical ? .3 : .12
+            };
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                XAxisTitle = vertical ? null : "Regional revenue",
+                YAxisTitle = vertical ? "Regional revenue" : null,
+                XAxisTitleFontSize = 24, YAxisTitleFontSize = 24,
+                XAxisTitleLayout = vertical ? null : manual,
+                YAxisTitleLayout = vertical ? manual : null
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 20, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 320, 220);
+            var title = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Regional revenue");
+            title.FontSize.Should().BeLessThan(24);
+            (Canvas.GetLeft(title) + title.DesiredSize.Width / 2).Should().BeApproximately(320 * (.2 + manual.Width!.Value / 2), .5);
+            (Canvas.GetTop(title) + title.DesiredSize.Height / 2).Should().BeApproximately(220 * (.3 + manual.Height!.Value / 2), .5);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task AxisDisplayUnitCaption_RespectsVisibility(bool showCaption)
     {
         await Session.Dispatch(() =>
@@ -222,6 +258,39 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == chart.Title);
             title.FontSize.Should().Be(24);
             Canvas.GetTop(title).Should().BeApproximately(150, 0.1);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManuallySizedTitle_FitsAndCentersTextInTheAuthoredBox()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, Title = "Regional revenue by quarter", ChartTitleFontSize = 24,
+                ShowLegend = false,
+                TitleLayout = new ChartManualLayoutModel
+                {
+                    XMode = "edge", YMode = "edge", X = .2, Y = .3,
+                    Width = .3, Height = .2
+                }
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1", "Q2"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "Revenue", Values = [1, 2] }],
+                PlotArea = new PlotRect(0, 40, 400, 200), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 400, 300);
+            var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == chart.Title);
+            Canvas.GetLeft(title).Should().BeApproximately(80, .1);
+            Canvas.GetTop(title).Should().BeApproximately(90, .1);
+            title.Width.Should().BeApproximately(120, .1);
+            title.Height.Should().BeApproximately(60, .1);
+            title.FontSize.Should().BeLessThan(24);
+            title.Padding.Top.Should().BeGreaterThan(0);
         }, CancellationToken.None);
     }
 
@@ -373,4 +442,32 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             window.Close();
         }, CancellationToken.None);
     }
+    [Fact]
+    public async Task TallSideLegend_RendersEveryLabelWithinItsBounds()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = true, LegendPosition = ChartLegendPosition.Right
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1"],
+                Series = Enumerable.Range(0, 12).Select(i => new ChartSeriesData
+                    { SeriesIndex = i, Name = $"Series {i}", Values = [i + 1] }).ToArray(),
+                PlotArea = new PlotRect(0, 0, 400, 90), TextMeasurer = new AvaloniaTextMeasurer()
+            }.WithChartSize(400, 110);
+            var layout = ChartLayoutEngine.Layout(request);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 110);
+            layout.Legend.Entries.Should().HaveCount(12);
+            foreach (var entry in layout.Legend.Entries)
+            {
+                var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == entry.Label);
+                Canvas.GetLeft(label).Should().BeInRange(layout.Legend.Bounds.Left, layout.Legend.Bounds.Right);
+                Canvas.GetTop(label).Should().BeInRange(layout.Legend.Bounds.Top, layout.Legend.Bounds.Bottom);
+            }
+        }, CancellationToken.None);
+    }
+
 }

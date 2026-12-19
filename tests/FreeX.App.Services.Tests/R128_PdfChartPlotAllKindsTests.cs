@@ -167,6 +167,33 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_ManualTitleSizeChangesPdfText()
+    {
+        var workbook = new Workbook { Name = "TitleSize.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, Title = "Regional revenue", ChartTitleFontSize = 36,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id), FirstRowIsHeader = true,
+            FirstColIsCategories = true, Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowLegend = false
+        };
+        sheet.Charts.Add(chart);
+        PdfText Title() => Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).OfType<PdfText>().Single(text => text.Text == chart.Title);
+        var automatic = Title();
+        chart.TitleLayout = new ChartManualLayoutModel
+        {
+            XMode = "edge", YMode = "edge", X = .2, Y = .3, Width = .3, Height = .2
+        };
+        var sized = Title();
+        sized.FontSize.Should().BeLessThan(automatic.FontSize);
+        sized.Y.Should().NotBe(automatic.Y);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
     {
         var workbook = new Workbook { Name = "TitleOverlay.xlsx" };
