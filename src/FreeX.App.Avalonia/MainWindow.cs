@@ -27826,13 +27826,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var range = StructuredTableSelectionPlanner.PlanWholeColumns(
-                _session.ActiveSheet,
-                _session.SelectedRange)
-            .Range;
-        // WPF 4b00dec437: the expanded selection keeps the active cell when it is still inside it.
-        _session.SelectRanges(range, [range], _session.ActiveCell);
-        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
+        SelectExpandedAreas(range => StructuredTableSelectionPlanner.PlanWholeColumns(_session.ActiveSheet, range).Range);
     }
 
     /// <summary>
@@ -27848,13 +27842,43 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var range = StructuredTableSelectionPlanner.PlanWholeRows(
-                _session.ActiveSheet,
-                _session.SelectedRange)
-            .Range;
-        // WPF 4b00dec437: the expanded selection keeps the active cell when it is still inside it.
-        _session.SelectRanges(range, [range], _session.ActiveCell);
-        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
+        SelectExpandedAreas(range => StructuredTableSelectionPlanner.PlanWholeRows(_session.ActiveSheet, range).Range);
+    }
+
+    private void SelectExpandedAreas(Func<GridRange, GridRange> expand)
+    {
+        var active = _session.ActiveCell;
+        var primary = expand(_session.SelectedRange);
+        var areas = _session.SelectedRanges.Select(expand).Append(primary).Distinct().ToList();
+
+        // Expansion can make separate selections overlap. Combine rectangles when their
+        // union is rectangular so subsequent edits do not process the same cells twice.
+        for (var i = 0; i < areas.Count; i++)
+        {
+            for (var j = i + 1; j < areas.Count; j++)
+            {
+                var a = areas[i];
+                var b = areas[j];
+                if (!a.Overlaps(b))
+                    continue;
+
+                var sameRows = a.Start.Row == b.Start.Row && a.End.Row == b.End.Row;
+                var sameColumns = a.Start.Col == b.Start.Col && a.End.Col == b.End.Col;
+                if (!a.Contains(b) && !b.Contains(a) && !sameRows && !sameColumns)
+                    continue;
+
+                areas[i] = new GridRange(
+                    new CellAddress(a.Start.Sheet, Math.Min(a.Start.Row, b.Start.Row), Math.Min(a.Start.Col, b.Start.Col)),
+                    new CellAddress(a.Start.Sheet, Math.Max(a.End.Row, b.End.Row), Math.Max(a.End.Col, b.End.Col)));
+                areas.RemoveAt(j);
+                i = -1;
+                break;
+            }
+        }
+
+        primary = areas.FirstOrDefault(area => area.Contains(primary), primary);
+        _session.SelectRanges(primary, areas, active);
+        RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(primary)));
     }
 
     private Task PasteClipboardTextAsync() => PasteClipboardTextCoreAsync(null);
@@ -29937,7 +29961,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (e.Key == Key.Space && !_formulaBox.IsFocused && !IsTextEditingEventSource(e))
         {
-            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) ||
+                OperatingSystem.IsMacOS() && e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift))
             {
                 e.Handled = true;
                 SelectAllCells();
