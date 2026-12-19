@@ -273,8 +273,7 @@ public sealed class DocumentEditorInteractionSession
         int delta)
     {
         var length = BodyTextLength(caret.BlockIndex);
-        var offset = caret.Offset + delta;
-        if (offset < 0)
+        if (delta < 0 && caret.Offset <= 0)
         {
             var previous = PreviousBodyTextBlock(caret.BlockIndex);
             return new DocumentCaretNavigationResult(previous < 0
@@ -282,7 +281,7 @@ public sealed class DocumentEditorInteractionSession
                 : new DocumentTextPosition(previous, BodyTextLength(previous)));
         }
 
-        if (offset > length)
+        if (delta > 0 && caret.Offset >= length)
         {
             var next = NextBodyTextBlock(caret.BlockIndex);
             return new DocumentCaretNavigationResult(next < 0
@@ -290,8 +289,11 @@ public sealed class DocumentEditorInteractionSession
                 : new DocumentTextPosition(next, 0));
         }
 
-        return new DocumentCaretNavigationResult(
-            new DocumentTextPosition(caret.BlockIndex, offset));
+        var text = _editing.Document.Blocks.ElementAtOrDefault(caret.BlockIndex) is Paragraph paragraph
+            ? string.Concat(paragraph.Runs.Where(run => !IsFloatingDrawingRun(run)).Select(run => run.Text)) : "";
+        var offset = delta < 0 ? DocumentTextElements.Previous(text, caret.Offset)
+            : delta > 0 ? DocumentTextElements.Next(text, caret.Offset) : caret.Offset;
+        return new DocumentCaretNavigationResult(new DocumentTextPosition(caret.BlockIndex, offset));
     }
 
     public DocumentCaretNavigationResult NavigateTableHorizontal(
@@ -308,13 +310,15 @@ public sealed class DocumentEditorInteractionSession
             ? cell.Paragraphs[caret.ParagraphIndex]
             : null;
         var length = paragraph?.PlainText.Length ?? 0;
-        var offset = caret.Offset + delta;
-        if (offset >= 0 && offset <= length)
+        var text = paragraph?.PlainText ?? "";
+        var offset = delta < 0 ? DocumentTextElements.Previous(text, caret.Offset)
+            : delta > 0 ? DocumentTextElements.Next(text, caret.Offset) : caret.Offset;
+        if ((delta >= 0 || caret.Offset > 0) && (delta <= 0 || caret.Offset < length))
         {
             return TableResult(caret with { Offset = offset });
         }
 
-        if (offset < 0 && caret.ParagraphIndex > 0)
+        if (delta < 0 && caret.ParagraphIndex > 0)
         {
             var previousParagraph = cell.Paragraphs[caret.ParagraphIndex - 1];
             return TableResult(caret with
@@ -324,7 +328,7 @@ public sealed class DocumentEditorInteractionSession
             });
         }
 
-        if (offset > length && caret.ParagraphIndex < cell.Paragraphs.Count - 1)
+        if (delta > 0 && caret.ParagraphIndex < cell.Paragraphs.Count - 1)
         {
             return TableResult(caret with
             {

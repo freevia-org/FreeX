@@ -115,12 +115,12 @@ public sealed class DocumentBodyEditingCoordinator
         var deleteRange = direction switch
         {
             DocumentBodyDeleteDirection.Backward when caretOffset > 0 => new DocumentTextRange(
-                new DocumentTextPosition(caret.BlockIndex, caretOffset - 1),
-                new DocumentTextPosition(caret.BlockIndex, caretOffset)),
+                new DocumentTextPosition(caret.BlockIndex, DocumentTextElements.Previous(paragraph.PlainText, caretOffset)),
+                new DocumentTextPosition(caret.BlockIndex, DocumentTextElements.Ceiling(paragraph.PlainText, caretOffset))),
             DocumentBodyDeleteDirection.Forward when caretOffset < paragraph.PlainText.Length =>
                 new DocumentTextRange(
-                    new DocumentTextPosition(caret.BlockIndex, caretOffset),
-                    new DocumentTextPosition(caret.BlockIndex, caretOffset + 1)),
+                    new DocumentTextPosition(caret.BlockIndex, DocumentTextElements.Floor(paragraph.PlainText, caretOffset)),
+                    new DocumentTextPosition(caret.BlockIndex, DocumentTextElements.Next(paragraph.PlainText, caretOffset))),
             _ => default,
         };
         if (!deleteRange.IsCollapsed)
