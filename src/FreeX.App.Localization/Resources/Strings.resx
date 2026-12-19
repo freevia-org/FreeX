@@ -2692,6 +2692,12 @@
   <data name="GetData_ReadError" xml:space="preserve">
     <value>Could not read the file: {0}</value>
   </data>
+  <data name="GetData_ReauthorizeTitle" xml:space="preserve">
+    <value>Select {0} to restore access</value>
+  </data>
+  <data name="GetData_ReauthorizePathMismatch" xml:space="preserve">
+    <value>Select the original source file to restore access.</value>
+  </data>
   <data name="GetData_EmptyFile" xml:space="preserve">
     <value>The selected file contains no data to import.</value>
   </data>
