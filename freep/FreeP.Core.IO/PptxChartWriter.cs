@@ -1953,7 +1953,8 @@ internal static class PptxChartWriter
     private static XElement? BuildDataLabelsEl(
         ChartDataLabels? labels,
         ChartType chartType = ChartType.ColumnClustered,
-        IReadOnlyDictionary<int, ChartDataLabels>? pointLabels = null)
+        IReadOnlyDictionary<int, ChartDataLabels>? pointLabels = null,
+        bool isPoint = false)
     {
         if ((labels is null || !labels.HasAny) && (pointLabels is null || pointLabels.Count == 0))
             return null;
@@ -1964,7 +1965,7 @@ internal static class PptxChartWriter
         {
             foreach (var pair in pointLabels!.OrderBy(pair => pair.Key))
             {
-                var pointPayload = BuildDataLabelsEl(pair.Value, chartType);
+                var pointPayload = BuildDataLabelsEl(pair.Value, chartType, isPoint: true);
                 if (pointPayload is null)
                     continue;
 
@@ -1975,8 +1976,17 @@ internal static class PptxChartWriter
             return el;
         }
 
+        if (isPoint && labels.Delete == true)
+        {
+            el.Add(new XElement(C + "delete", new XAttribute("val", "1")));
+            return el;
+        }
+
+        if (isPoint && BuildManualLayoutEl(labels.ManualLayout) is { } layout)
+            el.Add(layout);
+
         // CA2: numFmt FIRST (before dLblPos and show* flags).
-        if (labels.Delete is { } deleted)
+        if (labels.Delete is { } deleted && !isPoint)
             el.Add(new XElement(C + "delete", new XAttribute("val", BoolValue(deleted))));
 
         if (!string.IsNullOrEmpty(labels.NumberFormat))
@@ -2025,20 +2035,20 @@ internal static class PptxChartWriter
             el.Add(new XElement(C + "showPercent", new XAttribute("val", "1")));
         if (labels.ShowBubbleSize)
             el.Add(new XElement(C + "showBubbleSize", new XAttribute("val", "1")));
-        if (labels.ShowLeaderLines is { } showLeaderLines)
+        if (!isPoint && labels.ShowLeaderLines is { } showLeaderLines)
             el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
         if (labels.Separator is not null)
             el.Add(new XElement(C + "separator", labels.Separator));
 
         if (pointLabels is not null)
         {
-            foreach (var pair in pointLabels.OrderBy(pair => pair.Key))
+            foreach (var pair in pointLabels.OrderByDescending(pair => pair.Key))
             {
-                var pointPayload = BuildDataLabelsEl(pair.Value, chartType);
+                var pointPayload = BuildDataLabelsEl(pair.Value, chartType, isPoint: true);
                 if (pointPayload is null)
                     continue;
 
-                el.Add(new XElement(C + "dLbl",
+                el.AddFirst(new XElement(C + "dLbl",
                     new XElement(C + "idx", new XAttribute("val", pair.Key)),
                     pointPayload.Elements().Select(element => new XElement(element))));
             }

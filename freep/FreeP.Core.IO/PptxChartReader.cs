@@ -2016,6 +2016,7 @@ internal static class PptxChartReader
         return new ChartDataLabels
         {
             Delete            = deleted,
+            ManualLayout      = allowEmpty ? ReadManualLayout(dLblsEl.Element(C + "layout")) : null,
             ShowValue        = showVal,
             ShowPercent      = showPct,
             ShowCategoryName = showCat,

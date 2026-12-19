@@ -86,6 +86,7 @@ public sealed class ChartPointOptionsPlanner
     private ThemeAwareColor? _strokeColor;
     private double? _strokeWidthPt;
     private bool _usePointDataLabels;
+    private ChartManualLayout? _labelManualLayout;
     private bool _showValueLabels;
     private bool _showPercentLabels;
     private bool _showCategoryLabels;
@@ -250,6 +251,7 @@ public sealed class ChartPointOptionsPlanner
         _usePointDataLabels
             ? new ChartDataLabels
             {
+                ManualLayout = _labelManualLayout?.Clone(),
                 ShowValue = _showValueLabels,
                 ShowPercent = _showPercentLabels,
                 ShowCategoryName = _showCategoryLabels,
@@ -281,6 +283,7 @@ public sealed class ChartPointOptionsPlanner
 
     private void LoadPoint()
     {
+        _labelManualLayout = null;
         _fillColor = null;
         _fill = null;
         _strokeColor = null;
@@ -319,6 +322,7 @@ public sealed class ChartPointOptionsPlanner
         _strokeWidthPt = style.StrokeWidthPt;
         var labels = style.DataLabels;
         _usePointDataLabels = labels is not null;
+        _labelManualLayout = labels?.ManualLayout?.Clone();
         _showValueLabels = labels?.ShowValue == true;
         _showPercentLabels = labels?.ShowPercent == true;
         _showCategoryLabels = labels?.ShowCategoryName == true;

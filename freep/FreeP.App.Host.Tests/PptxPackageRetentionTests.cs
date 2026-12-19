@@ -1982,6 +1982,62 @@ public sealed class PptxPackageRetentionTests
     }
 
     [Fact]
+    public void ReadWriteRead_PointLabelLayouts_RetainIndicesModesAndCloneIsolation()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            series.Element(ChartNs + "dLbls")?.Remove();
+            var labels = XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="1"/><c:layout><c:manualLayout>
+                    <c:xMode val="edge"/><c:yMode val="factor"/>
+                    <c:x val="0.25"/><c:y val="-0.1"/>
+                  </c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout>
+                    <c:xMode val="futureMode"/><c:x val="0.4"/><c:y val="0.2"/>
+                  </c:manualLayout></c:layout></c:dLbl>
+                  <c:showVal val="1"/>
+                </c:dLbls>
+                """);
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(labels);
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var slide = loaded.Slides[0];
+        var chart = slide.Shapes.Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        var layout = chart.Series[0].PointStyles[1].DataLabels!.ManualLayout!;
+        layout.XMode.Should().Be(ChartManualLayoutMode.Edge);
+        layout.Y.Should().Be(-0.1);
+        chart.Series[0].PointStyles[0].DataLabels!.ManualLayout!.RawXModeToken.Should().Be("futureMode");
+        var clone = SlideCloner.CloneSlide(slide).Shapes.Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        clone.Series[0].PointStyles[1].DataLabels!.ManualLayout!.X = 0.9;
+        layout.X.Should().Be(0.25);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var labels = LoadXml(archive, "ppt/charts/chart1.xml")
+                .Descendants(ChartNs + "ser").First().Element(ChartNs + "dLbls")!;
+            labels.Elements().First().Name.Should().Be(ChartNs + "dLbl");
+            var point = labels.Elements(ChartNs + "dLbl").Single(e => (string?)e.Element(ChartNs + "idx")?.Attribute("val") == "1");
+            point.Elements().Take(2).Select(e => e.Name).Should().Equal(ChartNs + "idx", ChartNs + "layout");
+            labels.Descendants(ChartNs + "xMode").Select(e => (string?)e.Attribute("val"))
+                .Should().Contain("futureMode");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes
+            .Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.Series[0].PointStyles[1].DataLabels!.ManualLayout!.X.Should().Be(0.25);
+        reloaded.Series[0].PointStyles[0].DataLabels!.ManualLayout!.XMode.Should().Be(ChartManualLayoutMode.Unsupported);
+    }
+
+    [Fact]
     public void ReadWriteRead_ChartManualLayoutAndLegendOverlay_RetainsModeledChartPackageSemantics()
     {
         using var source = BuildPptxWithChartManualLayoutAndLegendOverlay();

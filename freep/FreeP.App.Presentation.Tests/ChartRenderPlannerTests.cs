@@ -5460,6 +5460,60 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void PointLabelLayout_ResolvesEdgeAndRelativeModesAndFallsBack()
+    {
+        var chart = new ChartPlanRect(10, 20, 200, 100);
+        var automatic = new ChartPlanRect(50, 40, 30, 10);
+        var layout = new ChartManualLayout
+        {
+            XMode = ChartManualLayoutMode.Edge, X = 0.25,
+            YMode = ChartManualLayoutMode.Factor, Y = -0.1
+        };
+        ChartRenderPlanner.TryResolvePointLabelLayout(layout, chart, automatic, out var rect).Should().BeTrue();
+        rect.Should().Be(new ChartPlanRect(60, 30, 30, 10));
+        layout.Width = 0.2;
+        layout.Height = 0.3;
+        ChartRenderPlanner.TryResolvePointLabelLayout(layout, chart, automatic, out rect).Should().BeTrue();
+        rect.Should().Be(new ChartPlanRect(60, 30, 40, 30));
+        layout.XMode = ChartManualLayoutMode.Unsupported;
+        ChartRenderPlanner.TryResolvePointLabelLayout(layout, chart, automatic, out rect).Should().BeFalse();
+        rect.Should().Be(automatic);
+        ChartRenderPlanner.TryResolvePointLabelLayout(null, chart, automatic, out rect).Should().BeFalse();
+        rect.Should().Be(automatic);
+    }
+
+    [Fact]
+    public void BuildDataLabelPlans_CartesianAppliesLayoutOnlyToIndexedPoint()
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange([10, 20]);
+        series.PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels
+            {
+                ManualLayout = new ChartManualLayout
+                {
+                    XMode = ChartManualLayoutMode.Edge, YMode = ChartManualLayoutMode.Edge,
+                    X = 0.25, Y = 0.5
+                }
+            }
+        };
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Categories.AddRange(["A", "B"]);
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(20, 30, 160, 80);
+        var bounds = new ChartPlanRect(0, 0, 200, 120);
+        var plans = ChartRenderPlanner.BuildDataLabelPlans(chart, plot, chartBounds: bounds);
+        plans.Should().HaveCount(2);
+        plans.Single(p => p.CategoryIndex == 1).Bounds.X.Should().Be(50);
+        plans.Single(p => p.CategoryIndex == 1).Bounds.Y.Should().Be(60);
+        series.PointStyles[1].DataLabels!.ManualLayout!.XMode = ChartManualLayoutMode.Unsupported;
+        var fallback = ChartRenderPlanner.BuildDataLabelPlans(chart, plot, chartBounds: bounds);
+        series.PointStyles.Clear();
+        fallback.Should().Equal(ChartRenderPlanner.BuildDataLabelPlans(chart, plot, chartBounds: bounds));
+    }
+
+    [Fact]
     public void BuildDataLabelPlans_PieLabelsPreserveOriginalCategoriesAfterNoSweepPoints()
     {
         var series = new ChartSeries { Name = "Share" };

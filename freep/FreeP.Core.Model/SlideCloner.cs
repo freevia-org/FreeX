@@ -417,6 +417,7 @@ public static class SlideCloner
             ? null
             : new ChartDataLabels
             {
+                ManualLayout = labels.ManualLayout?.Clone(),
                 Delete = labels.Delete,
                 ShowValue = labels.ShowValue,
                 ShowPercent = labels.ShowPercent,

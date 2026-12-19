@@ -1833,7 +1833,9 @@ public static partial class ChartRenderPlanner
                 ? BuildStockUpDownBarPrimitives(chart, plot)
                 : BuildUpDownBarPrimitives(chart, plot, geometryKind, lineSeries)
             : Array.Empty<ChartRectPrimitive>();
-        var dataLabels = BuildDataLabelPlans(chart, plot, seriesColors, fillPlans);
+        var dataLabels = BuildDataLabelPlans(chart, plot, seriesColors, fillPlans, bounds);
+        if (scatter is { } scatterPlan)
+            scatter = scatterPlan with { DataLabels = ApplyPointLabelLayouts(chart, scatterPlan.DataLabels, bounds) };
         var ofPieSeriesLines = chart.ChartType == ChartType.OfPie
             ? BuildOfPieSeriesLines(chart, ofPieSecondaryType, pieSlices, ofPieSecondarySlices, rectangles)
             : Array.Empty<ChartLineSegmentPrimitive>();
@@ -8051,7 +8053,8 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         ChartPlanRect plot,
         IReadOnlyList<SrgbColor>? seriesColors = null,
-        ChartFillPlanSet? fillPlans = null)
+        ChartFillPlanSet? fillPlans = null,
+        ChartPlanRect? chartBounds = null)
     {
         var family = GetRenderFamily(chart.ChartType);
         if (family is ChartRenderFamily.Funnel or ChartRenderFamily.Waterfall or ChartRenderFamily.Radar or ChartRenderFamily.ScatterLike || !plot.HasPositiveArea)
@@ -8084,9 +8087,65 @@ public static partial class ChartRenderPlanner
             plans.AddRange(seriesPlans);
         }
 
-        return chart.ShowDataLabelsOverMaximum == false
+        IReadOnlyList<ChartDataLabelPlan> visible = chart.ShowDataLabelsOverMaximum == false
             ? plans.Where(plan => !plan.IsOverMaximum).ToArray()
             : plans;
+        return family is ChartRenderFamily.Cartesian or ChartRenderFamily.HorizontalBar
+            ? ApplyPointLabelLayouts(chart, visible, chartBounds ?? plot)
+            : visible;
+    }
+
+    private static IReadOnlyList<ChartDataLabelPlan> ApplyPointLabelLayouts(
+        ChartShape chart, IReadOnlyList<ChartDataLabelPlan> plans, ChartPlanRect chartBounds) =>
+        plans.Select(plan =>
+        {
+            if (plan.SeriesIndex < 0 || plan.SeriesIndex >= chart.Series.Count ||
+                !chart.Series[plan.SeriesIndex].PointStyles.TryGetValue(plan.CategoryIndex, out var point) ||
+                !TryResolvePointLabelLayout(point.DataLabels?.ManualLayout, chartBounds, plan.Bounds, out var rect))
+                return plan;
+
+            ChartPlanRect Transform(ChartPlanRect part) => new(
+                rect.X + (part.X - plan.Bounds.X) * rect.Width / plan.Bounds.Width,
+                rect.Y + (part.Y - plan.Bounds.Y) * rect.Height / plan.Bounds.Height,
+                part.Width * rect.Width / plan.Bounds.Width,
+                part.Height * rect.Height / plan.Bounds.Height);
+
+            return plan with
+            {
+                Bounds = rect,
+                TextBounds = plan.TextBounds is { } text ? Transform(text) : null,
+                LegendKeyBounds = plan.LegendKeyBounds is { } key ? Transform(key) : null
+            };
+        }).ToArray();
+
+    public static bool TryResolvePointLabelLayout(
+        ChartManualLayout? layout, ChartPlanRect chart, ChartPlanRect automatic, out ChartPlanRect result)
+    {
+        result = automatic;
+        if (layout is null || !chart.HasPositiveArea || !automatic.HasPositiveArea ||
+            layout.LayoutTarget is not null ||
+            !IsResolvableManualLayoutMode(layout.XMode) || !IsResolvableManualLayoutMode(layout.YMode) ||
+            !IsResolvableManualLayoutMode(layout.WidthMode) || !IsResolvableManualLayoutMode(layout.HeightMode) ||
+            layout.X is not { } x || layout.Y is not { } y ||
+            !double.IsFinite(x) || !double.IsFinite(y) ||
+            (layout.XMode == ChartManualLayoutMode.Edge ? x < 0 || x > 1 : x < -1 || x > 1) ||
+            (layout.YMode == ChartManualLayoutMode.Edge ? y < 0 || y > 1 : y < -1 || y > 1))
+            return false;
+
+        double left = (layout.XMode == ChartManualLayoutMode.Edge ? chart.X : automatic.X) + x * chart.Width;
+        double top = (layout.YMode == ChartManualLayoutMode.Edge ? chart.Y : automatic.Y) + y * chart.Height;
+        double width = layout.Width is { } w
+            ? layout.WidthMode == ChartManualLayoutMode.Edge ? chart.X + w * chart.Width - left : w * chart.Width
+            : automatic.Width;
+        double height = layout.Height is { } h
+            ? layout.HeightMode == ChartManualLayoutMode.Edge ? chart.Y + h * chart.Height - top : h * chart.Height
+            : automatic.Height;
+        if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(width) ||
+            !double.IsFinite(height) || width <= 0 || height <= 0 || width > chart.Width || height > chart.Height)
+            return false;
+
+        result = new ChartPlanRect(left, top, width, height);
+        return true;
     }
 
     private static ChartDataLabelPlan ApplyDataLabelTextStyle(
@@ -8642,6 +8701,27 @@ public static partial class ChartRenderPlanner
         var labels = series?.DataLabels ??
             (series?.OverrideChartType.HasValue == true ? null : chart.DataLabels);
         return labels is not null && labels.HasAny ? labels : null;
+    }
+
+    private static ChartDataLabels? ResolvePointLabel(ChartSeries series, int index, ChartDataLabels? defaults)
+    {
+        if (!series.PointStyles.TryGetValue(index, out var style) || style.DataLabels is not { } point)
+            return defaults;
+        if (point.Delete == true)
+            return null;
+        // A layout-only override does not replace the series' visible components.
+        return HasVisibleDataLabels(point) ? point : defaults;
+    }
+
+    private static ChartDataLabels? ResolveLabelDefaults(ChartShape chart, int seriesIndex)
+    {
+        var defaults = ResolveEffectiveLabels(chart, seriesIndex);
+        if (defaults is not null)
+            return defaults.Delete == true ? null : defaults;
+        return seriesIndex >= 0 && seriesIndex < chart.Series.Count &&
+            chart.Series[seriesIndex].PointStyles.Values.Any(style => HasVisibleDataLabels(style.DataLabels))
+            ? new ChartDataLabels()
+            : null;
     }
 
     public static string FormatDataLabel(
@@ -9745,16 +9825,19 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans)
     {
-        var labels = ResolveEffectiveLabels(chart, seriesIndex);
-        if (labels is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
+        var defaults = ResolveLabelDefaults(chart, seriesIndex);
+        if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
-        double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, labels);
+        double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
         for (int pointIndex = 0; pointIndex < points.Count; pointIndex++)
         {
+            var labels = ResolvePointLabel(series, pointIndex, defaults);
+            if (labels is null)
+                continue;
             var point = points[pointIndex];
             double? value = pointIndex < series.Values.Count ? series.Values[pointIndex] : null;
             if (!point.HasValue || !value.HasValue)
@@ -9844,8 +9927,8 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans)
     {
-        var labels = ResolveEffectiveLabels(chart, seriesIndex);
-        if (labels is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
+        var defaults = ResolveLabelDefaults(chart, seriesIndex);
+        if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
@@ -9872,11 +9955,14 @@ public static partial class ChartRenderPlanner
             categoryWidth,
             seriesCount,
             stacked && !importedPercentStackedCluster);
-        var position = labels.Position ?? DataLabelPosition.OutsideEnd;
         var plans = new List<ChartDataLabelPlan>();
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
+            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            if (labels is null)
+                continue;
+            var position = labels.Position ?? DataLabelPosition.OutsideEnd;
             double? rawValue = categoryIndex < series.Values.Count
                 ? series.Values[categoryIndex]
                 : null;
@@ -10020,8 +10106,8 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans)
     {
-        var labels = ResolveEffectiveLabels(chart, seriesIndex);
-        if (labels is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
+        var defaults = ResolveLabelDefaults(chart, seriesIndex);
+        if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
@@ -10039,11 +10125,14 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         double stepX = plot.Width / Math.Max(1, categoryCount - 1);
-        double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, labels);
+        double total = ComputeDataLabelTotal(chart, series, categoryIndex: 0, stacked: false, defaults);
         var plans = new List<ChartDataLabelPlan>();
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
+            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            if (labels is null)
+                continue;
             double? rawValue = categoryIndex < series.Values.Count
                 ? series.Values[categoryIndex]
                 : null;
@@ -10093,8 +10182,8 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans)
     {
-        var labels = ResolveEffectiveLabels(chart, seriesIndex);
-        if (labels is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
+        var defaults = ResolveLabelDefaults(chart, seriesIndex);
+        if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
             return Array.Empty<ChartDataLabelPlan>();
 
         var series = chart.Series[seriesIndex];
@@ -10121,11 +10210,14 @@ public static partial class ChartRenderPlanner
             categoryHeight,
             seriesCount,
             stacked && !importedPercentStackedCluster);
-        var position = labels.Position ?? DataLabelPosition.OutsideEnd;
         var plans = new List<ChartDataLabelPlan>();
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
+            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            if (labels is null)
+                continue;
+            var position = labels.Position ?? DataLabelPosition.OutsideEnd;
             double? rawValue = categoryIndex < series.Values.Count
                 ? series.Values[categoryIndex]
                 : null;

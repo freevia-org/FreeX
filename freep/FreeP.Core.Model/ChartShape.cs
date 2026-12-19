@@ -177,6 +177,8 @@ public sealed class Chart3DView
 /// <summary>Small modeled subset of OOXML chart <c>c:manualLayout</c>.</summary>
 public sealed class ChartManualLayout
 {
+    public ChartManualLayout Clone() => (ChartManualLayout)MemberwiseClone();
+
     /// <summary>Raw <c>c:layoutTarget/@val</c> value, such as <c>inner</c> or <c>outer</c>.</summary>
     public string? LayoutTarget { get; set; }
 
@@ -254,6 +256,9 @@ public enum DataLabelPosition
 /// </summary>
 public sealed class ChartDataLabels
 {
+    /// <summary>Manual layout of an individual c:dLbl, not the label collection.</summary>
+    public ChartManualLayout? ManualLayout { get; set; }
+
     /// <summary>Optional explicit delete token for a native point-label override.</summary>
     public bool? Delete { get; set; }
 
@@ -292,6 +297,7 @@ public sealed class ChartDataLabels
 
     /// <summary>Returns true if any label component is enabled.</summary>
     public bool HasAny =>
+        ManualLayout is not null ||
         Delete.HasValue ||
         ShowValue ||
         ShowPercent ||
