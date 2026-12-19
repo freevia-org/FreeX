@@ -183,7 +183,7 @@ public static class InteractiveValidationInventory
         Shortcut("shortcut.editing.current-date-time", "Editing", "WorksheetEditing", "Ctrl+; / Ctrl+Shift+;", "Inserts the current date or current time.", ["Ctrl+Shift+;"]),
         Shortcut("shortcut.editing.fill-down-right", "Editing", "WorksheetEditing", "Ctrl+D / Ctrl+R", "Fills down or right with adjusted formula references and undo support.", ["Ctrl+R"]),
         Shortcut("shortcut.formatting.strikethrough", "Formatting", "CellFormatting", "Ctrl+5", "Toggles strikethrough formatting."),
-        Shortcut("shortcut.formulas.reference-mode", "Formulas", "FormulaEditing", "F4 while editing a formula reference", "Cycles supported formula references through relative and absolute modes."),
+        Shortcut("shortcut.formulas.reference-mode", "Formulas", "FormulaEditing", "F4 while editing a formula reference", "Cycles supported formula references through relative and absolute modes.", ["Command+T while editing a formula reference"]),
         Shortcut("shortcut.editing.repeat", "Editing", "CommandHistory", "F4 outside formula editing", "Repeats the last repeatable workbook action using a fresh undoable command."),
         Shortcut(
             "shortcut.ribbon.keytip-routing",
@@ -427,7 +427,11 @@ public static class InteractiveValidationInventory
         "shortcut.editing.current-date-time" => [K("Ctrl+;", Worksheet, "Semicolon", Ctrl), K("Ctrl+Shift+;", Worksheet, "Semicolon", CtrlShift)],
         "shortcut.editing.fill-down-right" => [K("Ctrl+D", WorksheetSelection, "D", Ctrl), K("Ctrl+R", WorksheetSelection, "R", Ctrl)],
         "shortcut.formatting.strikethrough" => [K("Ctrl+5", Worksheet, "5", Ctrl)],
-        "shortcut.formulas.reference-mode" => [K("F4 while editing a formula reference", FormulaReferenceEditor, "F4", kind: ShortcutInteractionKind.ContextualKeyGesture)],
+        "shortcut.formulas.reference-mode" =>
+        [
+            K("F4 while editing a formula reference", FormulaReferenceEditor, "F4", kind: ShortcutInteractionKind.ContextualKeyGesture),
+            K("Command+T while editing a formula reference", FormulaReferenceEditor, "T", FreeKeyModifiers.Meta, ShortcutInteractionKind.ContextualKeyGesture),
+        ],
         "shortcut.editing.repeat" => [K("F4 outside formula editing", Worksheet, "F4", kind: ShortcutInteractionKind.ContextualKeyGesture)],
         "shortcut.ribbon.keytip-routing" => RibbonKeytipInteractions(),
 
