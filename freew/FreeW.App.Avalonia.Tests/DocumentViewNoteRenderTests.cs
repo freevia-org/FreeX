@@ -259,6 +259,50 @@ public sealed class DocumentViewNoteRenderTests
         ran.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Note_reference_hit_testing_uses_display_identity_after_a_field(bool inTable, bool footnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs = { Run.ComplexFieldRun(" SECTIONPAGES ", "long cached result"), new Run("x"),
+                    footnote ? Run.FootnoteReference(7) : Run.EndnoteReference(7), new Run("z") }
+            };
+            if (inTable)
+            {
+                var table = Table.Create(1, 1);
+                table.Rows[0].Cells[0].Paragraphs.Clear();
+                table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+                doc.Blocks.Add(table);
+            }
+            else
+                doc.Blocks.Add(paragraph);
+            if (footnote) doc.Footnotes[7] = new Footnote(7, "foot");
+            else doc.Endnotes[7] = new Endnote(7, "end");
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var glyphs = view.GetPlacedForBlock(0).ToArray();
+            var neighbor = Array.FindIndex(glyphs, glyph => glyph.Ch == 'x');
+            neighbor.Should().BeGreaterThanOrEqualTo(0);
+            static Point Center((char Ch, double X, double W, double Y, double LineHeight, bool IsSubscript) glyph) =>
+                new(glyph.X + glyph.W / 2, glyph.Y + glyph.LineHeight / 2);
+            view.TryGetNoteReferenceAt(Center(glyphs[neighbor]), out _, out _).Should().BeFalse();
+            view.TryGetNoteReferenceAt(Center(glyphs[neighbor + 1]), out var actualFootnote, out var id).Should().BeTrue();
+            actualFootnote.Should().Be(footnote);
+            id.Should().Be(7);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Nested_cell_note_reference_is_hit_testable()
     {
