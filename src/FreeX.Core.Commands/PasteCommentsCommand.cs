@@ -10,6 +10,7 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
     private readonly GridRange? _destinationRange;
     private readonly bool _transpose;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private IReadOnlyList<GridRange>? _destinationRanges;
     private Dictionary<CellAddress, string?>? _previous;
     private Dictionary<CellAddress, ThreadedComment?>? _previousThreaded;
     // J17: CommentAuthors/ShownComments are address-keyed companions of Comments (legacy note
@@ -41,10 +42,11 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
     // PasteCommandFactory.CreateInternalPasteCommand tiles Values/Formulas/Formats/All onto a
     // destination selection that is a whole multiple of the copied range, instead of only ever
     // filling the selection's first (top-left) cell.
-    public PasteCommentsCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteCommentsCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, IReadOnlyList<GridRange>? destinationRanges = null)
         : this(sheetId, sourceRange, destinationRange.Start, transpose, sourceAreas)
     {
         _destinationRange = destinationRange;
+        _destinationRanges = destinationRanges;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -79,11 +81,10 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
         _previousAuthors = [];
         _previousShown = [];
         var affected = new List<CellAddress>();
-        foreach (var tileAnchor in PastePlacementPolicy.EnumerateTileAnchors(
-                     _sourceRange,
-                     _destination,
-                     _destinationRange,
-                     _transpose))
+        var anchors = _destinationRanges is { Count: > 0 } ranges
+            ? ranges.SelectMany(range => PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, range.Start, range, _transpose))
+            : PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, _destination, _destinationRange, _transpose);
+        foreach (var tileAnchor in anchors)
         {
             foreach (var (source, comment, author, shown) in sourceComments)
             {
