@@ -38,14 +38,16 @@ public sealed class AvaloniaOptionsProofingSourceTests
     public void OptionsSource_ExposesQatAndProofingContractsIncludingIgnoreNumbers()
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
+        var keyboard = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.KeyboardParity.cs"));
 
         source.Should().Contain("QuickAccessToolbarAvailableCommandsList");
         source.Should().Contain("QuickAccessToolbarSelectedCommandsList");
         source.Should().Contain("QuickAccessToolbarCommandSearchBox");
         source.Should().Contain("QuickAccessToolbarImportCustomizationMenuItem");
         source.Should().Contain("QuickAccessToolbarExportCustomizationMenuItem");
-        source.Should().Contain("args.KeyModifiers.HasFlag(KeyModifiers.Control) &&");
-        source.Should().Contain("args.Key == Key.Up");
+        source.Should().Contain("HasReorderModifier(args.KeyModifiers, OperatingSystem.IsMacOS()) && args.Key == Key.Up");
+        source.Should().Contain("HasReorderModifier(args.KeyModifiers, OperatingSystem.IsMacOS()) && args.Key == Key.Down");
+        keyboard.Should().Contain("modifiers.HasFlag(KeyModifiers.Control) || isMacOS && modifiers.HasFlag(KeyModifiers.Meta)");
         source.Should().Contain("args.Key is Key.Delete or Key.Back");
         source.Should().Contain("ProofingCustomDictionaryWordsList");
         source.Should().Contain("ProofingCustomDictionaryAddWordButton");
