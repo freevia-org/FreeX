@@ -124,6 +124,8 @@ public readonly record struct PrintPreviewPaintInstruction(
 
     public PreviewTextSource? TextSource { get; init; }
     public LayoutPoint? TextBoxRotationCenter { get; init; }
+    public bool TextBoxFlipHorizontal { get; init; }
+    public bool TextBoxFlipVertical { get; init; }
     public LayoutRect? TextBoxTextClip { get; init; }
     /// <summary>
     /// An encoded raster image painted into <paramref name="bounds"/>. The bytes are passed through
@@ -685,6 +687,8 @@ public static class PrintPreviewInstructionBuilder
                         TextSource = sourceOffset >= 0 ? new(group, box.Text, sourceOffset) : null,
                         RotationDegrees = box.RotationDegrees,
                         TextBoxRotationCenter = center,
+                        TextBoxFlipHorizontal = box.FlipHorizontal,
+                        TextBoxFlipVertical = box.FlipVertical,
                         TextBoxTextClip = bounds,
                         Clip = box.BodyClip
                     });
@@ -696,6 +700,8 @@ public static class PrintPreviewInstructionBuilder
                             var radians = box.RotationDegrees * Math.PI / 180;
                             var dx = point.X - center.X;
                             var dy = point.Y - center.Y;
+                            if (box.FlipHorizontal) dx = -dx;
+                            if (box.FlipVertical) dy = -dy;
                             return new(center.X + dx * Math.Cos(radians) - dy * Math.Sin(radians),
                                 center.Y + dx * Math.Sin(radians) + dy * Math.Cos(radians));
                         }

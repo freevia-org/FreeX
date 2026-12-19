@@ -18,6 +18,41 @@ public sealed class PrintPreviewTextRotationTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    [InlineData(true, true, 90)]
+    public Task RichTextBoxFlipsUseBoxCenterAndPageClip(bool horizontal, bool vertical, double rotation) => Session.Dispatch(() =>
+    {
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var canvasType = main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!;
+        var canvas = (Canvas)Activator.CreateInstance(canvasType)!;
+        canvas.Width = canvas.Height = 300;
+        var font = new PageTextFont("Arial", 16, false, false, new PresentationRgb(0, 0, 0));
+        var instruction = PrintPreviewPaintInstruction.TextRun(new LayoutPoint(100, 100), 100,
+            "Flipped", font, PageTextAlignment.Left) with
+        {
+            Baseline = 115,
+            RotationDegrees = rotation,
+            TextBoxRotationCenter = new LayoutPoint(150, 125),
+            TextBoxFlipHorizontal = horizontal,
+            TextBoxFlipVertical = vertical,
+            TextBoxTextClip = new LayoutRect(100, 100, 100, 50),
+            Clip = new LayoutRect(80, 80, 150, 100)
+        };
+        main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [canvas, new[] { instruction }, null]);
+        var host = Assert.Single(canvas.Children.OfType<Canvas>());
+        Assert.NotNull(host.Clip);
+        var text = Assert.Single(host.Children.OfType<SelectableTextBlock>());
+        var transforms = Assert.IsType<TransformGroup>(text.RenderTransform);
+        var scale = Assert.IsType<ScaleTransform>(transforms.Children[0]);
+        Assert.Equal(horizontal ? -1 : 1, scale.ScaleX);
+        Assert.Equal(vertical ? -1 : 1, scale.ScaleY);
+        Assert.Equal(rotation, Assert.IsType<RotateTransform>(transforms.Children[1]).Angle);
+        Assert.NotNull(text.Clip);
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task ShapePreview_PreservesUnderline(bool underline) => Session.Dispatch(() =>
