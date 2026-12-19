@@ -9,6 +9,48 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task Tab_navigates_nested_cells_skips_merges_and_appends_undoable_row()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].Cells[0] = new TableCell("first") { VerticalMerge = VerticalMergeState.Restart };
+            inner.Rows[0].Cells[1] = new TableCell("second");
+            inner.Rows[1].Cells[0] = new TableCell("") { VerticalMerge = VerticalMergeState.Continue };
+            inner.Rows[1].Cells[1] = new TableCell("third");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var start = view.NestedCaretStopsForTest.Single(stop => stop.Text == "first" && stop.Offset == 1);
+            view.PlaceNestedCaretForTest(start.Point).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Tab);
+            view.NestedCaretTextForTest.Should().Be("second");
+            view.SimulateKeyForTest(Key.Tab, shift: true);
+            view.NestedCaretTextForTest.Should().Be("first");
+            view.SimulateKeyForTest(Key.Tab);
+            view.SimulateKeyForTest(Key.Tab);
+            view.NestedCaretTextForTest.Should().Be("third");
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SimulateKeyForTest(Key.Tab);
+            inner.Rows.Should().HaveCount(3);
+            inner.Rows[2].RowRevision.Should().Be(RevisionKind.Inserted);
+            view.NestedCaretTextForTest.Should().BeEmpty();
+            view.Undo();
+            inner.Rows.Should().HaveCount(2);
+            view.Redo();
+            inner.Rows.Should().HaveCount(3);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Tracked_nested_split_can_be_reviewed_and_undone()
     {
         var ran = await HeadlessUiThread.Run(() =>
