@@ -30,6 +30,18 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private bool EditNestedCellRange(Action<int, TableParagraphAddress, TableParagraphAddress> edit)
+    {
+        if (_nestedBlockAnchor is not { } anchor)
+            return false;
+        if (_nestedCaret is { } active && SameNestedTable(anchor, active))
+        {
+            edit(anchor.Block, anchor.Address, active.Address);
+            InvalidateLayoutAndVisual();
+        }
+        return true;
+    }
+
     private void MutateNestedTable(NestedTableMutation mutation)
     {
         if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table) return;
@@ -311,13 +323,16 @@ public sealed partial class DocumentView
             yield break;
         var a = NestedLeaf(anchor.Address);
         var b = NestedLeaf(active.Address);
-        var first = TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex);
-        var last = TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex);
+        var first = TableGridProjection.At(table.Rows[a.RowIndex], TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex));
+        var last = TableGridProjection.At(table.Rows[b.RowIndex], TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex));
+        if (first is not { } start || last is not { } end)
+            yield break;
         for (var row = Math.Min(a.RowIndex, b.RowIndex); row <= Math.Max(a.RowIndex, b.RowIndex); row++)
         {
             foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
             {
-                if (cell.StartColumn <= Math.Max(first, last) && cell.EndColumnExclusive > Math.Min(first, last))
+                if (cell.StartColumn < Math.Max(start.EndColumnExclusive, end.EndColumnExclusive)
+                    && cell.EndColumnExclusive > Math.Min(start.StartColumn, end.StartColumn))
                     yield return (row, cell.CellIndex);
             }
         }

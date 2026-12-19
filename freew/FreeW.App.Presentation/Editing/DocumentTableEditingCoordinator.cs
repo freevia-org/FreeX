@@ -64,6 +64,66 @@ public sealed class DocumentTableEditingCoordinator
     public void SetNestedCellTextDirection(int block, TableParagraphAddress address, CellTextDirection direction) =>
         _session.Commands.Execute(new SetCellTextDirectionCommand(block, 0, 0, direction, address));
 
+    public void SetNestedRangeShading(int block, TableParagraphAddress anchor, TableParagraphAddress active, string? color) =>
+        FormatNestedRange(block, anchor, active, "Cell Shading", (address, _) =>
+            new SetCellShadingCommand(block, 0, 0, color, address));
+
+    public void SetNestedRangeAlignment(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        TableCellVerticalAlignment vertical, TextAlignment horizontal) =>
+        FormatNestedRange(block, anchor, active, "Cell Alignment", (address, _) =>
+            new SetCellAlignmentCommand(block, 0, 0, vertical, horizontal, address));
+
+    public void SetNestedRangeTextDirection(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        CellTextDirection direction) =>
+        FormatNestedRange(block, anchor, active, "Cell Text Direction", (address, _) =>
+            new SetCellTextDirectionCommand(block, 0, 0, direction, address));
+
+    public void SetNestedRangeBorders(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        CellBorderEdges edges, BorderLineStyle style, string color, double width, bool clear) =>
+        FormatNestedRange(block, anchor, active, "Cell Borders", (address, primitive) =>
+            primitive == CellBorderEdges.None ? null : new SetCellBordersCommand(block, 0, 0, primitive, style, color, width, clear, address), edges);
+
+    private void FormatNestedRange(int block, TableParagraphAddress anchor, TableParagraphAddress active,
+        string label, Func<TableParagraphAddress, CellBorderEdges, IDocumentCommand?> create,
+        CellBorderEdges edges = CellBorderEdges.All)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, anchor, out var table, out _, out _)
+            || !RecursiveTableCellAddress.TryGetCell(_session.Document, block, active, out var other, out _, out _)
+            || !ReferenceEquals(table, other))
+            return;
+
+        static TableParagraphAddress Leaf(TableParagraphAddress address) =>
+            address.NestedParagraph is { } child ? Leaf(child) : address;
+        static TableParagraphAddress CellAt(TableParagraphAddress address, int row, int cell) =>
+            address.NestedParagraph is { } child
+                ? address with { NestedParagraph = CellAt(child, row, cell) }
+                : new TableParagraphAddress(row, cell, 0);
+
+        var a = Leaf(anchor);
+        var b = Leaf(active);
+        var first = TableGridProjection.At(table.Rows[a.RowIndex], TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex))!.Value;
+        var last = TableGridProjection.At(table.Rows[b.RowIndex], TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex))!.Value;
+        var minRow = Math.Min(a.RowIndex, b.RowIndex);
+        var maxRow = Math.Max(a.RowIndex, b.RowIndex);
+        var minColumn = Math.Min(first.StartColumn, last.StartColumn);
+        var maxColumn = Math.Max(first.EndColumnExclusive, last.EndColumnExclusive) - 1;
+        var commands = new List<IDocumentCommand>();
+        for (var row = minRow; row <= maxRow; row++)
+        {
+            foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+            {
+                if (cell.EndColumnExclusive <= minColumn || cell.StartColumn > maxColumn)
+                    continue;
+                var primitive = ResolveBorderEdges(edges, row, cell.StartColumn, cell.EndColumnExclusive - 1,
+                    minRow, maxRow, minColumn, maxColumn);
+                if (create(CellAt(anchor, row, cell.CellIndex), primitive) is { } command)
+                    commands.Add(command);
+            }
+        }
+        if (commands.Count > 0)
+            DocumentUndoGroupExecutor.Execute(_session.Commands, commands, label);
+    }
+
     public void SetNestedTableFormatting(int block, TableParagraphAddress address, TableFormatting formatting) =>
         _session.Commands.Execute(new SetTableFormattingCommand(block, formatting, address));
 

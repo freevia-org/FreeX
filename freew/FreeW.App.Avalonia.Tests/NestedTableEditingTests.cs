@@ -9,6 +9,66 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Nested_cell_range_formatting_targets_only_selected_cells_and_undoes_as_a_group()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(3, 3);
+            for (var r = 0; r < 3; r++)
+                for (var c = 0; c < 3; c++)
+                    inner.Rows[r].Cells[c] = new TableCell($"cell{r}{c}");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var first = view.NestedCaretStopsForTest.Single(s => s.Text == "cell00" && s.Offset == 0).Point;
+            var last = view.NestedCaretStopsForTest.Single(s => s.Text == "cell11" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(last).Should().BeTrue();
+            view.PlaceNestedCaretForTest(first, extend: true).Should().BeTrue();
+
+            view.SetCellShading("#123456");
+            view.SetCaretCellAlignment(TableCellVerticalAlignment.Bottom, TextAlignment.Center);
+            view.SetCaretCellTextDirection(CellTextDirection.Rotate90);
+            view.SetCellBorders(CellBorderEdges.Outside);
+            for (var r = 0; r < 3; r++)
+                for (var c = 0; c < 3; c++)
+                {
+                    var cell = inner.Rows[r].Cells[c];
+                    if (r < 2 && c < 2)
+                    {
+                        cell.ShadingColorHex.Should().Be("#123456");
+                        cell.VerticalAlignment.Should().Be(TableCellVerticalAlignment.Bottom);
+                        cell.Paragraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Center);
+                        cell.TextDirection.Should().Be(CellTextDirection.Rotate90);
+                        (cell.Borders!.Top is not null).Should().Be(r == 0);
+                        (cell.Borders.Bottom is not null).Should().Be(r == 1);
+                        (cell.Borders.Left is not null).Should().Be(c == 0);
+                        (cell.Borders.Right is not null).Should().Be(c == 1);
+                    }
+                    else
+                    {
+                        cell.ShadingColorHex.Should().BeNull();
+                        cell.Borders.Should().BeNull();
+                        cell.TextDirection.Should().Be(CellTextDirection.Horizontal);
+                    }
+                }
+            view.Undo();
+            view.Undo();
+            view.Undo();
+            view.Undo();
+            inner.Rows[0].Cells[0].ShadingColorHex.Should().BeNull();
+            inner.Rows[1].Cells[1].Borders.Should().BeNull();
+            inner.Rows[1].Cells[1].TextDirection.Should().Be(CellTextDirection.Horizontal);
+            outer.Rows[0].Cells[0].ShadingColorHex.Should().BeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
