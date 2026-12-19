@@ -30,26 +30,34 @@ public sealed partial class MainWindow
 {
     // ---- Data Labels (real, SetChartLayoutCommand via ChartDataLabelsPlanner) -------------------------
 
-    private async Task ShowChartDataLabelsDialog()
+    private Task ShowChartDataLabelsDialog() => ShowChartDataLabelsDialogForSeries(null);
+
+    private async Task ShowChartDataLabelsDialogForSeries(int? seriesIndex)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
         var command = ChartWorkflowCommandCatalog.FormatDataLabels;
         if (!TryGetSelectedChart(command, out var chart))
             return;
+        if (seriesIndex is { } target && (target < 0 || target >= ChartTypeSupport.GetDataSeriesCount(chart)))
+            return;
 
-        var current = ChartDataLabelsPlanner.Read(chart);
-        var result = await ShowChartDataLabelsDialogAsync(current);
+        var current = seriesIndex is { } index
+            ? ChartSeriesDataLabelsPlanner.Read(chart, index)
+            : ChartDataLabelsPlanner.Read(chart);
+        var result = await ShowChartDataLabelsDialogAsync(current, seriesIndex is not null);
         if (result is not { } edited)
             return;
 
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartDataLabelsPlanner.Plan(edited));
+        ApplyChartLayout(command, chart, seriesIndex is { } selected
+            ? ChartSeriesDataLabelsPlanner.Plan(chart, selected, edited)
+            : ChartDataLabelsPlanner.Plan(edited));
     }
 
-    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current)
+    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current, bool seriesScoped = false)
     {
         var state = ChartDataLabelsPlanner.Normalize(current);
 
@@ -92,6 +100,8 @@ public sealed partial class MainWindow
         var angleBox = MakeDescriptorNumberBox(
             ChartDataLabelsDialogFieldId.TextAngle,
             (state.Angle ?? 0).ToString(CultureInfo.InvariantCulture));
+        var angleLabel = MakeDescriptorLabel(ChartDataLabelsDialogFieldId.TextAngle);
+        calloutsCheck.IsVisible = angleLabel.IsVisible = angleBox.IsVisible = !seriesScoped;
 
         var dialog = NewChartDialog(UiText.Get("ChartDataLabels_Title"), "ChartDataLabelsDialog", showCheck);
 
@@ -184,7 +194,7 @@ public sealed partial class MainWindow
                 borderThicknessBox,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.FontSize),
                 fontSizeBox,
-                MakeDescriptorLabel(ChartDataLabelsDialogFieldId.TextAngle),
+                angleLabel,
                 angleBox,
             },
         });
