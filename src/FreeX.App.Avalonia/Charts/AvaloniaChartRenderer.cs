@@ -321,6 +321,13 @@ public sealed class AvaloniaChartRenderer
         var maxTitleHeight = Math.Max(0, (_chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
             ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(measuredWidth, maxTitleWidth), Math.Min(measuredHeight, _canvasHeight), topMargin);
+            maxTitleWidth = Math.Min(maxTitleWidth, box.Width);
+            maxTitleHeight = Math.Min(maxTitleHeight, box.Height);
+        }
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
             fontSize, measuredWidth, maxTitleWidth, measuredHeight, maxTitleHeight);
         if (fittedFontSize < fontSize)
@@ -356,7 +363,26 @@ public sealed class AvaloniaChartRenderer
 
         var titleLeft = (canvasWidth - labelWidth) / 2;
         var titleTop = topMargin;
-        if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
+        if (ChartTitleLayoutGeometry.HasSize(_chart.TitleLayout) && canvasWidth > 0 && _canvasHeight > 0)
+        {
+            var box = ChartTitleLayoutGeometry.Resolve(_chart.TitleLayout!, canvasWidth, _canvasHeight,
+                Math.Min(labelWidth, maxTitleWidth), tb.DesiredSize.Height, topMargin);
+            titleLeft = box.Left;
+            titleTop = box.Top;
+            if (_chart.TitleLayout!.Width is { } w && double.IsFinite(w) && w > 0)
+            {
+                tb.Width = box.Width;
+                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                tb.ClipToBounds = true;
+            }
+            if (_chart.TitleLayout.Height is { } h && double.IsFinite(h) && h > 0)
+            {
+                tb.Height = box.Height;
+                tb.Padding = new Thickness(0, Math.Max(0, (box.Height - tb.DesiredSize.Height) / 2), 0, 0);
+                tb.ClipToBounds = true;
+            }
+        }
+        else if (ChartManualLayoutGeometry.TryResolveOrigin(_chart.TitleLayout, canvasWidth, _canvasHeight, new LayoutPoint(titleLeft, titleTop), out var manualTitle))
         {
             var moved = ChartManualLayoutGeometry.ClampInside(
                 new LayoutRect(manualTitle.X, manualTitle.Y, labelWidth, tb.DesiredSize.Height),
