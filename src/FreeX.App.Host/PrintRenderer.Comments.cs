@@ -84,10 +84,22 @@ public static partial class PrintRenderer
         var y = marginTop + PrintCommentSummaryPlanner.HeaderHeight;
         foreach (var entry in commentsForPage)
         {
-            var line = $"{entry.Address.ToA1()}: {entry.Text}";
-            AddCommentTextOverlays(textOverlays, line, marginLeft, y, typeface, PrintFontSize, FontWeights.Normal, maxWidth);
-            var height = DrawCommentText(dc, line, new Point(marginLeft, y), typeface, PrintFontSize, FontWeights.Normal, maxWidth);
-            y += Math.Max(18, height + 6);
+            // Pagination already split the comment into fragments. Paint the same lines as
+            // the preview so the PDF text and the visible page share the pagination plan.
+            var lines = entry.Lines ?? PrintCommentSummaryPlanner.WrapOverlayText(
+                $"{entry.Address.ToA1()}: {entry.Text}", maxWidth,
+                text => MeasureCommentText(text, typeface, PrintFontSize, FontWeights.Normal).WidthIncludingTrailingWhitespace);
+            const double lineHeight = 16;
+            for (var index = 0; index < lines.Count; index++)
+            {
+                var line = PrintCommentSummaryPlanner.WrapOverlayText(lines[index], maxWidth,
+                    text => MeasureCommentText(text, typeface, PrintFontSize, FontWeights.Normal).WidthIncludingTrailingWhitespace,
+                    maxLines: 1)[0];
+                var lineY = y + index * lineHeight;
+                AddCommentTextOverlays(textOverlays, line, marginLeft, lineY, typeface, PrintFontSize, FontWeights.Normal, maxWidth);
+                DrawCommentText(dc, line, new Point(marginLeft, lineY), typeface, PrintFontSize, FontWeights.Normal, maxWidth);
+            }
+            y += Math.Max(18, lineHeight * Math.Max(1, lines.Count) + 6);
         }
 
         return (visual, textOverlays);
