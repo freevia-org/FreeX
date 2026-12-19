@@ -27,6 +27,14 @@ public sealed class MacOsBorderShortcutTests
         MainWindow.GetMacBorderPreset(true, key, KeyModifiers.Alt).Should().BeNull();
     }
 
+    [Fact]
+    public void MacOptionHyphen_ResolvesToClearOutside()
+    {
+        var modifiers = KeyModifiers.Meta | KeyModifiers.Alt;
+        MainWindow.GetMacBorderPreset(true, Key.OemMinus, modifiers).Should().Be(CellBorderPreset.ClearOutside);
+        MainWindow.GetMacBorderPreset(false, Key.OemMinus, modifiers).Should().BeNull();
+    }
+
     [Theory]
     [InlineData(Key.Up, 2, 3, 0)]
     [InlineData(Key.Right, 3, 4, 1)]
