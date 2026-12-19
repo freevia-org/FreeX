@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
 using FreeX.App.Avalonia;
 using FreeX.App.Presentation.Drawing;
 using FreeX.Core.Commands;
@@ -14,6 +15,67 @@ public sealed class FormControlListPickerTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData(FormControlKind.CheckBox, Key.Space, FormControlGesture.Body)]
+    [InlineData(FormControlKind.OptionButton, Key.Enter, FormControlGesture.Body)]
+    [InlineData(FormControlKind.Spinner, Key.Up, FormControlGesture.StepUp)]
+    [InlineData(FormControlKind.Spinner, Key.Down, FormControlGesture.StepDown)]
+    [InlineData(FormControlKind.ScrollBar, Key.Left, FormControlGesture.StepUp)]
+    [InlineData(FormControlKind.ScrollBar, Key.Right, FormControlGesture.StepDown)]
+    public Task KeyboardControlsSendTheSameGesturesAsPointer(
+        FormControlKind kind, Key key, FormControlGesture expected) => Session.Dispatch(() =>
+    {
+        FormControlInteractionPlan? received = null;
+        var visual = new FormControlVisual(new FormControlModel { Kind = kind, Caption = "Control" }, 1,
+            (_, plan) => received = plan);
+        Assert.True(visual.Focusable);
+        var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+        visual.RaiseEvent(args);
+        Assert.True(args.Handled);
+        Assert.Equal(expected, received?.Gesture);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(0, Key.Down, 1)]
+    [InlineData(2, Key.Down, 3)]
+    [InlineData(3, Key.Down, 3)]
+    [InlineData(2, Key.Up, 1)]
+    public Task ListBoxKeyboardSelectionStaysWithinItems(int selected, Key key, int expected) => Session.Dispatch(() =>
+    {
+        var chosen = 0;
+        var visual = new FormControlVisual(new FormControlModel { Kind = FormControlKind.ListBox, SelectedIndex = selected },
+            1, (_, plan) => chosen = plan.ListItemIndex, new FormControlListItems(3, i => i.ToString()));
+        visual.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+        Assert.Equal(expected, chosen);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task KeyboardToggleRetainsFocusAfterWorksheetRefresh() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        window.Show();
+        try
+        {
+            window.InsertFormControlAtActiveCell(FormControlKind.CheckBox);
+            var model = window.Session.ActiveSheet.FormControls.Single();
+            var visual = window.GetVisualDescendants().OfType<FormControlVisual>().First(v => ReferenceEquals(v.Model, model));
+            Assert.True(visual.Focus());
+            visual.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+            Assert.True(model.IsChecked);
+            var focused = window.FocusManager?.GetFocusedElement() as FormControlVisual;
+            Assert.NotNull(focused);
+            Assert.Same(model, focused.Model);
+            return true;
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
 
     [Fact]
     public Task PickerSelectsTheChosenIndexEvenWhenLabelsRepeat() => Session.Dispatch(() =>

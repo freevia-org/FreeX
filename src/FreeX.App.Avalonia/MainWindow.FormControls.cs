@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Collections;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -136,6 +137,7 @@ internal sealed class FormControlVisual : Control
     private readonly IList? _listItems;
     private int _listFirstIndex;
     private bool _listInitialized;
+    internal FormControlModel Model => _control;
 
     public FormControlVisual(
         FormControlModel control,
@@ -154,6 +156,11 @@ internal sealed class FormControlVisual : Control
 
         if (isInteractive)
         {
+            Focusable = control.Kind != FormControlKind.Button;
+            AutomationProperties.SetName(this, string.IsNullOrWhiteSpace(control.Caption) ? control.Name : control.Caption);
+            GotFocus += (_, _) => InvalidateVisual();
+            LostFocus += (_, _) => InvalidateVisual();
+            KeyDown += OnControlKeyDown;
             AddHandler(PointerPressedEvent, OnPointerPressed, handledEventsToo: false);
             if (control.Kind == FormControlKind.ListBox)
                 AddHandler(PointerWheelChangedEvent, OnListWheelChanged, handledEventsToo: false);
@@ -179,9 +186,44 @@ internal sealed class FormControlVisual : Control
             case FormControlKind.ListBox: DrawListBox(context, rect); break;
             case FormControlKind.Button: DrawButton(context, rect); break;
         }
+        if (IsFocused && rect.Width > 3 && rect.Height > 3)
+            context.DrawRectangle(null, new Pen(Brushes.DodgerBlue, 1), rect.Deflate(1));
     }
 
     // ── Pointer interaction ──────────────────────────────────────────────────
+
+    private void OnControlKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_clickCallback is null || e.KeyModifiers != KeyModifiers.None)
+            return;
+
+        if (_control.Kind == FormControlKind.DropDown && e.Key is Key.Space or Key.Enter or Key.F4 &&
+            _listItems is { Count: > 0 })
+        {
+            e.Handled = true;
+            ShowListPicker();
+            return;
+        }
+
+        FormControlInteractionPlan? interaction = _control.Kind switch
+        {
+            FormControlKind.CheckBox or FormControlKind.OptionButton when e.Key is Key.Space or Key.Enter =>
+                new(FormControlGesture.Body, 0),
+            FormControlKind.Spinner when e.Key == Key.Up => new(FormControlGesture.StepUp, 0),
+            FormControlKind.Spinner when e.Key == Key.Down => new(FormControlGesture.StepDown, 0),
+            FormControlKind.ScrollBar when e.Key is Key.Up or Key.Left => new(FormControlGesture.StepUp, 0),
+            FormControlKind.ScrollBar when e.Key is Key.Down or Key.Right => new(FormControlGesture.StepDown, 0),
+            FormControlKind.ListBox when _listItems is { Count: > 0 } && e.Key is Key.Up or Key.Down =>
+                new(FormControlGesture.Body, Math.Clamp((_control.SelectedIndex ?? 0) +
+                    (e.Key == Key.Up ? -1 : 1), 1, _listItems.Count)),
+            _ => null
+        };
+        if (interaction is not { } plan)
+            return;
+        e.Handled = true;
+        _clickCallback(_control, plan);
+        InvalidateVisual();
+    }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -190,6 +232,7 @@ internal sealed class FormControlVisual : Control
 
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
+        Focus();
         if (_control.Kind == FormControlKind.DropDown && _listItems is { Count: > 0 })
         {
             ShowListPicker();
@@ -250,8 +293,10 @@ internal sealed class FormControlVisual : Control
         {
             if (list.SelectedIndex < 0 || _clickCallback is null)
                 return;
-            _clickCallback(_control, new FormControlInteractionPlan(FormControlGesture.Body, list.SelectedIndex + 1));
+            var selectedIndex = list.SelectedIndex + 1;
             flyout.Hide();
+            Focus();
+            _clickCallback(_control, new FormControlInteractionPlan(FormControlGesture.Body, selectedIndex));
             InvalidateVisual();
         };
         flyout.Opened += (_, _) => list.Focus();
