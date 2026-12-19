@@ -444,6 +444,7 @@ public static class AutoFilterDialogCriteriaPlanner
         item.DisplayText.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
         item.Value.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
         (item.DateYear?.ToString(CultureInfo.InvariantCulture).Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (item.DateDay?.ToString("D2", CultureInfo.InvariantCulture).Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false) ||
         (item.DateMonth is int month && CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(month)
             .Contains(needle, StringComparison.OrdinalIgnoreCase));
 }

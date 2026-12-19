@@ -104,7 +104,7 @@ public static class AutoFilterChecklistPlanner
                 : FormatDisplayText(workbook, sheet, row, col, value, normalized);
 
             var groupDate = GetChecklistDate(workbook, sheet, row, col, value);
-            items.Add(new AutoFilterChecklistItem(displayText, normalized, DateYear: groupDate?.Year, DateMonth: groupDate?.Month));
+            items.Add(new AutoFilterChecklistItem(displayText, normalized, DateYear: groupDate?.Year, DateMonth: groupDate?.Month, DateDay: groupDate?.Day));
 
             // TryToDateTime, not ToDateTime: a date-formatted cell can hold a number outside
             // DateTime's representable range (huge/negative value typed into a date-formatted
