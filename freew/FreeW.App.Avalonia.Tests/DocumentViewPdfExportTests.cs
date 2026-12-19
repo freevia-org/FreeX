@@ -24,6 +24,32 @@ public sealed class DocumentViewPdfExportTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_IncludesListLabelsAndNestedCellText() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("List item")
+            {
+                Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number }
+            });
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("Nested italic text", RunFormatting.Default with { Italic = true }));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            text.Should().Contain(op => op.Text == "1.");
+            string.Concat(text.Where(op => op.Face == PdfFontFace.Italic).Select(op => op.Text))
+                .Should().Contain("Nested italic text");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesHeaderFooterFootnoteAndSeparator() =>
         Session.Dispatch(() =>
         {

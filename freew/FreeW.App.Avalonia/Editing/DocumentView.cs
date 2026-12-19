@@ -4590,13 +4590,21 @@ public sealed partial class DocumentView : Control
                 return;
 
             EnsurePage(pageIndex);
-            var fontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
+            var sourceFontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
+            var fontSizePt = fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
+                ? sourceFontSizePt * SuperSubScale : sourceFontSizePt;
             var xPt = (xDip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
             var yWithinPagePx = yDip - _surfacePlan.PageTopDip(pageIndex);
             var yPt = pageHeightPt - (yWithinPagePx / PxPerPoint + fontSizePt) + fmt.PositionPt;
-            var face = fmt.Bold ? Free.Shared.Pdf.PdfFontFace.Bold : Free.Shared.Pdf.PdfFontFace.Regular;
+            var face = (fmt.Bold, fmt.Italic) switch
+            {
+                (true, true) => Free.Shared.Pdf.PdfFontFace.BoldItalic,
+                (true, false) => Free.Shared.Pdf.PdfFontFace.Bold,
+                (false, true) => Free.Shared.Pdf.PdfFontFace.Italic,
+                _ => Free.Shared.Pdf.PdfFontFace.Regular,
+            };
             pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text));
+                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily));
         }
 
         // In-front floating drawings are appended after body text, matching Render's second
@@ -4658,6 +4666,24 @@ public sealed partial class DocumentView : Control
             }
 
             AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+        }
+
+        // List labels and nested-cell text are drawn from _markers rather than _placed.
+        // Coalesce adjacent glyphs so the PDF retains useful text runs.
+        for (var index = 0; index < _markers.Count;)
+        {
+            var marker = _markers[index++];
+            var text = new StringBuilder(marker.Text);
+            var right = marker.X + Build(marker.Text, marker.Fmt).WidthIncludingTrailingWhitespace;
+            while (index < _markers.Count)
+            {
+                var next = _markers[index];
+                if (next.Y != marker.Y || next.Fmt != marker.Fmt || Math.Abs(next.X - right) > 0.75) break;
+                text.Append(next.Text);
+                right = next.X + Build(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
+                index++;
+            }
+            AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
         }
 
         foreach (var item in _noteItems)
