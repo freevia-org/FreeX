@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 using SkiaSharp;
 
@@ -24,6 +25,137 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcludedOnlyReference_RemainsUnresolved(bool deleted)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var excluded = deleted
+                ? Run.FootnoteReference(1)
+                : new Run("1", RunFormatting.Default with { Hidden = true }) { FootnoteId = 1 };
+            if (deleted) excluded.Revision = RevisionKind.Deleted;
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Earlier "), excluded } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "unresolved anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("unresolved", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedTableReference_UsesOnlyUnambiguousParagraphPage(bool zeroLength)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            var paragraph = new Paragraph { Runs = { new Run("Nested\r\n"), Run.PageNumberField() } };
+            paragraph.Runs.Add(zeroLength ? new Run("") { FootnoteId = 1 } : Run.FootnoteReference(1));
+            nestedCell.Paragraphs.Add(paragraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "nested anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("nested", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcludedReference_DoesNotOverrideLaterVisibleReference(bool deleted)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var excluded = deleted
+                ? Run.FootnoteReference(1)
+                : new Run("1", RunFormatting.Default with { Hidden = true }) { FootnoteId = 1 };
+            if (deleted) excluded.Revision = RevisionKind.Deleted;
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Earlier "), excluded } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Later "), Run.FootnoteReference(1) } });
+            doc.Footnotes[1] = new Footnote(1, "visible anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("visible", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task EmptyTableReference_UsesItsCellPage_WhileOrphanRemainsOnLastPage()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.Paragraphs.Add(new Paragraph { Runs = { new Run("before"), new Run("") { FootnoteId = 1 }, new Run("after") } });
+            row.Cells.Add(cell);
+            table.Rows.Add(row);
+            doc.Blocks.Add(table);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "anchored note");
+            doc.Footnotes[2] = new Footnote(2, "orphan note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchored = items!.First(item => item.Text.Contains("anchored", StringComparison.Ordinal));
+        var orphan = items!.First(item => item.Text.Contains("orphan", StringComparison.Ordinal));
+        Math.Floor((anchored.Y - 24) / (1056 + 20)).Should().Be(0);
+        Math.Floor((orphan.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

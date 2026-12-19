@@ -8832,43 +8832,73 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Resolves the 0-based page index that hosts the body reference for the note with the given id.
-    /// Locates the body run carrying <paramref name="footnote"/>'s matching <see cref="Run.FootnoteId"/>
-    /// (or <see cref="Run.EndnoteId"/>), computes its first character's cell offset within the host
-    /// paragraph, then reads the page of the matching <see cref="PlacedChar"/>. Returns the last body
-    /// page when no placed glyph is found (an acceptable approximation when a marker glyph was not laid
-    /// out, e.g. a zero-width run).
+    /// Resolves the page of a visible reference using direct body/cell positions. Nested paragraphs
+    /// use only unambiguous rendered paragraph geometry; unresolved references use the last body page.
     /// </summary>
     private int ResolveNoteReferencePage(int id, bool footnote)
     {
-        var blocks = _doc.Blocks;
-        for (var b = 0; b < blocks.Count; b++)
+        for (var block = 0; block < _doc.Blocks.Count; block++)
         {
-            if (blocks[b] is not Paragraph para) continue;
-            var offset = 0;
-            foreach (var run in para.Runs)
+            foreach (var anchor in DocumentNoteAnchorPlanner.ReferencesInBlock(_doc.Blocks[block], block, footnote))
             {
-                var isMatch = footnote ? run.FootnoteId == id : run.EndnoteId == id;
-                if (isMatch && run.Text.Length > 0)
+                if (anchor.Id != id) continue;
+                if (IsTextHiddenInCurrentView(ResolveRunFmt(anchor.Run, anchor.Paragraph))
+                    || !CurrentReviewDisplayPolicy.RevisionDecision(anchor.Run.Revision).IsTextVisible)
+                    continue;
+
+                if (anchor.Position is not { } position)
                 {
-                    // Find the placed glyph for this paragraph at the run's first char offset.
-                    foreach (var pc in _placed)
+                    // Nested caret offsets are display offsets, not necessarily model offsets. Only use
+                    // paragraph geometry when every rendered stop agrees on the same page.
+                    var pages = _nestedCaretStops.Where(stop => stop.Block == block
+                            && ReferenceEquals(stop.Paragraph, anchor.Paragraph) && stop.Caret.Height > 0)
+                        .Select(stop => Math.Clamp(RenderedPageIndexForPoint(stop.Caret.X, stop.Caret.Y), 0, Math.Max(0, _pageCount - 1)))
+                        .Distinct().Take(2).ToArray();
+                    if (pages.Length == 1)
+                        return pages[0];
+                    continue;
+                }
+                int? PageOf(PlacedChar glyph)
+                {
+                    if (glyph.Block != position.BlockIndex || glyph.LineHeight <= 0
+                        || IsTextHiddenInCurrentView(glyph.Fmt)
+                        || !CurrentReviewDisplayPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
+                        return null;
+                    if (position.IsTableCell
+                        ? !glyph.IsCell || glyph.CellRow != position.TableRowIndex
+                            || glyph.CellCol != position.TableGridColumnIndex || glyph.CellParaIdx != position.TableParagraphIndex
+                        : glyph.IsCell)
+                        return null;
+                    return Math.Clamp(RenderedPageIndexForPoint(glyph.X, glyph.Y), 0, Math.Max(0, _pageCount - 1));
+                }
+
+                int? exact = null, before = null, after = null;
+                var beforeOffset = -1;
+                var afterOffset = int.MaxValue;
+                foreach (var glyph in _placed)
+                {
+                    if (PageOf(glyph) is not { } page) continue;
+                    var offset = position.IsTableCell ? glyph.CellParaOffset : glyph.Offset;
+                    if (!glyph.Sentinel && offset == position.ParagraphOffset && anchor.Run.Text.Length > 0)
+                        exact = page;
+                    if (!glyph.Sentinel && offset < position.ParagraphOffset && offset > beforeOffset)
                     {
-                        if (pc.Sentinel || pc.Block != b) continue;
-                        if (pc.Offset == offset)
-                            return Math.Clamp(RenderedPageIndexForPoint(pc.X, pc.Y), 0, Math.Max(0, _pageCount - 1));
+                        beforeOffset = offset;
+                        before = page;
                     }
-                    // Run matched but no placed glyph at that offset — fall back to any glyph on the block.
-                    foreach (var pc in _placed)
+                    if (offset >= position.ParagraphOffset + anchor.Run.Text.Length && offset < afterOffset)
                     {
-                        if (pc.Sentinel || pc.Block != b) continue;
-                        return Math.Clamp(RenderedPageIndexForPoint(pc.X, pc.Y), 0, Math.Max(0, _pageCount - 1));
+                        afterOffset = offset;
+                        after = page;
                     }
                 }
-                offset += run.Text.Length;
+
+                if (DocumentNoteAnchorPlanner.ResolvePage(exact, before, after) is { } resolved)
+                    return resolved;
             }
         }
-        // No reference glyph found — group on the last body page (documented approximation).
+
+        // Hidden, excluded, orphan and unplaced references have no reliable page anchor.
         return Math.Max(0, _pageCount - 1);
     }
 

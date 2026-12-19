@@ -10,6 +10,26 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class FootnoteReferencePageOwnershipTests
 {
+    [Fact]
+    public void ModelBlockFallback_IncludesNestedTableReferences()
+    {
+        var nested = new Table();
+        var nestedRow = new TableRow();
+        var nestedCell = new TableCell();
+        nestedCell.Paragraphs.Add(new Paragraph { Runs = { Run.FootnoteReference(2) } });
+        nestedRow.Cells.Add(nestedCell);
+        nested.Rows.Add(nestedRow);
+        var outer = new Table();
+        var row = new TableRow();
+        var cell = new TableCell();
+        cell.Paragraphs.Add(new Paragraph { Runs = { Run.FootnoteReference(1) } });
+        cell.NestedTables.Add(nested);
+        row.Cells.Add(cell);
+        outer.Rows.Add(row);
+
+        PaginationEngine.FootnoteIdsInModelBlock(outer).Should().Equal(1, 2);
+    }
+
     [StaFact]
     public void NoteOfAReferenceInTheSplitOffTail_BelongsToThePageShowingTheReference()
     {
