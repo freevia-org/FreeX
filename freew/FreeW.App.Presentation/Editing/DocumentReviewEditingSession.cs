@@ -428,9 +428,7 @@ public sealed class DocumentReviewEditingSession
             if (ReferenceEquals(blocks[index], target))
                 return index;
 
-            if (blocks[index] is Table table
-                && table.Rows.Any(row => row.Cells.Any(cell =>
-                    cell.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, target)))))
+            if (blocks[index] is Table table && TableContainsParagraph(table, target))
             {
                 return index;
             }
@@ -438,4 +436,9 @@ public sealed class DocumentReviewEditingSession
 
         return -1;
     }
+
+    private static bool TableContainsParagraph(Table table, Paragraph target) =>
+        table.Rows.Any(row => row.Cells.Any(cell =>
+            cell.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, target))
+            || cell.NestedTables.Any(nested => TableContainsParagraph(nested, target))));
 }

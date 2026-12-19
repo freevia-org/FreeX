@@ -7366,7 +7366,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Asetukset</value>
+    <value>Asetukset</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Tyhjennä</value>
+    <value>Tyhjennä</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Valitse solusta...</value>
+    <value>Valitse solusta...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

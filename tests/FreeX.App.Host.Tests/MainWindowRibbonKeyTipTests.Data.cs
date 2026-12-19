@@ -91,7 +91,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.KeyTipScope.Should().Be("Menu");
             harness.ActiveMenuItemGestureText("Goal Seek...").Should().Be("G");
             harness.ActiveMenuItemGestureText("Scenario Manager...").Should().Be("S");
-            harness.ActiveMenuItemGestureText("Data Table...").Should().Be("D");
+            harness.ActiveMenuItemGestureText("Data Table...").Should().Be("T");
         });
     }
 

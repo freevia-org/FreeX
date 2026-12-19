@@ -700,7 +700,9 @@ public record StyleDiff(
     WorkbookThemeColorReference? FillPatternThemeColor = null,
     CellFontScheme? FontScheme  = null,
     CellGradientFill? GradientFill = null,
-    bool? AccountingUnderline = null
+    bool? AccountingUnderline = null,
+    // Excel's Font Color "Automatic": drop any explicit or theme font color.
+    bool? ClearFontColor = null
 )
 {
     /// <summary>Create a StyleDiff that captures all properties of <paramref name="style"/> as explicit overrides.</summary>
@@ -803,6 +805,11 @@ public record StyleDiff(
             s.FontThemeColor = null;
         }
         if (FontThemeColor is not null) s.FontThemeColor = FontThemeColor.Value;
+        if (ClearFontColor == true)
+        {
+            s.FontColor = CellColor.Black;
+            s.FontThemeColor = null;
+        }
         if (FillColor      is not null)
         {
             s.FillColor = FillColor.Value;

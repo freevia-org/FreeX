@@ -350,6 +350,38 @@ public static class SkiaPdfWriter
                 break;
             }
 
+            case PdfFillRectRadialGradient fill:
+            {
+                var top = (float)PdfRenderGeometry.ToCanvasTop(pageHeight, fill.Y, fill.Height);
+                var rect = new SKRect((float)fill.X, top, (float)(fill.X + fill.Width), top + (float)fill.Height);
+                fillPaint.Color = ToSkColor(colorOverride ?? fill.FallbackColor);
+                var gradient = fill.Gradient;
+                if (colorOverride is not null || !double.IsFinite(gradient.CenterX) || !double.IsFinite(gradient.CenterY) ||
+                    !double.IsFinite(gradient.RadiusX) || !double.IsFinite(gradient.RadiusY) ||
+                    gradient.RadiusX <= 0 || gradient.RadiusY <= 0 ||
+                    !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, gradient.Stops), out var stops))
+                {
+                    canvas.DrawRect(rect, fillPaint);
+                    break;
+                }
+                canvas.Save();
+                canvas.Translate((float)gradient.CenterX, (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY));
+                canvas.Scale((float)gradient.RadiusX, (float)gradient.RadiusY);
+                using (var shader = SKShader.CreateRadialGradient(new SKPoint(0, 0), 1,
+                    stops.Select(stop => ToSkColor(stop.Color)).ToArray(), stops.Select(stop => (float)stop.Position).ToArray(),
+                    SKShaderTileMode.Clamp))
+                {
+                    fillPaint.Shader = shader;
+                    canvas.DrawRect(new SKRect((rect.Left - (float)gradient.CenterX) / (float)gradient.RadiusX,
+                        (rect.Top - (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY)) / (float)gradient.RadiusY,
+                        (rect.Right - (float)gradient.CenterX) / (float)gradient.RadiusX,
+                        (rect.Bottom - (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY)) / (float)gradient.RadiusY), fillPaint);
+                    fillPaint.Shader = null;
+                }
+                canvas.Restore();
+                break;
+            }
+
             case PdfFillRectLinearGradient fill:
             {
                 var top = (float)PdfRenderGeometry.ToCanvasTop(pageHeight, fill.Y, fill.Height);

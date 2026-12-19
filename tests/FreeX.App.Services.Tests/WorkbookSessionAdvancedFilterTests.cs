@@ -1,11 +1,86 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Filtering;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
 
 public sealed class WorkbookSessionAdvancedFilterTests
 {
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("wrong", false)]
+    [InlineData("secret", true)]
+    [InlineData("second-cancel", false)]
+    public void CopyToProtectedSheet_AuthorizesWrittenAndClearedCells(string? password, bool succeeds)
+    {
+        var (session, sheet, plan) = CreateCopyToSession();
+        Set(sheet, 1, 8, "Region");
+        Set(sheet, 1, 9, "Sales");
+        Set(sheet, 1, 10, "Rep");
+        Set(sheet, 2, 8, "old result");
+        Set(sheet, 3, 8, "old result");
+        Set(sheet, 4, 8, "old result");
+        var output = Range(sheet.Id, 1, 8, 3, 10);
+        var cleared = Range(sheet.Id, 4, 8, 4, 10);
+        foreach (var range in new[] { output, cleared })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        }
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.UseAutoFilter);
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) =>
+        {
+            prompts.Add(range);
+            return password == "second-cancel" ? range == cleared ? null : "secret" : password;
+        };
+
+        var result = session.ExecuteAdvancedFilterPlan(plan);
+        result.Success.Should().Be(succeeds, result.ErrorMessage);
+        if (succeeds)
+        {
+            prompts.Should().Equal(output, cleared);
+            AssertCopiedEastRows(sheet);
+            sheet.GetCell(cleared.Start).Should().BeNull();
+            session.UndoLastEdit().Success.Should().BeTrue();
+            sheet.GetValue(cleared.Start).Should().Be(new TextValue("old result"));
+            session.RedoLastEdit().Success.Should().BeTrue();
+        }
+        else
+        {
+            if (password == "second-cancel")
+                prompts.Should().Equal(output, cleared);
+            else
+                prompts.Should().ContainSingle().Which.Should().Be(output);
+            sheet.GetValue(2, 8).Should().Be(new TextValue("old result"));
+            sheet.GetValue(cleared.Start).Should().Be(new TextValue("old result"));
+            session.IsDirty.Should().BeFalse();
+            session.CanUndo.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void CopyToProtectedSheet_RejectsLockedColumnsBeyondListWidth()
+    {
+        var (session, sheet, plan) = CreateCopyToSession();
+        Set(sheet, 1, 8, "Region");
+        Set(sheet, 1, 9, "Sales");
+        Set(sheet, 1, 10, "Rep");
+        Set(sheet, 1, 11, "Region");
+        sheet.AllowEditRanges.Add(Range(sheet.Id, 1, 8, 3, 10));
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.UseAutoFilter);
+        plan = plan with { CopyToRange = Range(sheet.Id, 1, 8, 1, 11) };
+
+        var result = session.ExecuteAdvancedFilterPlan(plan);
+        result.Success.Should().BeFalse();
+        sheet.GetValue(1, 11).Should().Be(new TextValue("Region"));
+        sheet.GetCell(Address(sheet, 2, 11)).Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void ExecuteAdvancedFilterPlan_CopyToAnotherLocation_CopiesRowsSelectsCopyRangeAndSupportsUndoRedo()
     {

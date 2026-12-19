@@ -81,6 +81,10 @@ public static class FormulaEntryNumberFormatPlanner
             case "IPMT":
             case "PPMT":
                 return new InferredFormat(CurrencyFormat(System.Globalization.CultureInfo.CurrentCulture), false);
+            case "IRR":
+            case "RATE":
+                // Excel 365 shows these rates as a whole percent.
+                return new InferredFormat("0%", false);
             case "SUM":
             case "AVERAGE":
             case "MAX":

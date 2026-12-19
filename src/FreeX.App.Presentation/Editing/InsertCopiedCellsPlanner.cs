@@ -147,11 +147,43 @@ public static class InsertCopiedCellsPlanner
                     // the paste half independently duplicated at the destination). This follow-up
                     // corrects all three, mirroring the true-move semantics MoveRangeCommand already
                     // applies for the ordinary Ctrl+X/Ctrl+V path.
-                    new CutMoveFollowUpCommand(sheetId, sourceRange, destinationRange, cells, postInsertShift)
+                    new CutMoveFollowUpCommand(sheetId, sourceRange, destinationRange, cells, postInsertShift),
+                    .. CloseVacatedSource(sheetId, sourceRange, insertRange, choice)
                 ]);
         }
 
         return new CompositeWorkbookCommand("Insert Copied Cells", [insertCommand, pasteCommand]);
+    }
+
+    /// <summary>
+    /// Moving cut cells within their own columns (shift down) or rows (shift right) reorders them in
+    /// Excel: the hole they leave closes up, so =SUM(B2:B4) keeps its rows. Cut cells inserted
+    /// anywhere else leave their old place blank, as before.
+    /// </summary>
+    private static IEnumerable<IWorkbookCommand> CloseVacatedSource(
+        SheetId sheetId, GridRange sourceRange, GridRange insertRange, KeyboardInsertDeleteDialogChoice choice)
+    {
+        if (sourceRange.Start.Sheet != sheetId)
+            yield break;
+
+        if (choice == KeyboardInsertDeleteDialogChoice.ShiftDown &&
+            sourceRange.Start.Col == insertRange.Start.Col && sourceRange.End.Col == insertRange.End.Col &&
+            (insertRange.Start.Row < sourceRange.Start.Row || insertRange.Start.Row > sourceRange.End.Row + 1))
+        {
+            var shift = insertRange.Start.Row <= sourceRange.Start.Row ? sourceRange.RowCount : 0u;
+            yield return new DeleteCellsCommand(sheetId, new GridRange(
+                new CellAddress(sheetId, sourceRange.Start.Row + shift, sourceRange.Start.Col),
+                new CellAddress(sheetId, sourceRange.End.Row + shift, sourceRange.End.Col)), DeleteCellsShiftDirection.Up);
+        }
+        else if (choice == KeyboardInsertDeleteDialogChoice.ShiftRight &&
+            sourceRange.Start.Row == insertRange.Start.Row && sourceRange.End.Row == insertRange.End.Row &&
+            (insertRange.Start.Col < sourceRange.Start.Col || insertRange.Start.Col > sourceRange.End.Col + 1))
+        {
+            var shift = insertRange.Start.Col <= sourceRange.Start.Col ? sourceRange.ColCount : 0u;
+            yield return new DeleteCellsCommand(sheetId, new GridRange(
+                new CellAddress(sheetId, sourceRange.Start.Row, sourceRange.Start.Col + shift),
+                new CellAddress(sheetId, sourceRange.End.Row, sourceRange.End.Col + shift)), DeleteCellsShiftDirection.Left);
+        }
     }
 
     private static GridRange CreateInsertRange(SheetId sheetId, CellAddress destination, GridRange sourceRange)

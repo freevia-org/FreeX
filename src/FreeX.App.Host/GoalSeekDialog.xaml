@@ -25,7 +25,7 @@
                  AutomationProperties.Name="{local:Loc Key=GoalSeek_SetCellAutomationName}"
                  AutomationProperties.AutomationId="GoalSeekSetCellBox"
                  AutomationProperties.HelpText="{local:Loc Key=GoalSeek_SetCellHelpText}"/>
-        <Button Grid.Row="0" Grid.Column="2" Content="..." CommandParameter="SetCellBox"
+        <Button Grid.Row="0" Grid.Column="2" Content="..." IsTabStop="False" CommandParameter="SetCellBox"
                 Click="RangePickerButton_Click" Margin="6,4,0,4" ToolTip="{local:Loc Key=GoalSeek_CollapseDialogAndSelectSetCellReference}"
                 AutomationProperties.Name="{local:Loc Key=GoalSeek_SelectSetCellReference}"
                 AutomationProperties.HelpText="{local:Loc Key=GoalSeek_CollapseDialogAndSelectTheSetCellReferenceFromTheWorkshe}"
@@ -44,7 +44,7 @@
                  AutomationProperties.Name="{local:Loc Key=GoalSeek_ByChangingCellAutomationName}"
                  AutomationProperties.AutomationId="GoalSeekChangingCellBox"
                  AutomationProperties.HelpText="{local:Loc Key=GoalSeek_ByChangingCellHelpText}"/>
-        <Button Grid.Row="2" Grid.Column="2" Content="..." CommandParameter="ChangingCellBox"
+        <Button Grid.Row="2" Grid.Column="2" Content="..." IsTabStop="False" CommandParameter="ChangingCellBox"
                 Click="RangePickerButton_Click" Margin="6,4,0,4" ToolTip="{local:Loc Key=GoalSeek_CollapseDialogAndSelectChangingCellReference}"
                 AutomationProperties.Name="{local:Loc Key=GoalSeek_SelectChangingCellReference}"
                 AutomationProperties.HelpText="{local:Loc Key=GoalSeek_CollapseDialogAndSelectTheChangingCellReferenceFromTheWo}"

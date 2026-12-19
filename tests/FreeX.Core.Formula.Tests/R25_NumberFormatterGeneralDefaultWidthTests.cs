@@ -71,16 +71,15 @@ public sealed class R25_NumberFormatterGeneralDefaultWidthTests
     }
 
     [Fact]
-    public void General_WideColumn_StillShowsMoreDigitsThanTheDefaultColumnWidth()
+    public void General_WideColumn_CapsAtElevenCharactersLikeExcel()
     {
-        // Sibling case: a genuinely wide column (e.g. a 20-character-wide column, well above the
-        // default) must still be able to show full double precision -- the additive calibration
-        // bonus must not cap wide columns down to the default-width digit budget.
+        // Excel 365 (Range.Text in a 40-wide column): General never shows more than 11 characters,
+        // however wide the column, so 1/3 stays 0.333333333 and 1E+14 stays scientific.
         NumberFormatter.Format(new NumberValue(1.0 / 3.0), "General", 20)
-            .Should().Be("0.333333333333333");
+            .Should().Be("0.333333333");
 
         NumberFormatter.Format(new NumberValue(1e14), "General", 20)
-            .Should().Be("100000000000000");
+            .Should().Be("1E+14");
     }
 
     [Fact]

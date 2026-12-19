@@ -351,6 +351,8 @@ public partial class MainWindow
         if (e.Key != Key.Enter || _suppressToolbarSync) return;
         CommitPageLayoutScaleWidthBoxText(sender as ComboBox);
         e.Handled = true;
+        // Excel returns to the sheet after Enter in a Scale to Fit box.
+        SheetGrid.Focus();
     }
 
     private void PageLayoutScaleWidthBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -370,6 +372,8 @@ public partial class MainWindow
         if (e.Key != Key.Enter || _suppressToolbarSync) return;
         CommitPageLayoutScaleHeightBoxText(sender as ComboBox);
         e.Handled = true;
+        // Excel returns to the sheet after Enter in a Scale to Fit box.
+        SheetGrid.Focus();
     }
 
     private void PageLayoutScaleHeightBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -389,6 +393,8 @@ public partial class MainWindow
         if (e.Key != Key.Enter || _suppressToolbarSync) return;
         CommitPageLayoutScalePercentBoxText(sender as ComboBox);
         e.Handled = true;
+        // Excel returns to the sheet after Enter in a Scale to Fit box.
+        SheetGrid.Focus();
     }
 
     private void PageLayoutScalePercentBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)

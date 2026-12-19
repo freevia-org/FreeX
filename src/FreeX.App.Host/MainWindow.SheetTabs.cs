@@ -1982,7 +1982,9 @@ public partial class MainWindow
         var prompt = selectedSheetIds.Count > 1
             ? UiText.Format("MainWindowMessage_DeleteSheetsPrompt", selectedSheetIds.Count)
             : UiText.Format("MainWindowMessage_DeleteSheetPrompt", promptSheet.Name);
-        if (!_messageService.AskYesNo(prompt, UiText.Get("MainWindowMessage_DeleteSheetTitle"))) return;
+        var selectedSheets = _workbook.Sheets.Where(sheet => selectedSheetIds.Contains(sheet.Id));
+        if (FreeX.App.Presentation.Shell.DeleteSheetPromptPlanner.NeedsConfirmation(selectedSheets) &&
+            !_messageService.AskYesNo(prompt, UiText.Get("MainWindowMessage_DeleteSheetTitle"))) return;
 
         var result = _session.DeleteSelectedSheets();
         if (!result.Success)

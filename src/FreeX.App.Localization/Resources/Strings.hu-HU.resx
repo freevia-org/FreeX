@@ -7366,7 +7366,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Beállítások</value>
+    <value>Beállítások</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Törlés</value>
+    <value>Törlés</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Válasszon a cellából...</value>
+    <value>Válasszon a cellából...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

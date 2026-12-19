@@ -17,7 +17,7 @@ namespace FreeW.App.Host;
 public sealed partial class MainWindow
 {
     private ComboBox _notesFilterBox = null!;
-    private bool _notesEditPending;
+    private readonly DocumentNotesPendingEdit _notesPending = new();
     private bool _notesEditorLoading;
     private bool _notesFilterSyncing;
 
@@ -53,8 +53,12 @@ public sealed partial class MainWindow
 
         _notesSubEditor.TextChanged += (_, _) =>
         {
-            if (!_notesEditorLoading)
-                _notesEditPending = true;
+            if (!_notesEditorLoading && _documentNotesPaneSession.CanEdit)
+            {
+                _notesPending.Changed();
+                _hasUntrackedBodyEdit = true;
+                _file.MarkEdited();
+            }
         };
         // Leaving the note (back to the body, another note, the ribbon, ...) commits it, the way Word's
         // notes pane has no explicit "apply": the note simply is what was typed.
@@ -112,7 +116,8 @@ public sealed partial class MainWindow
         finally
         {
             _notesEditorLoading = false;
-            _notesEditPending = false;
+            _notesPending.Loaded(_documentNotesPaneSession.CurrentDocument, _documentNotesPaneSession.State.SelectedNote?.Key);
+            _notesSubEditor.IsReadOnly = !_documentNotesPaneSession.CanEdit;
         }
     }
 
@@ -122,15 +127,17 @@ public sealed partial class MainWindow
     /// </summary>
     private bool ApplyPendingNoteEdit()
     {
-        if (!_notesEditPending || _notesSubEditor is null)
+        if (_notesSubEditor is null)
             return false;
 
-        _notesEditPending = false;
-        _notesSubEditor.CommitToModel();
-        var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);
-        if (outcome.MutationApplied)
-            MarkDirtyOutsideBodyUndo();
-        return outcome.MutationApplied;
+        return _notesPending.Commit(_documentNotesPaneSession.CurrentDocument, _documentNotesPaneSession.State.SelectedNote?.Key, () =>
+        {
+            _notesSubEditor.CommitToModel();
+            var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);
+            if (outcome.MutationApplied)
+                MarkDirtyOutsideBodyUndo();
+            return outcome.MutationApplied;
+        });
     }
 
     /// <summary>

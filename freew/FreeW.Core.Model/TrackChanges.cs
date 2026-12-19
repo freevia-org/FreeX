@@ -243,7 +243,7 @@ public static class TrackChanges
 
             foreach (var cell in row.Cells)
             {
-                ResolveParagraphContainer(cell.Paragraphs, accept);
+                ResolveParagraphContainer(cell.Paragraphs, accept, cell);
                 foreach (var nestedTable in cell.NestedTables)
                     ResolveTable(nestedTable, accept, dropKind);
             }
@@ -255,7 +255,7 @@ public static class TrackChanges
     // paragraph is the cell's last one (nothing to merge into), an empty/unanchored paragraph is dropped
     // outright — unless it is the cell's only remaining paragraph, since every table cell must keep at
     // least one (see ResolveBlockList for the full rationale, shared with the top-level body walk).
-    private static void ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept)
+    private static void ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept, TableCell? cell = null)
     {
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
         var index = 0;
@@ -274,6 +274,11 @@ public static class TrackChanges
             {
                 if (index + 1 < paragraphs.Count)
                 {
+                    if (cell is not null)
+                    {
+                        TableCellParagraphRevisionMerge.RemoveAt(cell, index, mergeWithNext: true);
+                        continue;
+                    }
                     var next = paragraphs[index + 1];
                     next.Runs.InsertRange(0, paragraph.Runs);
                     paragraphs.RemoveAt(index);
@@ -282,7 +287,10 @@ public static class TrackChanges
 
                 if (IsEmptyUnanchoredParagraph(paragraph) && paragraphs.Count > 1)
                 {
-                    paragraphs.RemoveAt(index);
+                    if (cell is not null)
+                        TableCellParagraphRevisionMerge.RemoveAt(cell, index, mergeWithNext: false);
+                    else
+                        paragraphs.RemoveAt(index);
                     continue;
                 }
             }
@@ -306,6 +314,18 @@ public static class TrackChanges
     // the mark; reject restores the previous formatting. Kept runs have their revision metadata cleared.
     private static void ResolveRunsAndFormat(Paragraph paragraph, bool accept, RevisionKind dropKind)
     {
+        var bookmarks = BookmarkBoundaryMapper.Capture(paragraph);
+        var removed = new List<(int Start, int Length)>();
+        if (bookmarks.Count > 0)
+        {
+            var offset = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Revision == dropKind)
+                    removed.Add((offset, run.Text.Length));
+                offset += run.Text.Length;
+            }
+        }
         // Paragraph-level tracked formatting change (w:pPrChange): accept keeps current formatting,
         // reject restores the previous paragraph formatting captured in ParagraphFormatRevision.
         if (paragraph.ParagraphFormatRevision is { } pFormatRevision)
@@ -352,5 +372,7 @@ public static class TrackChanges
                     ResolveParagraphContainer(keptShape.TextParagraphs, accept);
             }
         }
+        if (removed.Count > 0)
+            BookmarkBoundaryMapper.RestoreAfterRemovingRanges(paragraph, bookmarks, removed);
     }
 }

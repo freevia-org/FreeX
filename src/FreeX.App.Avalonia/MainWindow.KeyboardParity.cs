@@ -337,6 +337,9 @@ public sealed partial class MainWindow
             case KeyboardCommandShortcut.ToggleFilter:
                 ToggleAutoFilter();
                 break;
+            case KeyboardCommandShortcut.ToggleTableTotalRow:
+                ToggleActiveTableTotalRow();
+                break;
             case KeyboardCommandShortcut.ReapplyFilter:
                 ReapplyCurrentFilterSort();
                 break;

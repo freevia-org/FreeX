@@ -27,6 +27,7 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
         KeyboardCommandShortcut.OpenErrorChecking,
         KeyboardCommandShortcut.ToggleFormulaBarExpansion,
         KeyboardCommandShortcut.ToggleFilter,
+        KeyboardCommandShortcut.ToggleTableTotalRow,
         KeyboardCommandShortcut.ReapplyFilter,
         KeyboardCommandShortcut.QuickAnalysis,
         KeyboardCommandShortcut.InsertEmbeddedChart,
@@ -126,7 +127,7 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
     [Fact]
     public void ApplicationCommandCatalog_OwnsAllFortyTwoCrossRendererRoutes()
     {
-        WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts.Should().HaveCount(47);
+        WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts.Should().HaveCount(48);
         WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts
             .Select(shortcut => shortcut.Command)
             .Distinct()

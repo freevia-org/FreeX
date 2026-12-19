@@ -7366,7 +7366,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Configuración</value>
+    <value>Configuración</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Opciones: {1}</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Borrar</value>
+    <value>Borrar</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Elija entre celda...</value>
+    <value>Elija entre celda...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">
