@@ -50,8 +50,8 @@ internal sealed class EquationEditorWindow : Window
         AutomationProperties.SetAutomationId(_justification, EquationEditorSurface.JustificationAutomationId);
         var layout = new WrapPanel { Orientation = Orientation.Horizontal, Children = { _inline, _display,
             new TextBlock { Text = _surface.JustificationLabel, VerticalAlignment = VerticalAlignment.Center }, _justification } };
-        var ok = new Button { Content = "OK", MinWidth = 76 };
-        var cancel = new Button { Content = "Cancel", MinWidth = 76 };
+        var ok = new Button { Content = UiText.Get("Common_OkText"), MinWidth = 76 };
+        var cancel = new Button { Content = UiText.Get("Common_CancelText"), MinWidth = 76 };
         ok.Click += (_, _) => Accept();
         cancel.Click += (_, _) => Close();
         Content = new StackPanel { Margin = new Thickness(14), Spacing = 8, Children = {

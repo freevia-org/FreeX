@@ -78,7 +78,7 @@ public sealed class R107_PlainPasteCarriesDataValidationTests
     /// already-correct conditional-format tiled behavior.
     /// </summary>
     [Fact]
-    public void PlainPaste_Tiled_CarriesDataValidationOnceAtDestinationStart()
+    public void PlainPaste_Tiled_CarriesDataValidationToEveryTile()
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
@@ -111,9 +111,11 @@ public sealed class R107_PlainPasteCarriesDataValidationTests
         sheet.GetValue(new CellAddress(sheet.Id, 2, 2)).Should().Be(new NumberValue(42));
         sheet.GetValue(new CellAddress(sheet.Id, 3, 2)).Should().Be(new NumberValue(42));
 
-        sheet.DataValidations.Should().HaveCount(2);
-        var pastedRule = sheet.DataValidations.Single(rule => rule.Id != sourceRule.Id);
-        pastedRule.AppliesTo.Should().Be(new GridRange(destinationStart, destinationStart));
+        var pastedRules = sheet.DataValidations.Where(rule => rule.Id != sourceRule.Id).ToList();
+        pastedRules.Should().NotBeEmpty();
+        pastedRules.Should().OnlyContain(rule => rule.Formula1 == "\"A,B,C\"" && destinationRange.Contains(rule.AppliesTo));
+        foreach (var address in destinationRange.AllCells())
+            pastedRules.Should().Contain(rule => rule.AppliesTo.Contains(address));
 
         command.Revert(ctx);
 
