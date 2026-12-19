@@ -4614,6 +4614,24 @@ public sealed partial class WorkbookSession : IDisposable
                 RecalcReport: null);
         }
 
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            if (ranges.Any(range => range.ColCount != internalClipboard.SourceRange.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Column Widths"), [], RecalcReport: null);
+            // Apply the source sheet last so every grouped sheet reads the original source widths.
+            var commands = CurrentGroupedEditSheetIds()
+                .OrderBy(sheetId => sheetId == internalClipboard.SourceRange.Start.Sheet ? 1 : 0)
+                .Select(sheetId =>
+                new PasteColumnWidthsCommand(sheetId, internalClipboard.SourceRange,
+                    ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray(), internalClipboard.SourceAreas));
+            var batch = ToCommand("Paste Column Widths", commands.ToArray());
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
+        }
+
         var destination = ActiveCell;
         // Tile the pasted column widths across the whole selected destination columns when it
         // is a whole multiple of the copied source range's columns, matching the
@@ -4652,6 +4670,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Comments requires copied FreeX cells.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Comments"), [], RecalcReport: null);
+            var batch = CreateGroupedSheetCommand("Paste Comments", sheetId =>
+            {
+                var targets = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray();
+                return new PasteCommentsCommand(sheetId, internalClipboard.SourceRange, targets[0], transpose,
+                    internalClipboard.SourceAreas, targets);
+            });
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4710,6 +4746,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Validation requires copied FreeX cells.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Validation"), [], RecalcReport: null);
+            var batch = CreateGroupedSheetCommand("Paste Data Validation", sheetId =>
+            {
+                var targets = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray();
+                return new PasteDataValidationCommand(sheetId, internalClipboard.SourceRange, targets[0], transpose,
+                    internalClipboard.SourceAreas, targets);
+            });
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;
@@ -4883,6 +4937,24 @@ public sealed partial class WorkbookSession : IDisposable
                 "Paste Link source sheet was not found.",
                 [],
                 RecalcReport: null);
+        }
+
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            var size = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+            if (!SelectedRangesMatchPasteSize(ranges, size.RowCount, size.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Link"), [], RecalcReport: null);
+            var targets = new List<CellAddress>();
+            var commands = ranges.Select(range => CreatePasteLinkCommand(internalClipboard, sourceSheet.Name,
+                range.Start, range, transpose, keepSourceColumnWidths, targets)).ToArray();
+            if (AuthorizeProtectedEdit(targets.Select(address => new GridRange(address, address)), grouped: false)
+                is { } multiProtectionFailure)
+                return multiProtectionFailure;
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, ToCommand("Paste Link", commands));
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
         }
 
         var destination = ActiveCell;

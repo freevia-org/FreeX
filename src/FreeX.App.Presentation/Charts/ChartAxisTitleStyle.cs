@@ -76,6 +76,27 @@ public static class ChartAxisTitleStyle
         double textWidth, double textHeight, double rotation, double outwardGap,
         ChartManualLayoutModel? manual, double chartWidth, double chartHeight)
     {
+        var bounds = PlaceBox(side, plot, axisPosition, textWidth, textHeight, rotation, outwardGap,
+            manual, chartWidth, chartHeight);
+        return new LayoutRect(bounds.Center.X - textWidth / 2, bounds.Center.Y - textHeight / 2, textWidth, textHeight);
+    }
+
+    /// <summary>Fits text to the physical dimensions of a manually sized, possibly rotated title.</summary>
+    public static double FitFontSize(AxisSide side, LayoutRect plot, double axisPosition, double fontSize,
+        double textWidth, double textHeight, double rotation, double outwardGap,
+        ChartManualLayoutModel? manual, double chartWidth, double chartHeight)
+    {
+        if (!ChartTitleLayoutGeometry.HasSize(manual) || chartWidth <= 0 || chartHeight <= 0)
+            return fontSize;
+        var (width, height) = RotatedSize(textWidth, textHeight, rotation);
+        var box = PlaceBox(side, plot, axisPosition, textWidth, textHeight, rotation, outwardGap, manual, chartWidth, chartHeight);
+        return ChartTitleFit.ResolveFittingFontSize(fontSize, width, box.Width, height, box.Height);
+    }
+
+    private static LayoutRect PlaceBox(AxisSide side, LayoutRect plot, double axisPosition,
+        double textWidth, double textHeight, double rotation, double outwardGap,
+        ChartManualLayoutModel? manual, double chartWidth, double chartHeight)
+    {
         var (width, height) = RotatedSize(textWidth, textHeight, rotation);
         var centerX = side switch
         {
@@ -90,7 +111,13 @@ public static class ChartAxisTitleStyle
             _ => (plot.Top + plot.Bottom) / 2,
         };
         var bounds = new LayoutRect(centerX - width / 2, centerY - height / 2, width, height);
-        if (ChartManualLayoutGeometry.TryResolveOrigin(manual, chartWidth, chartHeight,
+        if (ChartTitleLayoutGeometry.HasSize(manual) && chartWidth > 0 && chartHeight > 0 &&
+            ChartManualLayoutGeometry.TryResolveRect(manual, chartWidth, chartHeight, bounds, out var sized))
+        {
+            bounds = ChartManualLayoutGeometry.ClampInside(new LayoutRect(sized.Left, sized.Top,
+                Math.Clamp(sized.Width, 0, chartWidth), Math.Clamp(sized.Height, 0, chartHeight)), chartWidth, chartHeight);
+        }
+        else if (ChartManualLayoutGeometry.TryResolveOrigin(manual, chartWidth, chartHeight,
                 new LayoutPoint(bounds.Left, bounds.Top), out var origin))
             bounds = ChartManualLayoutGeometry.ClampInside(new LayoutRect(origin.X, origin.Y, width, height), chartWidth, chartHeight);
         else if (chartWidth > 0 && chartHeight > 0)
@@ -104,7 +131,7 @@ public static class ChartAxisTitleStyle
                 Math.Clamp(bounds.Top, insetY, Math.Max(insetY, chartHeight - height - insetY)),
                 width, height);
         }
-        return new LayoutRect(bounds.Center.X - textWidth / 2, bounds.Center.Y - textHeight / 2, textWidth, textHeight);
+        return bounds;
     }
 
     public static double FontSize(ChartModel chart, bool horizontal, bool secondary = false)

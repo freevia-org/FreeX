@@ -41,6 +41,8 @@ public sealed class TimelineScrollPositionCommandTests
         timeline.ScrollPosition.Should().BeNull();
         command.Apply(context).Success.Should().BeTrue();
         timeline.ScrollPosition.Should().Be("2024-04-01");
+        command.Apply(context).IsNoOp.Should().BeTrue();
+        timeline.ScrollPosition.Should().Be("2024-04-01");
         command.Revert(context);
         timeline.ScrollPosition.Should().BeNull();
     }

@@ -3447,6 +3447,66 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void PasteColumnWidths_MultipleAreasUseOriginalWidthsAndUndoAcrossGroupedSheets()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var other = workbook.AddSheet("Other");
+        CellAddress At(Sheet target, uint col) => new(target.Id, 1, col);
+        sheet.SetCell(At(sheet, 1), new NumberValue(1));
+        sheet.SetCell(At(sheet, 2), new NumberValue(2));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[2] = 32;
+        sheet.ColumnWidths[3] = 13;
+        other.ColumnWidths[2] = 9;
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(At(sheet, 1), At(sheet, 2)));
+        var clipboard = session.CopySelectedRangeText();
+        session.SelectAllVisibleSheets();
+        var first = new GridRange(At(sheet, 2), At(sheet, 3));
+        var second = new GridRange(At(sheet, 5), At(sheet, 6));
+        session.SelectRanges(first, [first, second]);
+
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboard).Success.Should().BeTrue();
+        session.SelectedRanges.Should().Equal(first, second);
+        foreach (var target in new[] { sheet, other })
+        {
+            target.ColumnWidths[2].Should().Be(21);
+            target.ColumnWidths[3].Should().Be(32);
+            target.ColumnWidths[5].Should().Be(21);
+            target.ColumnWidths[6].Should().Be(32);
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[2].Should().Be(32);
+        sheet.ColumnWidths[3].Should().Be(13);
+        sheet.ColumnWidths.Should().NotContainKey(5);
+        other.ColumnWidths[2].Should().Be(9);
+        other.ColumnWidths.Should().NotContainKey(3);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        other.ColumnWidths[6].Should().Be(32);
+    }
+
+    [Fact]
+    public void PasteColumnWidths_MismatchedAreasDoNotChangeWidths()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint col) => new(sheet.Id, 1, col);
+        sheet.SetCell(At(1), new NumberValue(1));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[4] = 9;
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(At(1), At(2)));
+        var clipboard = session.CopySelectedRangeText();
+        var first = new GridRange(At(4), At(5));
+        var second = new GridRange(At(7), At(7));
+        session.SelectRanges(first, [first, second]);
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboard).Success.Should().BeFalse();
+        sheet.ColumnWidths[4].Should().Be(9);
+        session.SelectedRanges.Should().Equal(first, second);
+    }
+
+    [Fact]
     public void PasteColumnWidthsFromClipboardAtActiveCell_CopiesWidthsPreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();
@@ -4305,6 +4365,150 @@ public sealed class WorkbookSessionTests
         details.ColumnWidths[4].Should().Be(9);
         details.ColumnWidths[5].Should().Be(18);
         hidden.ColumnWidths[4].Should().Be(7);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PasteSpecialMetadata_OverlappingSourceUsesOriginalMetadata(bool validation)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        var e1 = new CellAddress(sheet.Id, 1, 5);
+        var f1 = new CellAddress(sheet.Id, 1, 6);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(b1, new NumberValue(2));
+        sheet.Comments[a1] = "first";
+        sheet.Comments[b1] = "second";
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(a1, b1), Type = DvType.WholeNumber, Formula1 = "1", Formula2 = "9"
+        });
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(a1, b1));
+        var clipboard = session.CopySelectedRangeText();
+        var first = new GridRange(b1, c1);
+        var second = new GridRange(e1, f1);
+        session.SelectRanges(first, [first, second]);
+        var result = validation
+            ? session.PasteDataValidationFromClipboardAtActiveCell(clipboard)
+            : session.PasteCommentsFromClipboardAtActiveCell(clipboard);
+        result.Success.Should().BeTrue();
+        if (validation)
+            sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(e1) && rule.AppliesTo.Contains(f1));
+        else
+            sheet.Comments[f1].Should().Be("second");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Comments[b1].Should().Be("second");
+        sheet.DataValidations.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("comments")]
+    [InlineData("validation")]
+    [InlineData("link")]
+    public void PasteSpecialMetadata_MatchingDisjointTargetsPreserveSelectionAndUndo(string kind)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var d3 = new CellAddress(sheet.Id, 3, 4);
+        var d4 = new CellAddress(sheet.Id, 4, 4);
+        var f5 = new CellAddress(sheet.Id, 5, 6);
+        var f6 = new CellAddress(sheet.Id, 6, 6);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(b1, new NumberValue(2));
+        sheet.Comments[a1] = "first";
+        sheet.Comments[b1] = "second";
+        sheet.Comments[f5] = "original";
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(a1, b1), Type = DvType.WholeNumber, Formula1 = "1", Formula2 = "9"
+        });
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(a1, b1));
+        var clipboard = session.CopySelectedRangeText();
+        var first = new GridRange(d3, d4);
+        var second = new GridRange(f5, f6);
+        session.SelectRanges(first, [first, second]);
+
+        var result = kind switch
+        {
+            "comments" => session.PasteCommentsFromClipboardAtActiveCell(clipboard, transpose: true),
+            "validation" => session.PasteDataValidationFromClipboardAtActiveCell(clipboard, transpose: true),
+            _ => session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true)
+        };
+        result.Success.Should().BeTrue();
+        session.SelectedRanges.Should().Equal(first, second);
+        if (kind == "comments")
+        {
+            sheet.Comments[d3].Should().Be("first");
+            sheet.Comments[d4].Should().Be("second");
+            sheet.Comments[f5].Should().Be("first");
+            sheet.Comments[f6].Should().Be("second");
+        }
+        else if (kind == "validation")
+        {
+            sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(d3) && rule.AppliesTo.Contains(d4));
+            sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(f5) && rule.AppliesTo.Contains(f6));
+        }
+        else
+        {
+            sheet.GetCell(d3)!.FormulaText.Should().Be("Sheet1!A1");
+            sheet.GetCell(d4)!.FormulaText.Should().Be("Sheet1!B1");
+            sheet.GetCell(f5)!.FormulaText.Should().Be("Sheet1!A1");
+            sheet.GetCell(f6)!.FormulaText.Should().Be("Sheet1!B1");
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Comments[f5].Should().Be("original");
+        sheet.Comments.Should().NotContainKey(d3);
+        sheet.DataValidations.Should().ContainSingle();
+        sheet.GetCell(d3).Should().BeNull();
+        sheet.GetCell(f5).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("comments")]
+    [InlineData("validation")]
+    [InlineData("link")]
+    public void PasteSpecialMetadata_MismatchedDisjointTargetsMakeNoChanges(string kind)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var d3 = new CellAddress(sheet.Id, 3, 4);
+        var e3 = new CellAddress(sheet.Id, 3, 5);
+        var f5 = new CellAddress(sheet.Id, 5, 6);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(b1, new NumberValue(2));
+        sheet.Comments[a1] = "source";
+        sheet.Comments[d3] = "original";
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(a1, b1), Type = DvType.WholeNumber, Formula1 = "1", Formula2 = "9"
+        });
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(a1, b1));
+        var clipboard = session.CopySelectedRangeText();
+        var first = new GridRange(d3, e3);
+        var second = new GridRange(f5, f5);
+        session.SelectRanges(first, [first, second]);
+        var result = kind switch
+        {
+            "comments" => session.PasteCommentsFromClipboardAtActiveCell(clipboard),
+            "validation" => session.PasteDataValidationFromClipboardAtActiveCell(clipboard),
+            _ => session.PasteLinkFromClipboardAtActiveCell(clipboard)
+        };
+        result.Success.Should().BeFalse();
+        session.SelectedRanges.Should().Equal(first, second);
+        sheet.Comments[d3].Should().Be("original");
+        sheet.DataValidations.Should().ContainSingle();
+        sheet.GetCell(d3).Should().BeNull();
     }
 
     [Fact]

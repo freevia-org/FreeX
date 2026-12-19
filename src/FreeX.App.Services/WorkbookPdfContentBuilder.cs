@@ -2467,8 +2467,18 @@ public static partial class WorkbookPdfContentBuilder
             {
                 var authoredRotation = titleRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
                 var gap = titleGap;
+                var manual = isSecondary ? chart.SecondaryAxisTitleLayout : null;
+                var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, layout.PlotArea, axis.LinePosition,
+                    fontSize, width, height, authoredRotation, gap, manual, chartBounds.Width, chartBounds.Height);
+                if (fitted < fontSize)
+                {
+                    fontSize = fitted;
+                    textSize = textMeasurer.Measure(axis.Title, PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false);
+                    width = textSize.Width > 0 ? textSize.Width : width * fitted / Math.Max(1, ChartAxisTitleStyle.FontSize(chart, horizontal, isSecondary));
+                    height = textSize.Height > 0 ? textSize.Height : fontSize + 4;
+                }
                 var bounds = ChartAxisTitleStyle.Place(axis.Side, layout.PlotArea, axis.LinePosition,
-                    width, height, authoredRotation, gap, isSecondary ? chart.SecondaryAxisTitleLayout : null,
+                    width, height, authoredRotation, gap, manual,
                     chartBounds.Width, chartBounds.Height);
                 var text = new PdfText(
                     ToPdfX(chartBounds.Left + bounds.Left, scaleX),
