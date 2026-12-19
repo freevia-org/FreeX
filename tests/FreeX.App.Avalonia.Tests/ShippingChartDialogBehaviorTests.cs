@@ -540,6 +540,32 @@ public sealed class ShippingChartDialogBehaviorTests
         });
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Trendline_LabelNumberFormatSurvivesHistoryAndXlsx(bool clear) => Run(async f =>
+    {
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline
+        {
+            SeriesIndex = 1, ShowEquation = true, ShowRSquared = true,
+            LabelNumberFormatCode = "0.000", LabelNumberFormatSourceLinked = true
+        }];
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartTrendlineDialog", "ChartTrendlineDialog", seriesTarget: true);
+        var format = Find<TextBox>(dialog, "ChartTrendlineLabelFormatBox");
+        format.Text.Should().Be("0.000");
+        format.Text = clear ? "" : "0.00%";
+        Click(dialog, "ChartTrendlineOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var trend = chart.ResolveTrendline(1)!;
+            trend.TrendlineLabelNumberFormatCode.Should().Be(clear ? null : "0.00%");
+            trend.TrendlineLabelNumberFormatSourceLinked.Should().Be(clear ? null : false);
+        });
+    });
+
     [Fact]
     public Task Trendline_AdditionalForecastEditsPreserveOtherTrendlines() => Run(async f =>
     {
@@ -555,6 +581,7 @@ public sealed class ShippingChartDialogBehaviorTests
         var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
         Find<TextBox>(dialog, "ChartTrendlineNameBox").Text = "Extra forecast";
         Find<TextBox>(dialog, "ChartTrendlineForwardBox").Text = "3";
+        Find<TextBox>(dialog, "ChartTrendlineLabelFormatBox").Text = "0.00";
         Click(dialog, "ChartTrendlineOkButton");
         await pending.WaitAsync(TimeSpan.FromSeconds(5));
         await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
@@ -565,6 +592,8 @@ public sealed class ShippingChartDialogBehaviorTests
             var extra = ChartTrendlineXmlReader.Read(raw, 1)!;
             extra.Name.Should().Be("Extra forecast");
             extra.Forward.Should().Be(3);
+            extra.LabelNumberFormatCode.Should().Be("0.00");
+            extra.LabelNumberFormatSourceLinked.Should().BeFalse();
         });
     });
 

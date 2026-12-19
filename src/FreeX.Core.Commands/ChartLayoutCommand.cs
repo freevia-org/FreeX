@@ -34,7 +34,11 @@ public sealed record ChartAxisPositionSettings(
 }
 
 /// <summary>Optional trendline name, forecast periods and fixed intercept. Null members clear the corresponding setting.</summary>
-public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept);
+public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
+public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
+{
+    public ChartTrendlineLabelFormat? LabelFormat { get; init; }
+}
 
 public sealed record ChartAxisDisplayUnitSettings(
     ChartAxisDisplayUnit? Unit, double? CustomUnit, bool ShowLabel)
@@ -596,7 +600,10 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisTitleLayout = chart.XAxisTitleLayout,
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
-            TrendlineDetails = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept),
+            TrendlineDetails = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept)
+            {
+                LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
+            },
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
             AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml.ToArray(),
