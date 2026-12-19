@@ -2195,20 +2195,28 @@ public sealed class AvaloniaChartRenderer
             : AxisLabelBrush;
         var authoredRotation = ChartAxisTitleStyle.Rotation(_chart, horizontal, isSecondary);
         var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
-        var title = new TextBlock
+        TextBlock CreateTitle(double size) => new()
         {
             Text = axis.Title,
             FontFamily = ChartUiFontFamily,
-            FontSize = fontSize,
+            FontSize = size,
             FontWeight = FontWeight.SemiBold,
             Foreground = foreground,
             TextAlignment = TextAlignment.Center,
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
         };
+        var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
         var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
         var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+            title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
+        if (fitted < fontSize)
+        {
+            title = CreateTitle(fitted);
+            title.Measure(Size.Infinity);
+        }
         var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         Canvas.SetLeft(title, bounds.Left);

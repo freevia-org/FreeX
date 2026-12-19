@@ -192,7 +192,7 @@ public static class PrintChartTextOverlayPlanner
                 PrintChartTextOverlayRole.SecondaryAxisTitle => chart.SecondaryAxisTitleLayout,
                 _ => null,
             };
-            if (!ChartManualLayoutGeometry.HasAnyPosition(manual))
+            if (!ChartManualLayoutGeometry.HasAnyPosition(manual) && !ChartTitleLayoutGeometry.HasSize(manual))
                 continue;
 
             var width = measureText(overlay.Text, overlay.FontSize).WidthIncludingTrailingWhitespace;
@@ -204,6 +204,26 @@ public static class PrintChartTextOverlayPlanner
             var minY = Math.Min(0, width * sin) + Math.Min(0, height * cos);
             var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(width, height, overlay.RotationDegrees);
             var automatic = new LayoutPoint(overlay.X + minX - chartRect.Left, overlay.Y + minY - chartRect.Top);
+            if (ChartTitleLayoutGeometry.HasSize(manual) &&
+                ChartManualLayoutGeometry.TryResolveRect(manual, chartRect.Width, chartRect.Height,
+                    new LayoutRect(automatic.X, automatic.Y, rotatedWidth, rotatedHeight), out var sized))
+            {
+                var box = ChartManualLayoutGeometry.ClampInside(new LayoutRect(sized.Left, sized.Top,
+                    Math.Clamp(sized.Width, 0, chartRect.Width), Math.Clamp(sized.Height, 0, chartRect.Height)),
+                    chartRect.Width, chartRect.Height);
+                var font = ChartTitleFit.ResolveFittingFontSize(overlay.FontSize, rotatedWidth, box.Width, rotatedHeight, box.Height);
+                var fittedWidth = measureText(overlay.Text, font).WidthIncludingTrailingWhitespace;
+                var (fittedRotatedWidth, fittedRotatedHeight) = ChartAxisTitleStyle.RotatedSize(fittedWidth, font, overlay.RotationDegrees);
+                var fittedMinX = Math.Min(0, fittedWidth * cos) + Math.Min(0, -font * sin);
+                var fittedMinY = Math.Min(0, fittedWidth * sin) + Math.Min(0, font * cos);
+                overlays[i] = overlay with
+                {
+                    FontSize = font,
+                    X = chartRect.Left + box.Center.X - fittedRotatedWidth / 2 - fittedMinX,
+                    Y = chartRect.Top + box.Center.Y - fittedRotatedHeight / 2 - fittedMinY
+                };
+                continue;
+            }
             if (!ChartManualLayoutGeometry.TryResolveOrigin(manual, chartRect.Width, chartRect.Height, automatic, out var origin))
                 continue;
             var bounds = ChartManualLayoutGeometry.ClampInside(

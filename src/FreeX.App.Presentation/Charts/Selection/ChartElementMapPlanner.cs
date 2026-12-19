@@ -241,10 +241,19 @@ public static class ChartElementMapPlanner
         var outer = frame?.PlotAndAxisBounds;
         var manual = secondary ? chart.SecondaryAxisTitleLayout : horizontal ? chart.XAxisTitleLayout : chart.YAxisTitleLayout;
         var authoredRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, secondary);
-        if (frame?.PlotAndAxisBounds is null || authoredRotation is not null || secondary && manual is not null)
+        if (frame?.PlotAndAxisBounds is null || authoredRotation is not null || secondary && manual is not null ||
+            ChartTitleLayoutGeometry.HasSize(manual))
         {
             var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
             var gap = ChartAxisTitleStyle.OutwardGap(chart, axis, measurer, secondary, kind == ChartElementKind.CategoryAxisTitle);
+            var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+                textW, textH, rotation, gap, manual, width, height);
+            if (fitted < fontSize)
+            {
+                var fittedSize = measurer.Measure(axis.Title, null, fitted, true, false);
+                textW = fittedSize.Width > 0 ? fittedSize.Width : textW * fitted / fontSize;
+                textH = fittedSize.Height > 0 ? fittedSize.Height : textH * fitted / fontSize;
+            }
             var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition, textW, textH,
                 rotation, gap, manual, width, height);
             var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(textW, textH, rotation);
