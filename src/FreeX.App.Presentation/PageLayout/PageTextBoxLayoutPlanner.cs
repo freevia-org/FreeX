@@ -150,6 +150,11 @@ public static class PageTextBoxLayoutPlanner
             {
                 BodyClip = cx - halfWidth < clip.Left || cx + halfWidth > clip.Right ||
                     cy - halfHeight < clip.Top || cy + halfHeight > clip.Bottom ? clip : null,
+                RichText = textBox.GetTextDocument() is { } document
+                    ? ShapeTextStyleResolver.Resolve(document, workbookTheme, baseAlignment: textBox.TextHAlign) : null,
+                DefaultTextFamily = workbookTheme.MinorFontName,
+                TextScale = scaleRatio,
+                ForceBlackText = sheet?.PrintBlackAndWhite == true,
                 RotationDegrees = textBox.RotationDegrees,
                 FlipHorizontal = textBox.FlipHorizontal,
                 FlipVertical = textBox.FlipVertical,

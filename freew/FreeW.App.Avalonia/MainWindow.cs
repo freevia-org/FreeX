@@ -2745,7 +2745,7 @@ public sealed partial class MainWindow : Window
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Choose a folder for unsent .eml drafts",
+                Title = UiText.Get("MailMerge_DraftExport_FolderTitle"),
                 AllowMultiple = false
             });
             if (folders.Count == 0)
@@ -2753,7 +2753,7 @@ public sealed partial class MainWindow : Window
             var directory = folders[0].TryGetLocalPath();
             if (directory is null)
             {
-                _status.Text = "Choose a local folder for unsent .eml drafts.";
+                _status.Text = UiText.Get("MailMerge_DraftExport_LocalFolderStatus");
                 return;
             }
             try

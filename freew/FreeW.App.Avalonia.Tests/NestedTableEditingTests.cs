@@ -12,6 +12,66 @@ public sealed class NestedTableEditingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Erase_nested_border_merges_only_inner_cells_and_preserves_content(bool deep)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 2);
+            var left = new TableCell("left");
+            var right = new TableCell("right");
+            left.NestedTables.Add(Table.Create(1, 1));
+            left.NestedTableParagraphOffsets.Add(0);
+            right.NestedTables.Add(Table.Create(1, 1));
+            right.NestedTableParagraphOffsets.Add(1);
+            right.Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            inner.Rows[0].Cells[0] = left;
+            inner.Rows[0].Cells[1] = right;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var root = Table.Create(1, 2);
+            root.Rows[0].Cells[0] = outerCell;
+            if (deep)
+            {
+                var middleCell = new TableCell("middle");
+                middleCell.NestedTables.Add(root);
+                root = Table.Create(1, 1);
+                root.Rows[0].Cells[0] = middleCell;
+            }
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(root);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var last = view.NestedCaretStopsForTest.Single(stop => stop.Text == "right" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(last).Should().BeTrue();
+            view.EraseTableBorderAtCaret();
+            inner.Rows[0].Cells.Should().Equal(left, right);
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "left" && stop.Offset == 1).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.EraseTableBorderAtCaret();
+            inner.Rows[0].Cells.Should().ContainSingle().Which.Should().BeSameAs(left);
+            left.GridSpan.Should().Be(2);
+            left.Paragraphs.Select(p => p.PlainText).Should().Equal("left", "right");
+            left.Paragraphs[1].Runs[0].Formatting.Bold.Should().BeTrue();
+            left.NestedTables.Should().HaveCount(2);
+            left.NestedTables[1].Should().NotBeSameAs(right.NestedTables[0]);
+            left.NestedTableParagraphOffsets.Should().Equal(0, 2);
+            outerCell.PlainText.Should().Be("outer");
+            view.Undo();
+            inner.Rows[0].Cells.Should().Equal(left, right);
+            left.Paragraphs.Should().ContainSingle();
+            left.NestedTableParagraphOffsets.Should().Equal(0);
+            left.GridSpan.Should().Be(1);
+            view.Redo();
+            inner.Rows[0].Cells.Should().ContainSingle();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Split_nested_table_preserves_rows_neighbors_and_caret(bool deep)
     {
         var ran = await HeadlessUiThread.Run(() =>
