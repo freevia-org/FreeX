@@ -25,6 +25,7 @@ public sealed partial class DocumentView
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
+    internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
     internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
 

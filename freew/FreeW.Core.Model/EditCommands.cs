@@ -470,6 +470,13 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
         if (!TryGetTable(context, blockIndex, out var table)) return;
         var at = Math.Clamp(rowIndex, 0, table.Rows.Count);
 
+        table.Rows.Insert(at, CreateRow(table, at, context));
+        _appliedAt = at;
+    }
+
+    internal static TableRow CreateRow(Table table, int at, IDocumentCommandContext context)
+    {
+
         // Compute the total grid width from the first row (or ColumnCount fallback).
         var gridWidth = table.Rows.Count > 0
             ? TableGridProjection.RowWidth(table.Rows[0])
@@ -506,8 +513,7 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
             row.RowRevisionDateXml = TrackedFormattingRevisionFactory.CurrentDateXml();
         }
 
-        table.Rows.Insert(at, row);
-        _appliedAt = at;
+        return row;
     }
 
     public void Revert(IDocumentCommandContext context)

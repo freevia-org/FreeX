@@ -11,6 +11,12 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+Worksheet fill patterns now appear in print preview and PDF export. Focused presentation, service and Avalonia checks passed 39/39, 76/76 and 11/11. Black-and-white printing and conditional fills suppress the raw pattern. No WPF tests ran.
+
+PDF export now draws gradient data bars as smooth gradients over the cell fill. Focused PDF and vector checks passed 84/84, including raster pixel checks, portable PDF output, and negative and right-to-left directions. No WPF tests ran.
+
+Text to Columns rejects results that extend beyond the worksheet, including overflow on a grouped sheet. The wizard retains the workbook and allows destination correction. Focused shared checks passed 28/28 and Avalonia wizard checks passed 17/17. No WPF tests ran.
+
 Cell text overflow stops at vertical split dividers in both directions. Focused Avalonia overflow and split-pane checks passed 15/15. Native visual comparison remains open. No WPF tests ran.
 
 Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.

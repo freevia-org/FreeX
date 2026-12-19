@@ -27,6 +27,25 @@ public sealed class ShippingTextToColumnsBehaviorTests
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public Task Finish_RejectsOutputBeyondLastColumn_AndAllowsCorrectingDestination() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync();
+        Find<TextBox>(dialog, "TextToColumnsDestinationBox").Text = "XFD3";
+        Click(dialog, "TextToColumnsApplyButton");
+        await DrainAsync();
+        var warning = AssertMessage(dialog, UserMessageIcon.Warning, UserMessageButtons.Ok,
+            "TextToColumns_OutsideWorksheetBounds");
+        f.AssertUnchanged(before);
+        ClickMessage(warning, yes: true);
+        await DrainAsync();
+        Find<TextBox>(dialog, "TextToColumnsDestinationBox").Text = "C3";
+        Click(dialog, "TextToColumnsApplyButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndXlsxAsync(before, workbook => AssertSplit(workbook, "East", 42));
+    });
+
     [Theory]
     [InlineData("destination", "TextToColumns_EnterASingleDestinationCellSuchAsF2", "TextToColumnsDestinationBox")]
     [InlineData("breaks", "TextToColumns_EnterAtLeastOneFixedWidthBreakPosition", "TextToColumnsBreaksBox")]

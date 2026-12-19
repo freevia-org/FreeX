@@ -150,6 +150,29 @@ public sealed partial class ChartDialogTests
     }
 
     [Fact]
+    public void ChartErrorBarsDialog_ResultPreservesCustomRangesWhenOtherSettingsChange()
+    {
+        var chart = new ChartModel
+        {
+            ShowErrorBars = true,
+            ErrorBarKind = ChartErrorBarKind.Custom,
+            ErrorBarPlusRangeFormula = "Sheet1!$B$2:$B$4",
+            ErrorBarMinusRangeFormula = "Sheet1!$C$2:$C$4",
+            ErrorBarPlusRangeCacheXml = "<cache />",
+        };
+
+        var current = ChartErrorBarsDialog.FromChart(chart);
+        var result = ChartErrorBarsDialog.CreateResult(
+            true, current.Kind, ChartErrorBarDirection.Plus, 5000, false, current.Ranges);
+
+        result.Value.Should().Be(1000);
+        result.Direction.Should().Be(ChartErrorBarDirection.Plus);
+        result.Ranges.Should().Be(new ChartErrorBarRanges(
+            "Sheet1!$B$2:$B$4", "Sheet1!$C$2:$C$4", "<cache />"));
+        ChartErrorBarsPlanner.Plan(result).ErrorBarRanges.Should().Be(result.Ranges);
+    }
+
+    [Fact]
     public void ChartErrorBarsDialogOpenedFromKeyboard_FocusesShowErrorBarsChoice()
     {
         var source = DialogSourceTestSupport.ReadHostSources("ChartErrorBarsDialog.cs");

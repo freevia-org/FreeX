@@ -2459,6 +2459,8 @@ public sealed partial class MainWindow
             Width = Math.Max(0, instruction.Width),
             Height = Math.Max(0, instruction.Height),
         };
+        if (instruction.CellFillPattern is { } pattern)
+            rect.Fill = CellPatternFill.Build(pattern, instruction.CellFillPatternScale);
         if (instruction.Fill is { } fill)
         {
             if (instruction.DataBarGradient)
