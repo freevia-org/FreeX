@@ -10,6 +10,9 @@ public sealed partial class DocumentView
             || IsEditingLocked)
             return false;
 
+        if (TryPasteMatchingCellRectangle(source) is { } rectangleResult)
+            return rectangleResult;
+
         var bus = _bus;
         var document = _doc;
         var ownsGroup = !bus.IsUndoGroupOpen;
@@ -80,5 +83,56 @@ public sealed partial class DocumentView
         CaretMoved?.Invoke();
         Focus();
         return completed;
+    }
+
+    private bool? TryPasteMatchingCellRectangle(TextDocument source)
+    {
+        // A tracked replacement needs deletion/insertion revisions, handled by the ordinary paste path.
+        if (TrackChangesEnabled || SelectedCellRange is not { } selection
+            || source.Blocks.Count != 1 || source.Blocks[0] is not Table incoming
+            || selection.TableBlock < 0 || selection.TableBlock >= _doc.Blocks.Count
+            || _doc.Blocks[selection.TableBlock] is not Table destination)
+            return null;
+
+        var height = selection.MaxRow - selection.MinRow + 1;
+        var width = selection.MaxCol - selection.MinCol + 1;
+        if (height <= 0 || width <= 0 || incoming.Rows.Count != height
+            || selection.MinRow < 0 || selection.MaxRow >= destination.Rows.Count)
+            return null;
+
+        var targets = new List<(int Row, int CellIndex, TableCell Destination)>();
+        for (var row = 0; row < height; row++)
+        {
+            var sourceRow = TableGridProjection.ProjectRow(incoming.Rows[row]);
+            if (sourceRow.Count != width || sourceRow.Any(c => c.Span != 1
+                || c.Cell.VerticalMerge != VerticalMergeState.None) || sourceRow[0].StartColumn != 0)
+                return null;
+            for (var col = 0; col < width; col++)
+            {
+                var projected = TableGridProjection.At(destination.Rows[selection.MinRow + row], selection.MinCol + col);
+                if (projected is not { Span: 1 } cell || cell.Cell.VerticalMerge != VerticalMergeState.None)
+                    return null;
+                if (cell.Cell.Paragraphs.Any(p => !IsEditable(p))) return false;
+                targets.Add((selection.MinRow + row, cell.CellIndex, cell.Cell));
+            }
+        }
+
+        var bus = _bus;
+        var document = _doc;
+        var cloned = (Table)DocumentMerge.CloneBlocksForInsertion(document, source)[0];
+        var replacements = targets.Select((target, index) => (target.Row, target.CellIndex, target.Destination,
+            Source: cloned.Rows[index / width].Cells[index % width])).ToArray();
+        var command = new PasteTableCellContentsCommand(selection.TableBlock, replacements);
+        bus.Execute(command);
+        if (!ReferenceEquals(bus, _bus) || !ReferenceEquals(document, _doc)
+            || selection.TableBlock >= document.Blocks.Count || !ReferenceEquals(document.Blocks[selection.TableBlock], destination))
+            return false;
+        _cellBlockAnchor = null;
+        _cellBlockFocus = null;
+        PlaceCaretInCell(selection.TableBlock, selection.MinRow, selection.MinCol, 0, 0);
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
     }
 }
