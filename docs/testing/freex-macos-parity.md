@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+PDF export now draws gradient data bars as smooth gradients over the cell fill. Focused PDF and vector checks passed 84/84, including raster pixel checks, portable PDF output, and negative and right-to-left directions. No WPF tests ran.
+
 Text to Columns rejects results that extend beyond the worksheet, including overflow on a grouped sheet. The wizard retains the workbook and allows destination correction. Focused shared checks passed 28/28 and Avalonia wizard checks passed 17/17. No WPF tests ran.
 
 Cell text overflow stops at vertical split dividers in both directions. Focused Avalonia overflow and split-pane checks passed 15/15. Native visual comparison remains open. No WPF tests ran.
