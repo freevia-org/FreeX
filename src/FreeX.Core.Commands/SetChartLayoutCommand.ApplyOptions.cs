@@ -371,6 +371,11 @@ public sealed partial class SetChartLayoutCommand
             }
             chart.DataLabelNumberFormat = format;
         }
+        if (options.DataLabelFormatEdit is { } labelFormat)
+        {
+            chart.DataLabelNumberFormatCode = labelFormat.Code;
+            chart.DataLabelNumberFormatSourceLinked = false;
+        }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;
         if (options.DataLabelFillColor is not null)

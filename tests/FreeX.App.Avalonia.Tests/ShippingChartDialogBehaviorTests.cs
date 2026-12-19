@@ -72,6 +72,49 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Fact]
+    public Task IndividualDataLabelCustomNumberFormatSurvivesHistoryAndXlsx() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataLabel(1, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartDataLabelsDialog", "ChartDataLabelsDialog");
+        Find<TextBox>(dialog, "ChartDataLabelsCustomNumberFormatBox").Text = "0.000%";
+        Click(dialog, "ChartDataLabelsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointDataLabelFormats.Single(p => p.SeriesIndex == 1 && p.PointIndex == 1)
+                .NumberFormatCode.Should().Be("0.000%");
+            chart.SeriesDataLabelFormats.Should().BeEmpty();
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DataLabelCustomNumberFormatSurvivesHistoryAndXlsx(bool perSeries) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync(perSeries ? "ShowChartDataLabelsDialogForSeries" : "ShowChartDataLabelsDialog",
+            "ChartDataLabelsDialog", seriesTarget: perSeries);
+        Find<TextBox>(dialog, "ChartDataLabelsCustomNumberFormatBox").Text = "#,##0.000";
+        Click(dialog, "ChartDataLabelsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            if (perSeries)
+                chart.SeriesDataLabelFormats.Single(p => p.SeriesIndex == 1).NumberFormatCode.Should().Be("#,##0.000");
+            else
+                chart.DataLabelNumberFormatCode.Should().Be("#,##0.000");
+        });
+    });
+
+    [Fact]
     public Task IndividualDataLabelDialog_ChangesOnlySelectedPoint() => Run(async f =>
     {
         f.Chart.ShowDataLabels = true;
