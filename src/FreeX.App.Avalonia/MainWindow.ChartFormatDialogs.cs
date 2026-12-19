@@ -1025,6 +1025,33 @@ public sealed partial class MainWindow
             ChartTrendlineDialogFieldId.Order,
             current.Order.ToString(CultureInfo.InvariantCulture));
 
+        var details = current.Details;
+        var nameBox = CreateChartTextBox(details?.Name ?? "", 260);
+        var forwardBox = CreateChartTextBox(details?.Forward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var backwardBox = CreateChartTextBox(details?.Backward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var interceptBox = CreateChartTextBox(details?.Intercept?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        AutomationProperties.SetAutomationId(nameBox, "ChartTrendlineNameBox");
+        AutomationProperties.SetAutomationId(forwardBox, "ChartTrendlineForwardBox");
+        AutomationProperties.SetAutomationId(backwardBox, "ChartTrendlineBackwardBox");
+        AutomationProperties.SetAutomationId(interceptBox, "ChartTrendlineInterceptBox");
+        TextBlock DetailLabel(string key, TextBox box)
+        {
+            var label = new TextBlock { Text = UiText.Get(key), FontSize = 12 };
+            AutomationProperties.SetName(box, label.Text ?? "");
+            return label;
+        }
+        static bool TryOptionalNumber(TextBox box, bool nonnegative, out double? value)
+        {
+            value = null;
+            if (string.IsNullOrWhiteSpace(box.Text))
+                return true;
+            if (!double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
+                !double.IsFinite(number) || (nonnegative && number < 0))
+                return false;
+            value = number;
+            return true;
+        }
+
         var equationCheck = MakeTrendlineDescriptorCheck(ChartTrendlineDialogFieldId.ShowEquation, current.ShowEquation);
         var rSquaredCheck = MakeTrendlineDescriptorCheck(ChartTrendlineDialogFieldId.ShowRSquared, current.ShowRSquared);
 
@@ -1074,6 +1101,20 @@ public sealed partial class MainWindow
                 return;
             }
 
+            if (!TryOptionalNumber(forwardBox, true, out var forward) ||
+                !TryOptionalNumber(backwardBox, true, out var backward) ||
+                !TryOptionalNumber(interceptBox, false, out var intercept))
+            {
+                var message = UiText.Get("ChartTrendline_InvalidDetailsMessage");
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? "");
+                var target = !TryOptionalNumber(forwardBox, true, out _) ? forwardBox
+                    : !TryOptionalNumber(backwardBox, true, out _) ? backwardBox : interceptBox;
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
+                return;
+            }
+            input = input with { Details = new ChartTrendlineDetails(
+                string.IsNullOrWhiteSpace(nameBox.Text) ? null : nameBox.Text.Trim(), forward, backward, intercept) };
             dialog.Close((ChartTrendlineInput?)input);
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartTrendlineInput?)null);
@@ -1083,12 +1124,16 @@ public sealed partial class MainWindow
             Children =
             {
                 showCheck,
+                DetailLabel("ChartTrendline_NameLabel", nameBox), nameBox,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Type),
                 typeCombo,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Period),
                 periodBox,
                 MakeTrendlineDescriptorLabel(ChartTrendlineDialogFieldId.Order),
                 orderBox,
+                DetailLabel("ChartTrendline_ForwardLabel", forwardBox), forwardBox,
+                DetailLabel("ChartTrendline_BackwardLabel", backwardBox), backwardBox,
+                DetailLabel("ChartTrendline_InterceptLabel", interceptBox), interceptBox,
                 equationCheck,
                 rSquaredCheck,
             },
