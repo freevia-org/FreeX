@@ -561,13 +561,16 @@ public sealed partial class MainWindow
 
     private bool TryHandleFocusedEditorShortcut(KeyEventArgs args)
     {
-        if (args.Key is not (Key.Escape or Key.F4 or Key.F8 or Key.Enter) ||
+        var macReferenceCycle = FormulaBarAvaloniaInputAdapter.IsMacReferenceCycleShortcut(
+            args.Key, args.KeyModifiers, OperatingSystem.IsMacOS());
+        if (!macReferenceCycle && args.Key is not (Key.Escape or Key.F4 or Key.F8 or Key.Enter) ||
             args.Key == Key.Enter && args.KeyModifiers != KeyModifiers.Alt)
         {
             return false;
         }
 
-        if (_inlineCellEditor is { } editor && _inlineCellEditAddress is { } address)
+        if (_inlineCellEditor is { } editor && _inlineCellEditAddress is { } address &&
+            (!macReferenceCycle || editor.IsKeyboardFocusWithin || HasActiveFormulaPointMode))
         {
             InlineCellEditor_KeyDown(address, editor, args);
             if (!args.Handled && args.Key == Key.F4 && args.KeyModifiers == KeyModifiers.None)
