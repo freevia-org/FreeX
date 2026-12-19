@@ -66,39 +66,48 @@ internal static class DistributedCellText
 
         Control MakeLine(int start, int length, bool expand, double lineHeight)
         {
-            var words = new List<(int Start, int Length)>();
             var end = start + length;
-            for (var index = start; index < end;)
-            {
-                while (index < end && text[index] == ' ') index++;
-                var first = index;
-                while (index < end && text[index] != ' ') index++;
-                if (index > first) words.Add((first, index - first));
-            }
-            if (!expand || words.Count < 2)
+            var spaces = 0;
+            for (var index = start; index < end; index++)
+                if (text[index] == ' ')
+                    spaces++;
+            if (!expand || spaces == 0 || text.AsSpan(start, length).Trim(' ').IndexOf(' ') < 0)
             {
                 var block = MakeBlock(start, length, horizontalDistributed ? TextAlignment.Center : source.TextAlignment);
                 block.MinHeight = lineHeight;
                 return block;
             }
 
-            var wordBlocks = words.Select(word => MakeBlock(word.Start, word.Length, TextAlignment.Left)).ToArray();
-            foreach (var word in wordBlocks) word.Measure(Size.Infinity);
-            var remaining = width - wordBlocks.Sum(word => word.DesiredSize.Width);
+            // Keep the original spaces and their run formatting. Each space receives an
+            // equal share of the extra width, including spaces in consecutive groups.
+            var fragments = new List<(TextBlock Block, int Spaces, double Width)>();
+            for (var index = start; index < end;)
+            {
+                var space = text.IndexOf(' ', index, end - index);
+                var next = space < 0 ? end : space + 1;
+                var block = MakeBlock(index, next - index,
+                    source.FlowDirection == FlowDirection.RightToLeft ? TextAlignment.Right : TextAlignment.Left);
+                block.Measure(Size.Infinity);
+                fragments.Add((block, space < 0 ? 0 : 1, block.TextLayout.WidthIncludingTrailingWhitespace));
+                index = next;
+            }
+
+            var remaining = width - fragments.Sum(fragment => fragment.Width);
             if (remaining <= 0)
                 return MakeBlock(start, length, horizontalDistributed ? TextAlignment.Center : source.TextAlignment);
+
             var row = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 FlowDirection = source.FlowDirection,
-                Spacing = remaining / (wordBlocks.Length - 1),
                 Height = lineHeight
             };
-            var baseline = wordBlocks.Max(word => word.TextLayout.TextLines[0].Baseline);
-            foreach (var word in wordBlocks)
+            var baseline = fragments.Max(fragment => fragment.Block.TextLayout.TextLines[0].Baseline);
+            foreach (var (block, fragmentSpaces, fragmentWidth) in fragments)
             {
-                word.Margin = new Thickness(0, Math.Max(0, baseline - word.TextLayout.TextLines[0].Baseline), 0, 0);
-                row.Children.Add(word);
+                block.Width = fragmentWidth + remaining * fragmentSpaces / spaces;
+                block.Margin = new Thickness(0, Math.Max(0, baseline - block.TextLayout.TextLines[0].Baseline), 0, 0);
+                row.Children.Add(block);
             }
             return row;
         }
