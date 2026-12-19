@@ -45,26 +45,25 @@ public sealed class DialogButtonContentParityTests
 
                 var buttons = row.Children.OfType<Button>().ToArray();
                 buttons.Should().HaveCount(3);
+                // Like Excel's, OK and Cancel carry no access key (Enter and Esc work them), so
+                // their label stays plain text; a mnemonic label such as "_Apply" becomes AccessText.
+                buttons[2].Content.Should().BeOfType<AccessText>();
                 foreach (var button in buttons)
                 {
-                    button.Content.Should().BeOfType<AccessText>();
                     button.Background.Should().Be(Brushes.White);
                     button.CornerRadius.Should().Be(new CornerRadius(3));
                 }
 
-                var okText = (AccessText)buttons[0].Content!;
-                var cancelText = (AccessText)buttons[1].Content!;
                 var applyText = (AccessText)buttons[2].Content!;
-                okText.Text.Should().Be(Free.Shared.Shell.ShellStrings.Current.Ok);
-                cancelText.Text.Should().Be(Free.Shared.Shell.ShellStrings.Current.Cancel);
+                buttons[0].Content.Should().Be(Free.Shared.Shell.ShellStrings.Current.Ok);
+                buttons[1].Content.Should().Be(Free.Shared.Shell.ShellStrings.Current.Cancel);
                 applyText.Text.Should().Be("_Apply");
-                buttons[0].GetVisualDescendants().OfType<AccessText>().Should().Contain(okText);
 
                 AutomationProperties.GetName(buttons[0]).Should().Be("OK");
                 AutomationProperties.GetName(buttons[1]).Should().Be("Cancel");
                 AutomationProperties.GetName(buttons[2]).Should().Be("Apply");
-                AutomationProperties.GetAccessKey(buttons[0]).Should().Be("Alt+O");
-                AutomationProperties.GetAccessKey(buttons[1]).Should().Be("Alt+C");
+                AutomationProperties.GetAccessKey(buttons[0]).Should().BeNullOrEmpty();
+                AutomationProperties.GetAccessKey(buttons[1]).Should().BeNullOrEmpty();
                 AutomationProperties.GetAccessKey(buttons[2]).Should().Be("Alt+A");
                 buttons[0].IsDefault.Should().BeTrue();
                 buttons[1].IsCancel.Should().BeTrue();

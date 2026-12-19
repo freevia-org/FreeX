@@ -7532,7 +7532,7 @@
   </data>
 
 <data name="DataValidation_ClearAll" xml:space="preserve">
-    <value>C_lear All</value>
+    <value>_Clear All</value>
   </data>
 
 <data name="FindReplace_FindAndReplace" xml:space="preserve">
@@ -7664,7 +7664,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Number</value>
+    <value>Number</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7692,7 +7692,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Alignment</value>
+    <value>Alignment</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7708,7 +7708,7 @@
   </data>
 
 <data name="FormatCells_ShrinkToFit" xml:space="preserve">
-    <value>S_hrink to fit</value>
+    <value>Shrin_k to fit</value>
   </data>
 
 <data name="FormatCells_MergeCells" xml:space="preserve">
@@ -7724,7 +7724,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7732,7 +7732,7 @@
   </data>
 
 <data name="FormatCells_FontStyle" xml:space="preserve">
-    <value>Font _style:</value>
+    <value>F_ont style:</value>
   </data>
 
 <data name="FormatCells_Size" xml:space="preserve">
@@ -7796,11 +7796,11 @@
   </data>
 
 <data name="FormatCells_Strikethrough" xml:space="preserve">
-    <value>_Strikethrough</value>
+    <value>Stri_kethrough</value>
   </data>
 
 <data name="FormatCells_Superscript" xml:space="preserve">
-    <value>Super_script</value>
+    <value>Sup_erscript</value>
   </data>
 
 <data name="FormatCells_Subscript" xml:space="preserve">
@@ -7812,7 +7812,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>F_ill</value>
+    <value>Fill</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8004,7 +8004,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Border</value>
+    <value>Border</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8148,7 +8148,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Protection</value>
+    <value>Protection</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8384,23 +8384,23 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Page</value>
+    <value>Page</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientation:</value>
+    <value>Orientation:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portrait</value>
+    <value>Por_trait</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Landscape</value>
+    <value>_Landscape</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
-    <value>_Paper size:</value>
+    <value>Paper si_ze:</value>
   </data>
 
 <data name="PageSetup_Letter85X11" xml:space="preserve">
@@ -8440,7 +8440,7 @@
   </data>
 
 <data name="PageSetup_FirstPageNumber" xml:space="preserve">
-    <value>First _page number:</value>
+    <value>Fi_rst page number:</value>
   </data>
 
 <data name="PageSetup_PrintQuality" xml:space="preserve">
@@ -8448,7 +8448,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Margins</value>
+    <value>Margins</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8484,7 +8484,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Header/Footer</value>
+    <value>Header/Footer</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8588,7 +8588,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Sheet</value>
+    <value>Sheet</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -11217,7 +11217,7 @@
     <value>_My data has headers</value>
   </data>
   <data name="RemoveDuplicates_SelectAll" xml:space="preserve">
-    <value>_Select All</value>
+    <value>Select _All</value>
   </data>
   <data name="RemoveDuplicates_UnselectAll" xml:space="preserve">
     <value>_Unselect All</value>
@@ -13608,49 +13608,49 @@ Changing cell value: {2}</value>
     <value>_Title:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Delete columns</value>
+    <value>_Delete columns</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Delete rows</value>
+    <value>Delete ro_ws</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Edit objects</value>
+    <value>Edit _objects</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Edit scenarios</value>
+    <value>Edit sc_enarios</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Format cells</value>
+    <value>_Format cells</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Format columns</value>
+    <value>Format colu_mns</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Format rows</value>
+    <value>Format _rows</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Insert columns</value>
+    <value>_Insert columns</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Insert hyperlinks</value>
+    <value>Insert _hyperlinks</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Insert rows</value>
+    <value>I_nsert rows</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Select locked cells</value>
+    <value>Select _locked cells</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Select unlocked cells</value>
+    <value>Select _unlocked cells</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sort</value>
+    <value>_Sort</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Use AutoFilter</value>
+    <value>Use _AutoFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Use PivotTable reports</value>
+    <value>Use Pi_votTable reports</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Protect Sheet</value>

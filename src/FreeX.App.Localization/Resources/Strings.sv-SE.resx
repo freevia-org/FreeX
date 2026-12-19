@@ -7686,7 +7686,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Antal</value>
+    <value>Antal</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Anpassning</value>
+    <value>Anpassning</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Teckensnitt</value>
+    <value>Teckensnitt</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Fylla</value>
+    <value>Fylla</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Gräns</value>
+    <value>Gräns</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Skydd</value>
+    <value>Skydd</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Sida</value>
+    <value>Sida</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientering:</value>
+    <value>Orientering:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Stående</value>
+    <value>_Stående</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Liggande</value>
+    <value>_Liggande</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marginaler</value>
+    <value>Marginaler</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Sidhuvud/sidfot</value>
+    <value>Sidhuvud/sidfot</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Blad</value>
+    <value>Blad</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Skicka kraschrapporter för den här testaren?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Sidordning:</value>
+    <value>Sidordning:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Ner, sedan över</value>
+    <value>_Ner, sedan över</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Över, sedan ner</value>
+    <value>_Över, sedan ner</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Värde i variabelcell: {2}</value>
     <value>_Rubrik:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Ta bort kolumner</value>
+    <value>_Ta bort kolumner</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Radera rader</value>
+    <value>_Radera rader</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Redigera objekt</value>
+    <value>_Redigera objekt</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Redigera scenarier</value>
+    <value>_Redigera scenarier</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formatera celler</value>
+    <value>_Formatera celler</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formatera kolumner</value>
+    <value>_Formatera kolumner</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formatera rader</value>
+    <value>_Formatera rader</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Infoga kolumner</value>
+    <value>_Infoga kolumner</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Infoga hyperlänkar</value>
+    <value>_Infoga hyperlänkar</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Infoga rader</value>
+    <value>_Infoga rader</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Välj låsta celler</value>
+    <value>_Välj låsta celler</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Välj olåsta celler</value>
+    <value>_Välj olåsta celler</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sortera</value>
+    <value>_Sortera</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Använd AutoFilter</value>
+    <value>_Använd AutoFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Använd pivottabellrapporter</value>
+    <value>_Använd pivottabellrapporter</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Skydda blad</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Ta bort skydd för arbetsbok</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktur</value>
+    <value>_Struktur</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Fönster</value>
+    <value>_Fönster</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Arbetsbokens struktur är skyddad. Ange lösenordet för att ta bort skyddet.</value>

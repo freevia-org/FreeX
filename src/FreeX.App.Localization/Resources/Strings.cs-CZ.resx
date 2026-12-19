@@ -7676,7 +7676,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Číslo</value>
+    <value>Číslo</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7704,7 +7704,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Zarovnání</value>
+    <value>Zarovnání</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7736,7 +7736,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Písmo</value>
+    <value>Písmo</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7824,7 +7824,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Výplň</value>
+    <value>Výplň</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8016,7 +8016,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Ohraničení</value>
+    <value>Ohraničení</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8160,7 +8160,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Zámek</value>
+    <value>Zámek</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8396,19 +8396,19 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_stránku</value>
+    <value>stránku</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientace:</value>
+    <value>Orientace:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portrét</value>
+    <value>_Portrét</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Krajina</value>
+    <value>_Krajina</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8460,7 +8460,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Okraje</value>
+    <value>Okraje</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8496,7 +8496,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Záhlaví/zápatí</value>
+    <value>Záhlaví/zápatí</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8600,7 +8600,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_List</value>
+    <value>List</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8660,15 +8660,15 @@
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Pořadí stránek:</value>
+    <value>Pořadí stránek:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Dolů, pak přes</value>
+    <value>_Dolů, pak přes</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Přes, pak dolů</value>
+    <value>_Přes, pak dolů</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13617,49 +13617,49 @@
     <value>_Název:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Smazat sloupce</value>
+    <value>_Smazat sloupce</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Smazat řádky</value>
+    <value>_Smazat řádky</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Upravit objekty</value>
+    <value>_Upravit objekty</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Upravit scénáře</value>
+    <value>_Upravit scénáře</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formátování buněk</value>
+    <value>_Formátování buněk</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formátovat sloupce</value>
+    <value>_Formátovat sloupce</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formátovat řádky</value>
+    <value>_Formátovat řádky</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Vložit sloupce</value>
+    <value>_Vložit sloupce</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Vložte hypertextové odkazy</value>
+    <value>_Vložte hypertextové odkazy</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Vložit řádky</value>
+    <value>_Vložit řádky</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Vyberte uzamčené buňky</value>
+    <value>_Vyberte uzamčené buňky</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Vyberte odemčené buňky</value>
+    <value>_Vyberte odemčené buňky</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Seřadit</value>
+    <value>_Seřadit</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Použijte Automatický filtr</value>
+    <value>_Použijte Automatický filtr</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Používejte sestavy kontingenčních tabulek</value>
+    <value>_Používejte sestavy kontingenčních tabulek</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Zamknout list</value>
@@ -20085,10 +20085,10 @@ and {0} more.</value>
     <value>Odemknout sešit</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktura</value>
+    <value>_Struktura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Okna</value>
+    <value>_Okna</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Struktura tohoto sešitu je zamknutá. Zadejte heslo k jejímu odemknutí.</value>

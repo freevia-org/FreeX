@@ -31,7 +31,7 @@ public sealed class DialogButtonRowFactoryTests
             ok.Margin.Should().Be(new Thickness(0, 0, 8, 0));
             ok.IsDefault.Should().BeTrue();
             AutomationProperties.GetName(ok).Should().Be(UiText.CreateAutomationName(UiText.Ok));
-            AutomationProperties.GetAcceleratorKey(ok).Should().Be("Alt+O");
+            AutomationProperties.GetAcceleratorKey(ok).Should().BeNullOrEmpty("Excel's OK has no access key; Enter works it");
 
             var cancel = row.Children[1].Should().BeOfType<Button>().Subject;
             cancel.Content.Should().Be(UiText.Cancel);
@@ -39,7 +39,7 @@ public sealed class DialogButtonRowFactoryTests
             cancel.MinWidth.Should().Be(72);
             cancel.IsCancel.Should().BeTrue();
             AutomationProperties.GetName(cancel).Should().Be(UiText.CreateAutomationName(UiText.Cancel));
-            AutomationProperties.GetAcceleratorKey(cancel).Should().Be("Alt+C");
+            AutomationProperties.GetAcceleratorKey(cancel).Should().BeNullOrEmpty("Excel's Cancel has no access key; Esc works it");
 
             DialogSourceTestSupport.ClickButton(ok);
             accepted.Should().Be(1);
@@ -70,7 +70,7 @@ public sealed class DialogButtonRowFactoryTests
             ok.IsDefault.Should().BeTrue();
             ok.IsCancel.Should().BeTrue();
             AutomationProperties.GetName(ok).Should().Be(UiText.CreateAutomationName(UiText.Ok));
-            AutomationProperties.GetAcceleratorKey(ok).Should().Be("Alt+O");
+            AutomationProperties.GetAcceleratorKey(ok).Should().BeNullOrEmpty();
 
             DialogSourceTestSupport.ClickButton(ok);
             accepted.Should().Be(1);

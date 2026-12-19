@@ -26,7 +26,7 @@ public sealed partial class FormatCellsDialogXamlTests
 
         foreach (var text in new[]
         {
-            "Content=\"Font _style:\"",
+            "Content=\"F_ont style:\"",
             "Content=\"_Underline:\"",
             "Text=\"Effects\"",
             "Text=\"Sample\""
@@ -257,7 +257,7 @@ public sealed partial class FormatCellsDialogXamlTests
         foreach (var content in new[]
         {
             "Content=\"_Font:\" Target=\"{Binding ElementName=DlgFontNameBox}\"",
-            "Content=\"Font _style:\" Target=\"{Binding ElementName=DlgFontStyleList}\"",
+            "Content=\"F_ont style:\" Target=\"{Binding ElementName=DlgFontStyleList}\"",
             "Content=\"_Size:\" Target=\"{Binding ElementName=DlgFontSizeBox}\"",
             "Content=\"_Underline:\" Target=\"{Binding ElementName=DlgUnderlineStyleBox}\"",
             "Content=\"_Color:\" Target=\"{Binding ElementName=DlgFontColorBox}\""

@@ -7686,7 +7686,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Număr</value>
+    <value>Număr</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Alinierea</value>
+    <value>Alinierea</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Umpleți</value>
+    <value>Umpleți</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Frontieră</value>
+    <value>Frontieră</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Protecție</value>
+    <value>Protecție</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Pagina</value>
+    <value>Pagina</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientare:</value>
+    <value>Orientare:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portret</value>
+    <value>_Portret</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Peisaj</value>
+    <value>_Peisaj</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marginile</value>
+    <value>Marginile</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Antet/Subsol</value>
+    <value>Antet/Subsol</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_foaie</value>
+    <value>foaie</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Ordinea paginilor:</value>
+    <value>Ordinea paginilor:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Jos, apoi peste</value>
+    <value>_Jos, apoi peste</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Peste, apoi jos</value>
+    <value>_Peste, apoi jos</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Modificarea valorii celulei: {2}</value>
     <value>_Titlu:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Ștergeți coloane</value>
+    <value>_Ștergeți coloane</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Ștergeți rânduri</value>
+    <value>_Ștergeți rânduri</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Editați obiecte</value>
+    <value>_Editați obiecte</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Editați scenarii</value>
+    <value>_Editați scenarii</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formatați celulele</value>
+    <value>_Formatați celulele</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formatați coloanele</value>
+    <value>_Formatați coloanele</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formatați rândurile</value>
+    <value>_Formatați rândurile</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Inserați coloane</value>
+    <value>_Inserați coloane</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Inserare hyperlinkuri</value>
+    <value>_Inserare hyperlinkuri</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Inserați rânduri</value>
+    <value>_Inserați rânduri</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Selectați celulele blocate</value>
+    <value>_Selectați celulele blocate</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Selectați celulele deblocate</value>
+    <value>_Selectați celulele deblocate</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sortare</value>
+    <value>_Sortare</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Utilizați filtrul automat</value>
+    <value>_Utilizați filtrul automat</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Utilizați rapoarte PivotTable</value>
+    <value>_Utilizați rapoarte PivotTable</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Protejare foaie</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Deprotejare registru de lucru</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Structură</value>
+    <value>_Structură</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Ferestre</value>
+    <value>_Ferestre</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Structura acestui registru de lucru este protejată. Introduceți parola pentru a o deproteja.</value>

@@ -838,7 +838,7 @@
     <value>Text direction</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
   <data name="FormatCells_Size" xml:space="preserve">
     <value>_Size:</value>
@@ -874,7 +874,7 @@
     <value>_Wrap text</value>
   </data>
   <data name="FormatCells_ShrinkToFit" xml:space="preserve">
-    <value>S_hrink to fit</value>
+    <value>Shrin_k to fit</value>
   </data>
   <data name="FormatCells_MergeCells" xml:space="preserve">
     <value>_Merge cells</value>
@@ -892,10 +892,10 @@
     <value>_Double underline</value>
   </data>
   <data name="FormatCells_Strikethrough" xml:space="preserve">
-    <value>_Strikethrough</value>
+    <value>Stri_kethrough</value>
   </data>
   <data name="FormatCells_Superscript" xml:space="preserve">
-    <value>Super_script</value>
+    <value>Sup_erscript</value>
   </data>
   <data name="FormatCells_Subscript" xml:space="preserve">
     <value>Su_bscript</value>
@@ -952,16 +952,16 @@
     <value>Sheet</value>
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientation:</value>
+    <value>Orientation:</value>
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portrait</value>
+    <value>Por_trait</value>
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Landscape</value>
+    <value>_Landscape</value>
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">
-    <value>_Paper size:</value>
+    <value>Paper si_ze:</value>
   </data>
   <data name="PageSetup_Letter85X11" xml:space="preserve">
     <value>Letter (8.5 x 11)</value>
@@ -1009,7 +1009,7 @@
     <value>tall</value>
   </data>
   <data name="PageSetup_FirstPageNumber" xml:space="preserve">
-    <value>First _page number:</value>
+    <value>Fi_rst page number:</value>
   </data>
   <data name="PageSetup_PrintQuality" xml:space="preserve">
     <value>Print _quality:</value>
@@ -4284,10 +4284,10 @@
     <value>Unprotect Workbook</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Structure</value>
+    <value>_Structure</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Windows</value>
+    <value>_Windows</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>This workbook's structure is protected. Enter the password to unprotect it.</value>
@@ -5846,7 +5846,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Close Accessibility Checker</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Format rows</value>
+    <value>Format _rows</value>
   </data>
   <data name="MainWindow_TooltipTitle_ShareWorkbook" xml:space="preserve">
     <value>Share Workbook</value>
@@ -6350,7 +6350,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Scatter</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Insert rows</value>
+    <value>I_nsert rows</value>
   </data>
   <data name="Sort_DeleteLevel" xml:space="preserve">
     <value>_Delete Level</value>
@@ -6479,7 +6479,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>greater than</value>
   </data>
   <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Border</value>
+    <value>Border</value>
   </data>
   <data name="AdvancedFilter_CriteriaRangeMustIncludeHeaders" xml:space="preserve">
     <value>Criteria range must include headers and at least one criteria row.</value>
@@ -6983,7 +6983,7 @@ Changing cell value: {2}</value>
     <value>Series Marker</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Delete rows</value>
+    <value>Delete ro_ws</value>
   </data>
   <data name="AutoFilter_SortZToA" xml:space="preserve">
     <value>Sort _Z to A</value>
@@ -7286,7 +7286,7 @@ Changing cell value: {2}</value>
     <value>Create a timeline connected to the selected PivotTable date field.</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Use AutoFilter</value>
+    <value>Use _AutoFilter</value>
   </data>
   <data name="MainWindowMessage_ChartSelectDoughnutForHoleSize" xml:space="preserve">
     <value>Insert or select a doughnut chart before changing hole size.</value>
@@ -7742,7 +7742,7 @@ Changing cell value: {2}</value>
     <value>{0} pattern</value>
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Margins</value>
+    <value>Margins</value>
   </data>
   <data name="MainWindow_TooltipTitle_AxisTitleColor" xml:space="preserve">
     <value>Axis Title Color</value>
@@ -7841,7 +7841,7 @@ Changing cell value: {2}</value>
     <value>Op_tions &gt;&gt;</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Alignment</value>
+    <value>Alignment</value>
   </data>
   <data name="HeaderFooter_SheetName" xml:space="preserve">
     <value>Sheet name</value>
@@ -8248,7 +8248,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>This Workbook</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Insert columns</value>
+    <value>_Insert columns</value>
   </data>
   <data name="ConditionalFormatDialog_MaximumBarLengthLabel" xml:space="preserve">
     <value>Ma_ximum bar length (%):</value>
@@ -9845,7 +9845,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Axis _line color</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sort</value>
+    <value>_Sort</value>
   </data>
   <data name="PivotChartOptions_PivotChartOptions" xml:space="preserve">
     <value>PivotChart Options</value>
@@ -10205,7 +10205,7 @@ Saved PDF file:&#xD;
     <value>Red border</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Insert hyperlinks</value>
+    <value>Insert _hyperlinks</value>
   </data>
   <data name="MainWindow_TooltipTitle_DecreaseDecimalPlaces" xml:space="preserve">
     <value>Decrease Decimal Places</value>
@@ -12037,7 +12037,7 @@ Saved PDF file:&#xD;
     <value>The password you supplied is not correct.</value>
   </data>
   <data name="DataValidation_ClearAll" xml:space="preserve">
-    <value>C_lear All</value>
+    <value>_Clear All</value>
   </data>
   <data name="MainWindow_TooltipDescription_EditChartTitleAndAxisTitleText" xml:space="preserve">
     <value>Edit chart title and axis-title text.</value>
@@ -12209,7 +12209,7 @@ Saved PDF file:&#xD;
     <value>Accounting no symbol</value>
   </data>
   <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Page</value>
+    <value>Page</value>
   </data>
   <data name="MainWindow_TooltipDescription_RemoveAllActiveFiltersAndShowAllRowsInTheCurrentRange" xml:space="preserve">
     <value>Remove all active filters and show all rows in the current range.</value>
@@ -12449,7 +12449,7 @@ Saved PDF file:&#xD;
     <value>Add data series before changing series formatting.</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Format cells</value>
+    <value>_Format cells</value>
   </data>
   <data name="SpellCheck_ReplaceAllOccurrencesHelpText" xml:space="preserve">
     <value>Replace all occurrences.</value>
@@ -13031,7 +13031,7 @@ Saved PDF file:&#xD;
     <value>Italicize the selected text (Ctrl+I).</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Edit scenarios</value>
+    <value>Edit sc_enarios</value>
   </data>
   <data name="MainWindow_Text_DateModified" xml:space="preserve">
     <value>Date modified</value>
@@ -13260,7 +13260,7 @@ Saved PDF file:&#xD;
     <value>Stock</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Delete columns</value>
+    <value>_Delete columns</value>
   </data>
   <data name="MainWindow_Header_PictureStockImages" xml:space="preserve">
     <value>Stock Images</value>
@@ -14213,7 +14213,7 @@ Send crash reports for this tester build?</value>
     <value>Pr_inter:</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Use PivotTable reports</value>
+    <value>Use Pi_votTable reports</value>
   </data>
   <data name="PivotSlicerTimeline_TimelineCaptionLabel" xml:space="preserve">
     <value>Timeline _caption</value>
@@ -14889,7 +14889,7 @@ A new blank workbook was opened instead.</value>
     <value>Legend _position</value>
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Header/Footer</value>
+    <value>Header/Footer</value>
   </data>
   <data name="Options_CustomDictionaryAddWordHelpText" xml:space="preserve">
     <value>Add the typed word to the custom dictionary.</value>
@@ -15060,7 +15060,7 @@ A new blank workbook was opened instead.</value>
     <value>Confidential, Page 1</value>
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">
-    <value>F_ill</value>
+    <value>Fill</value>
   </data>
   <data name="FindReplace_ReplacedCellsStatus" xml:space="preserve">
     <value>Replaced {0} cell(s).</value>
@@ -15312,7 +15312,7 @@ A new blank workbook was opened instead.</value>
     <value>Set first slice angle, exploded slice, and doughnut hole size.</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Edit objects</value>
+    <value>Edit _objects</value>
   </data>
   <data name="ChartAreaLegend_LegendFontSizeLabel" xml:space="preserve">
     <value>Legend _font size</value>
@@ -15486,7 +15486,7 @@ A new blank workbook was opened instead.</value>
     <value>Collapse dialog and select rows to repeat at top.</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Format columns</value>
+    <value>Format colu_mns</value>
   </data>
   <data name="NamedRange_SelectDeleteMessage" xml:space="preserve">
     <value>Select a named range to delete.</value>
@@ -15564,7 +15564,7 @@ A new blank workbook was opened instead.</value>
     <value>_Office</value>
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Sheet</value>
+    <value>Sheet</value>
   </data>
   <data name="CreateNamesFromSelection_RightColumn" xml:space="preserve">
     <value>_Right column</value>
@@ -15869,7 +15869,7 @@ Continue saving?</value>
     <value>Change Data Source</value>
   </data>
   <data name="FormatCells_FontStyle" xml:space="preserve">
-    <value>Font _style:</value>
+    <value>F_ont style:</value>
   </data>
   <data name="MainWindow_ToolTip_PinToList" xml:space="preserve">
     <value>Pin to list</value>
@@ -16367,7 +16367,7 @@ Continue saving?</value>
     <value>Shapes</value>
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Protection</value>
+    <value>Protection</value>
   </data>
   <data name="MainWindow_Content_Expand" xml:space="preserve">
     <value>Expand</value>
@@ -16629,7 +16629,7 @@ Continue saving?</value>
     <value>Go to the next preview page.</value>
   </data>
   <data name="RemoveDuplicates_SelectAll" xml:space="preserve">
-    <value>_Select All</value>
+    <value>Select _All</value>
   </data>
   <data name="MainWindow_TooltipTitle_TableStyles" xml:space="preserve">
     <value>Table Styles</value>
@@ -16878,7 +16878,7 @@ Continue saving?</value>
     <value>Move or Copy...</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Select unlocked cells</value>
+    <value>Select _unlocked cells</value>
   </data>
   <data name="MainWindow_TooltipDescription_CycleThePolynomialTrendlineOrderForTheCurrentChart" xml:space="preserve">
     <value>Cycle the polynomial trendline order for the current chart.</value>
@@ -18942,7 +18942,7 @@ and {0} more.</value>
     <value>_No sort</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Select locked cells</value>
+    <value>Select _locked cells</value>
   </data>
   <data name="FormatCells_PatternGold" xml:space="preserve">
     <value>Pattern gold</value>
@@ -19647,7 +19647,7 @@ and {0} more.</value>
     <value>Tabloid</value>
   </data>
   <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Number</value>
+    <value>Number</value>
   </data>
   <data name="MainWindow_Header_HideRows" xml:space="preserve">
     <value>Hide Rows</value>

@@ -7686,7 +7686,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Liczba</value>
+    <value>Liczba</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Wyrównanie</value>
+    <value>Wyrównanie</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Czcionka</value>
+    <value>Czcionka</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Wypełnienie</value>
+    <value>Wypełnienie</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Obramowanie</value>
+    <value>Obramowanie</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Ochrona</value>
+    <value>Ochrona</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Strona</value>
+    <value>Strona</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientacja:</value>
+    <value>Orientacja:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portret</value>
+    <value>_Portret</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Krajobraz</value>
+    <value>_Krajobraz</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marginesy</value>
+    <value>Marginesy</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Nagłówek/stopka</value>
+    <value>Nagłówek/stopka</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Arkusz</value>
+    <value>Arkusz</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Kolejność stron:</value>
+    <value>Kolejność stron:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>W dół i koniec</value>
+    <value>_W dół i koniec</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>W górę, potem w dół</value>
+    <value>_W górę, potem w dół</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Zmiana wartości komórki: {2}</value>
     <value>_Tytuł:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Usuń kolumny</value>
+    <value>_Usuń kolumny</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Usuń wiersze</value>
+    <value>_Usuń wiersze</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Edytuj obiekty</value>
+    <value>_Edytuj obiekty</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Edytuj scenariusze</value>
+    <value>_Edytuj scenariusze</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formatuj komórki</value>
+    <value>_Formatuj komórki</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formatuj kolumny</value>
+    <value>_Formatuj kolumny</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formatuj wiersze</value>
+    <value>_Formatuj wiersze</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Wstaw kolumny</value>
+    <value>_Wstaw kolumny</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Wstaw hiperłącza</value>
+    <value>_Wstaw hiperłącza</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Wstaw wiersze</value>
+    <value>_Wstaw wiersze</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Wybierz zablokowane komórki</value>
+    <value>_Wybierz zablokowane komórki</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Wybierz odblokowane komórki</value>
+    <value>_Wybierz odblokowane komórki</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sortuj</value>
+    <value>_Sortuj</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Użyj Autofiltru</value>
+    <value>_Użyj Autofiltru</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Użyj raportów w formie tabeli przestawnej</value>
+    <value>_Użyj raportów w formie tabeli przestawnej</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Chroń arkusz</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Nie chroń skoroszytu</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktura</value>
+    <value>_Struktura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Okna</value>
+    <value>_Okna</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Struktura tego skoroszytu jest chroniona. Wprowadź hasło, aby wyłączyć ochronę.</value>

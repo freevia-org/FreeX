@@ -21,7 +21,7 @@ public sealed class GoalSeekDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
 
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("AutomationProperties.Name")?.Value)

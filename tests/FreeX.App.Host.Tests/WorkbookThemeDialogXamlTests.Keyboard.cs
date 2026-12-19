@@ -42,7 +42,7 @@ public sealed partial class WorkbookThemeDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_Save", "_Cancel", "_Office", "FreeX _Colorful", "_Grayscale"]);
+            .Contain(["_Save", "Cancel", "_Office", "FreeX _Colorful", "_Grayscale"]);
 
         AssertLabelTargets(document, presentation, "_Name:", "ThemeNameBox");
         AssertLabelTargets(document, presentation, "_Heading font:", "HeadingFontBox");

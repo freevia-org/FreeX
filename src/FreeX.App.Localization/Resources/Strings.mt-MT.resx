@@ -7605,7 +7605,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Ifformattja ċ-ċelluli</value>
   </data>
   <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Numru</value>
+    <value>Numru</value>
   </data>
   <data name="FormatCells_Category" xml:space="preserve">
     <value>_Kategorija:</value>
@@ -7626,7 +7626,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>_Numri negattivi:</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Allinjament</value>
+    <value>Allinjament</value>
   </data>
   <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
     <value>_Allinjament orizzontali:</value>
@@ -7650,7 +7650,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Rotazz_joni tat-test (-90 sa 90, jew 255):</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
   <data name="FormatCells_Font2" xml:space="preserve">
     <value>_Font:</value>
@@ -7716,7 +7716,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>AaBbCcYyZz</value>
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">
-    <value>I_mla</value>
+    <value>Imla</value>
   </data>
   <data name="FormatCells_BackgroundColor" xml:space="preserve">
     <value>Kulur ta' Sfond:</value>
@@ -7860,7 +7860,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Mudell</value>
   </data>
   <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Fruntieri</value>
+    <value>Fruntieri</value>
   </data>
   <data name="FormatCells_Presets" xml:space="preserve">
     <value>Predefiniti</value>
@@ -7968,7 +7968,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Kulur tal-bord tax-xellug (R,G,B)</value>
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Protezzjoni</value>
+    <value>Protezzjoni</value>
   </data>
   <data name="FormatCells_Locked" xml:space="preserve">
     <value>_Imsakkar</value>
@@ -8145,16 +8145,16 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Konfigurazzjoni tal-paġna</value>
   </data>
   <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Paġna</value>
+    <value>Paġna</value>
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orjentazzjoni:</value>
+    <value>Orjentazzjoni:</value>
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Ritratt</value>
+    <value>_Ritratt</value>
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Pajsaġġ</value>
+    <value>_Pajsaġġ</value>
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">
     <value>_Daqs tal-karta:</value>
@@ -8193,7 +8193,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Kwalità t_al-istampar:</value>
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marġini</value>
+    <value>Marġini</value>
   </data>
   <data name="PageSetup_Left" xml:space="preserve">
     <value>_Xellug:</value>
@@ -8220,7 +8220,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Iċ-ċentr_u vertikalment</value>
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Intestazzjoni/Qiegħ il-paġna</value>
+    <value>Intestazzjoni/Qiegħ il-paġna</value>
   </data>
   <data name="PageSetup_HeaderPreset" xml:space="preserve">
     <value>_Header issettjat minn qabel:</value>
@@ -8298,7 +8298,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>_Allinja mal-marġini tal-paġna</value>
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Folja</value>
+    <value>Folja</value>
   </data>
   <data name="PageSetup_PrintArea" xml:space="preserve">
     <value>Żona tal-i_stampar:</value>
@@ -8343,13 +8343,13 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Stampa l-intestaturi tar-ringiel_i u l-kolonni</value>
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>Ord_ni tal-paġna:</value>
+    <value>Ordni tal-paġna:</value>
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>'l isfel, imbagħad fuq</value>
+    <value>'_l isfel, imbagħad fuq</value>
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Fuq, imbagħad isfel</value>
+    <value>_Fuq, imbagħad isfel</value>
   </data>
   <data name="PageSetup_BlackAndWhite" xml:space="preserve">
     <value>_Iswed u abjad</value>
@@ -12781,49 +12781,49 @@ Nibdel il-valur taċ-ċellula: {2}</value>
     <value>_Titolu:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Ħassar il-kolonni</value>
+    <value>_Ħassar il-kolonni</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Ħassar ringieli</value>
+    <value>_Ħassar ringieli</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Editja l-oġġetti</value>
+    <value>_Editja l-oġġetti</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Editja xenarji</value>
+    <value>_Editja xenarji</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Ifformattja ċelluli</value>
+    <value>_Ifformattja ċelluli</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Kolonni format</value>
+    <value>_Kolonni format</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Ifformattja ringieli</value>
+    <value>_Ifformattja ringieli</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Daħħal il-kolonni</value>
+    <value>_Daħħal il-kolonni</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Daħħal hyperlinks</value>
+    <value>_Daħħal hyperlinks</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Daħħal ringieli</value>
+    <value>_Daħħal ringieli</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Agħżel ċelluli msakkra</value>
+    <value>_Agħżel ċelluli msakkra</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Agħżel ċelluli mhux imsakkra</value>
+    <value>_Agħżel ċelluli mhux imsakkra</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Issortja</value>
+    <value>_Issortja</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Uża AutoFilter</value>
+    <value>_Uża AutoFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Uża rapporti ta' PivotTable</value>
+    <value>_Uża rapporti ta' PivotTable</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Ipproteġi Folja</value>
@@ -19255,10 +19255,10 @@ and {0} more.</value>
     <value>Neħħi l-Protezzjoni tal-Workbook</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struttura</value>
+    <value>_Struttura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Twieqi</value>
+    <value>_Twieqi</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>L-istruttura ta' dan il-workbook hija protetta. Daħħal il-password biex tneħħi l-protezzjoni.</value>

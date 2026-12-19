@@ -40,11 +40,11 @@ public sealed class FootnoteEndnoteOptionsDialogVisualParityTests
                     .Should().Equal(
                         ShellStrings.Current.CreateAutomationName(ShellStrings.Current.Ok),
                         ShellStrings.Current.CreateAutomationName(ShellStrings.Current.Cancel));
-                buttons.Should().OnlyContain(button => button.Content is AccessText);
-                buttons.Select(button => ((AccessText)button.Content!).Text)
+                // Like Word, OK and Cancel carry no access key, so their labels stay plain text.
+                buttons.Select(button => button.Content is AccessText text ? text.Text : button.Content?.ToString())
                     .Should().Equal(ShellStrings.Current.Ok, ShellStrings.Current.Cancel);
                 buttons.Select(AutomationProperties.GetName).Should().Equal("OK", "Cancel");
-                buttons.Select(AutomationProperties.GetAccessKey).Should().Equal("Alt+O", "Alt+C");
+                buttons.Select(AutomationProperties.GetAccessKey).Should().OnlyContain(key => string.IsNullOrEmpty(key));
                 buttons[0].IsDefault.Should().BeTrue();
                 buttons[0].IsCancel.Should().BeFalse();
                 buttons[1].IsCancel.Should().BeTrue();
