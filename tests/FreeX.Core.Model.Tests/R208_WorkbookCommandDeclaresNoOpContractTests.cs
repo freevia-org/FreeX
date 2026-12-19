@@ -55,6 +55,7 @@ public sealed class R208_WorkbookCommandDeclaresNoOpContractTests
         ["SetTextBoxTextCommand"] = "both callers compare the edited text against the original first",
         ["SetThreadedCommentCommand"] = "only built for genuine New Comment creation",
         ["SetTimelineGranularityCommand"] = "the caller only issues a granularity that differs",
+        ["SetTimelineScrollPositionCommand"] = "the caller compares the requested position with the displayed timeline window start before issuing",
         ["SetWaterfallTotalPointCommand"] = "the caller passes the negation of the point's current total flag",
         ["SetWorksheetOutlineSettingsCommand"] = "the caller compares the requested settings first",
         ["SetWorksheetOutlineSymbolsCommand"] =
