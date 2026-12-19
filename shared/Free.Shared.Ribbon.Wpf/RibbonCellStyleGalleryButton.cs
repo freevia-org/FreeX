@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Free.Shared.Ribbon.Wpf;
@@ -17,6 +18,13 @@ public sealed class RibbonCellStyleGalleryButton : Button
     private readonly StackPanel _sections = new();
     private Action<RibbonCommandId, object?>? _execute;
     private IReadOnlyList<string> _itemHeaders = Array.Empty<string>();
+    // The tiles row by row, as Excel's arrow keys walk them: Right and Left move along a row,
+    // Up and Down move between rows (across sections) keeping the column.
+    private readonly List<List<Button>> _rows = [];
+    private int _row;
+    private int _column;
+    private Window? _keyboardWindow;
+    private const int TileColumns = 6;
 
     public RibbonCellStyleGalleryButton()
     {
@@ -27,7 +35,7 @@ public sealed class RibbonCellStyleGalleryButton : Button
             StaysOpen = false,
             Child = new Border
             {
-                Width = 510,
+                Width = 780,
                 Background = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(92, 92, 92)),
                 BorderThickness = new Thickness(1),
@@ -40,7 +48,69 @@ public sealed class RibbonCellStyleGalleryButton : Button
                 },
             },
         };
+        _popup.Closed += (_, _) => DetachKeyboard();
         Unloaded += (_, _) => CloseGallery();
+    }
+
+    /// <summary>The style tile the arrow keys have reached, or null when the gallery is closed.</summary>
+    public string? HighlightedHeader =>
+        _popup.IsOpen && _row < _rows.Count && _column < _rows[_row].Count
+            ? AutomationProperties.GetName(_rows[_row][_column])
+            : null;
+
+    /// <summary>Handles a key while the gallery is open, as Excel's gallery does. Returns true when handled.</summary>
+    public bool HandleGalleryKey(Key key)
+    {
+        if (!_popup.IsOpen || _rows.Count == 0)
+            return false;
+
+        switch (key)
+        {
+            case Key.Right:
+                if (_column + 1 < _rows[_row].Count)
+                    _column++;
+                else if (_row + 1 < _rows.Count)
+                {
+                    _row++;
+                    _column = 0;
+                }
+                break;
+            case Key.Left:
+                if (_column > 0)
+                    _column--;
+                else if (_row > 0)
+                {
+                    _row--;
+                    _column = _rows[_row].Count - 1;
+                }
+                break;
+            case Key.Down:
+                if (_row + 1 < _rows.Count)
+                {
+                    _row++;
+                    _column = Math.Min(_column, _rows[_row].Count - 1);
+                }
+                break;
+            case Key.Up:
+                if (_row > 0)
+                {
+                    _row--;
+                    _column = Math.Min(_column, _rows[_row].Count - 1);
+                }
+                break;
+            case Key.Enter:
+            case Key.Space:
+                Invoke(_rows[_row][_column]);
+                return true;
+            case Key.Escape:
+                CloseGallery();
+                return true;
+            default:
+                return false;
+        }
+
+        UpdateHighlight();
+        return true;
     }
 
     public bool IsGalleryOpen => _popup.IsOpen;
@@ -56,12 +126,16 @@ public sealed class RibbonCellStyleGalleryButton : Button
 
         _execute = execute;
         _sections.Children.Clear();
+        _rows.Clear();
         var choices = menu.Items.Where(item => item.Kind == RibbonMenuItemKind.Command && item.CommandId is not null)
             .ToArray();
         _itemHeaders = choices.Select(item => item.Header).ToArray();
         foreach (var section in CellStyleSections)
         {
-            var items = choices.Where(item => section.Headers.Contains(item.Header, StringComparer.Ordinal)).ToArray();
+            var items = section.Headers
+                .Select(header => choices.FirstOrDefault(item => string.Equals(item.Header, header, StringComparison.Ordinal)))
+                .OfType<RibbonMenuItem>()
+                .ToArray();
             if (items.Length > 0)
                 _sections.Children.Add(CreateSection(section.Title, items));
         }
@@ -78,10 +152,66 @@ public sealed class RibbonCellStyleGalleryButton : Button
             return;
 
         _popup.PlacementTarget = this;
+        _row = 0;
+        _column = 0;
         _popup.IsOpen = true;
+        UpdateHighlight();
+        AttachKeyboard();
     }
 
     public void CloseGallery() => _popup.IsOpen = false;
+
+    private void AttachKeyboard()
+    {
+        DetachKeyboard();
+        _keyboardWindow = Window.GetWindow(this);
+        if (_keyboardWindow is not null)
+            _keyboardWindow.PreviewKeyDown += Window_PreviewKeyDown;
+    }
+
+    private void DetachKeyboard()
+    {
+        if (_keyboardWindow is not null)
+            _keyboardWindow.PreviewKeyDown -= Window_PreviewKeyDown;
+        _keyboardWindow = null;
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers is ModifierKeys.None && HandleGalleryKey(e.Key))
+            e.Handled = true;
+    }
+
+    private void UpdateHighlight()
+    {
+        for (var r = 0; r < _rows.Count; r++)
+        {
+            for (var c = 0; c < _rows[r].Count; c++)
+            {
+                var tile = _rows[r][c];
+                var visual = CellStyleTileVisual.For(AutomationProperties.GetName(tile));
+                var highlighted = r == _row && c == _column;
+                tile.BorderBrush = highlighted ? HighlightBrush : visual.Border;
+                tile.BorderThickness = highlighted ? new Thickness(2) : visual.BorderThickness;
+            }
+        }
+    }
+
+    private static readonly Brush HighlightBrush = CreateFrozenBrush(Color.FromRgb(242, 148, 0));
+
+    private static Brush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void Invoke(Button tile)
+    {
+        CloseGallery();
+        if (tile.Tag is RibbonCommandId commandId)
+            _execute?.Invoke(commandId, tile);
+    }
 
     private FrameworkElement CreateSection(string title, IReadOnlyList<RibbonMenuItem> items)
     {
@@ -95,9 +225,20 @@ public sealed class RibbonCellStyleGalleryButton : Button
             Margin = new Thickness(4, 0, 0, 4),
         });
 
-        var tiles = new UniformGrid { Columns = 3 };
+        var tiles = new UniformGrid { Columns = TileColumns };
+        List<Button>? row = null;
         foreach (var item in items)
-            tiles.Children.Add(CreateTile(item));
+        {
+            var tile = CreateTile(item);
+            tiles.Children.Add(tile);
+            if (row is null || row.Count == TileColumns)
+            {
+                row = [];
+                _rows.Add(row);
+            }
+
+            row.Add(tile);
+        }
         section.Children.Add(tiles);
         return section;
     }
@@ -108,7 +249,7 @@ public sealed class RibbonCellStyleGalleryButton : Button
         var label = new TextBlock
         {
             Text = item.Header,
-            FontSize = visual.FontSize,
+            FontSize = visual.FontSize - 2,
             FontWeight = visual.Bold ? FontWeights.SemiBold : FontWeights.Normal,
             FontStyle = visual.Italic ? FontStyles.Italic : FontStyles.Normal,
             Foreground = visual.Foreground,
@@ -132,12 +273,7 @@ public sealed class RibbonCellStyleGalleryButton : Button
             ToolTip = item.Header,
         };
         AutomationProperties.SetName(tile, item.Header);
-        tile.Click += (_, _) =>
-        {
-            CloseGallery();
-            if (tile.Tag is RibbonCommandId commandId)
-                _execute?.Invoke(commandId, tile);
-        };
+        tile.Click += (_, _) => Invoke(tile);
         return tile;
 
         static double titleHeight(string header) =>
@@ -148,14 +284,15 @@ public sealed class RibbonCellStyleGalleryButton : Button
 
     private static readonly IReadOnlyList<CellStyleSection> CellStyleSections =
     [
-        new("Good, Bad and Neutral", ["Normal", "Good", "Bad", "Neutral"]),
-        new("Data and Model", ["Input", "Output", "Calculation", "Check Cell", "Linked Cell", "Explanatory Text"]),
-        new("Titles and Headings", ["Heading 1", "Heading 2", "Heading 3", "Heading 4", "Title", "Note", "Warning Text", "Total"]),
+        // Excel's order and grouping, six to a row.
+        new("Good, Bad and Neutral", ["Normal", "Bad", "Good", "Neutral"]),
+        new("Data and Model", ["Calculation", "Check Cell", "Explanatory Text", "Input", "Linked Cell", "Note", "Output", "Warning Text"]),
+        new("Titles and Headings", ["Heading 1", "Heading 2", "Heading 3", "Heading 4", "Title", "Total"]),
         new("Themed Cell Styles", [
             "20% - Accent 1", "20% - Accent 2", "20% - Accent 3", "20% - Accent 4", "20% - Accent 5", "20% - Accent 6",
             "40% - Accent 1", "40% - Accent 2", "40% - Accent 3", "40% - Accent 4", "40% - Accent 5", "40% - Accent 6",
             "60% - Accent 1", "60% - Accent 2", "60% - Accent 3", "60% - Accent 4", "60% - Accent 5", "60% - Accent 6"]),
-        new("Number Format", ["Currency", "Currency [0]", "Comma", "Comma [0]", "Percent"]),
+        new("Number Format", ["Comma", "Comma [0]", "Currency", "Currency [0]", "Percent"]),
         new("Hyperlink", ["Hyperlink", "Followed Hyperlink"]),
     ];
 }
@@ -180,20 +317,20 @@ internal sealed record CellStyleTileVisual(
             "Normal" => new(Brushes.White, black, Brushes.Black, new Thickness(2)),
             "Good" => new(Brush("C6EFCE"), Brush("006100"), defaultBorder, new Thickness(1)),
             "Bad" => new(Brush("FFC7CE"), Brush("9C0006"), defaultBorder, new Thickness(1)),
-            "Neutral" => new(Brush("FFEB9C"), Brush("9C6500"), defaultBorder, new Thickness(1)),
-            "Input" => new(Brush("FFFFCC"), black, defaultBorder, new Thickness(1)),
-            "Output" => new(Brush("F2F2F2"), black, Brush("7F7F7F"), new Thickness(1), Bold: true),
-            "Calculation" => new(Brush("F2DCDB"), Brush("C65911"), defaultBorder, new Thickness(1), Bold: true),
-            "Check Cell" => new(Brush("FCE4D6"), Brush("9C5700"), defaultBorder, new Thickness(1), Bold: true),
-            "Linked Cell" => new(Brush("DDEBF7"), Brush("0563C1"), defaultBorder, new Thickness(1), Underline: true),
-            "Explanatory Text" => new(Brush("F2F2F2"), muted, defaultBorder, new Thickness(1), Italic: true),
+            "Neutral" => new(Brush("FFEB9C"), Brush("9C5700"), defaultBorder, new Thickness(1)),
+            "Input" => new(Brush("FFCC99"), Brush("3F3F76"), Brush("7F7F7F"), new Thickness(1)),
+            "Output" => new(Brush("F2F2F2"), Brush("3F3F3F"), Brush("3F3F3F"), new Thickness(1), Bold: true),
+            "Calculation" => new(Brush("F2F2F2"), Brush("FA7D00"), Brush("7F7F7F"), new Thickness(1), Bold: true),
+            "Check Cell" => new(Brush("A5A5A5"), Brushes.White, Brush("3F3F3F"), new Thickness(3), Bold: true),
+            "Linked Cell" => new(Brushes.White, Brush("FA7D00"), Brush("FF8001"), new Thickness(0, 0, 0, 3)),
+            "Explanatory Text" => new(Brushes.White, Brush("7F7F7F"), Brushes.Transparent, new Thickness(0), Italic: true),
             "Heading 1" => new(Brushes.White, Brush("17365D"), Brush("5B9BD5"), new Thickness(0, 0, 0, 2), Bold: true, FontSize: 19),
             "Heading 2" => new(Brushes.White, Brush("1F4E79"), Brush("5B9BD5"), new Thickness(0, 0, 0, 2), Bold: true, FontSize: 16),
             "Heading 3" => new(Brushes.White, Brush("1F4E79"), Brush("5B9BD5"), new Thickness(0, 0, 0, 1), Bold: true),
             "Heading 4" => new(Brushes.White, Brush("1F4E79"), defaultBorder, new Thickness(0, 0, 0, 1), Bold: true),
             "Title" => new(Brushes.White, Brush("17365D"), Brushes.Transparent, new Thickness(0), Bold: true, FontSize: 18),
-            "Note" => new(Brush("FFF2CC"), black, defaultBorder, new Thickness(1)),
-            "Warning Text" => new(Brush("FFC000"), black, defaultBorder, new Thickness(1), Bold: true),
+            "Note" => new(Brush("FFFFCC"), black, Brush("B2B2B2"), new Thickness(1)),
+            "Warning Text" => new(Brushes.White, Brush("FF0000"), Brushes.Transparent, new Thickness(0)),
             "Total" => new(Brushes.White, black, Brushes.Black, new Thickness(0, 1, 0, 2), Bold: true),
             "Hyperlink" => new(Brushes.White, Brush("0563C1"), defaultBorder, new Thickness(1), Underline: true),
             "Followed Hyperlink" => new(Brushes.White, Brush("954F72"), defaultBorder, new Thickness(1), Underline: true),
