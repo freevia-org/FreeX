@@ -4614,6 +4614,24 @@ public sealed partial class WorkbookSession : IDisposable
                 RecalcReport: null);
         }
 
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            if (ranges.Any(range => range.ColCount != internalClipboard.SourceRange.ColCount))
+                return new WorkbookCellEditResult(false, CreateMultiRangeClipboardError("Paste Column Widths"), [], RecalcReport: null);
+            // Apply the source sheet last so every grouped sheet reads the original source widths.
+            var commands = CurrentGroupedEditSheetIds()
+                .OrderBy(sheetId => sheetId == internalClipboard.SourceRange.Start.Sheet ? 1 : 0)
+                .Select(sheetId =>
+                new PasteColumnWidthsCommand(sheetId, internalClipboard.SourceRange,
+                    ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray(), internalClipboard.SourceAreas));
+            var batch = ToCommand("Paste Column Widths", commands.ToArray());
+            var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
+            if (batchResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return batchResult;
+        }
+
         var destination = ActiveCell;
         // Tile the pasted column widths across the whole selected destination columns when it
         // is a whole multiple of the copied source range's columns, matching the

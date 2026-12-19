@@ -3447,6 +3447,66 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void PasteColumnWidths_MultipleAreasUseOriginalWidthsAndUndoAcrossGroupedSheets()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var other = workbook.AddSheet("Other");
+        CellAddress At(Sheet target, uint col) => new(target.Id, 1, col);
+        sheet.SetCell(At(sheet, 1), new NumberValue(1));
+        sheet.SetCell(At(sheet, 2), new NumberValue(2));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[2] = 32;
+        sheet.ColumnWidths[3] = 13;
+        other.ColumnWidths[2] = 9;
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(At(sheet, 1), At(sheet, 2)));
+        var clipboard = session.CopySelectedRangeText();
+        session.SelectAllVisibleSheets();
+        var first = new GridRange(At(sheet, 2), At(sheet, 3));
+        var second = new GridRange(At(sheet, 5), At(sheet, 6));
+        session.SelectRanges(first, [first, second]);
+
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboard).Success.Should().BeTrue();
+        session.SelectedRanges.Should().Equal(first, second);
+        foreach (var target in new[] { sheet, other })
+        {
+            target.ColumnWidths[2].Should().Be(21);
+            target.ColumnWidths[3].Should().Be(32);
+            target.ColumnWidths[5].Should().Be(21);
+            target.ColumnWidths[6].Should().Be(32);
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[2].Should().Be(32);
+        sheet.ColumnWidths[3].Should().Be(13);
+        sheet.ColumnWidths.Should().NotContainKey(5);
+        other.ColumnWidths[2].Should().Be(9);
+        other.ColumnWidths.Should().NotContainKey(3);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        other.ColumnWidths[6].Should().Be(32);
+    }
+
+    [Fact]
+    public void PasteColumnWidths_MismatchedAreasDoNotChangeWidths()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint col) => new(sheet.Id, 1, col);
+        sheet.SetCell(At(1), new NumberValue(1));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[4] = 9;
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(At(1), At(2)));
+        var clipboard = session.CopySelectedRangeText();
+        var first = new GridRange(At(4), At(5));
+        var second = new GridRange(At(7), At(7));
+        session.SelectRanges(first, [first, second]);
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboard).Success.Should().BeFalse();
+        sheet.ColumnWidths[4].Should().Be(9);
+        session.SelectedRanges.Should().Equal(first, second);
+    }
+
+    [Fact]
     public void PasteColumnWidthsFromClipboardAtActiveCell_CopiesWidthsPreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();
