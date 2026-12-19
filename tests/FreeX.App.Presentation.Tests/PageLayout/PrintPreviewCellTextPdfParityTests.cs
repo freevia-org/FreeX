@@ -45,6 +45,32 @@ public sealed class PrintPreviewCellTextPdfParityTests
         text.Font.FontSize.Should().BeApproximately(16, 0.001, "12 pt is 16 px on the 96-dpi preview page");
     }
 
+    [Theory]
+    [InlineData(true, false, -0.33)]
+    [InlineData(false, true, 0.14)]
+    public void CellScriptsUseReducedSizeAndShiftedBaseline(bool superscript, bool subscript, double shift)
+    {
+        var workbook = new Workbook("Scripts");
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new TextValue("base"), new CellStyle { FontSize = 12 });
+        Set(workbook, sheet, 2, 1, new TextValue("script"), new CellStyle
+        {
+            FontSize = 12, Superscript = superscript, Subscript = subscript, Underline = true
+        });
+        var texts = Texts(Paint(workbook, sheet));
+        var normal = texts.Single(t => t.Text == "base");
+        var script = texts.Single(t => t.Text == "script");
+        Assert.Equal(normal.Font.FontSize * 0.583, script.Font.FontSize, 5);
+        var layout = PageLayoutFor(workbook, sheet);
+        var normalCell = layout.Cells.Single(c => c.Text == "base");
+        var scriptCell = layout.Cells.Single(c => c.Text == "script");
+        var relativeNormal = normal.Baseline!.Value - normalCell.Bounds.Top;
+        var relativeScript = script.Baseline!.Value - scriptCell.Bounds.Top;
+        Assert.Equal(normal.Font.FontSize * shift, relativeScript - relativeNormal, 5);
+        Assert.Equal(script.Baseline.Value + script.Font.FontSize * 0.12,
+            scriptCell.TextLayout!.Decorations[0].Y, 5);
+    }
+
     [Fact]
     public void WrapText_BreaksIntoSeveralLinesInsideTheCell()
     {
