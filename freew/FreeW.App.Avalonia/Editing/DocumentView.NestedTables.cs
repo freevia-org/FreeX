@@ -425,6 +425,40 @@ public sealed partial class DocumentView
             ? address with { NestedParagraph = NextNestedParagraph(child) }
             : address with { ParagraphIndex = address.ParagraphIndex + 1 };
 
+    private static TableParagraphAddress PreviousNestedParagraph(TableParagraphAddress address) =>
+        address.NestedParagraph is { } child
+            ? address with { NestedParagraph = PreviousNestedParagraph(child) }
+            : address with { ParagraphIndex = address.ParagraphIndex - 1 };
+
+    private bool MergeNestedAtBoundary(NestedCaretStop caret, Paragraph paragraph, bool backward)
+    {
+        if (_nestedAnchor != caret.Offset || (backward ? caret.Offset != 0 : caret.Offset != paragraph.PlainText.Length))
+            return false;
+        var leaf = caret.Address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        if (ResolveNestedTable(caret) is not { } table)
+            return true;
+        var cell = table.Rows[leaf.RowIndex].Cells[leaf.CellIndex];
+        var firstIndex = leaf.ParagraphIndex - (backward ? 1 : 0);
+        if (firstIndex < 0 || firstIndex + 1 >= cell.Paragraphs.Count
+            || !IsEditable(cell.Paragraphs[firstIndex]) || !IsEditable(cell.Paragraphs[firstIndex + 1]))
+            return true;
+        var firstAddress = backward ? PreviousNestedParagraph(caret.Address) : caret.Address;
+        var offset = cell.Paragraphs[firstIndex].PlainText.Length;
+        var command = new MergeTableCellParagraphsCommand(caret.Block, firstAddress,
+            TrackChangesEnabled ? RevisionAuthor : null,
+            TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+        _bus.Execute(command);
+        if (command.ResultParagraph is not { } merged)
+            return true;
+        _nestedCaret = caret with { Address = firstAddress, Paragraph = merged, Offset = offset };
+        _nestedAnchor = offset;
+        _nestedPendingFormat = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
     private void SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
     {
         if (!IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
@@ -480,6 +514,12 @@ public sealed partial class DocumentView
         }
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        if (!shift && e.Key is Key.Back or Key.Delete && MergeNestedAtBoundary(caret, paragraph, e.Key == Key.Back))
+        {
+            _nestedPreferredX = null;
+            e.Handled = true;
+            return true;
+        }
         if (e.Key == Key.Tab && !ctrl)
         {
             _nestedPreferredX = null;

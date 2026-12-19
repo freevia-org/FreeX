@@ -9,6 +9,93 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task Backspace_cancels_own_tracked_nested_paragraph_break()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abcdef");
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "abcdef" && stop.Offset == 3).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SimulateKeyForTest(Key.Enter);
+            view.SimulateKeyForTest(Key.Back);
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abcdef");
+            cell.Paragraphs[0].MarkRevision.Should().Be(RevisionKind.None);
+            view.Undo();
+            cell.Paragraphs.Should().HaveCount(2);
+            cell.Paragraphs[0].MarkRevision.Should().Be(RevisionKind.Inserted);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Boundary_delete_merges_nested_paragraphs_and_reviews_marks(bool backward, bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abc");
+            cell.Paragraphs.Add(new Paragraph("def"));
+            var second = cell.Paragraphs[1];
+            second.BookmarkNames.Add("target");
+            second.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.Start, 0, "target"));
+            second.BookmarkBoundaries.Add(new BookmarkBoundary("pair", BookmarkBoundaryKind.End, second.Runs.Count));
+            cell.NestedTables.Add(Table.Create(1, 1));
+            cell.NestedTableParagraphOffsets.Add(2);
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => backward
+                ? stop.Text == "def" && stop.Offset == 0 : stop.Text == "abc" && stop.Offset == 3).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.SimulateKeyForTest(backward ? Key.Back : Key.Delete);
+            view.NestedCaretOffsetForTest.Should().Be(3);
+            if (tracked)
+            {
+                cell.Paragraphs[0].MarkRevision.Should().Be(RevisionKind.Deleted);
+                view.AcceptAllRevisions().Should().BeTrue();
+            }
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abcdef");
+            cell.Paragraphs[0].BookmarkBoundaries.Should().HaveCount(2);
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Undo();
+            cell.Paragraphs.Should().HaveCount(2);
+            cell.NestedTableParagraphOffsets.Should().Equal(2);
+            if (tracked) view.Undo();
+            cell.Paragraphs[0].PlainText.Should().Be("abc");
+            cell.Paragraphs[1].PlainText.Should().Be("def");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Tab_navigates_nested_cells_skips_merges_and_appends_undoable_row()
     {
         var ran = await HeadlessUiThread.Run(() =>
