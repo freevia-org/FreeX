@@ -8,6 +8,54 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Cell_and_table_formatting_targets_nested_objects_and_undoes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            var cell = new TableCell("target");
+            inner.Rows[1].Cells[1] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.CaretTableCell()!.Value.Table.Should().BeSameAs(inner);
+            view.SetCellShading("#123456");
+            cell.ShadingColorHex.Should().Be("#123456");
+            view.SetCellBorders(CellBorderEdges.Outside);
+            cell.Borders!.Top.Should().NotBeNull();
+            view.SetCaretCellAlignment(TableCellVerticalAlignment.Bottom, TextAlignment.Center);
+            cell.VerticalAlignment.Should().Be(TableCellVerticalAlignment.Bottom);
+            cell.Paragraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SetCaretCellTextDirection(CellTextDirection.Rotate90);
+            cell.TextDirection.Should().Be(CellTextDirection.Rotate90);
+            view.ToggleTableHeaderRow();
+            inner.Formatting.HeaderRow.Should().BeTrue();
+            var style = DocumentTableStyle.Catalog[1];
+            view.ApplyTableStyle(style);
+            inner.TableStyleId.Should().Be(style.WordStyleId);
+            outerCell.ShadingColorHex.Should().BeNull();
+            outer.TableStyleId.Should().BeNull();
+            for (var i = 0; i < 6; i++) view.Undo();
+            cell.ShadingColorHex.Should().BeNull();
+            cell.Borders.Should().BeNull();
+            cell.VerticalAlignment.Should().NotBe(TableCellVerticalAlignment.Bottom);
+            cell.TextDirection.Should().Be(CellTextDirection.Horizontal);
+            inner.TableStyleId.Should().BeNull();
+            inner.Formatting.HeaderRow.Should().BeFalse();
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(0, 3, 2)]
     [InlineData(1, 3, 2)]
