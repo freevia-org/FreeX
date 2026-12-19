@@ -8879,8 +8879,10 @@ public sealed partial class DocumentView : Control
                 {
                     if (PageOf(glyph) is not { } page) continue;
                     var offset = position.IsTableCell ? glyph.CellParaOffset : glyph.Offset;
-                    if (!glyph.Sentinel && offset == position.ParagraphOffset && anchor.Run.Text.Length > 0)
-                        exact = page;
+                    // Glyph offsets follow displayed field text, which can differ from the model's
+                    // cached text length. The note identity survives that projection.
+                    if (!glyph.Sentinel && (footnote ? glyph.FootnoteId : glyph.EndnoteId) == id)
+                        exact ??= page;
                     if (!glyph.Sentinel && offset < position.ParagraphOffset && offset > beforeOffset)
                     {
                         beforeOffset = offset;
@@ -10858,7 +10860,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -11489,11 +11491,15 @@ public sealed partial class DocumentView : Control
                             var itemFmt = item.Equation is not null && pIdx < cellModel.Paragraphs.Count
                                 ? ResolveRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx]) : fmt;
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
+                            var sourceRun = pIdx < cellModel.Paragraphs.Count
+                                ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 Control: item.Control, TextElement: item.TextElement,
                                 IsTextElementContinuation: item.IsTextElementContinuation, Equation: item.Equation,
-                                EquationPlan: item.EquationPlan));
+                                EquationPlan: item.EquationPlan, Revision: sourceRun?.Revision ?? RevisionKind.None,
+                                RevisionAuthor: sourceRun?.RevisionAuthor,
+                                FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -11925,7 +11931,8 @@ public sealed partial class DocumentView : Control
                 {
                     var ft = Build(ch.ToString(), fmt);
                     _placed.Add(new PlacedChar(blockIndex, glyphOffset++, tx, pageSpaceY,
-                        ft.WidthIncludingTrailingWhitespace, lineH, fmt, ch, Sentinel: false));
+                        ft.WidthIncludingTrailingWhitespace, lineH, fmt, ch, Sentinel: false,
+                        FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId));
                     tx += ft.WidthIncludingTrailingWhitespace;
                 }
                 _layoutContentY = contentY + lineH;
@@ -28444,7 +28451,7 @@ public sealed partial class DocumentView : Control
                 // AV-CCEDIT: carry the control on the display path too, so a field keeps its chrome in a
                 // paragraph that layout routes here (one holding a note mark, field or equation).
                 cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
-                    run.RevisionDateXml, link, run.FormatRevision, StyleId: run.StyleId, Control: run.Control,
+                    run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null));
         }
         return cells;
@@ -29453,7 +29460,9 @@ public sealed partial class DocumentView : Control
         TextLayout? BidiLayout = null,
         double BidiOriginOffset = 0,
         Equation? Equation = null,
-        EquationVisualPlan? EquationPlan = null)
+        EquationVisualPlan? EquationPlan = null,
+        int? FootnoteId = null,
+        int? EndnoteId = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

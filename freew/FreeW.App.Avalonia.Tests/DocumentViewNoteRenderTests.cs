@@ -28,6 +28,48 @@ public sealed class DocumentViewNoteRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReferenceAfterRecomputedField_UsesRenderedPage(bool inTable)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs = { Run.ComplexFieldRun(" SECTIONPAGES ", "long cached result"),
+                    new Run(" reference "), Run.FootnoteReference(1) }
+            };
+            if (inTable)
+            {
+                var table = new Table();
+                var row = new TableRow();
+                var cell = new TableCell();
+                cell.Paragraphs.Add(paragraph);
+                row.Cells.Add(cell);
+                table.Rows.Add(row);
+                doc.Blocks.Add(table);
+            }
+            else
+                doc.Blocks.Add(paragraph);
+
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "fieldanchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("fieldanchor", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ExcludedOnlyReference_RemainsUnresolved(bool deleted)
     {
         IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
