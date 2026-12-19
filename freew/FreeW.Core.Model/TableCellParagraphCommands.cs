@@ -85,6 +85,25 @@ public sealed class SplitTableCellParagraphCommand(
 
 internal static class RecursiveTableCellAddress
 {
+    public static bool TryGetTable(TextDocument document, int blockIndex, TableParagraphAddress address, out Table table)
+    {
+        table = null!;
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table root)
+            return false;
+        table = root;
+        while (address.NestedParagraph is { } child && address.NestedTableIndex is { } nested)
+        {
+            if (address.RowIndex < 0 || address.RowIndex >= table.Rows.Count || address.CellIndex < 0
+                || address.CellIndex >= table.Rows[address.RowIndex].Cells.Count)
+                return false;
+            var tables = table.Rows[address.RowIndex].Cells[address.CellIndex].NestedTables;
+            if (nested < 0 || nested >= tables.Count) return false;
+            table = tables[nested];
+            address = child;
+        }
+        return address.NestedParagraph is null && address.NestedTableIndex is null;
+    }
+
     public static bool TryGetCell(TextDocument document, int blockIndex, TableParagraphAddress address,
         out Table table, out TableCell cell, out int index)
     {
