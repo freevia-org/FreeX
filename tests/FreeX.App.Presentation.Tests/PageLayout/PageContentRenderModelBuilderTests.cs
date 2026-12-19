@@ -11,6 +11,66 @@ public sealed class PageContentRenderModelBuilderTests
     private static readonly FakeTextMeasurer Measurer = new();
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_PrintsColumnOrderAndHeadingsInSheetDirection(bool rightToLeft)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.IsRightToLeft = rightToLeft;
+        sheet.PrintHeadings = true;
+        sheet.PrintGridlines = true;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("B value"));
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var a = layout.Cells.Single(cell => cell.Row == 1 && cell.Column == 1);
+        var b = layout.Cells.Single(cell => cell.Row == 1 && cell.Column == 2);
+        var headingA = layout.ColumnHeadings.Single(heading => heading.Label == "A");
+        var headingB = layout.ColumnHeadings.Single(heading => heading.Label == "B");
+        a.Bounds.Left.Should().Be(headingA.Bounds.Left);
+        b.Bounds.Left.Should().Be(headingB.Bounds.Left);
+        (a.Bounds.Left > b.Bounds.Left).Should().Be(rightToLeft);
+        (headingA.Bounds.Left > headingB.Bounds.Left).Should().Be(rightToLeft);
+        var rowHeading = layout.RowHeadings.Single();
+        (rowHeading.Bounds.Left >= layout.GridBounds.Right).Should().Be(rightToLeft);
+        if (rightToLeft)
+            rowHeading.Bounds.Right.Should().BeApproximately(layout.PrintableArea.Right, 0.001);
+        layout.GridLines.Should().Contain(line => line.Start.X == a.Bounds.Left || line.Start.X == a.Bounds.Right);
+    }
+
+    [Fact]
+    public void Build_RtlMergedCellsAndObjectsFollowTheirAnchorsWithoutFlippingContent()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.PrintArea = GridRange.Parse("A1:D8", sheet.Id);
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Merged"));
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 1, 2)));
+        sheet.TextBoxes.Add(new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Text = "Box", Width = 45, Height = 20
+        });
+        sheet.Pictures.Add(new PictureModel
+        {
+            Anchor = new CellAddress(sheet.Id, 5, 2), Kind = PictureKind.Image,
+            ImageBytes = [1, 2, 3], ContentType = "image/png", Width = 35, Height = 20,
+            FlipHorizontal = true
+        });
+        var ltr = BuildFirstPage(workbook, sheet)!;
+        sheet.IsRightToLeft = true;
+        var rtl = BuildFirstPage(workbook, sheet)!;
+        double MirrorLeft(LayoutRect bounds) => rtl.GridBounds.Right - (bounds.Right - ltr.GridBounds.Left);
+        var merged = rtl.Cells.Single(cell => cell.Row == 1 && cell.Column == 1);
+        merged.Bounds.Left.Should().BeApproximately(MirrorLeft(ltr.Cells.Single(cell => cell.Row == 1 && cell.Column == 1).Bounds), 0.001);
+        var box = rtl.TextBoxes.Should().ContainSingle().Subject;
+        box.Bounds.Left.Should().BeApproximately(MirrorLeft(ltr.TextBoxes.Single().Bounds), 0.001);
+        (box.TextBounds.Left - box.Bounds.Left).Should().BeApproximately(
+            ltr.TextBoxes.Single().TextBounds.Left - ltr.TextBoxes.Single().Bounds.Left, 0.001);
+        var picture = rtl.Pictures.Should().ContainSingle().Subject;
+        picture.Bounds.Left.Should().BeApproximately(MirrorLeft(ltr.Pictures.Single().Bounds), 0.001);
+        picture.FlipHorizontal.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(WorksheetPageOrder.DownThenOver)]
     [InlineData(WorksheetPageOrder.OverThenDown)]
     public void Build_MultiPageGridUsesConfiguredOrderAndPageNumbers(WorksheetPageOrder order)
