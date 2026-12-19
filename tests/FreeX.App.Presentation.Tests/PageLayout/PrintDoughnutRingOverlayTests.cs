@@ -41,7 +41,25 @@ public sealed class PrintDoughnutRingOverlayTests
         outer.Should().BeGreaterThan(inner);
     }
 
-    private static IReadOnlyList<PrintChartTextOverlayPlan> Build(ChartType type)
+    [Fact]
+    public void Build_EmptyFirstSeriesStillReservesItsRingAndPieDoesNotUseTheSecondSeries()
+    {
+        var doughnut = Build(ChartType.Doughnut, emptyFirst: true);
+        doughnut.Where(x => x.Role == PrintChartTextOverlayRole.DataLabel)
+            .Select(x => x.Text).Should().Equal("Alpha, 50%", "Beta, 50%");
+        doughnut.Where(x => x.Role == PrintChartTextOverlayRole.LegendEntry)
+            .Select(x => x.Text).Should().Equal("Alpha", "Beta");
+        Build(ChartType.Pie, emptyFirst: true)
+            .Where(x => x.Role == PrintChartTextOverlayRole.DataLabel).Should().BeEmpty();
+
+        var outer = doughnut.Single(x => x.Text == "Alpha, 50%");
+        var singleRing = Build(ChartType.Doughnut, singleSeries: true);
+        var single = singleRing.Single(x => x.Text == "Alpha, 50%");
+        outer.X.Should().BeApproximately(single.X, 0.0001);
+        outer.Y.Should().BeApproximately(single.Y, 0.0001);
+    }
+
+    private static IReadOnlyList<PrintChartTextOverlayPlan> Build(ChartType type, bool emptyFirst = false, bool singleSeries = false)
     {
         var sheet = SheetId.New();
         var chart = new ChartModel
@@ -61,9 +79,11 @@ public sealed class PrintDoughnutRingOverlayTests
         ChartDataCell[] cells =
         [
             Cell(30, 30, "Category"), Cell(30, 31, "Inner"), Cell(30, 32, "Outer"),
-            Cell(31, 30, "Alpha"), Cell(31, 31, "1", new NumberValue(1)), Cell(31, 32, "2", new NumberValue(2)),
-            Cell(32, 30, "Beta"), Cell(32, 31, "3", new NumberValue(3)), Cell(32, 32, "2", new NumberValue(2))
+            Cell(31, 30, "Alpha"), Cell(31, 31, emptyFirst ? "" : singleSeries ? "2" : "1", emptyFirst ? null : new NumberValue(singleSeries ? 2 : 1)), Cell(31, 32, "2", new NumberValue(2)),
+            Cell(32, 30, "Beta"), Cell(32, 31, emptyFirst ? "" : singleSeries ? "2" : "3", emptyFirst ? null : new NumberValue(singleSeries ? 2 : 3)), Cell(32, 32, "2", new NumberValue(2))
         ];
+        if (singleSeries)
+            chart.DataRange = new GridRange(new CellAddress(sheet, 30, 30), new CellAddress(sheet, 32, 31));
         return PrintChartTextOverlayPlanner.Build(chart, WorkbookTheme.Office, new LayoutRect(24, 24, 800, 480),
             cells, new Dictionary<(uint Row, uint Col), DisplayCell>(), (text, _) => new(text.Length, text.Length), dataSheet: null);
     }

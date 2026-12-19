@@ -287,7 +287,10 @@ public static class PrintChartTextOverlayPlanner
 
         var plotRect = EstimatePlotRect(chart, chartRect);
         // Pie legends describe categories, including for multi-ring doughnuts.
-        var legendEntries = series[0].Points
+        var legendSeries = chart.Type == ChartType.Doughnut
+            ? series.FirstOrDefault(item => item.Points.Count > 0)
+            : series[0];
+        var legendEntries = (legendSeries.Points ?? [])
             .Select(point => new PrintedChartSeries(point.Category, point.Index, [point]))
             .ToList();
         AddLegendEntryOverlays(overlays, chart, workbookTheme, chartRect, legendEntries, measureText);
@@ -400,7 +403,7 @@ public static class PrintChartTextOverlayPlanner
                         point.index < item.Categories.Count ? item.Categories[point.index]
                             : (point.index + 1).ToString(CultureInfo.InvariantCulture),
                         point.index, point.value!.Value)).ToArray();
-                if (points.Length > 0)
+                if (points.Length > 0 || IsPieFamily(chart.Type))
                     stored[item.SeriesIndex] = new PrintedChartSeries(item.SeriesName ?? $"Series {item.SeriesIndex + 1}", item.SeriesIndex, points);
             }
         }
@@ -434,7 +437,7 @@ public static class PrintChartTextOverlayPlanner
                 }
                 var name = liveNames?.Invoke(index) ?? live.Name ??
                     (stored.TryGetValue(index, out var previous) ? previous.Name : $"Series {index + 1}");
-                if (points.Count == 0)
+                if (points.Count == 0 && !IsPieFamily(chart.Type))
                     stored.Remove(index);
                 else
                     stored[index] = new PrintedChartSeries(name, index, points);
@@ -507,7 +510,8 @@ public static class PrintChartTextOverlayPlanner
                 points.Add(new PrintedChartPoint(category, pointIndex, value));
             }
 
-            if (points.Count == 0)
+            // Empty pie-family series still occupy their original ring (or first-series slot).
+            if (points.Count == 0 && !IsPieFamily(chart.Type))
                 continue;
 
             seriesList.Add(new PrintedChartSeries(
