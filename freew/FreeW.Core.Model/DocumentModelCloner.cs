@@ -75,6 +75,12 @@ public static class DocumentModelCloner
         return CloneParagraphCore(source, ShouldPreserveRevisions(revisionPolicy));
     }
 
+    public static TableCell CloneTableCell(TableCell source, RevisionClonePolicy revisionPolicy)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return CloneCell(source, ShouldPreserveRevisions(revisionPolicy));
+    }
+
     /// <summary>
     /// Deep-clones a paragraph text range while retaining paragraph metadata and run payloads. By default,
     /// only the normalized range is returned. Set <paramref name="preserveUnselectedText"/> to keep the

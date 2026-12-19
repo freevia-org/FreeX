@@ -3531,11 +3531,19 @@ public sealed partial class MainWindow : Window
         // with no such native behaviour, so it must build the rich payload itself -- otherwise every
         // Copy+Paste round trip silently drops all character formatting, even within this document.
         var editor = source ?? ResolveActiveDocumentEditor();
-        var (document, ranges) = editor.GetSelectionRichSnapshot();
-        var richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
-        // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
-        // control, a tracked change's author, a comment anchor — for a paste back into FreeW.
-        var nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        TextDocument? richDocument;
+        TextDocument? nativeDocument;
+        if (editor.GetTableClipboardSelection() is { } table)
+        {
+            richDocument = FreeWClipboardApplicationWorkflow.BuildTableSelectionRichDocument(editor.Document, table);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildTableSelectionNativeDocument(editor.Document, table);
+        }
+        else
+        {
+            var (document, ranges) = editor.GetSelectionRichSnapshot();
+            richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
             editor.SelectedText,
