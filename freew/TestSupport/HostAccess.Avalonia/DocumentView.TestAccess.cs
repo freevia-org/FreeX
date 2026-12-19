@@ -293,6 +293,10 @@ public sealed partial class DocumentView
         _placed.Where(p => p.TextElement is not null || p.IsTextElementContinuation)
             .Select(p => (p.TextElement, p.IsTextElementContinuation, p.W)).ToArray();
 
+    internal (int Offset, double X, double Width, bool Rtl)[] BidiPlacementsForTest() =>
+        _placed.Where(p => p.IsBidiGlyph && !p.IsTextElementContinuation)
+            .Select(p => (p.Offset, p.X, p.W, p.IsRightToLeft)).ToArray();
+
     /// <summary>Insertion-point caret rect for the active shape-text edit, or null when not editing shape text
     /// or the caret has no matching layout stop -- mirrors <see cref="CaretRectForTest"/>/<see cref="HfCaretRectForTest"/>
     /// for the shape-text caret painted by DrawFloatingShape.</summary>
