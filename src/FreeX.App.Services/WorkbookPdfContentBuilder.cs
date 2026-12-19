@@ -1851,6 +1851,24 @@ public static partial class WorkbookPdfContentBuilder
         if (chart is null || !ChartLayoutEngine.IsSupported(chart.Type))
             return false;
 
+        var chartBounds = chartBlock.Bounds;
+        if (SurfaceChartPlanner.IsSurface(chart.Type) &&
+            double.IsFinite(chart.Width) && chart.Width > 0 &&
+            double.IsFinite(chart.Height) && chart.Height > 0 &&
+            chartBounds.Width > 0 && chartBounds.Height > 0)
+        {
+            // Preview lays out the authored chart, then scales the visual to the printed
+            // rectangle. Surface projection depends on its aspect ratio and label gutters,
+            // so relaying it out at the printed size changes the actual mesh geometry.
+            var widthScale = chartBounds.Width / chart.Width;
+            var heightScale = chartBounds.Height / chart.Height;
+            chartBlock = chartBlock with { Bounds = new LayoutRect(
+                chartBounds.Left / widthScale, chartBounds.Top / heightScale,
+                chart.Width, chart.Height) };
+            scaleX *= widthScale;
+            scaleY *= heightScale;
+        }
+
         var chartCellAccessor = BuildChartCellAccessor(workbook, chart);
 
         var inset = Math.Min(28, Math.Min(chartBlock.Bounds.Width, chartBlock.Bounds.Height) / 4);
