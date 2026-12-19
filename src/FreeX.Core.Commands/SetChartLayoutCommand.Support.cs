@@ -358,6 +358,8 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowDataLabelPercentage = snapshot.ShowDataLabelPercentage ?? false;
         chart.DataLabelSeparator = snapshot.DataLabelSeparator ?? ChartDataLabelSeparator.Comma;
         chart.DataLabelNumberFormat = snapshot.DataLabelNumberFormat ?? ChartDataLabelNumberFormat.General;
+        chart.DataLabelNumberFormatCode = snapshot.DataLabelNumberFormatCode;
+        chart.DataLabelNumberFormatSourceLinked = snapshot.DataLabelNumberFormatSourceLinked;
         chart.ShowDataLabelCallouts = snapshot.ShowDataLabelCallouts ?? false;
         chart.DataLabelFillColor = snapshot.DataLabelFillColor;
         chart.DataLabelFillThemeColor = snapshot.DataLabelFillThemeColor;
