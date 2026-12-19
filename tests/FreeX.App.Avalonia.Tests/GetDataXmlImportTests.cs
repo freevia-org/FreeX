@@ -11,6 +11,65 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class GetDataXmlImportTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task XmlRefreshAfterReopenUsesTheSpreadsheetParser(bool xlsx, bool renewAccess) =>
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly)
+            .Dispatch(async () =>
+            {
+                static byte[] Xml(int value) => Encoding.UTF8.GetBytes(
+                    $"<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\"><Worksheet ss:Name=\"Source\"><Table><Row><Cell><Data ss:Type=\"Number\">{value}</Data></Cell></Row></Table></Worksheet></Workbook>");
+                var window = new MainWindow([]);
+                try
+                {
+                    var sheet = window.Session.ActiveSheet;
+                    window.Session.SelectCell(new CellAddress(sheet.Id, 3, 2));
+                    var method = typeof(MainWindow).GetMethod("TryImportFromXml", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    var args = new object?[] { "/data/source.XML", Xml(12), new ImportDataOptions(), null, null };
+                    ((bool)method.Invoke(window, args)!).Should().BeTrue();
+                    FreeX.Core.IO.IFileAdapter adapter = xlsx ? new FreeX.Core.IO.XlsxFileAdapter() : new FreeX.Core.IO.NativeJsonAdapter();
+                    using var stream = new MemoryStream();
+                    adapter.Save(window.Session.Workbook, stream);
+                    stream.Position = 0;
+                    var loaded = adapter.Load(stream);
+                    window.ReplaceSession(new FreeX.App.Services.WorkbookSessionFactory().Create(
+                        new FreeX.App.Services.StartupWorkbookLoadResult(loaded, "Saved", "", false), 600, 800, includeObjects: true));
+                    var reads = 0;
+                    var renewals = 0;
+                    var success = new Free.Shared.AppServices.FileByteReadResult(Free.Shared.AppServices.FileByteReadOutcome.Succeeded, Xml(56));
+                    await window.RefreshImportedDataFromPathAsync(_ =>
+                    {
+                        reads++;
+                        return Task.FromResult(renewAccess
+                            ? new Free.Shared.AppServices.FileByteReadResult(Free.Shared.AppServices.FileByteReadOutcome.Failed, [], new UnauthorizedAccessException())
+                            : success);
+                    }, path =>
+                    {
+                        renewals++;
+                        return Task.FromResult<(Free.Shared.AppServices.FileByteReadResult, Free.Shared.AppServices.WorkbookFileAccessIdentity)?>(
+                            (success, new Free.Shared.AppServices.WorkbookFileAccessIdentity(path, "test", "bookmark")));
+                    });
+                    reads.Should().Be(1);
+                    renewals.Should().Be(renewAccess ? 1 : 0);
+                    loaded.GetSheet(sheet.Name)!.GetValue(3, 2).Should().Be(new NumberValue(56));
+                    if (renewAccess)
+                    {
+                        var source = typeof(MainWindow).GetField("_lastImportSource", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+                        var identity = (Free.Shared.AppServices.WorkbookFileAccessIdentity)source.GetType().GetProperty("AccessIdentity")!.GetValue(source)!;
+                        identity.BookmarkPayload.Should().Be("bookmark");
+                    }
+                }
+                finally
+                {
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+                return true;
+            }, CancellationToken.None);
+
     [Fact]
     public Task XmlImportAndRefreshUseOriginalAnchorAndClearShrunkenExtent() =>
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly)
