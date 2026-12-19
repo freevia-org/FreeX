@@ -657,6 +657,11 @@ public sealed partial class SetChartLayoutCommand
             target.TrendlineForward = details.Forward is { } forward && double.IsFinite(forward) && forward >= 0 ? forward : null;
             target.TrendlineBackward = details.Backward is { } backward && double.IsFinite(backward) && backward >= 0 ? backward : null;
             target.TrendlineIntercept = details.Intercept is { } intercept && double.IsFinite(intercept) ? intercept : null;
+            if (details.LabelFormat is { } format)
+            {
+                target.TrendlineLabelNumberFormatCode = format.Code;
+                target.TrendlineLabelNumberFormatSourceLinked = format.SourceLinked;
+            }
         }
         if (options.TrendlineType is not null)
             target.TrendlineType = ValidEnumOrDefault(options.TrendlineType.Value, ChartTrendlineType.Linear);

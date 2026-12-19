@@ -1030,10 +1030,12 @@ public sealed partial class MainWindow
         var forwardBox = CreateChartTextBox(details?.Forward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
         var backwardBox = CreateChartTextBox(details?.Backward?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
         var interceptBox = CreateChartTextBox(details?.Intercept?.ToString("R", CultureInfo.InvariantCulture) ?? "", 260);
+        var formatBox = CreateChartTextBox(details?.LabelFormat?.Code ?? "", 260);
         AutomationProperties.SetAutomationId(nameBox, "ChartTrendlineNameBox");
         AutomationProperties.SetAutomationId(forwardBox, "ChartTrendlineForwardBox");
         AutomationProperties.SetAutomationId(backwardBox, "ChartTrendlineBackwardBox");
         AutomationProperties.SetAutomationId(interceptBox, "ChartTrendlineInterceptBox");
+        AutomationProperties.SetAutomationId(formatBox, "ChartTrendlineLabelFormatBox");
         TextBlock DetailLabel(string key, TextBox box)
         {
             var label = new TextBlock { Text = UiText.Get(key), FontSize = 12 };
@@ -1113,8 +1115,14 @@ public sealed partial class MainWindow
                 AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
+            var formatCode = string.IsNullOrWhiteSpace(formatBox.Text) ? null : formatBox.Text.Trim();
             input = input with { Details = new ChartTrendlineDetails(
-                string.IsNullOrWhiteSpace(nameBox.Text) ? null : nameBox.Text.Trim(), forward, backward, intercept) };
+                string.IsNullOrWhiteSpace(nameBox.Text) ? null : nameBox.Text.Trim(), forward, backward, intercept)
+            {
+                LabelFormat = formatCode == details?.LabelFormat?.Code
+                    ? details?.LabelFormat
+                    : new ChartTrendlineLabelFormat(formatCode, formatCode is null ? null : false)
+            } };
             dialog.Close((ChartTrendlineInput?)input);
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartTrendlineInput?)null);
@@ -1136,6 +1144,7 @@ public sealed partial class MainWindow
                 DetailLabel("ChartTrendline_InterceptLabel", interceptBox), interceptBox,
                 equationCheck,
                 rSquaredCheck,
+                DetailLabel("ChartTrendline_LabelNumberFormat", formatBox), formatBox,
             },
         });
 
@@ -1152,8 +1161,7 @@ public sealed partial class MainWindow
             },
         });
 
-        // WPF ChartTrendlineOptionsDialog is 380 wide; its 430 height is shorter than the two groups, so
-        // the Avalonia height follows the content.
+        // Keep the action buttons visible when the options exceed the available screen height.
         HostChartDialogContent(
             dialog,
             380,
@@ -1165,7 +1173,8 @@ public sealed partial class MainWindow
                     MakeTrendlineDescriptorGroup(ChartTrendlinePlanner.GetLineSection(), linePanel),
                 },
             },
-            buttonRow);
+            buttonRow,
+            scrollWpfHeight: 600);
 
         return await dialog.ShowDialog<ChartTrendlineInput?>(this);
 
