@@ -1402,11 +1402,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // View tab (Window group) + Formulas tab.
                     ["Unhide"] = () => RunGuarded(ShowUnhideWindowDialogAsync),
                     ["Show Formulas"] = ToggleShowFormulas,
-                    // Formulas Function Library category buttons open the function picker.
-                    ["Lookup & Reference"] = InsertFunctionInCategory("Lookup & Reference"),
-                    ["Math & Trig"] = InsertFunctionInCategory("Math & Trig"),
+                    // Formulas Function Library buttons open their function lists.
+                    ["Lookup & Reference"] = () => ShowFormulaLibraryMenu("Lookup & Reference", "Lookup & Reference"),
+                    ["Math & Trig"] = () => ShowFormulaLibraryMenu("Math & Trig", "Math & Trig"),
                     [FreeXRibbonCommandIds.FormulasMoreFunctions] = InsertFunction,
-                    ["Recently Used"] = InsertFunction,
+                    ["Recently Used"] = () => ShowFormulaLibraryMenu("Recently Used", null),
                     // Data tab (Sort & Filter / Tools / Forecast / Outline groups).
                     ["Advanced"] = () => RunGuarded(ShowAdvancedFilterDialogAsync),
                     ["Flash Fill"] = FlashFillSelectedRange,
@@ -1415,11 +1415,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Forecast Sheet"] = () => RunGuarded(ShowForecastSheetDialogAsync),
                     ["Subtotal"] = () => RunGuarded(ShowSubtotalDialogAsync),
                     // --- Parity pass: wire remaining no-op ribbon buttons to existing handlers ---
-                    // Formula Library category buttons open the function picker (like the others).
-                    ["Financial"] = InsertFunctionInCategory("Financial"),
-                    ["Logical Functions"] = InsertFunctionInCategory("Logical"),
-                    ["Text Functions"] = InsertFunctionInCategory("Text"),
-                    ["Date & Time"] = InsertFunctionInCategory("Date & Time"),
+                    // Remaining Formula Library category buttons.
+                    ["Financial"] = () => ShowFormulaLibraryMenu("Financial", "Financial"),
+                    ["Logical Functions"] = () => ShowFormulaLibraryMenu("Logical Functions", "Logical"),
+                    ["Text Functions"] = () => ShowFormulaLibraryMenu("Text Functions", "Text"),
+                    ["Date & Time"] = () => ShowFormulaLibraryMenu("Date & Time", "Date & Time"),
                     // Dropdown parent buttons apply a sensible default (their menu items remain individually wired).
                     ["Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.All),
                     ["Accounting Number Format"] = ApplySelectedRangeCurrencyFormat,
@@ -10041,6 +10041,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "SEGOE UI" => "Liberation Sans",
             "VERDANA" => "DejaVu Sans, Liberation Sans",
             "TIMES NEW ROMAN" => "Liberation Serif",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Liberation Mono, DejaVu Sans Mono, monospace",
             _ => "Liberation Sans, sans-serif",
         };
         if (isMacOS)
@@ -10059,6 +10060,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "CALIBRI" or "APTOS" => "Carlito, Helvetica Neue, Arial",
             "APTOS NARROW" => "Arial Narrow, Avenir Next Condensed, Helvetica Neue",
             "TIMES NEW ROMAN" or "CAMBRIA" => "Times New Roman, Times",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Menlo, Monaco, Courier",
             _ => "Helvetica Neue, Arial",
         };
 

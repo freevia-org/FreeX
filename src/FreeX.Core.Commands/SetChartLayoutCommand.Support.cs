@@ -250,6 +250,7 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisTitleFontSize = snapshot.SecondaryAxisTitleFontSize;
         chart.SecondaryAxisLabelFontSize = snapshot.SecondaryAxisLabelFontSize;
         chart.SecondaryAxisLabelAngle = snapshot.SecondaryAxisLabelAngle;
+        chart.TitleOverlay = snapshot.TitleOverlay ?? false;
         chart.TitleLayout = snapshot.TitleLayout;
         chart.LegendLayout = snapshot.LegendLayout;
         chart.PlotAreaLayout = snapshot.PlotAreaLayout;
@@ -378,6 +379,7 @@ public sealed partial class SetChartLayoutCommand
         chart.SeriesTrendlines = snapshot.SeriesTrendlines?.ToList() ?? [];
         chart.AdditionalSeriesTrendlinesXml = snapshot.AdditionalSeriesTrendlinesXml?.ToList() ?? [];
         chart.SeriesErrorBars = snapshot.SeriesErrorBars?.ToList() ?? [];
+        chart.AdditionalSeriesErrorBarsXml = snapshot.AdditionalSeriesErrorBarsXml?.ToList() ?? [];
         chart.TrendlineType = snapshot.TrendlineType ?? ChartTrendlineType.Linear;
         chart.TrendlinePeriod = snapshot.TrendlinePeriod ?? 2;
         chart.TrendlineOrder = snapshot.TrendlineOrder ?? 2;

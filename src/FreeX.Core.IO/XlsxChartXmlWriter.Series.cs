@@ -57,11 +57,19 @@ internal static partial class XlsxChartXmlWriter
     /// Excel writes when both horizontal and vertical error bars are configured), so they survive
     /// an open/save round-trip verbatim. See <see cref="ChartModel.AdditionalSeriesErrorBarsXml"/>.
     /// </summary>
-    private static IEnumerable<XElement> ToAdditionalErrorBarsXml(ChartModel chart, int seriesIndex) =>
-        chart.AdditionalSeriesErrorBarsXml
-            .Where(entry => entry.SeriesIndex == seriesIndex)
-            .Select(entry => TryParseChartXml(entry.RawXml))
-            .OfType<XElement>();
+    private static IEnumerable<XElement> ToAdditionalErrorBarsXml(
+        ChartModel chart, int seriesIndex, XNamespace chartNs, XNamespace drawingNs)
+    {
+        foreach (var entry in chart.SeriesErrorBars.Where(entry => entry.SeriesIndex == seriesIndex).Skip(1))
+        {
+            var projection = chart.ShallowClone();
+            entry.ApplyTo(projection);
+            yield return ToErrorBarsElement(projection, chartNs, drawingNs);
+        }
+        foreach (var entry in chart.AdditionalSeriesErrorBarsXml.Where(entry => entry.SeriesIndex == seriesIndex))
+            if (TryParseChartXml(entry.RawXml) is { } element)
+                yield return element;
+    }
 
     /// <summary>
     /// R41-io-chart-errorbars-trendline-3-3: re-emits any extra &lt;c:trendline&gt; captured for
@@ -204,7 +212,7 @@ internal static partial class XlsxChartXmlWriter
                 ToTrendlineXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                ToAdditionalErrorBarsXml(chart, seriesIndex),
+                ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 ToVerbatimMultiLevelCategoryXml(metadataLookup, seriesIndex)
                     ?? ToCategoryRangeXml(effectiveCategoryRange, effectiveCategoryIsNumeric, chartNs, categoryCache),
                 new XElement(chartNs + "val",
@@ -858,7 +866,7 @@ internal static partial class XlsxChartXmlWriter
                 ToTrendlineXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                ToAdditionalErrorBarsXml(chart, seriesIndex),
+                ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 new XElement(chartNs + "xVal",
                     new XElement(chartNs + "numRef",
                         new XElement(chartNs + "f", effectiveXValueRange),
@@ -978,7 +986,7 @@ internal static partial class XlsxChartXmlWriter
                 ToTrendlineXml(chart, seriesIndex, chartNs, drawingNs),
                 ToAdditionalTrendlinesXml(chart, seriesIndex),
                 ToErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
-                ToAdditionalErrorBarsXml(chart, seriesIndex),
+                ToAdditionalErrorBarsXml(chart, seriesIndex, chartNs, drawingNs),
                 new XElement(chartNs + "xVal",
                     new XElement(chartNs + "numRef",
                         new XElement(chartNs + "f", effectiveXValueRange),
@@ -1345,7 +1353,19 @@ internal static partial class XlsxChartXmlWriter
         var fill = ToSolidFill(point.FillThemeColor, point.FillColor, drawingNs);
         if (fill is not null && point.FillAlpha is { } fillAlpha)
             XlsxDrawingColorAlpha.ApplyTo(fill.Elements().First(), fillAlpha, drawingNs);
-        return fill is null ? null : new XElement(chartNs + "spPr", fill);
+        var stroke = ToSolidFill(point.StrokeThemeColor, point.StrokeColor, drawingNs);
+        if (stroke is not null && point.StrokeAlpha is { } strokeAlpha)
+            XlsxDrawingColorAlpha.ApplyTo(stroke.Elements().First(), strokeAlpha, drawingNs);
+        var line = point.NoLine
+            ? new XElement(drawingNs + "ln", new XElement(drawingNs + "noFill"))
+            : stroke is not null || point.StrokeThickness is not null
+                ? new XElement(drawingNs + "ln",
+                    point.StrokeThickness is { } width
+                        ? new XAttribute("w", (int)Math.Round(Math.Clamp(width, 0, 10) * DrawingMlCoordinateUnits.EmuPerPoint))
+                        : null,
+                    stroke)
+                : null;
+        return fill is null && line is null ? null : new XElement(chartNs + "spPr", fill, line);
     }
 
     private static XElement? ToSeriesLineShapeProperties(

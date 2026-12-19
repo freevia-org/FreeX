@@ -318,7 +318,7 @@ public sealed class AvaloniaChartRenderer
         var measuredHeight = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
 
         // A manually positioned title can occupy the chart body, including over the plot.
-        var maxTitleHeight = Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
+        var maxTitleHeight = Math.Max(0, (_chart.TitleOverlay || ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
             ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
@@ -571,13 +571,14 @@ public sealed class AvaloniaChartRenderer
             if (isThreeD && barColor is { } threeDFill)
                 AddThreeDSideFacet(canvas, bar.Rect, threeDFill, fillAlpha);
 
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, barStrokeThickness);
             var rect = new AvaloniaRectangle
             {
                 Width = Math.Max(1, bar.Rect.Width),
                 Height = Math.Max(1, bar.Rect.Height),
                 Fill = barFill,
-                Stroke = stroke,
-                StrokeThickness = barStrokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
             };
             Canvas.SetLeft(rect, bar.Rect.Left);
             Canvas.SetTop(rect, bar.Rect.Top);
@@ -819,11 +820,12 @@ public sealed class AvaloniaChartRenderer
             var sliceFill = PieSliceFill(series.SeriesIndex, slice.PointIndex,
                 slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
 
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, slice.PointIndex, stroke, strokeThickness);
             var path = new AvaloniaPath
             {
                 Fill = sliceFill,
-                Stroke = stroke,
-                StrokeThickness = strokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
                 Data = BuildSliceGeometry(slice.Arc),
             };
             canvas.Children.Add(path);
@@ -836,13 +838,14 @@ public sealed class AvaloniaChartRenderer
                 continue;
 
             var barFill = PieSliceFill(series.SeriesIndex, bar.PointIndex, bar.PointIndex);
+            var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, strokeThickness);
             var rect = new AvaloniaRectangle
             {
                 Width = bar.Rect.Width,
                 Height = bar.Rect.Height,
                 Fill = barFill,
-                Stroke = stroke,
-                StrokeThickness = strokeThickness,
+                Stroke = pointStroke,
+                StrokeThickness = pointThickness,
             };
             Canvas.SetLeft(rect, bar.Rect.Left);
             Canvas.SetTop(rect, bar.Rect.Top);
@@ -2781,6 +2784,18 @@ public sealed class AvaloniaChartRenderer
         FindSeriesFormat(seriesIndex)?.FillAlpha is { } opacity
             ? (byte)Math.Clamp(Math.Round(opacity * byte.MaxValue), byte.MinValue, byte.MaxValue)
             : fallback;
+
+    private (IBrush? Stroke, double Thickness) PointOutline(int series, int point, IBrush? fallback, double thickness)
+    {
+        var format = ChartStylePlanner.FindPointFillFormat(_chart, series, point);
+        if (format?.NoLine == true)
+            return (null, 0);
+        var color = format?.ResolveStrokeColor(_theme);
+        var stroke = color is not null || format?.StrokeAlpha is not null
+            ? PointMarkerBrush(color, format?.StrokeAlpha, fallback ?? Brushes.Black)
+            : fallback ?? (format?.StrokeThickness is not null ? Brushes.Black : null);
+        return (stroke, format?.StrokeThickness ?? (thickness > 0 ? thickness : color is not null ? 0.75 : 0));
+    }
 
     private static IBrush PointMarkerBrush(CellColor? color, double? opacity, IBrush fallback)
     {

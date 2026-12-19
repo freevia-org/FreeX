@@ -545,6 +545,9 @@
     <value>Display R-squared value</value>
   </data>
   <!-- Chart: Error Bars dialog -->
+  <data name="ChartErrorBars_AxisLabel" xml:space="preserve">
+    <value>Error bar axis</value>
+  </data>
   <data name="ChartErrorBars_Title" xml:space="preserve">
     <value>Format Error Bars</value>
   </data>
@@ -22106,5 +22109,8 @@ and {0} more.</value>
   </data>
   <data name="TextToColumns_OutsideWorksheetBounds" xml:space="preserve">
     <value>The Text to Columns result falls outside the worksheet bounds. Choose a destination with more space.</value>
+  </data>
+  <data name="ChartTitles_OverlayTitle" xml:space="preserve">
+    <value>Overlay title on chart</value>
   </data>
 </root>

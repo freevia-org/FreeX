@@ -256,6 +256,9 @@ public sealed record ChartLayoutOptions(
     public ChartAxisPositionSettings? YAxisPosition { get; init; }
     public ChartAxisPositionSettings? SecondaryAxisPosition { get; init; }
 
+    /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
+    public bool? TitleOverlay { get; init; }
+
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
 
@@ -298,6 +301,9 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Replaces preserved additional trendlines, including in undo snapshots.</summary>
     public IReadOnlyList<ChartSeriesRawXmlEntry>? AdditionalSeriesTrendlinesXml { get; init; }
+
+    /// <summary>Replaces preserved additional error bars, including in undo snapshots.</summary>
+    public IReadOnlyList<ChartSeriesRawXmlEntry>? AdditionalSeriesErrorBarsXml { get; init; }
 
     /// <summary>Replaces the per-series error-bar entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesErrorBars>? SeriesErrorBars { get; init; }
@@ -577,6 +583,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisNumberFormatSourceLinked = chart.XAxisNumberFormatSourceLinked,
             YAxisNumberFormatSourceLinked = chart.YAxisNumberFormatSourceLinked,
             SecondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked,
+            TitleOverlay = chart.TitleOverlay,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,
             PlotAreaLayout = chart.PlotAreaLayout,
@@ -585,6 +592,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
+            AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml.ToArray(),
             ErrorBarRanges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
                 chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml),
             SurfaceBandFormats = chart.SurfaceBandFormats
