@@ -1,5 +1,88 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Splits a paragraph in a recursively addressed cell as one undoable edit.</summary>
+public sealed class SplitTableCellParagraphCommand(
+    int blockIndex, TableParagraphAddress address, int selectionStart, int selectionEnd) : IDocumentCommand
+{
+    private Paragraph? _previous;
+    private int[]? _previousTableOffsets;
+    public Paragraph? SecondParagraph { get; private set; }
+    public string Label => "Split table cell paragraph";
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!TryGetCell(context.Document, out var cell, out var index))
+            return;
+        var source = cell.Paragraphs[index];
+        var length = source.PlainText.Length;
+        var start = Math.Clamp(Math.Min(selectionStart, selectionEnd), 0, length);
+        var end = Math.Clamp(Math.Max(selectionStart, selectionEnd), start, length);
+        var first = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        if (end > start && !RevisionEditPlanner.TryReplacePlainTextRange(first, start, end - start, string.Empty))
+            return;
+
+        var bookmarks = BookmarkBoundaryMapper.Capture(first);
+        var second = RevisionEditPlanner.SplitParagraph(first, start);
+        first.BookmarkBoundaries.Clear();
+        BookmarkBoundaryMapper.Restore(first, bookmarks.Where(p => p.TextOffset <= start).ToArray());
+        BookmarkBoundaryMapper.Restore(second, bookmarks.Where(p => p.TextOffset > start).ToArray(),
+            offset => offset - start);
+        var movedNames = second.BookmarkBoundaries.Where(b => b.Kind == BookmarkBoundaryKind.Start && b.Name is not null)
+            .Select(b => b.Name!).ToHashSet(StringComparer.Ordinal);
+        second.BookmarkNames.AddRange(first.BookmarkNames.Where(movedNames.Contains));
+        first.BookmarkNames.RemoveAll(movedNames.Contains);
+
+        _previous = source;
+        _previousTableOffsets = [.. cell.NestedTableParagraphOffsets];
+        cell.Paragraphs[index] = first;
+        cell.Paragraphs.Insert(index + 1, second);
+        for (var i = 0; i < cell.NestedTableParagraphOffsets.Count; i++)
+            if (cell.NestedTableParagraphOffsets[i] > index)
+                cell.NestedTableParagraphOffsets[i]++;
+        SecondParagraph = second;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_previous is null || _previousTableOffsets is null || !TryGetCell(context.Document, out var cell, out var index)
+            || index + 1 >= cell.Paragraphs.Count)
+            return;
+        cell.Paragraphs[index] = _previous;
+        cell.Paragraphs.RemoveAt(index + 1);
+        cell.NestedTableParagraphOffsets.Clear();
+        cell.NestedTableParagraphOffsets.AddRange(_previousTableOffsets);
+        _previous = null;
+        SecondParagraph = null;
+    }
+
+    private bool TryGetCell(TextDocument document, out TableCell cell, out int index)
+    {
+        cell = null!;
+        index = 0;
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table table)
+            return false;
+        var current = address;
+        while (true)
+        {
+            if (current.RowIndex < 0 || current.RowIndex >= table.Rows.Count || current.CellIndex < 0
+                || current.CellIndex >= table.Rows[current.RowIndex].Cells.Count)
+                return false;
+            cell = table.Rows[current.RowIndex].Cells[current.CellIndex];
+            if (current.NestedTableIndex is { } nested && current.NestedParagraph is { } child)
+            {
+                if (nested < 0 || nested >= cell.NestedTables.Count)
+                    return false;
+                table = cell.NestedTables[nested];
+                current = child;
+                continue;
+            }
+            index = current.ParagraphIndex;
+            return current.NestedTableIndex is null && current.NestedParagraph is null
+                && index >= 0 && index < cell.Paragraphs.Count;
+        }
+    }
+}
+
 /// <summary>Rebuilds one table-cell paragraph's runs while preserving undo state.</summary>
 public sealed class ReplaceCellParagraphRunsCommand(
     int blockIndex,

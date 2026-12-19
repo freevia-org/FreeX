@@ -368,6 +368,30 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private static TableParagraphAddress NextNestedParagraph(TableParagraphAddress address) =>
+        address.NestedParagraph is { } child
+            ? address with { NestedParagraph = NextNestedParagraph(child) }
+            : address with { ParagraphIndex = address.ParagraphIndex + 1 };
+
+    private void SplitNestedParagraph(NestedCaretStop caret, Paragraph paragraph)
+    {
+        if (TrackChangesEnabled || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+            return;
+        var start = Math.Min(_nestedAnchor, caret.Offset);
+        var count = Math.Abs(_nestedAnchor - caret.Offset);
+        if (count > 0 && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, start, count))
+            return;
+        var command = new SplitTableCellParagraphCommand(caret.Block, caret.Address, _nestedAnchor, caret.Offset);
+        _bus.Execute(command);
+        if (command.SecondParagraph is not { } second)
+            return;
+        _nestedCaret = caret with { Address = NextNestedParagraph(caret.Address), Paragraph = second, Offset = 0 };
+        _nestedAnchor = 0;
+        _nestedPendingFormat = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
+
     private bool ToggleNestedFormatting(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
         if (_nestedCaret is not { } caret)
@@ -455,6 +479,7 @@ public sealed partial class DocumentView
         else if (ctrl && e.Key == Key.B) ToggleBold();
         else if (ctrl && e.Key == Key.I) ToggleItalic();
         else if (ctrl && e.Key == Key.U) ToggleUnderline();
+        else if (!ctrl && !shift && e.Key == Key.Enter) SplitNestedParagraph(caret, paragraph);
         else if (ctrl && e.Key is Key.Back or Key.Delete)
         {
             if (_nestedAnchor == caret.Offset)
