@@ -227,18 +227,24 @@ public static partial class WorkbookPdfContentBuilder
         // flags.
         var printedWidth  = headingWidthPt  + colWidths.Sum();
         var printedHeight = headingHeightPt + rowHeights.Sum();
-        var centerXOffset = sheet.CenterHorizontallyOnPage ? Math.Max(0.0, (contentWidth  - printedWidth)  / 2.0) : 0.0;
+        var centerXOffset = sheet.CenterHorizontallyOnPage
+            ? Math.Max(0.0, (contentWidth - printedWidth) / 2.0)
+            : sheet.IsRightToLeft ? Math.Max(0.0, contentWidth - printedWidth) : 0.0;
         var centerYOffset = sheet.CenterVerticallyOnPage   ? Math.Max(0.0, (contentHeight - printedHeight) / 2.0) : 0.0;
         var offsetContentLeft = contentLeft + centerXOffset;
         var offsetContentTop  = contentTop  - centerYOffset;
 
         // Grid origin: top-left corner in PDF y-up (top = high y), shifted past the heading gutter (if
         // any) and by the center-on-page offset (if any).
-        var gridLeft = offsetContentLeft + headingWidthPt;
+        var gridLeft = offsetContentLeft + (sheet.IsRightToLeft ? 0 : headingWidthPt);
         var gridTop  = offsetContentTop  - headingHeightPt;   // PDF y-up: top edge = high y value
 
         // Build a cumulative column-x lookup (left edge of each column).
         var colXs  = BuildCumulative(colWidths,  gridLeft);
+        var gridRight = gridLeft + colWidths.Sum();
+        if (sheet.IsRightToLeft)
+            for (var index = 0; index < colXs.Length; index++)
+                colXs[index] = gridRight - (colXs[index] - gridLeft) - colWidths[index];
         var rowYs  = BuildCumulativeDown(rowHeights, gridTop);  // row y-bottom (PDF y-up, going down)
 
         // R96-render-sparkline-pdf-1: precompute this page's sparkline lookup (by anchor cell) and the
@@ -289,8 +295,8 @@ public static partial class WorkbookPdfContentBuilder
             var merge = pageGrid.GetMerge(cell.Row, cell.Column);
             if (merge is { } mergeArea)
             {
-                DrawCellBorders(mergedBorderOps, PdfPageCellGrid.OuterEdgesOnly(style, mergeArea, cell.Row, cell.Column),
-                    cell.ConditionalStyle, x, y, w, h, sheet.PrintBlackAndWhite, workbook.Theme, includeDiagonals: false);
+                DrawMergedCellBorders(mergedBorderOps, style, cell.ConditionalStyle, mergeArea, cell.Row,
+                    cell.Column, sheet.IsRightToLeft, x, y, w, h, sheet.PrintBlackAndWhite, workbook.Theme);
                 if (cell.MergeContentAddress is null &&
                     (mergeArea.Start.Row != cell.Row || mergeArea.Start.Col != cell.Column))
                     continue;
@@ -375,7 +381,9 @@ public static partial class WorkbookPdfContentBuilder
                 if (textLayout is not null && merge is null)
                 {
                     PrintedGridlinePlanner.AddSpillBoundaries(spillBoundaries, rowIndex, textLayout,
-                        boundary => boundary < colXs.Length ? colXs[boundary] : colXs[^1] + colWidths[^1],
+                        boundary => sheet.IsRightToLeft
+                            ? boundary < colXs.Length ? colXs[boundary] + colWidths[boundary] : gridLeft
+                            : boundary < colXs.Length ? colXs[boundary] : colXs[^1] + colWidths[^1],
                         Math.Min(colXs.Length, colWidths.Length));
                 }
             }
@@ -389,8 +397,9 @@ public static partial class WorkbookPdfContentBuilder
             var gridLineColor = sheet.PrintBlackAndWhite ? PdfColor.Black : GridLineColor;
             var gridRows = Math.Min(rowYs.Length, rowHeights.Length);
             var gridColumns = Math.Min(colXs.Length, colWidths.Length);
-            double ColumnEdge(int boundary) =>
-                boundary < gridColumns ? colXs[boundary] : colXs[gridColumns - 1] + colWidths[gridColumns - 1];
+            double ColumnEdge(int boundary) => sheet.IsRightToLeft
+                ? boundary < gridColumns ? colXs[boundary] + colWidths[boundary] : gridLeft
+                : boundary < gridColumns ? colXs[boundary] : colXs[gridColumns - 1] + colWidths[gridColumns - 1];
             double RowEdge(int boundary) =>
                 boundary == 0 ? gridTop : rowYs[boundary - 1];
             if (gridRows > 0 && gridColumns > 0)
@@ -432,7 +441,7 @@ public static partial class WorkbookPdfContentBuilder
         if (sheet.PrintHeadings)
         {
             AddPrintHeadings(ops, offsetContentLeft, offsetContentTop, headingWidthPt, headingHeightPt,
-                colWidths, rowHeights, colXs, rowYs, contentPlan, measurer, effectiveScaleRatio);
+                colWidths, rowHeights, colXs, rowYs, contentPlan, measurer, effectiveScaleRatio, sheet.IsRightToLeft);
         }
 
         AddVectorDrawingOps(workbook, sheet, exportPlan, request, ops, pageW, pageH, measurer);
@@ -1133,14 +1142,16 @@ public static partial class WorkbookPdfContentBuilder
         double[] rowYs,
         PortablePdfPageContentPlan contentPlan,
         ITextMeasurer textMeasurer,
-        double scaleRatio)
+        double scaleRatio,
+        bool rightToLeft)
     {
         var bandTop = contentTop;
         var bandBottom = contentTop - headingHeightPt;
 
         // Top-left corner box (blank -- no label).
-        ops.Add(new PdfFillRect(contentLeft, bandBottom, headingWidthPt, headingHeightPt, HeadingFillColor));
-        ops.Add(new PdfStrokeRect(contentLeft, bandBottom, headingWidthPt, headingHeightPt, HeadingBorderColor, 0.4));
+        var headingLeft = rightToLeft ? contentLeft + colWidths.Sum() : contentLeft;
+        ops.Add(new PdfFillRect(headingLeft, bandBottom, headingWidthPt, headingHeightPt, HeadingFillColor));
+        ops.Add(new PdfStrokeRect(headingLeft, bandBottom, headingWidthPt, headingHeightPt, HeadingBorderColor, 0.4));
 
         // Column letters, spanning the same column widths/offsets as the cell grid.
         for (var colIndex = 0; colIndex < colXs.Length && colIndex < colWidths.Length; colIndex++)
@@ -1159,11 +1170,11 @@ public static partial class WorkbookPdfContentBuilder
         {
             var y = rowYs[rowIndex];
             var h = rowHeights[rowIndex];
-            ops.Add(new PdfFillRect(contentLeft, y, headingWidthPt, h, HeadingFillColor));
-            ops.Add(new PdfStrokeRect(contentLeft, y, headingWidthPt, h, HeadingBorderColor, 0.4));
+            ops.Add(new PdfFillRect(headingLeft, y, headingWidthPt, h, HeadingFillColor));
+            ops.Add(new PdfStrokeRect(headingLeft, y, headingWidthPt, h, HeadingBorderColor, 0.4));
 
             var label = contentPlan.Rows[rowIndex].Row.ToString(CultureInfo.InvariantCulture);
-            AddCenteredHeadingText(ops, label, contentLeft, headingWidthPt, y, h, textMeasurer, scaleRatio);
+            AddCenteredHeadingText(ops, label, headingLeft, headingWidthPt, y, h, textMeasurer, scaleRatio);
         }
     }
 
@@ -5633,6 +5644,21 @@ public static partial class WorkbookPdfContentBuilder
     /// intentionally out of scope here too). <paramref name="x"/>/<paramref name="y"/> is the cell's
     /// bottom-left corner in PDF y-up space, matching every other per-cell draw call in this loop.
     /// </summary>
+    private static void DrawMergedCellBorders(List<PdfDrawOp> ops, CellStyle style,
+        ConditionalFormatStylePlan? cfStyle, GridRange merge, uint row, uint column, bool rightToLeft,
+        double x, double y, double w, double h, bool blackAndWhite, WorkbookTheme theme)
+    {
+        var top = y + h;
+        if (row == merge.Start.Row)
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderTop, cfStyle?.BorderTop), x, top, x + w, top, blackAndWhite, theme);
+        if (row == merge.End.Row)
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderBottom, cfStyle?.BorderBottom), x, y, x + w, y, blackAndWhite, theme);
+        if (column == (rightToLeft ? merge.End.Col : merge.Start.Col))
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderLeft, cfStyle?.BorderLeft), x, y, x, top, blackAndWhite, theme);
+        if (column == (rightToLeft ? merge.Start.Col : merge.End.Col))
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderRight, cfStyle?.BorderRight), x + w, y, x + w, top, blackAndWhite, theme);
+    }
+
     private static void DrawCellBorders(
         List<PdfDrawOp> ops,
         CellStyle style,
