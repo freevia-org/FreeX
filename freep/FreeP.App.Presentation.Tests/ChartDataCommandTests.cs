@@ -2549,6 +2549,49 @@ public sealed class ChartDataCommandTests
         chart.Series[0].PointStyles[1].DataLabels.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void PointLabelLeaderLines_UsesExtensionAndKeepsNativeCollectionSetting(bool? value)
+    {
+        var (presentation, _, _) = MakeChartPresentation();
+        var series = presentation.Slides[0].Shapes[0].Chart!.Series[0];
+        series.DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = true };
+        series.PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = value }
+        };
+
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var chartStream = archive.Entries.Single(entry =>
+            entry.FullName.StartsWith("ppt/charts/chart", StringComparison.Ordinal) &&
+            entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).Open();
+        var document = XDocument.Load(chartStream);
+        XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        XNamespace freep = "http://freex.dev/freep/2026/presentation";
+        var point = document.Descendants(c + "dLbl").Single();
+        point.Element(c + "idx")!.Attribute("val")!.Value.Should().Be("1");
+        point.Descendants(c + "showLeaderLines").Should().BeEmpty();
+        var collection = point.Parent!;
+        collection.Name.Should().Be(c + "dLbls");
+        collection.Element(c + "showLeaderLines")!.Attribute("val")!.Value.Should().Be("1");
+        var extension = point.Element(c + "extLst");
+        if (value is null)
+        {
+            extension.Should().BeNull();
+        }
+        else
+        {
+            point.Elements().Last().Should().BeSameAs(extension);
+            var payload = extension!.Elements(c + "ext").Single().Element(freep + "pointLabelLeaderLines");
+            payload!.Attribute("val")!.Value.Should().Be(value.Value ? "1" : "0");
+        }
+    }
+
     [Fact]
     public void ChartDataLabels_TextStyleOnly_IsAValidAuthoredOverride()
     {
