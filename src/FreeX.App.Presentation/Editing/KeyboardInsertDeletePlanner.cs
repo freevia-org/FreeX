@@ -26,6 +26,22 @@ public static class KeyboardInsertDeletePlanner
 
     public static KeyboardInsertDeletePlan PlanDelete(GridRange range) => Plan(range);
 
+    /// <summary>
+    /// Insert Cut Cells moves the cells without asking when the direction is plain, as Excel does:
+    /// cut cells inserted in the same columns push the destination down, in the same rows push it
+    /// right. Anything else asks which way to shift (null).
+    /// </summary>
+    public static KeyboardInsertDeleteDialogChoice? PlanInsertCutCells(GridRange source, GridRange destination)
+    {
+        if (source.Start.Sheet != destination.Start.Sheet)
+            return null;
+        if (source.Start.Col == destination.Start.Col && source.ColCount == destination.ColCount)
+            return KeyboardInsertDeleteDialogChoice.ShiftDown;
+        if (source.Start.Row == destination.Start.Row && source.RowCount == destination.RowCount)
+            return KeyboardInsertDeleteDialogChoice.ShiftRight;
+        return null;
+    }
+
     public static bool TryParseInsertDialogChoice(string input, out KeyboardInsertDeleteDialogChoice choice) =>
         TryParseDialogChoice(input, insert: true, out choice);
 

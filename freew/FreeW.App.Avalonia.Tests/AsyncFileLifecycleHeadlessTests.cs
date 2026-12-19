@@ -21,6 +21,59 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Fact]
+    public Task PendingNote_SnapshotAndDeleteUndoPreserveLatestContent() => RunOnUiThread(() =>
+    {
+        var window = new MainWindow([], new FreeWOptions(),
+            ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(TempDirectory, "settings.json")));
+        var document = TextDocument.CreateEmpty();
+        document.Footnotes[1] = new Footnote(1, "old");
+        var body = window.BodyEditorForNotesTest;
+        body.LoadDocument(document);
+        var notes = window.NotesPaneForTest;
+        notes.ShowAndSelect(true, 1);
+        var sub = notes.SubEditorForTest;
+        sub.SetSelectionRangePublic(0, 0, 0, 3);
+        sub.InsertText("latest");
+        var store = new AutosaveSnapshotStore(TempDirectory);
+        using var autosave = window.CreateNotesAutosaveForTest(store);
+        autosave.SnapshotNowForTests();
+        var snapshotPath = store.GetSnapshotPath(autosave.SnapshotIdForTests);
+        DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("latest");
+        sub.SetSelectionRangePublic(0, 0, 0, 6);
+        sub.InsertText("second");
+        autosave.SnapshotNowForTests();
+        DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("second");
+        sub.SetSelectionRangePublic(0, 0, 0, 6);
+        sub.InsertText("deleted");
+        notes.DeleteForTest();
+        body.Undo();
+        body.Document.Footnotes[1].PlainText.Should().Be("deleted");
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task FocusedNoteEdit_MarksDirtyAndSaveCopyWritesCurrentNote() => RunOnUiThread(async () =>
+    {
+        var window = new MainWindow([], new FreeWOptions(),
+            ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(TempDirectory, "settings.json")));
+        var document = TextDocument.CreateEmpty();
+        document.Footnotes[1] = new Footnote(1, "old");
+        window.BodyEditorForNotesTest.LoadDocument(document);
+        var notes = window.NotesPaneForTest;
+        notes.ShowAndSelect(true, 1);
+        notes.CommitPending().Should().BeFalse();
+        notes.SubEditorForTest.SetSelectionRangePublic(0, 0, 0, 3);
+        notes.SubEditorForTest.InsertText("edited");
+        window.BuildBackstageCallbacks().GetIsDirty().Should().BeTrue();
+        var path = Path.Combine(TempDirectory, "copy.docx");
+        (await window.SaveCopyToPathAsync(path)).Should().BeTrue();
+        DocxReader.Read(path).Footnotes[1].PlainText.Should().Be("edited");
+        notes.CommitPending().Should().BeFalse();
+        window.BodyEditorForNotesTest.Undo();
+        document.Footnotes[1].PlainText.Should().Be("old");
+    });
+
     [Theory]
     [InlineData(true, "Ada Lovelace")]
     [InlineData(false, "stale author")]

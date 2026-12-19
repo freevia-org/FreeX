@@ -17,6 +17,56 @@ public sealed partial class DocumentView
     private int? _nestedAnchorParagraph;
     private RunFormatting? _nestedPendingFormat;
     private double? _nestedPreferredX;
+    private enum NestedTableMutation { RowBefore, RowAfter, DeleteRow, ColumnBefore, ColumnAfter, DeleteColumn }
+
+    private bool EditNestedCellFormatting(Func<int, TableParagraphAddress, IDocumentCommand> create)
+    {
+        if (_nestedCaret is not { } caret) return false;
+        if (ResolveNestedParagraph(caret) is null) return true;
+        _bus.Execute(create(caret.Block, caret.Address));
+        InvalidateLayoutAndVisual();
+        return true;
+    }
+
+    private void MutateNestedTable(NestedTableMutation mutation)
+    {
+        if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table) return;
+        var leaf = NestedLeaf(caret.Address);
+        var row = leaf.RowIndex;
+        var column = TableGridProjection.StartColumn(table.Rows[row], leaf.CellIndex);
+        var span = TableGridProjection.NormalizeSpan(table.Rows[row].Cells[leaf.CellIndex].GridSpan);
+        var width = TableGridProjection.RowWidth(table.Rows[0]);
+        if (mutation == NestedTableMutation.DeleteRow && table.Rows.Count <= 1
+            || mutation == NestedTableMutation.DeleteColumn && width <= 1) return;
+        var targetRow = row;
+        var targetColumn = column;
+        IDocumentCommand command = mutation switch
+        {
+            NestedTableMutation.RowBefore => new InsertTableRowCommand(caret.Block, row, caret.Address),
+            NestedTableMutation.RowAfter => new InsertTableRowCommand(caret.Block, row + 1, caret.Address),
+            NestedTableMutation.DeleteRow => new DeleteTableRowCommand(caret.Block, row, caret.Address),
+            NestedTableMutation.ColumnBefore => new InsertTableColumnCommand(caret.Block, column, caret.Address),
+            NestedTableMutation.ColumnAfter => new InsertTableColumnCommand(caret.Block, column + span, caret.Address),
+            _ => new DeleteTableColumnCommand(caret.Block, column, caret.Address),
+        };
+        _bus.Execute(command);
+        if (mutation == NestedTableMutation.RowAfter) targetRow++;
+        if (mutation == NestedTableMutation.ColumnAfter) targetColumn += span;
+        targetRow = Math.Clamp(targetRow, 0, table.Rows.Count - 1);
+        var target = TableGridProjection.At(table.Rows[targetRow], targetColumn)
+            ?? TableGridProjection.At(table.Rows[targetRow], Math.Max(0, targetColumn - 1));
+        if (target is { } projected && projected.Cell.Paragraphs.Count > 0)
+        {
+            var address = WithNestedCell(caret.Address, targetRow, projected.CellIndex);
+            _nestedCaret = caret with { Address = address, Paragraph = projected.Cell.Paragraphs[0], Offset = 0 };
+            _nestedAnchor = 0;
+        }
+        else _nestedCaret = null;
+        _nestedAnchorParagraph = null;
+        _nestedPendingFormat = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
 
     private static IReadOnlyList<(int Offset, Table Table, int Index)> OrderedCellTables(TableCell cell) =>
         Enumerable.Range(0, cell.NestedTables.Count)
@@ -71,9 +121,15 @@ public sealed partial class DocumentView
                 {
                     var border = TableCellBorderVisualPlanner.Build(cell.Cell.Borders, PxPerPoint);
                     var rect = new Rect(cell.X, y, cell.Width, rowHeight);
-                    _rects.Add((rect, null,
+                    var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
+                        TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
+                    _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
                         table.Formatting.Borders || _showTableGridlines, border.HasVisibleEdges ? border : null));
-                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad,
+                    var contentHeight = LayoutNestedCell(cell.Cell, blockIndex, 0, 0, cell.InnerWidth, false, depth);
+                    var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
+                    var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
+                        rowHeight, contentHeight, (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
+                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad + offset,
                         cell.InnerWidth, true, depth, path, rowIndex, cell.Index, rect);
                 }
             }
@@ -109,7 +165,9 @@ public sealed partial class DocumentView
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
             foreach (var line in WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true))
             {
-                var x = left;
+                var remaining = Math.Max(0, width - line.Items.Sum(item => item.Width));
+                var x = left + (spacing.Alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
+                    : spacing.Alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
                 foreach (var item in line.Items)
                 {
                     if (address is not null)

@@ -22,8 +22,10 @@ public sealed class ShiftDragInsertPlannerTests
 
         command.Apply(ctx).Success.Should().BeTrue();
 
-        sheet.GetValue(new CellAddress(sheet.Id, 3, 1)).Should().Be(new NumberValue(1));
-        sheet.GetValue(new CellAddress(sheet.Id, 4, 1)).Should().Be(new TextValue("old"));
+        // Like Excel, moving cells within their own column closes the gap they leave: the moved
+        // cell lands just above the insertion row and "old" stays where it was.
+        sheet.GetValue(new CellAddress(sheet.Id, 2, 1)).Should().Be(new NumberValue(1));
+        sheet.GetValue(new CellAddress(sheet.Id, 3, 1)).Should().Be(new TextValue("old"));
         sheet.GetValue(new CellAddress(sheet.Id, 1, 1)).Should().Be(BlankValue.Instance);
     }
 
@@ -42,8 +44,8 @@ public sealed class ShiftDragInsertPlannerTests
 
         ShiftDragInsertPlanner.CreateCommand(workbook, sheet.Id, source, target)!.Apply(ctx).Success.Should().BeTrue();
 
-        sheet.GetValue(new CellAddress(sheet.Id, 1, 3)).Should().Be(new NumberValue(1));
-        sheet.GetValue(new CellAddress(sheet.Id, 1, 4)).Should().Be(new TextValue("old"));
+        sheet.GetValue(new CellAddress(sheet.Id, 1, 2)).Should().Be(new NumberValue(1));
+        sheet.GetValue(new CellAddress(sheet.Id, 1, 3)).Should().Be(new TextValue("old"));
     }
 
     [Fact]

@@ -30,6 +30,8 @@ public sealed class R201_NativeDtoCoverageContractTests
     private static readonly Dictionary<string, string> IntentionallyNotSerialized = new()
     {
         ["Workbook.FilePath"] = "where the file currently lives is not part of its content",
+        ["Sheet.ViewModeZoomMemory"] =
+            "per-session zoom memory of the views left this session; the live ZoomPercent of the current view is saved",
         ["Workbook.HasPendingManualRecalculation"] =
             "a session flag; a reopened workbook recalculates according to its own settings",
         ["Cell.CachedAst"] =

@@ -1,0 +1,8 @@
+[
+ {"name":"grid-cut-paste-moves-references","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"B2:B4"},{"keys":"^x"},{"wait":300},{"select":"F2"},{"keys":"^v"},{"wait":600},{"select":"H1"}]},
+ {"name":"grid-cut-paste-formula-cell","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"D2"},{"keys":"^x"},{"wait":300},{"select":"F6"},{"keys":"^v"},{"wait":600},{"select":"H1"}]},
+ {"name":"grid-insert-copied-cells-shift-down","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"A2:D2"},{"keys":"^c"},{"wait":300},{"select":"A4"},{"keys":"^+="},{"wait":900,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"keys":"{ESC}"},{"select":"H1"}]},
+ {"name":"grid-insert-cut-cells","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"A4:D4"},{"keys":"^x"},{"wait":300},{"select":"A2"},{"keys":"^+="},{"wait":900},{"select":"H1"}]},
+ {"name":"grid-insert-cut-cells-same-rows","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"C1:C5"},{"keys":"^x"},{"wait":300},{"select":"A1"},{"keys":"^+="},{"wait":900,"shot":"after"},{"select":"H1"}]},
+ {"name":"grid-insert-cut-cells-other-place-asks","area":"Grid/Clipboard","seedPreset":"table","steps":[{"select":"A4:B4"},{"keys":"^x"},{"wait":300},{"select":"C2"},{"keys":"^+="},{"wait":900,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"H1"}]}
+]
