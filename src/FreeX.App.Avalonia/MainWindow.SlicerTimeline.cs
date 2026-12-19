@@ -11,6 +11,7 @@ using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Rendering;
 using FreeX.App.Presentation.SlicerTimeline;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
@@ -83,7 +84,7 @@ public sealed partial class MainWindow
             foreach (var (bounds, clip) in ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor,
                          showHeadings, zoomFactor, wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, showFormulas: _session.IsShowingFormulas))
             {
-                var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
+                var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity, scrollable: true);
                 var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor);
                 ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
                 Canvas.SetLeft(visual, bounds.Left);
@@ -431,11 +432,79 @@ public sealed partial class MainWindow
         var selection = CreateTrackRect(layout.SelectionRect, SlicerSelectionBrush, zoomFactor);
         var startHandle = CreateTimelineHandle(layout.StartHandle, zoomFactor);
         var endHandle = CreateTimelineHandle(layout.EndHandle, zoomFactor);
+        selection.IsVisible = layout.IsSelectionVisible;
+        startHandle.IsVisible = layout.IsStartHandleVisible;
+        endHandle.IsVisible = layout.IsEndHandleVisible;
         canvas.Children.Add(selection);
         canvas.Children.Add(startHandle);
         canvas.Children.Add(endHandle);
 
-        if (layout.ScrollbarRect.Height > 0)
+        if (interactive && layout.ScrollbarRect.Height > 0 &&
+            TimelineLayoutBuilder.GetScrollRange(layout) is { } range && range.Last > range.First)
+        {
+            var bar = layout.ScrollbarRect;
+            var scroll = new ScrollBar
+            {
+                Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+                Focusable = true,
+                IsTabStop = true,
+                Minimum = 0,
+                Maximum = range.Last.DayNumber - range.First.DayNumber,
+                ViewportSize = Math.Max(1, (layout.WindowEnd ?? range.Last).DayNumber - (layout.WindowStart ?? range.First).DayNumber),
+                Value = Math.Clamp((layout.WindowStart ?? range.First).DayNumber - range.First.DayNumber,
+                    0, range.Last.DayNumber - range.First.DayNumber),
+                SmallChange = layout.Granularity switch
+                {
+                    TimelineGranularity.Year => 365,
+                    TimelineGranularity.Quarter => 90,
+                    TimelineGranularity.Month => 30,
+                    _ => 1
+                },
+                Width = bar.Width * zoomFactor,
+                Height = bar.Height * zoomFactor,
+                Margin = new Thickness(bar.Left * zoomFactor, bar.Top * zoomFactor, 0, 0)
+            };
+            scroll.LargeChange = scroll.ViewportSize;
+            AutomationProperties.SetName(scroll, $"{layout.Caption} timeline scroll");
+            void CommitScrollPosition()
+            {
+                var fraction = scroll.Value / scroll.Maximum;
+                if (TimelineLayoutBuilder.GetScrollPosition(layout, fraction) is not { } position ||
+                    position == (layout.WindowStart ?? range.First))
+                    return;
+
+                var command = new SetTimelineScrollPositionCommand(timeline.Name,
+                    position.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                CommitFilterPlan(PivotApplication.PlanMutation(null, command, timeline.Name), $"Timeline: {layout.Caption}");
+            }
+
+            scroll.Scroll += (_, args) =>
+            {
+                if (args.ScrollEventType != ScrollEventType.ThumbTrack)
+                    CommitScrollPosition();
+            };
+            scroll.KeyDown += (_, args) =>
+            {
+                var value = args.Key switch
+                {
+                    Key.Left or Key.Down => scroll.Value - scroll.SmallChange,
+                    Key.Right or Key.Up => scroll.Value + scroll.SmallChange,
+                    Key.PageDown => scroll.Value - scroll.LargeChange,
+                    Key.PageUp => scroll.Value + scroll.LargeChange,
+                    Key.Home => scroll.Minimum,
+                    Key.End => scroll.Maximum,
+                    _ => double.NaN
+                };
+                if (double.IsNaN(value))
+                    return;
+
+                scroll.Value = Math.Clamp(value, scroll.Minimum, scroll.Maximum);
+                args.Handled = true;
+                CommitScrollPosition();
+            };
+            canvas.Children.Add(scroll);
+        }
+        else if (layout.ScrollbarRect.Height > 0)
         {
             var bar = layout.ScrollbarRect;
             canvas.Children.Add(CreateTrackRect(bar, SlicerTrackBrush, zoomFactor));
@@ -512,7 +581,10 @@ public sealed partial class MainWindow
                     return;
                 var point = current.Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
-                if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint))
+                if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint) ||
+                    layout.ScrollbarRect.Height > 0 && layoutPoint.X >= layout.ScrollbarRect.Left &&
+                    layoutPoint.X <= layout.ScrollbarRect.Right && layoutPoint.Y >= layout.ScrollbarRect.Top &&
+                    layoutPoint.Y <= layout.ScrollbarRect.Bottom)
                     return;
 
                 var hit = TimelineLayoutBuilder.HitTest(layout, layoutPoint);

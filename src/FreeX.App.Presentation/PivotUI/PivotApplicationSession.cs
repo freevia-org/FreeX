@@ -574,7 +574,7 @@ public sealed partial class PivotApplicationSession
             AddSlicerCommand => PivotApplicationAction.InsertSlicer,
             AddTimelineCommand => PivotApplicationAction.InsertTimeline,
             SetSlicerSelectionCommand => PivotApplicationAction.ConfigureSlicer,
-            SetTimelineRangeCommand or SetTimelineGranularityCommand => PivotApplicationAction.ConfigureTimeline,
+            SetTimelineRangeCommand or SetTimelineGranularityCommand or SetTimelineScrollPositionCommand => PivotApplicationAction.ConfigureTimeline,
             _ => PivotApplicationAction.ConfigureView,
         };
         var refreshSlicerTimeline = action is

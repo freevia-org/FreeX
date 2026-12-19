@@ -48,5 +48,5 @@ public sealed class TimelineModel
     /// The OOXML <c>scrollPosition</c> attribute from the timeline definition part — the date/time
     /// of the first visible period in the timeline's scroll window. Null when absent.
     /// </summary>
-    public string? ScrollPosition { get; init; }
+    public string? ScrollPosition { get; set; }
 }
