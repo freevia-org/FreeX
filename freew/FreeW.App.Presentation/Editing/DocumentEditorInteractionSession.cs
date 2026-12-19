@@ -272,6 +272,18 @@ public sealed class DocumentEditorInteractionSession
         DocumentTextPosition caret,
         int delta)
     {
+        if (delta is < -1 or > 1)
+        {
+            var result = new DocumentCaretNavigationResult(caret);
+            var step = Math.Sign(delta);
+            for (long remaining = Math.Abs((long)delta); remaining > 0; remaining--)
+            {
+                var next = NavigateBodyHorizontal(result.BodyCaret, step);
+                if (next.BodyCaret == result.BodyCaret) break;
+                result = next;
+            }
+            return result;
+        }
         var length = BodyTextLength(caret.BlockIndex);
         if (delta < 0 && caret.Offset <= 0)
         {
@@ -300,6 +312,20 @@ public sealed class DocumentEditorInteractionSession
         DocumentTableCaretPosition caret,
         int delta)
     {
+        if (delta is < -1 or > 1)
+        {
+            var step = Math.Sign(delta);
+            var result = TableResult(caret);
+            for (long remaining = Math.Abs((long)delta); remaining > 0; remaining--)
+            {
+                var next = result.TableCaret is { } tableCaret
+                    ? NavigateTableHorizontal(tableCaret, step)
+                    : NavigateBodyHorizontal(result.BodyCaret, step);
+                if (next == result) break;
+                result = next;
+            }
+            return result;
+        }
         if (!TryGetTable(caret.TableBlockIndex, out var table)
             || TableGridProjection.At(table, caret.RowIndex, caret.GridColumnIndex)?.Cell is not { } cell)
         {
