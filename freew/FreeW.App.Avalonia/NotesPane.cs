@@ -1,8 +1,10 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
@@ -13,6 +15,7 @@ namespace FreeW.App.Avalonia;
 internal sealed partial class NotesPane : Border
 {
     private readonly ListBox _list;
+    private readonly ComboBox _filter;
     private readonly TextBlock _selectedLabel;
     private readonly DocumentView _subEditor;
     private readonly Button _apply;
@@ -20,6 +23,9 @@ internal sealed partial class NotesPane : Border
     private readonly DocumentNotesPaneSession _session;
     private readonly DocumentNotesPendingEdit _pending = new();
     private bool _loading;
+    private bool _filterSyncing;
+    private static readonly DocumentNotesPaneFilter[] FilterOrder =
+        [DocumentNotesPaneFilter.All, DocumentNotesPaneFilter.Footnotes, DocumentNotesPaneFilter.Endnotes];
     public event Action? EditPending;
 
     internal NotesPane(DocumentView editor)
@@ -55,6 +61,22 @@ internal sealed partial class NotesPane : Border
         BorderThickness = new Thickness(0, 1, 0, 0);
         IsVisible = false;
 
+        _filter = new ComboBox
+        {
+            ItemsSource = FilterOrder.Select(FreeWUiTextCatalog.NotesFilterLabel).ToArray(),
+            SelectedIndex = 0,
+            MinWidth = 160,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(8, 0, 8, 4),
+        };
+        AutomationProperties.SetName(_filter, FreeWUiTextCatalog.NotesFilterName);
+        _filter.SelectionChanged += (_, _) =>
+        {
+            if (_filterSyncing || _filter.SelectedIndex < 0) return;
+            var filter = FilterOrder[_filter.SelectedIndex];
+            CommitPending();
+            Render(_session.SetFilter(filter));
+        };
         _list = new ListBox { MinHeight = 58, MaxHeight = 92, Margin = new Thickness(8, 0, 8, 4) };
         _list.SelectionChanged += OnSelectionChanged;
         _selectedLabel = new TextBlock
@@ -87,14 +109,20 @@ internal sealed partial class NotesPane : Border
         var layout = new DockPanel { LastChildFill = true };
         var header = new TextBlock { Text = FreeWUiTextCatalog.NotesHeading, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 7, 10, 4) };
         DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(_filter, Dock.Top);
         DockPanel.SetDock(_list, Dock.Top);
         DockPanel.SetDock(_selectedLabel, Dock.Top);
         layout.Children.Add(header);
+        layout.Children.Add(_filter);
         layout.Children.Add(_list);
         layout.Children.Add(_selectedLabel);
         layout.Children.Add(buttons);
         layout.Children.Add(_subEditor);
         Child = layout;
+        LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (IsVisible && !IsKeyboardFocusWithin) CommitPending();
+        }, DispatcherPriority.Background);
     }
 
     public void Toggle()
@@ -112,6 +140,11 @@ internal sealed partial class NotesPane : Border
         IsVisible = true;
         Render(_session.ShowAndSelect(footnote, id));
     }
+
+    public void FocusEditor() => Dispatcher.UIThread.Post(() =>
+    {
+        if (IsVisible && _session.State.HasSelection) _subEditor.Focus();
+    }, DispatcherPriority.Input);
 
     public void Refresh()
     {
@@ -140,6 +173,10 @@ internal sealed partial class NotesPane : Border
         _list.ItemsSource = state.Items;
         _list.SelectedIndex = state.SelectedIndex;
         _list.SelectionChanged += OnSelectionChanged;
+
+        _filterSyncing = true;
+        try { _filter.SelectedIndex = Array.IndexOf(FilterOrder, state.Filter); }
+        finally { _filterSyncing = false; }
 
         var selected = state.SelectedNote;
         _selectedLabel.Text = selected?.Label ?? string.Empty;

@@ -959,7 +959,7 @@ public sealed partial class MainWindow : Window
             _editor.InsertEndnote(text);
         var id = footnote ? _editor.Document.Footnotes.Keys.Max() : _editor.Document.Endnotes.Keys.Max();
         _notesPane.ShowAndSelect(footnote, id);
-        _editor.Focus();
+        _notesPane.FocusEditor();
     }
 
     private async Task OpenFootnoteEndnoteOptionsDialogAsync()
