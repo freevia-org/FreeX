@@ -1779,7 +1779,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage");
         source.Should().Contain("CreateDrawingImageVisual(renderPlan, width, height)");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.CellRangeSnapshot => CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft)");
-        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, zoomFactor)");
+        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, theme, zoomFactor)");
         source.Should().Contain("private static Control CreateDrawingShapeVisual(");
         source.Should().Contain("using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;");
         source.Should().Contain("using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;");
