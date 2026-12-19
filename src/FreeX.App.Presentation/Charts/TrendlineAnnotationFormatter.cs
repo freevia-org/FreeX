@@ -1,3 +1,4 @@
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 using System.Globalization;
 
@@ -35,7 +36,9 @@ public static class TrendlineAnnotationFormatter
         if (chart.ShowTrendlineRSquared
             && TrendlineCalculator.TryCalculateFittedRSquared(chart.TrendlineType, chart.TrendlineOrder,
                 sourcePoints, trendPoints, out var rSquared))
-            lines.Add($"R² = {rSquared:0.0000}");
+            lines.Add("R² = " + (string.IsNullOrWhiteSpace(chart.TrendlineLabelNumberFormatCode)
+                ? rSquared.ToString("0.0000", CultureInfo.CurrentCulture)
+                : NumberFormatter.Format(new NumberValue(rSquared), chart.TrendlineLabelNumberFormatCode)));
 
         return lines;
     }
