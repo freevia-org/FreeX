@@ -50,16 +50,70 @@ internal static class DrawingObjectClipboardImageRenderer
     private static PlatformClipboardImage? RenderPicture(Sheet sheet, Guid objectId)
     {
         var picture = sheet.Pictures.Find(p => p.Id == objectId);
-        if (picture?.ImageBytes is not { Length: > 0 } imageBytes)
+        if (picture?.DisplayImageBytes is not { Length: > 0 } imageBytes ||
+            !double.IsFinite(picture.Width) || !double.IsFinite(picture.Height) ||
+            !double.IsFinite(picture.RotationDegrees) || picture.Width <= 0 || picture.Height <= 0)
             return null;
 
         using var bitmap = SKBitmap.Decode(imageBytes);
-        if (bitmap is null)
+        if (bitmap is null || bitmap.Width == 0 || bitmap.Height == 0)
             return null;
 
-        using var image = SKImage.FromBitmap(bitmap);
+        var width = picture.Width;
+        var height = picture.Height;
+        var radians = picture.RotationDegrees % 360 * Math.PI / 180;
+        var cos = Math.Abs(Math.Cos(radians));
+        var sin = Math.Abs(Math.Sin(radians));
+        // Avoid an extra pixel at exact quarter turns due to floating-point rounding.
+        var pixelWidth = Math.Ceiling(width * cos + height * sin - 1e-8);
+        var pixelHeight = Math.Ceiling(width * sin + height * cos - 1e-8);
+        if (pixelWidth < 1 || pixelHeight < 1 || pixelWidth * pixelHeight > 16_000_000 ||
+            pixelWidth > 16384 || pixelHeight > 16384)
+            return null;
+
+        var left = Math.Clamp(picture.CropLeft, 0, 0.99);
+        var top = Math.Clamp(picture.CropTop, 0, 0.99);
+        var right = Math.Clamp(picture.CropRight, 0, 0.99);
+        var bottom = Math.Clamp(picture.CropBottom, 0, 0.99);
+        if (!double.IsFinite(left + top + right + bottom))
+            return null;
+
+        var source = new SKRect(
+            (float)(left * bitmap.Width), (float)(top * bitmap.Height),
+            (float)(Math.Min(1, left + Math.Max(0.01, 1 - left - right)) * bitmap.Width),
+            (float)(Math.Min(1, top + Math.Max(0.01, 1 - top - bottom)) * bitmap.Height));
+        // Uncropped worksheet pictures use UniformToFill.
+        if (left == 0 && top == 0 && right == 0 && bottom == 0)
+        {
+            var aspect = width / height;
+            if (source.Width / source.Height > aspect)
+            {
+                var inset = (source.Width - source.Height * aspect) / 2;
+                source.Left += (float)inset;
+                source.Right -= (float)inset;
+            }
+            else
+            {
+                var inset = (source.Height - source.Width / aspect) / 2;
+                source.Top += (float)inset;
+                source.Bottom -= (float)inset;
+            }
+        }
+
+        using var surface = SKSurface.Create(new SKImageInfo((int)pixelWidth, (int)pixelHeight));
+        if (surface is null)
+            return null;
+        var canvas = surface.Canvas;
+        canvas.Clear(SKColors.Transparent);
+        canvas.Translate((float)(pixelWidth / 2), (float)(pixelHeight / 2));
+        canvas.RotateDegrees((float)(picture.RotationDegrees % 360));
+        canvas.Scale(picture.FlipHorizontal ? -1 : 1, picture.FlipVertical ? -1 : 1);
+        using var paint = new SKPaint { IsAntialias = true };
+        canvas.DrawBitmap(bitmap, source, new SKRect(
+            (float)(-width / 2), (float)(-height / 2), (float)(width / 2), (float)(height / 2)), SKSamplingOptions.Default, paint);
+        using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data is null ? null : new PlatformClipboardImage(data.ToArray(), bitmap.Width, bitmap.Height);
+        return data is null ? null : new PlatformClipboardImage(data.ToArray(), (int)pixelWidth, (int)pixelHeight);
     }
 
     private static PlatformClipboardImage? RenderChart(Sheet sheet, Workbook workbook, Guid objectId)

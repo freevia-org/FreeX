@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Picture clipboard images apply the displayed crop, flips and rotation, including rotated output bounds and transparency. Focused Avalonia and pixel checks passed 13/13. Native clipboard comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Command+Option+hyphen clears the selection perimeter and matching neighboring edges while retaining interior borders. Shared border checks passed 47/47 and Avalonia shortcut checks passed 10/10. Undo restores the perimeter. Native keyboard comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Command+Option+arrows apply the corresponding outside border edge, and Command+Option+0 applies the outline. Focused Avalonia shortcut and undo checks passed 33/33 on macOS. Native keyboard comparison remains open. No WPF tests ran.
