@@ -24,6 +24,33 @@ public sealed class PrintPreviewTextInteractionTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(CellGradientFillType.Linear)]
+    [InlineData(CellGradientFillType.Path)]
+    public Task PreviewPaintsWorksheetCellGradient(CellGradientFillType type) => Run(async (window, _) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var cell = Cell.FromValue(new TextValue("Gradient"));
+        cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+        {
+            GradientFill = new CellGradientFill
+            {
+                Type = type, Degree = 90, Left = .2, Right = .4,
+                Stops = [new(0, new CellColor(255, 0, 0)), new(1, new CellColor(0, 0, 255))]
+            }
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+        var dialog = await OpenPreviewAsync(window);
+        var gradients = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+            .Select(rect => rect.Fill).OfType<IGradientBrush>()
+            .Where(brush => brush.GradientStops.Any(stop => stop.Color == Color.FromRgb(255, 0, 0)));
+        var gradient = gradients.Should().ContainSingle().Subject;
+        if (type == CellGradientFillType.Linear)
+            gradient.Should().BeOfType<LinearGradientBrush>();
+        else
+            gradient.Should().BeOfType<RadialGradientBrush>();
+    });
+
     [Fact]
     public Task PreviewPaintsWorksheetCellHatch() => Run(async (window, _) =>
     {

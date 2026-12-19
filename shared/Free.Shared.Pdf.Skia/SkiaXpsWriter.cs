@@ -161,6 +161,7 @@ public static class SkiaXpsWriter
             PdfStrokeRect stroke => stroke.LineWidth > 0 && PortableXpsWriter.CanRenderDash(stroke.Dash, stroke.LineWidth),
             PdfStrokeEllipse stroke => stroke.LineWidth > 0 && PortableXpsWriter.CanRenderDash(stroke.Dash, stroke.LineWidth),
             PdfLine line => line.LineWidth > 0,
+            PdfFillRectRadialGradient => true,
             PdfFillRectLinearGradient fill => PortableXpsWriter.CanRenderLinearGradient(fill.Gradient),
             PdfFillEllipseLinearGradient fill => PortableXpsWriter.CanRenderLinearGradient(fill.Gradient),
             PdfStrokeRectLinearGradient stroke =>
