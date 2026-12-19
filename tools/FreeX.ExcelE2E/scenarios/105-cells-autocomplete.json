@@ -1,0 +1,6 @@
+[
+ {"name":"grid-insert-cells-dialog-default","area":"Grid/Cells","seedPreset":"table","steps":[{"select":"B2:C2"},{"keys":"^+="},{"wait":900,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"grid-delete-cells-dialog-default","area":"Grid/Cells","seedPreset":"table","steps":[{"select":"B2:B3"},{"keys":"^-"},{"wait":900,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"entry-autocomplete-from-column","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"A6"},{"type":"Ap"},{"wait":300},{"keys":"{ENTER}"},{"wait":400},{"select":"F1"}]},
+ {"name":"table-auto-expand-on-entry","area":"Insert/Table","seedPreset":"table","steps":[{"select":"A1:D4"},{"keyTips":"N T"},{"wait":1200},{"keys":"{ENTER}"},{"wait":800},{"select":"A5"},{"keys":"^+{RIGHT}"},{"select":"A6"},{"type":"Kiwi"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]}
+]

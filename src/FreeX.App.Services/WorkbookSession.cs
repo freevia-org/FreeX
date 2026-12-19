@@ -2155,7 +2155,14 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, plan.CreateCommand());
+        var command = plan.CreateCommand();
+        if (AllowEditRangePasswordResolver is not null &&
+            Workbook.GetSheet(plan.ListRange.Start.Sheet) is { IsProtected: true } &&
+            command.GetCopyDestinationRange(Workbook) is { } destination &&
+            AuthorizeProtectedEdit([destination], grouped: false) is { } failure)
+            return failure;
+
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
 
@@ -3479,7 +3486,13 @@ public sealed partial class WorkbookSession : IDisposable
             "Workbook View",
             targetSheetIds,
             sheetId => new SetWorksheetViewModeCommand(sheetId, viewMode),
-            sheetId => _viewModeOverrides[sheetId] = viewMode);
+            sheetId =>
+            {
+                _viewModeOverrides[sheetId] = viewMode;
+                // Switching view restores that view's own zoom (SetWorksheetViewModeCommand).
+                if (Workbook.GetSheet(sheetId) is { } sheet)
+                    _viewZoomOverrides[sheetId] = sheet.ZoomPercent;
+            });
     }
 
     public WorkbookCellEditResult SetZoomPercent(int zoomPercent)
@@ -4617,7 +4630,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 
@@ -4674,7 +4688,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 

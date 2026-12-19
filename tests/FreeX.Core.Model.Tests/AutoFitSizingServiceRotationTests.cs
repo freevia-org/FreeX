@@ -61,9 +61,10 @@ public class AutoFitSizingServiceRotationTests
 
         unrotated.Should().BeApproximately(20, 0.01);
 
-        // 10 stacked characters need roughly 10 line-heights.
+        // 10 stacked characters need 10 line-heights, plus the 1pt Excel adds to a stacked run
+        // (one 14.5pt Excel line scaled to the 20-unit default height).
         stacked.Should().BeGreaterThan(unrotated);
-        stacked.Should().BeApproximately(200, 0.01);
+        stacked.Should().BeApproximately(200 + 20.0 / 14.5, 0.01);
     }
 
     [Fact]

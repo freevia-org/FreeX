@@ -1,0 +1,8 @@
+[
+ {"name":"clear-formats-keytip","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1:D1"},{"keys":"^b"},{"keyTips":"H E F"},{"wait":500},{"select":"H1"}]},
+ {"name":"clear-contents-keytip","area":"Home/Editing","seedPreset":"table","steps":[{"select":"B2:B3"},{"keys":"^i"},{"keyTips":"H E C"},{"wait":500},{"select":"H1"}]},
+ {"name":"clear-all-keytip","area":"Home/Editing","seedPreset":"table","steps":[{"select":"C2:C3"},{"keys":"^u"},{"keyTips":"H E A"},{"wait":500},{"select":"H1"}]},
+ {"name":"sort-a-to-z-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"Name","B1":"Qty","A2":"pear","B2":"3","A3":"Apple","B3":"9","A4":"fig","B4":"1"}},"steps":[{"select":"A2"},{"keyTips":"H S S"},{"wait":700},{"select":"H1"}]},
+ {"name":"sort-z-to-a-numbers-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"Name","B1":"Qty","A2":"pear","B2":"3","A3":"Apple","B3":"9","A4":"fig","B4":"1"}},"steps":[{"select":"B3"},{"keyTips":"H S O"},{"wait":700},{"select":"H1"}]},
+ {"name":"delete-key-keeps-format","area":"Grid/Editing","seedPreset":"table","steps":[{"select":"B2:C3"},{"keys":"^b"},{"keys":"{DELETE}"},{"wait":300},{"select":"H1"}]}
+]

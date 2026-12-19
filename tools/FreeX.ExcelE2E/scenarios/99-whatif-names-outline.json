@@ -1,0 +1,6 @@
+[
+ {"name":"data-goal-seek-keytip","area":"Data/What-If","seedPreset":"table","steps":[{"select":"D2"},{"keyTips":"A W G"},{"wait":1000,"shot":"dialog"},{"keys":"{TAB}"},{"type":"10"},{"keys":"{TAB}"},{"type":"B2"},{"keys":"{ENTER}"},{"wait":1500,"shot":"status"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"formulas-paste-name-f3","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"A1:B4"},{"keys":"^+{F3}"},{"wait":800},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"},{"type":"="},{"keys":"{F3}"},{"wait":900,"shot":"dialog"},{"keys":"{DOWN}"},{"keys":"{ENTER}"},{"wait":300},{"keys":"{ENTER}"},{"wait":500}]},
+ {"name":"data-auto-outline-keytip","area":"Data/Outline","knownGaps":["Excel saves the grouped columns at its DPI-scaled default width (reopens as 8.0); FreeX writes the standard 8.43."],"seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"A G A"},{"wait":900},{"select":"F1"}]},
+ {"name":"page-print-titles-rows","area":"Page Layout","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"P I","wait":1500,"shot":"dialog"},{"keys":"%r"},{"type":"$1:$1"},{"keys":"{ENTER}"},{"wait":600}]}
+]
