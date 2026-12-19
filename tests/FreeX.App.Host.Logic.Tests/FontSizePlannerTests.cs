@@ -48,7 +48,9 @@ public sealed class FontSizePlannerTests
     [Theory]
     [InlineData(8, 18)]
     [InlineData(11, 20)]
-    [InlineData(24, 37)]
+    [InlineData(16, 28)]
+    [InlineData(24, 41)]
+    [InlineData(48, 84)]
     public void EstimateFittingRowHeight_CoversFontAtMinimumExcelRowHeight(double fontSize, double expected)
     {
         FontSizePlanner.EstimateFittingRowHeight(fontSize).Should().Be(expected);

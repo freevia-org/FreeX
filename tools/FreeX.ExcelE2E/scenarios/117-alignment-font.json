@@ -1,0 +1,10 @@
+[
+ {"name":"align-center-keytip","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A1:D1"},{"keyTips":"H A C"},{"wait":300},{"select":"H1"}]},
+ {"name":"align-right-keytip","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A2:A4"},{"keyTips":"H A R"},{"wait":300},{"select":"H1"}]},
+ {"name":"align-top-middle-keytip","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H A T"},{"wait":300},{"select":"B1"},{"keyTips":"H A M"},{"wait":300},{"select":"H1"}]},
+ {"name":"indent-increase-keytip","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A2:A3"},{"keyTips":"H 6"},{"wait":300},{"keyTips":"H 6"},{"wait":300},{"select":"H1"}]},
+ {"name":"font-grow-shrink-keytip","area":"Home/Font","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H F G"},{"wait":300},{"keyTips":"H F G"},{"wait":300},{"select":"B1"},{"keyTips":"H F K"},{"wait":300},{"select":"H1"}]},
+ {"name":"font-size-box-keytip","area":"Home/Font","seedPreset":"table","steps":[{"select":"A1:B1"},{"keyTips":"H F S"},{"wait":400},{"type":"16"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"font-name-box-keytip","area":"Home/Font","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H F F"},{"wait":400},{"type":"Arial"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"double-underline-keytip","area":"Home/Font","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H 3 D"},{"wait":300},{"select":"H1"}]}
+]

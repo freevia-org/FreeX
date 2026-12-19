@@ -1,0 +1,14 @@
+[
+ {"name":"fmt-ctrl-shift-dollar","area":"Grid/Format","seed":{"Sheet1":{"A1":"1234.5","A2":"-7"}},"steps":[{"select":"A1:A2"},{"keys":"^+4"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-percent","area":"Grid/Format","seed":{"Sheet1":{"A1":"0.125","A2":"2"}},"steps":[{"select":"A1:A2"},{"keys":"^+5"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-hash-date","area":"Grid/Format","seed":{"Sheet1":{"A1":"45000","A2":"45500.75"}},"steps":[{"select":"A1:A2"},{"keys":"^+3"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-at-time","area":"Grid/Format","seed":{"Sheet1":{"A1":"0.5","A2":"45500.75"}},"steps":[{"select":"A1:A2"},{"keys":"^+2"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-caret-sci","area":"Grid/Format","seed":{"Sheet1":{"A1":"123456","A2":"0.00042"}},"steps":[{"select":"A1:A2"},{"keys":"^+6"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-bang-number","area":"Grid/Format","seed":{"Sheet1":{"A1":"1234.567","A2":"-0.5"}},"steps":[{"select":"A1:A2"},{"keys":"^+1"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-tilde-general","area":"Grid/Format","seed":{"Sheet1":{"A1":"1234.567"}},"steps":[{"select":"A1"},{"keys":"^+4"},{"keys":"^+`"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-ampersand-border","area":"Grid/Format","seedPreset":"table","steps":[{"select":"B2:C3"},{"keys":"^+7"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-shift-underscore-noborder","area":"Grid/Format","seedPreset":"table","steps":[{"select":"B2:C3"},{"keys":"^+7"},{"keys":"^+-"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-ctrl-5-strikethrough","area":"Grid/Format","seedPreset":"table","steps":[{"select":"A2:A3"},{"keys":"^5"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-date-widens-default-column","area":"Grid/Format","steps":[{"select":"A1"},{"type":"45000"},{"keys":"{ENTER}"},{"type":"2"},{"keys":"{ENTER}"},{"select":"A1:A2"},{"keys":"^+3"},{"wait":300},{"select":"H1"}]},
+ {"name":"fmt-number-rewidens-auto-column","area":"Grid/Format","steps":[{"select":"A1"},{"type":"123456789"},{"keys":"{ENTER}"},{"select":"A1"},{"keys":"^+1"},{"wait":300},{"select":"H1"}],"knownGaps":["Excel remembers that it widened the column for the typed number and widens it again for the longer format; FreeX does not yet tell an auto-widened column from one the user sized."]}
+]
