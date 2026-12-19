@@ -22133,4 +22133,13 @@ and {0} more.</value>
   <data name="ChartTitles_OverlayTitle" xml:space="preserve">
     <value>Overlay title on chart</value>
   </data>
+  <data name="QuickAnalysis_PivotPreviewTitle" xml:space="preserve">
+    <value>PivotTable preview</value>
+  </data>
+  <data name="QuickAnalysis_PivotPreviewSampled" xml:space="preserve">
+    <value>PivotTable preview using sampled data</value>
+  </data>
+  <data name="QuickAnalysis_PivotPreviewTruncated" xml:space="preserve">
+    <value>Additional rows or columns</value>
+  </data>
 </root>

@@ -126,6 +126,14 @@ public sealed partial class MainWindow
             _ => Brushes.Transparent,
         };
 
+        if (route.Kind == QuickAnalysisCommandKind.PivotTable)
+        {
+            var pivot = QuickAnalysisPivotPreview.Create(sheet, sourceRange);
+            if (pivot is not null)
+                AddPivotQuickAnalysisPreview(layer, pivot, selectionLeft, selectionTop, selectionBottom);
+            return;
+        }
+
         if (kind is QuickAnalysisPreviewVisualKind.ColumnChart or
             QuickAnalysisPreviewVisualKind.StackedColumnChart or
             QuickAnalysisPreviewVisualKind.LineChart or
@@ -281,6 +289,59 @@ public sealed partial class MainWindow
         Canvas.SetLeft(rectangle, left);
         Canvas.SetTop(rectangle, top);
         canvas.Children.Add(rectangle);
+    }
+
+    private void AddPivotQuickAnalysisPreview(
+        Canvas layer, QuickAnalysisPivotPreview preview, double left, double top, double bottom)
+    {
+        if (preview.Rows.Count == 0 || layer.Width <= 0 || layer.Height <= 0)
+            return;
+
+        var accent = _session.Workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent1);
+        var content = new StackPanel { Spacing = 1 };
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get(preview.SourceSampled ? "QuickAnalysis_PivotPreviewSampled" : "QuickAnalysis_PivotPreviewTitle"),
+            FontSize = 12, FontWeight = FontWeight.Bold, Foreground = Brushes.Black,
+            Margin = new Thickness(4, 3)
+        });
+        foreach (var (row, index) in preview.Rows.Select((row, index) => (row, index)))
+        {
+            var line = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, Spacing = 1 };
+            foreach (var value in row)
+            {
+                line.Children.Add(new Border
+                {
+                    Width = 84, Height = 21,
+                    Background = index == 0 ? Brush(accent.R, accent.G, accent.B) : Brushes.White,
+                    Child = new TextBlock
+                    {
+                        Text = value, FontSize = 11, FontWeight = index == 0 ? FontWeight.Bold : FontWeight.Normal,
+                        Foreground = index == 0 ? Brushes.White : Brushes.Black,
+                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                        Margin = new Thickness(3, 0), ClipToBounds = true
+                    }
+                });
+            }
+            content.Children.Add(line);
+        }
+        if (preview.OutputTruncated)
+            content.Children.Add(new TextBlock { Text = UiText.Get("QuickAnalysis_PivotPreviewTruncated"), FontSize = 10, Margin = new Thickness(4, 2) });
+
+        content.Measure(Size.Infinity);
+        var natural = content.DesiredSize;
+        var width = Math.Min(natural.Width + 4, layer.Width);
+        var height = Math.Min(natural.Height + 4, layer.Height);
+        var card = new Border
+        {
+            Width = width, Height = height, Background = Brushes.White,
+            BorderBrush = Brush(47, 117, 181), BorderThickness = new Thickness(1),
+            IsHitTestVisible = false, Child = new Viewbox { Stretch = Stretch.Uniform, Child = content }
+        };
+        Canvas.SetLeft(card, Math.Clamp(left, 0, Math.Max(0, layer.Width - width)));
+        var preferredTop = bottom + height <= layer.Height ? bottom : top - height;
+        Canvas.SetTop(card, Math.Clamp(preferredTop, 0, Math.Max(0, layer.Height - height)));
+        layer.Children.Add(card);
     }
 
     private void AddTableQuickAnalysisPreviewCell(
