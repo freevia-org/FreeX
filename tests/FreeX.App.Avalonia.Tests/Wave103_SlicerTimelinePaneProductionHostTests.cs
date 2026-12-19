@@ -183,6 +183,45 @@ public sealed class Wave103_SlicerTimelinePaneProductionHostTests
     }
 
     [Fact]
+    public async Task WorksheetTimeline_ClearFilterIsKeyboardAccessibleAndRestoresFocus()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                SeedFixture(window.Session.Workbook, window.Session.ActiveSheet);
+                var timeline = window.Session.Workbook.Timelines.Single();
+                timeline.SelectedStartDate = "2026-01-01";
+                timeline.SelectedEndDate = "2026-01-31";
+                typeof(MainWindow).GetMethod("RefreshShell", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic)!.Invoke(window, ["Ready"]);
+                window.Measure(new global::Avalonia.Size(1120, 720));
+                window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+
+                var clear = Find<Button>(window, "TimelineClearFilter_Order Date Timeline");
+                AutomationProperties.GetName(clear).Should().NotBeNullOrWhiteSpace();
+                clear.Focus().Should().BeTrue();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.UpdateLayout();
+                timeline.SelectedStartDate.Should().BeNull();
+                timeline.SelectedEndDate.Should().BeNull();
+                Find<Button>(window, "TimelineGranularityDropdown_Order Date Timeline").IsFocused.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Pane_UsesSharedSourceSessionForTableAndBoundPivotCacheItems()
     {
         await Session.Dispatch(() =>
