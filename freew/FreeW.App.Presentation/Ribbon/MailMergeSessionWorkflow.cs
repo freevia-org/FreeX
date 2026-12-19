@@ -443,6 +443,33 @@ public sealed class MailMergeSessionWorkflow
                 launchedDraftCount));
     }
 
+    public MailMergeEmlExportRequest PrepareEmailDraftExport(
+        TextDocument currentDocument, MailMergeEmailDeliveryIntent intent, string directory)
+    {
+        var validation = Validate(MailMergeOperation.SendEmail);
+        if (!validation.IsValid)
+            throw new InvalidOperationException(validation.Message);
+        var data = Session.Data!;
+        var template = Session.IsPreviewing ? Session.Template! : currentDocument;
+        // Capture only editor state and the small role map here. MergeData is immutable; planning and
+        // per-row augmentation run on the worker, not once per recipient on the UI thread.
+        MailMergeEmlDraftExporter.EnsureSnapshotSupported(template);
+        var snapshot = MailMerge.SnapshotTemplate(template);
+        var mapping = new FieldMapping();
+        if (Session.Mapping is { } sourceMapping)
+            foreach (var role in sourceMapping.MappedRoles)
+                mapping[role] = sourceMapping[role];
+        var numbers = Session.OriginalRecordNumbers.Count == data.Count ? Session.OriginalRecordNumbers : null;
+        return new(snapshot, data, intent with { SelectedRecordIndexes = intent.SelectedRecordIndexes?.ToArray() }, directory, mapping,
+            numbers);
+    }
+
+    public static string DescribeEmailDraftExport(MailMergeEmlExportResult result) =>
+        string.Join(Environment.NewLine, new[] { result.Cancelled
+                ? $"Draft export cancelled. {result.Files.Count} incomplete file(s) could not be removed. No messages were sent."
+                : $"Created {result.Files.Count} unsent .eml draft(s). No messages were sent." }
+            .Concat(result.Errors).Concat(result.Warnings));
+
     private MailMergeEmailExecution PlanEmailCore(
         TextDocument? currentDocument,
         MailMergeEmailDeliveryIntent? intent)

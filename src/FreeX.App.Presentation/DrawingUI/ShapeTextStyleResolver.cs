@@ -41,6 +41,14 @@ public sealed record ResolvedShapeTextParagraph(
 /// <summary>Resolves DrawingML text defaults without inheriting formatting from sibling runs.</summary>
 public static class ShapeTextStyleResolver
 {
+    /// <summary>Chooses the default text color for the shape's fill.</summary>
+    public static CellColor DefaultTextColor(CellColor? fill)
+    {
+        var color = fill ?? DrawingShapeModel.DefaultFillColor;
+        return 0.299 * color.R + 0.587 * color.G + 0.114 * color.B < 128
+            ? CellColor.White : new CellColor(0, 0, 0);
+    }
+
     /// <summary>Resolves the font used for WordArt, which is painted as a single text style.</summary>
     public static string? ResolveWordArtFont(DrawingShapeTextDocument? document, WorkbookTheme theme)
     {
