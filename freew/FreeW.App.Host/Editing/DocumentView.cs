@@ -13145,21 +13145,9 @@ public sealed partial class DocumentView : RichTextBox
                 // advance would not fit the line and wrap the leader onto a line of its own.
                 if (t_cellTextWidthDip is { } cellTextWidthDip)
                 {
-                    var roomDip = cellTextWidthDip
-                        - Math.Max(0, paraFmt.IndentRightPt * PxPerPoint)
-                        - penPositionDip
-                        - following.WidthDip;
-                    if (plan.AdvanceDip > roomDip && roomDip >= ParagraphTabStopLayoutPlanner.MinimumAdvanceDip)
-                        plan = plan with { AdvanceDip = roomDip, SegmentStartDip = penPositionDip + roomDip };
-                    else if (roomDip < ParagraphTabStopLayoutPlanner.MinimumAdvanceDip && following.WidthDip <= 0)
-                    {
-                        // The line is already full to the cell's text edge (an earlier tab leader was clamped
-                        // there) and nothing follows this tab: Word lets a trailing tab with no room left sit
-                        // in the margin instead of wrapping. Rendering even the 1 DIP minimum advance would
-                        // push it onto a line of its own and double the row height (a TOC row that ends in two
-                        // tabs, e.g. "...<tab leader><tab>").
-                        plan = plan with { AdvanceDip = 0, SegmentStartDip = penPositionDip };
-                    }
+                    plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                        plan, penPositionDip, following.WidthDip,
+                        cellTextWidthDip - Math.Max(0, paraFmt.IndentRightPt * PxPerPoint));
                 }
 
                 var tabInline = BuildRenderedTabStopInline(plan, run, paragraph, document);
@@ -13277,15 +13265,14 @@ public sealed partial class DocumentView : RichTextBox
             if (start >= text.Length)
                 continue;
 
-            var nextTabIndex = text.IndexOf('\t', start);
-            var segment = nextTabIndex >= 0
-                ? text.Substring(start, nextTabIndex - start)
-                : text[start..];
+            var bounds = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                start, text.Length, index => text[index], _ => 0);
+            var nextTabIndex = bounds.EndIndex < text.Length ? bounds.EndIndex : -1;
+            var segment = text[start..bounds.EndIndex];
             if (segment.Length > 0)
             {
-                var separatorIndex = decimalAlignmentOffset is null
-                    ? IndexOfDecimalTabSeparator(segment)
-                    : -1;
+                var separatorIndex = decimalAlignmentOffset is null && bounds.DecimalOffsetDip is not null
+                    ? segment.IndexOfAny(['.', ',']) : -1;
                 if (separatorIndex >= 0)
                     decimalAlignmentOffset = width + MeasureRunText(segment[..separatorIndex], run, paragraph, document);
 
@@ -13297,17 +13284,6 @@ public sealed partial class DocumentView : RichTextBox
         }
 
         return new TabFollowingSegmentMetrics(width, decimalAlignmentOffset);
-    }
-
-    private static int IndexOfDecimalTabSeparator(string text)
-    {
-        var dot = text.IndexOf('.');
-        var comma = text.IndexOf(',');
-        if (dot < 0)
-            return comma;
-        if (comma < 0)
-            return dot;
-        return Math.Min(dot, comma);
     }
 
     private static Inline BuildRenderedTabStopInline(

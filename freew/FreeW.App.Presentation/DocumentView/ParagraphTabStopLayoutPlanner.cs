@@ -2,6 +2,8 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
 
+public sealed record TabFollowingSegment(int EndIndex, double WidthDip, double? DecimalOffsetDip);
+
 public sealed record ParagraphTabStopResolution(
     double StopPositionDip,
     TabStopAlignment Alignment,
@@ -24,6 +26,44 @@ public static class ParagraphTabStopLayoutPlanner
     public const double SameStopToleranceDip = 0.5;
     private const double SameStopTolerancePt = 0.01;
     public const double MinimumAdvanceDip = 1.0;
+
+    // Scan the logical segment, not the current visual line. The caller supplies
+    // native measured advances so formatting changes remain measurable.
+    public static TabFollowingSegment MeasureFollowingSegment(
+        int start, int end, Func<int, char> characterAt, Func<int, double> advanceAt,
+        Func<int, bool>? isFlowBreak = null)
+    {
+        var width = 0.0;
+        double? decimalOffset = null;
+        var index = start;
+        for (; index < end; index++)
+        {
+            var ch = characterAt(index);
+            if (ch == '\t' || isFlowBreak?.Invoke(index) == true)
+                break;
+            if (decimalOffset is null && ch is '.' or ',')
+                decimalOffset = width;
+            width += Math.Max(0, advanceAt(index));
+        }
+        return new TabFollowingSegment(index, width, decimalOffset);
+    }
+
+    public static ParagraphTabStopPlacementPlan ConstrainToLine(
+        ParagraphTabStopPlacementPlan plan, double penDip, double segmentWidthDip, double lineEndDip)
+    {
+        // Left tabs retain their stop even when the following text wraps.
+        // A trailing empty tab may still be collapsed at the cell edge.
+        if (plan.Alignment == TabStopAlignment.Left && segmentWidthDip > 0)
+            return plan;
+
+        var room = lineEndDip - penDip - Math.Max(0, segmentWidthDip);
+        if (plan.AdvanceDip > room && room >= MinimumAdvanceDip)
+            return plan with { AdvanceDip = room, SegmentStartDip = penDip + room };
+        if (room < MinimumAdvanceDip && segmentWidthDip <= 0)
+            return plan with { AdvanceDip = 0, SegmentStartDip = penDip };
+        // The text itself cannot fit: retain the placement and allow normal wrapping.
+        return plan;
+    }
 
     public static ParagraphTabStopResolution ResolveNextStop(
         double penPositionDip,

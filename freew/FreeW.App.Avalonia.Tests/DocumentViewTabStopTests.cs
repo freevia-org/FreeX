@@ -36,6 +36,53 @@ public sealed class DocumentViewTabStopTests
     // Tolerance: tab stop position matching (glyph X is floating-point).
     private const double Tol = 2.0;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DecimalTab_DoesNotMeasureAcrossExplicitBreak(bool pageBreak)
+    {
+        double? actual = null, expected = null;
+        await OnUiThread(() =>
+        {
+            double FirstDigit(bool includeBreak)
+            {
+                var doc = DocWithTabStop("Value\t12", new TabStop(180, TabStopAlignment.Decimal));
+                var paragraph = (Paragraph)doc.Blocks[0];
+                if (includeBreak)
+                {
+                    paragraph.Runs.Add(pageBreak ? Run.PageBreak() : Run.ColumnBreak());
+                    paragraph.Runs.Add(new Run(".345"));
+                }
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                return view.GetBodyTabPlaced(0).First(p => p.Ch == '1').X;
+            }
+            expected = FirstDigit(false);
+            actual = FirstDigit(true);
+        });
+        actual.Should().NotBeNull();
+        actual!.Value.Should().BeApproximately(expected!.Value, Tol);
+    }
+
+    [Fact]
+    public async Task DecimalTab_UsesFollowingStyledRunSeparator()
+    {
+        IReadOnlyList<(char Ch, double X, double W)>? placed = null;
+        await OnUiThread(() =>
+        {
+            var doc = DocWithTabStop("Value\t12", new TabStop(180, TabStopAlignment.Decimal));
+            var paragraph = (Paragraph)doc.Blocks[0];
+            paragraph.Runs.Add(new Run(".345", RunFormatting.Default with { Bold = true }));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            placed = view.GetBodyTabPlaced(0);
+        });
+        placed.Should().NotBeNull();
+        placed!.Single(p => p.Ch == '.').X.Should().BeApproximately(ContentLeft + 180 * PxPerPoint, Tol);
+    }
+
     // ── Helper: one-paragraph doc with explicit tab stops ─────────────────────────────────────────
 
     private static TextDocument DocWithTabStop(string text, TabStop? stop = null)
