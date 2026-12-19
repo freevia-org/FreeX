@@ -59,6 +59,58 @@ public sealed class DocumentViewBodyTextDragMoveMultiParagraphTests
     private static string[] ParagraphTexts(DocumentView view) =>
         view.Document.Paragraphs.Select(p => p.PlainText).ToArray();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Drag_preserves_run_formatting_and_undo(bool copy)
+    {
+        await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("A"));
+            paragraph.Runs.Add(new Run("BC") { Formatting = RunFormatting.Default with { Bold = true } });
+            paragraph.Runs.Add(new Run("DEFG"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = GlyphPoint(view, 0, 2);
+            var drop = EndOfParagraphPoint(view, 0, 7);
+            view.SetBodySelectionForTest(0, 1, 0, 3);
+            view.TryArmBodyTextDragForTest(press).Should().BeTrue();
+            view.UpdateBodyTextDragForTest(drop, copy);
+            view.CommitBodyTextDragForTest(drop, copy);
+            var result = view.Document.Paragraphs.Single();
+            result.PlainText.Should().Be(copy ? "ABCDEFGBC" : "ADEFGBC");
+            result.Runs.Should().Contain(r => r.Text == "BC" && r.Formatting.Bold);
+            view.Undo();
+            view.Document.Paragraphs.Single().PlainText.Should().Be("ABCDEFG");
+        });
+    }
+
+    [Fact]
+    public async Task Drag_preserves_empty_paragraphs_inside_the_selection()
+    {
+        await OnUiThread(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            foreach (var text in new[] { "one", "", "two", "target" }) document.Blocks.Add(new Paragraph(text));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = GlyphPoint(view, 0, 2);
+            var drop = EndOfParagraphPoint(view, 3, 6);
+            view.SetBodySelectionForTest(0, 1, 2, 2);
+            view.TryArmBodyTextDragForTest(press).Should().BeTrue();
+            view.UpdateBodyTextDragForTest(drop, true);
+            view.CommitBodyTextDragForTest(drop, true);
+            ParagraphTexts(view).Should().Equal("one", "", "two", "targetne", "", "tw");
+        });
+    }
+
     [Fact]
     public async Task DraggingASelectionThatSpansTwoParagraphs_MovesItToTheDropParagraph()
     {

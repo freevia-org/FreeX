@@ -26,6 +26,46 @@ public sealed class XlsxChartXmlWriterSeriesDataPointTests
 
     [Theory]
     [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void PointOutline_SurvivesXlsxAndNativeRoundTrips(ChartType type)
+    {
+        var workbook = new Workbook("Point outlines");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type, DataRange = GridRange.Parse("A1:B3", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            PointFillColors = [
+                new ChartPointFillFormat(0, 0, StrokeColor: new CellColor(210, 30, 40), StrokeThickness: 2, StrokeAlpha: 0.4),
+                new ChartPointFillFormat(0, 1, NoLine: true)]
+        });
+        var bytes = SaveToBytes(workbook);
+        var point = LoadChartXml(bytes).Descendants(ChartNs + "dPt").First();
+        var line = point.Element(ChartNs + "spPr")!.Element(DrawingNs + "ln")!;
+        line.Attribute("w")!.Value.Should().Be("25400");
+        line.Descendants(DrawingNs + "srgbClr").Single().Attribute("val")!.Value.Should().Be("D21E28");
+        line.Descendants(DrawingNs + "alpha").Single().Attribute("val")!.Value.Should().Be("40000");
+        using var stream = new MemoryStream(bytes, writable: false);
+        var loaded = new XlsxFileAdapter().Load(stream);
+        var formats = loaded.GetSheetAt(0).Charts.Single().PointFillColors;
+        formats.Should().ContainSingle(p => p.PointIndex == 0).Which.Should().Be(
+            new ChartPointFillFormat(0, 0, StrokeColor: new CellColor(210, 30, 40), StrokeThickness: 2, StrokeAlpha: 0.4));
+        formats.Should().ContainSingle(p => p.PointIndex == 1).Which.NoLine.Should().BeTrue();
+        using var native = new MemoryStream();
+        new NativeJsonAdapter().Save(loaded, native);
+        native.Position = 0;
+        new NativeJsonAdapter().Load(native).GetSheetAt(0).Charts.Single().PointFillColors
+            .Should().BeEquivalentTo(formats);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
     [InlineData(ChartType.Line)]
     [InlineData(ChartType.ThreeDLine)]
     [InlineData(ChartType.Radar)]

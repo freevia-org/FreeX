@@ -65,6 +65,8 @@ public sealed partial class SetChartLayoutCommand
         options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         if (options.Title is not null)
             chart.Title = options.Title;
+        if (options.TitleOverlay is { } titleOverlay)
+            chart.TitleOverlay = titleOverlay;
         if (options.XAxisTitle is not null)
             chart.XAxisTitle = options.XAxisTitle;
         if (options.YAxisTitle is not null)

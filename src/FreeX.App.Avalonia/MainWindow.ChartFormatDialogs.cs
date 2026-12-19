@@ -1228,10 +1228,14 @@ public sealed partial class MainWindow
         var minusRange = CreateChartTextBox(current.Ranges?.MinusFormula ?? "", 260);
         AutomationProperties.SetAutomationId(plusRange, "ChartErrorBarsPlusRange");
         AutomationProperties.SetAutomationId(minusRange, "ChartErrorBarsMinusRange");
+        var plusPicker = CreateDialogRangePickerButton("ChartErrorBarsPlusPicker", plusLabel.Text ?? "");
+        var minusPicker = CreateDialogRangePickerButton("ChartErrorBarsMinusPicker", minusLabel.Text ?? "");
+        var plusRow = BuildDialogRangePickerRow(plusRange, plusPicker);
+        var minusRow = BuildDialogRangePickerRow(minusRange, minusPicker);
         void UpdateRangeVisibility()
         {
             var custom = kindCombo.SelectedItem is ChartErrorBarKindChoice choice && choice.Kind == ChartErrorBarKind.Custom;
-            plusLabel.IsVisible = plusRange.IsVisible = minusLabel.IsVisible = minusRange.IsVisible = custom;
+            plusLabel.IsVisible = plusRow.IsVisible = minusLabel.IsVisible = minusRow.IsVisible = custom;
             valueLabel.IsVisible = valueBox.IsVisible = !custom;
         }
         kindCombo.SelectionChanged += (_, _) => UpdateRangeVisibility();
@@ -1240,6 +1244,8 @@ public sealed partial class MainWindow
         var endCapsCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.EndCaps, current.EndCaps);
 
         var dialog = NewChartDialog(UiText.Get("ChartErrorBars_Title"), "ChartErrorBarsDialog", showCheck);
+        AttachDialogRangePicker(dialog, plusPicker, plusRange, "range.chart-error-bars.plus");
+        AttachDialogRangePicker(dialog, minusPicker, minusRange, "range.chart-error-bars.minus");
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartErrorBars");
         okButton.Click += (_, _) => RunGuarded(async () =>
@@ -1310,8 +1316,8 @@ public sealed partial class MainWindow
                 directionCombo,
                 valueLabel,
                 valueBox,
-                plusLabel, plusRange,
-                minusLabel, minusRange,
+                plusLabel, plusRow,
+                minusLabel, minusRow,
                 endCapsCheck,
             },
         });

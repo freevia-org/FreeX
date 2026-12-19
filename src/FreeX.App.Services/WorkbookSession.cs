@@ -4163,6 +4163,38 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
 
+        var failure = TryBuildAutoSumCommand(functionName, out var command, out var firstTarget);
+        if (failure is not null)
+            return failure;
+
+        // Rebuild on every repeat so the formula and its destination follow the current selection.
+        IWorkbookCommand? initialCommand = command!;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var repeatFailure = TryBuildAutoSumCommand(functionName, out var repeatCommand, out _);
+            return repeatFailure is null
+                ? repeatCommand!
+                : new FailedWorkbookCommand(repeatFailure.ErrorMessage ?? "AutoSum could not be completed.");
+        });
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulEditResult(result, firstTarget);
+        return result;
+    }
+
+    private WorkbookCellEditResult? TryBuildAutoSumCommand(
+        string functionName, out IWorkbookCommand? command, out CellAddress firstTarget)
+    {
+        command = null;
+        firstTarget = default;
         if (!AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans))
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
@@ -4170,8 +4202,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (AuthorizeProtectedEdit(edits.Select(edit => new GridRange(edit.Target, edit.Target))) is { } protectionFailure)
             return protectionFailure;
 
-        // Validate every destination before applying any totals, so a rejected cell leaves the
-        // entire operation unchanged.
+        // Validate every destination before applying any totals, including on repeat.
         foreach (var (target, cell) in edits)
         {
             var check = EvaluateDataValidationForEntry(cell, target);
@@ -4189,12 +4220,9 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, CreateEditCellsCommand(edits));
-        if (!result.Success)
-            return result;
-
-        ApplySuccessfulEditResult(result, plans[0].Target);
-        return result;
+        firstTarget = plans[0].Target;
+        command = CreateEditCellsCommand(edits);
+        return null;
     }
 
     public string CopyActiveCellText()

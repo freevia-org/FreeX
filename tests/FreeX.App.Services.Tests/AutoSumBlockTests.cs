@@ -71,6 +71,67 @@ public sealed class AutoSumBlockTests
     }
 
     [Fact]
+    public void RepeatReplansForCurrentSelectionAndGroupedSheets()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(30, 20);
+        var first = session.ActiveSheet;
+        var second = session.Workbook.AddSheet("Second");
+        foreach (var sheet in new[] { first, second })
+        {
+            for (uint row = 1; row <= 2; row++)
+            {
+                sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+                sheet.SetCell(new CellAddress(sheet.Id, row, 3), new NumberValue(row * 2));
+            }
+        }
+
+        session.SelectAllVisibleSheets().Should().BeTrue();
+        session.SelectRange(GridRange.Parse("A1:A3", first.Id));
+        session.InsertAutoSumFormula("SUM").Success.Should().BeTrue();
+        session.CanRepeatLastAction.Should().BeTrue();
+        session.SelectRange(GridRange.Parse("C1:C3", first.Id));
+        session.RepeatLastAction().Success.Should().BeTrue();
+
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.FormulaText.Should().Be("SUM(A1:A2)");
+            sheet.GetCell(new CellAddress(sheet.Id, 3, 3))!.FormulaText.Should().Be("SUM(C1:C2)");
+        }
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.GetCell(new CellAddress(first.Id, 3, 3)).Should().BeNull();
+        second.GetCell(new CellAddress(second.Id, 3, 3)).Should().BeNull();
+        first.GetCell(new CellAddress(first.Id, 3, 1)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void RepeatValidatesNewDestinationBeforeEditing()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(30, 20);
+        var sheet = session.ActiveSheet;
+        foreach (var col in new uint[] { 1, 3 })
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(10));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, col), new NumberValue(10));
+        }
+
+        session.SelectRange(GridRange.Parse("A1:A3", sheet.Id));
+        session.InsertAutoSumFormula("SUM").Success.Should().BeTrue();
+        var blocked = new CellAddress(sheet.Id, 3, 3);
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(blocked, blocked), Type = DvType.WholeNumber,
+            Operator = DvOperator.LessThanOrEqual, Formula1 = "5",
+            AlertStyle = DvAlertStyle.Stop, ShowErrorMessage = true
+        });
+        session.SelectRange(GridRange.Parse("C1:C3", sheet.Id));
+
+        session.RepeatLastAction().Success.Should().BeFalse();
+        sheet.GetCell(blocked).Should().BeNull();
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.FormulaText.Should().Be("SUM(A1:A2)");
+    }
+
+    [Fact]
     public void PopulatedTrailingCellsAreNotOverwritten()
     {
         var sheet = new Sheet(SheetId.New(), "Sheet1");
