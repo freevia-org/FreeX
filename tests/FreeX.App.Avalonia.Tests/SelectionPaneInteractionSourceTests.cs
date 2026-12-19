@@ -1,9 +1,28 @@
 using FluentAssertions;
+using FreeX.App.Presentation.DrawingUI;
+using KeyModifiers = global::Avalonia.Input.KeyModifiers;
 
 namespace FreeX.App.Avalonia.Tests;
 
 public sealed class SelectionPaneInteractionSourceTests
 {
+    [Theory]
+    [InlineData(true, KeyModifiers.Meta, true)]
+    [InlineData(false, KeyModifiers.Meta, false)]
+    [InlineData(true, KeyModifiers.Control, true)]
+    [InlineData(false, KeyModifiers.Control, true)]
+    [InlineData(true, KeyModifiers.None, false)]
+    public void SelectionPane_ReorderUsesCommandOnMacAndControlOnWindows(
+        bool isMacOS, KeyModifiers modifiers, bool expected)
+    {
+        var reorder = MainWindow.HasSelectionPaneReorderModifier(modifiers, isMacOS);
+        reorder.Should().Be(expected);
+        SelectionPanePlanner.PlanKeyboardAction(SelectionPaneKeyboardKey.Up, reorder)
+            .Should().Be(expected ? SelectionPaneKeyboardAction.MoveUp : SelectionPaneKeyboardAction.None);
+        SelectionPanePlanner.PlanKeyboardAction(SelectionPaneKeyboardKey.Down, reorder)
+            .Should().Be(expected ? SelectionPaneKeyboardAction.MoveDown : SelectionPaneKeyboardAction.None);
+    }
+
     [Fact]
     public void SelectionPane_UsesSharedSessionForKeyboardFilteringAndMutations()
     {
@@ -19,6 +38,7 @@ public sealed class SelectionPaneInteractionSourceTests
         source.Should().Contain("session.CreateCommand(");
         source.Should().Contain("ToSelectionPaneKeyboardKey(e.Key)");
         source.Should().Contain("KeyModifiers.Control");
+        source.Should().Contain("HasSelectionPaneReorderModifier(e.KeyModifiers, OperatingSystem.IsMacOS())");
         source.Should().NotContain("SelectionPanePlanner.FilterItems(");
         source.Should().NotContain("SelectionPanePlanner.PlanKeyboardAction(");
         source.Should().NotContain("SelectionPanePlanner.PlanMove(");

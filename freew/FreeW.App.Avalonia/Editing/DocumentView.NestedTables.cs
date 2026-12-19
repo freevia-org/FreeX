@@ -19,11 +19,11 @@ public sealed partial class DocumentView
     private double? _nestedPreferredX;
     private enum NestedTableMutation { RowBefore, RowAfter, DeleteRow, ColumnBefore, ColumnAfter, DeleteColumn }
 
-    private bool EditNestedCellFormatting(Func<int, TableParagraphAddress, IDocumentCommand> create)
+    private bool EditNestedTableTarget(Action<int, TableParagraphAddress> edit)
     {
         if (_nestedCaret is not { } caret) return false;
         if (ResolveNestedParagraph(caret) is null) return true;
-        _bus.Execute(create(caret.Block, caret.Address));
+        edit(caret.Block, caret.Address);
         InvalidateLayoutAndVisual();
         return true;
     }
@@ -89,7 +89,17 @@ public sealed partial class DocumentView
             return 0;
 
         var columns = Math.Max(1, table.ColumnCount);
-        var widths = ComputeColumnWidths(table, columns, width);
+        var availableWidth = Math.Max(10, width);
+        var requestedWidth = table.PreferredWidthPt is > 0
+            ? Math.Min(availableWidth, table.PreferredWidthPt.Value * PxPerPoint) : availableWidth;
+        var widths = ComputeColumnWidths(table, columns, requestedWidth);
+        var slack = Math.Max(0, availableWidth - widths.Sum());
+        left += table.Alignment switch
+        {
+            TableAlignment.Center => slack / 2,
+            TableAlignment.Right => slack,
+            _ => Math.Clamp((table.IndentFromLeftPt ?? 0) * PxPerPoint, 0, slack)
+        };
         var offsets = new double[columns + 1];
         for (var index = 0; index < columns; index++)
             offsets[index + 1] = offsets[index] + widths[index];
