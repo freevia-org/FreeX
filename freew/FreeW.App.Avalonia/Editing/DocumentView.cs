@@ -3033,7 +3033,7 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellFormatting((block, address) => new SetCellShadingCommand(block, 0, 0, hexColor, address)))
+        if (EditNestedCellFormatting((block, address) => DocumentNestedTableCommandFactory.CellShading(block, address, hexColor)))
             return;
 
         if (SelectedCellRange is { } sel)
@@ -3090,8 +3090,8 @@ public sealed partial class DocumentView : Control
             return;
         var nestedEdges = edges & CellBorderEdges.All;
         if ((edges & CellBorderEdges.Outside) != 0) nestedEdges |= CellBorderEdges.All;
-        if (EditNestedCellFormatting((block, address) => new SetCellBordersCommand(block, 0, 0,
-                nestedEdges, style, colorHex, widthPt, clearEdges, address)))
+        if (EditNestedCellFormatting((block, address) => DocumentNestedTableCommandFactory.CellBorders(block, address,
+                nestedEdges, style, colorHex, widthPt, clearEdges)))
             return;
 
         DocumentTableCellAddress anchor;
@@ -3138,8 +3138,8 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellFormatting((block, address) => new SetCellAlignmentCommand(block, 0, 0,
-                verticalAlignment, horizontalAlignment, address)))
+        if (EditNestedCellFormatting((block, address) => DocumentNestedTableCommandFactory.CellAlignment(block, address,
+                verticalAlignment, horizontalAlignment)))
             return;
 
         if (SelectedCellRange is { } sel)
@@ -3223,7 +3223,7 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked) return;
         if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
         {
-            _bus.Execute(new SetTableFormattingCommand(nested.Block, update(nestedTable.Formatting), nested.Address));
+            _bus.Execute(DocumentNestedTableCommandFactory.TableFormatting(nested.Block, nested.Address, update(nestedTable.Formatting)));
             InvalidateLayoutAndVisual();
             return;
         }
@@ -3291,7 +3291,7 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
-        if (EditNestedCellFormatting((block, address) => new SetCellTextDirectionCommand(block, 0, 0, direction, address)))
+        if (EditNestedCellFormatting((block, address) => DocumentNestedTableCommandFactory.CellTextDirection(block, address, direction)))
             return;
 
         DocumentTableCellAddress anchor;
@@ -3385,7 +3385,7 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(style);
         if (IsEditingLocked) return;
-        if (EditNestedCellFormatting((block, address) => new ApplyTableStyleCommand(block, style, address)))
+        if (EditNestedCellFormatting((block, address) => DocumentNestedTableCommandFactory.TableStyle(block, address, style)))
             return;
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address)
