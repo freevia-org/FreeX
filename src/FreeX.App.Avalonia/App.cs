@@ -297,6 +297,12 @@ public sealed partial class App : Application
             return;
         }
 
+        await OpenFilesInIndependentWindowsAsync(target, openableFiles);
+    }
+
+    internal static async Task OpenFilesInIndependentWindowsAsync(
+        MainWindow target, IReadOnlyList<IStorageItem> openableFiles)
+    {
         for (var index = 0; index < openableFiles.Count; index++)
         {
             var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;
