@@ -22104,4 +22104,7 @@ and {0} more.</value>
   <data name="ChartFormatPane_InvalidCrossingValue" xml:space="preserve">
     <value>Enter a finite axis crossing value.</value>
   </data>
+  <data name="TextToColumns_OutsideWorksheetBounds" xml:space="preserve">
+    <value>The Text to Columns result falls outside the worksheet bounds. Choose a destination with more space.</value>
+  </data>
 </root>

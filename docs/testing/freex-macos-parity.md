@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+Text to Columns rejects results that extend beyond the worksheet, including overflow on a grouped sheet. The wizard retains the workbook and allows destination correction. Focused shared checks passed 28/28 and Avalonia wizard checks passed 17/17. No WPF tests ran.
+
 Cell text overflow stops at vertical split dividers in both directions. Focused Avalonia overflow and split-pane checks passed 15/15. Native visual comparison remains open. No WPF tests ran.
 
 Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.
