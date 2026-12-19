@@ -3078,6 +3078,8 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeShading(block, anchor, active, hexColor)))
+            return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellShading(block, address, hexColor)))
             return;
 
@@ -3133,6 +3135,9 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeBorders(
+                block, anchor, active, edges, style, colorHex, widthPt, clearEdges)))
+            return;
         var nestedEdges = edges & CellBorderEdges.All;
         if ((edges & CellBorderEdges.Outside) != 0) nestedEdges |= CellBorderEdges.All;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellBorders(block, address,
@@ -3182,6 +3187,9 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellAlignment(TableCellVerticalAlignment verticalAlignment, TextAlignment horizontalAlignment)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeAlignment(
+                block, anchor, active, verticalAlignment, horizontalAlignment)))
             return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellAlignment(block, address,
                 verticalAlignment, horizontalAlignment)))
@@ -3355,6 +3363,8 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellTextDirection(CellTextDirection direction)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeTextDirection(block, anchor, active, direction)))
             return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellTextDirection(block, address, direction)))
             return;
