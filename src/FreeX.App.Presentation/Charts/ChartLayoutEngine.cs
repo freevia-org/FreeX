@@ -2359,10 +2359,16 @@ public static class ChartLayoutEngine
 
         var firstIndex = Math.Ceiling(scale.Minimum / step - 1e-9);
         var lastIndex = Math.Floor(scale.Maximum / step + 1e-9);
-        for (var i = firstIndex; i <= lastIndex + 1e-9; i++)
+        // Imported or manually entered intervals can be much smaller than the visible range.
+        // Share the bounded, whole-interval grid used for major ticks.
+        double? previous = null;
+        foreach (var index in AxisScale.EnumerateTickIndexes(firstIndex, lastIndex))
         {
-            var value = i * step;
+            var value = index * step;
+            if (!double.IsFinite(value) || previous == value)
+                continue;
             ticks.Add(new AxisTick(value, scale.Transform(value), ""));
+            previous = value;
         }
 
         return ticks;

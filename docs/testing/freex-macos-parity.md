@@ -11,6 +11,14 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Command+T cycles formula references in the formula bar, inline editor and worksheet point mode. Outside editing it still creates a table. The Flash Fill native menu now displays Control+E, fixing a missing menu gesture after the alignment shortcut change. Focused shared and Avalonia keyboard checks passed 131/131 and 20/20 on macOS. No WPF tests ran.
+
+- 2026-12-19: macOS worksheet shortcuts route Command+E and Command+L to center and left alignment, Command+Shift+R to Sort, and Command+Shift+F2 to threaded comments. Control+E remains Flash Fill. Focused shortcut checks cover the Mac routes and the shared catalog. Native keyboard interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Major-axis ticks share the bounded interval enumeration used for minor ticks. Extremely small intervals retain visible ticks, and non-finite log bases fall back to base 10. Focused chart-axis and scale checks passed 32/32 on macOS. No WPF tests ran.
+
+- 2026-12-19: Chart minor-tick generation remains bounded for very small authored intervals and skips non-finite indices. Normal intervals retain their original positions. Focused chart-axis and scale checks passed 28/28 on macOS. No WPF tests ran.
+
 - 2026-12-19: Print preview applies text-box flips to rich-text runs and underlines around the box center, including when rotated. Focused shared checks passed 22/22 and Avalonia preview checks passed 6/6 on macOS. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Quick Analysis PivotTable previews render default field aggregates using an isolated workbook snapshot. Large sources are labelled as sampled and output is limited to the preview card. Shared checks passed 3/3 and Avalonia selection checks passed 32/32. Native Windows comparison remains open. No WPF tests ran.
