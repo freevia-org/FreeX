@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.
+
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
 | 2026-12-19 | HTML paste row positions | Shared service checks pass | Rows covered entirely by HTML rowspans and empty table rows retain their positions during paste. Focused parser and workbook paste checks passed 22/22. Native clipboard interaction remains open. No WPF tests ran. |

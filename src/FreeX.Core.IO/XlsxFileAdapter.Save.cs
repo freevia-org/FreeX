@@ -165,6 +165,10 @@ public sealed partial class XlsxFileAdapter
         // marker (see the per-cell loop below), and marking it would wrongly turn a genuine
         // single-cell CSE formula into a free-spilling one on the next reload.
         Dictionary<string, List<(uint Row, uint Col)>>? dynamicArrayCollapsedCellsBySheet = null;
+        // Anchors of dynamic-array formulas that spill over several cells. Excel marks these with
+        // the same XLDAPR metadata (not collapsed); without it Excel and FreeX's own loader read the
+        // range as a legacy Ctrl+Shift+Enter array that never resizes.
+        Dictionary<string, List<(uint Row, uint Col)>>? dynamicArraySpilledCellsBySheet = null;
 
         foreach (var sheet in workbook.Sheets)
         {
@@ -316,6 +320,17 @@ public sealed partial class XlsxFileAdapter
                         // — instead of being mis-detected as a legacy implicit-intersection (plain) formula.
                         xlSheet.Range((int)row, (int)col, (int)(row + spillRows - 1), (int)(col + spillCols - 1))
                             .FormulaArrayA1 = formula;
+
+                        if (cell.ArrayMode == FormulaArrayMode.Dynamic && cell.LegacyArrayRows == 0)
+                        {
+                            dynamicArraySpilledCellsBySheet ??= new(StringComparer.OrdinalIgnoreCase);
+                            if (!dynamicArraySpilledCellsBySheet.TryGetValue(sheet.Name, out var spilledCells))
+                            {
+                                spilledCells = [];
+                                dynamicArraySpilledCellsBySheet[sheet.Name] = spilledCells;
+                            }
+                            spilledCells.Add((row, col));
+                        }
 
                         // Remember every non-anchor member address so the outer loop's later visit to
                         // that occupied cell (a provisional cached value loaded by the XLSX reader)
@@ -799,7 +814,7 @@ public sealed partial class XlsxFileAdapter
                 currentModelFingerprint,
                 removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
                 preserveVbaProject: preserveVbaProject);
-            ApplyDynamicArrayCollapsedMetadataMarkers(stream, dynamicArrayCollapsedCellsBySheet);
+            ApplyDynamicArrayCollapsedMetadataMarkers(stream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
             sourcePackage?.RestoreWorkbookDefinedNames(stream, workbook);
             stream.Position = stream.Length;
             return;
@@ -813,7 +828,7 @@ public sealed partial class XlsxFileAdapter
             currentModelFingerprint,
             removeSourceCalcChain: patchDiagnostics.InvalidatesCalcChain,
             preserveVbaProject: preserveVbaProject);
-        ApplyDynamicArrayCollapsedMetadataMarkers(packageStream, dynamicArrayCollapsedCellsBySheet);
+        ApplyDynamicArrayCollapsedMetadataMarkers(packageStream, dynamicArrayCollapsedCellsBySheet, dynamicArraySpilledCellsBySheet);
         sourcePackage?.RestoreWorkbookDefinedNames(packageStream, workbook);
         packageStream.Position = 0;
         packageStream.CopyTo(stream);
@@ -853,9 +868,11 @@ public sealed partial class XlsxFileAdapter
     /// </summary>
     private static void ApplyDynamicArrayCollapsedMetadataMarkers(
         Stream packageStream,
-        Dictionary<string, List<(uint Row, uint Col)>>? cellsBySheetName)
+        Dictionary<string, List<(uint Row, uint Col)>>? cellsBySheetName,
+        Dictionary<string, List<(uint Row, uint Col)>>? spilledCellsBySheetName = null)
     {
-        if (cellsBySheetName is null || cellsBySheetName.Count == 0)
+        if ((cellsBySheetName is null || cellsBySheetName.Count == 0) &&
+            (spilledCellsBySheetName is null || spilledCellsBySheetName.Count == 0))
             return;
 
         packageStream.Position = 0;
@@ -876,8 +893,17 @@ public sealed partial class XlsxFileAdapter
         root.SetAttributeValue(XNamespace.Xmlns + "xda", DynamicArrayNs.NamespaceName);
 
         var xldaprTypeIndex = EnsureXldaprMetadataType(root);
-        EnsureXldaprFutureMetadataEntry(root);
-        var cellMetadataIndex = AppendCellMetadataEntry(root, xldaprTypeIndex);
+        var markers = new List<(Dictionary<string, List<(uint Row, uint Col)>> Cells, int CellMetadataIndex)>();
+        if (cellsBySheetName is { Count: > 0 })
+        {
+            var collapsedValueIndex = EnsureXldaprFutureMetadataEntry(root, collapsed: true);
+            markers.Add((cellsBySheetName, AppendCellMetadataEntry(root, xldaprTypeIndex, collapsedValueIndex)));
+        }
+        if (spilledCellsBySheetName is { Count: > 0 })
+        {
+            var spilledValueIndex = EnsureXldaprFutureMetadataEntry(root, collapsed: false);
+            markers.Add((spilledCellsBySheetName, AppendCellMetadataEntry(root, xldaprTypeIndex, spilledValueIndex)));
+        }
         ReorderMetadataChildren(root);
 
         XlsxPackageXmlEditor.ReplaceXml(archive, DynamicArrayMetadataPartPath, metadataXml);
@@ -893,7 +919,8 @@ public sealed partial class XlsxFileAdapter
             DynamicArrayMetadataRelationshipType);
         XlsxPackageXmlEditor.ReplaceXml(archive, "xl/_rels/workbook.xml.rels", workbookRelsXml);
 
-        foreach (var (sheetName, cells) in cellsBySheetName)
+        foreach (var (markedCells, cellMetadataIndex) in markers)
+        foreach (var (sheetName, cells) in markedCells)
         {
             if (cells.Count == 0)
                 continue;
@@ -925,11 +952,58 @@ public sealed partial class XlsxFileAdapter
 
                 cellElement.SetAttributeValue("cm", cellMetadataIndex);
                 changed = true;
+
+                if (cellElement.Element(worksheetNs + "f")?.Attribute("ref")?.Value is { } spillRef &&
+                    spillRef.Contains(':', StringComparison.Ordinal))
+                    changed |= ConvertSpillMemberInlineStrings(sheetData, worksheetNs, spillRef, reference);
             }
 
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
         }
+    }
+
+    /// <summary>
+    /// Excel stores a spilled text result as a formula-string cell (t="str" with a cached v), and
+    /// shows #VALUE! for a member of a dynamic array saved as an inline string until it
+    /// recalculates. Rewrites plain inline-string members of <paramref name="spillRef"/>.
+    /// </summary>
+    private static bool ConvertSpillMemberInlineStrings(XElement sheetData, XNamespace ns, string spillRef, string anchorReference)
+    {
+        var parts = spillRef.Split(':');
+        if (parts.Length != 2 ||
+            !CellAddress.TryParse(parts[0], default, out var start) ||
+            !CellAddress.TryParse(parts[1], default, out var end))
+            return false;
+
+        var changed = false;
+        foreach (var row in sheetData.Elements(ns + "row"))
+        {
+            foreach (var cell in row.Elements(ns + "c"))
+            {
+                if (cell.Attribute("t")?.Value != "inlineStr" ||
+                    cell.Attribute("r")?.Value is not { } reference ||
+                    string.Equals(reference, anchorReference, StringComparison.OrdinalIgnoreCase) ||
+                    !CellAddress.TryParse(reference, default, out var member) ||
+                    member.Row < start.Row || member.Row > end.Row || member.Col < start.Col || member.Col > end.Col)
+                    continue;
+
+                var inline = cell.Element(ns + "is");
+                var text = inline?.Element(ns + "t");
+                if (inline is null || text is null || inline.Elements().Count() != 1)
+                    continue;
+
+                inline.Remove();
+                cell.SetAttributeValue("t", "str");
+                var value = new XElement(ns + "v", text.Value);
+                if (text.Attribute(XNamespace.Xml + "space") is { } space)
+                    value.SetAttributeValue(XNamespace.Xml + "space", space.Value);
+                cell.Add(value);
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>Ensures a metadataTypes/metadataType[@name='XLDAPR'] entry exists; returns its 1-based index.</summary>
@@ -968,39 +1042,53 @@ public sealed partial class XlsxFileAdapter
         return entries.Count + 1;
     }
 
-    /// <summary>Ensures a single shared futureMetadata/XLDAPR bk entry (fDynamic/fCollapsed) exists.</summary>
-    private static void EnsureXldaprFutureMetadataEntry(XElement root)
+    /// <summary>
+    /// Finds or adds the futureMetadata/XLDAPR bk entry with the given fCollapsed value and returns
+    /// its 0-based index (the value a cellMetadata rc entry's v attribute points at). Collapsed is
+    /// FreeX's marker for a currently-1x1 (or #SPILL!-blocked) dynamic array; not collapsed is how
+    /// Excel marks an ordinary spilled one.
+    /// </summary>
+    private static int EnsureXldaprFutureMetadataEntry(XElement root, bool collapsed)
     {
         var ns = DynamicArrayMetadataMainNs;
         var futureMetadata = root.Elements(ns + "futureMetadata")
             .FirstOrDefault(e => string.Equals(e.Attribute("name")?.Value, "XLDAPR", StringComparison.Ordinal));
-        if (futureMetadata is not null)
-            return; // Already present -- every marked cell shares this one bk entry (index 1).
+        if (futureMetadata is null)
+        {
+            futureMetadata = new XElement(ns + "futureMetadata", new XAttribute("name", "XLDAPR"));
+            root.Add(futureMetadata);
+        }
 
-        futureMetadata = new XElement(
-            ns + "futureMetadata",
-            new XAttribute("name", "XLDAPR"),
-            new XAttribute("count", 1),
+        var entries = futureMetadata.Elements(ns + "bk").ToList();
+        var wanted = collapsed ? "1" : "0";
+        var existing = entries.FindIndex(bk =>
+            bk.Descendants(DynamicArrayNs + "dynamicArrayProperties").Any(properties =>
+                properties.Attribute("fDynamic")?.Value == "1" &&
+                (properties.Attribute("fCollapsed")?.Value ?? "0") == wanted));
+        if (existing >= 0)
+            return existing;
+
+        futureMetadata.Add(new XElement(
+            ns + "bk",
             new XElement(
-                ns + "bk",
+                ns + "extLst",
                 new XElement(
-                    ns + "extLst",
+                    ns + "ext",
+                    new XAttribute("uri", "{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"),
                     new XElement(
-                        ns + "ext",
-                        new XAttribute("uri", "{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"),
-                        new XElement(
-                            DynamicArrayNs + "dynamicArrayProperties",
-                            new XAttribute("fDynamic", 1),
-                            new XAttribute("fCollapsed", 1))))));
-        root.Add(futureMetadata);
+                        DynamicArrayNs + "dynamicArrayProperties",
+                        new XAttribute("fDynamic", 1),
+                        new XAttribute("fCollapsed", collapsed ? 1 : 0))))));
+        futureMetadata.SetAttributeValue("count", entries.Count + 1);
+        return entries.Count;
     }
 
     /// <summary>
-    /// Appends a cellMetadata/bk entry pointing at the (single, shared) XLDAPR futureMetadata bk
-    /// entry above, and returns its 1-based index -- the value every marked cell's <c>cm</c>
-    /// attribute must carry.
+    /// Finds or appends the cellMetadata/bk entry pointing at XLDAPR futureMetadata bk
+    /// <paramref name="valueIndex"/>, and returns its 1-based index -- the value every marked
+    /// cell's <c>cm</c> attribute must carry. Cells with the same properties share one entry.
     /// </summary>
-    private static int AppendCellMetadataEntry(XElement root, int xldaprTypeIndex)
+    private static int AppendCellMetadataEntry(XElement root, int xldaprTypeIndex, int valueIndex)
     {
         var ns = DynamicArrayMetadataMainNs;
         var cellMetadata = root.Element(ns + "cellMetadata");
@@ -1011,19 +1099,18 @@ public sealed partial class XlsxFileAdapter
         }
 
         var existingEntries = cellMetadata.Elements(ns + "bk").ToList();
-        // All of FreeX's own markers share the identical (fDynamic=1, fCollapsed=1) properties, so a
-        // single shared bk entry (the first one ever created, referencing bk index 1 of the XLDAPR
-        // futureMetadata table) is reused for every cell instead of growing one per cell.
+        var typeText = xldaprTypeIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var valueText = valueIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var existingSharedEntry = existingEntries.FirstOrDefault(bk =>
             bk.Elements(ns + "rc").Any(rc =>
-                rc.Attribute("t")?.Value == xldaprTypeIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) &&
-                rc.Attribute("v")?.Value == "0"));
+                rc.Attribute("t")?.Value == typeText &&
+                rc.Attribute("v")?.Value == valueText));
         if (existingSharedEntry is not null)
             return existingEntries.IndexOf(existingSharedEntry) + 1;
 
         cellMetadata.Add(new XElement(
             ns + "bk",
-            new XElement(ns + "rc", new XAttribute("t", xldaprTypeIndex), new XAttribute("v", 0))));
+            new XElement(ns + "rc", new XAttribute("t", xldaprTypeIndex), new XAttribute("v", valueIndex))));
         cellMetadata.SetAttributeValue("count", existingEntries.Count + 1);
         return existingEntries.Count + 1;
     }

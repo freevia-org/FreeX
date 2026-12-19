@@ -31,7 +31,8 @@ public sealed partial class DataValidationDialogTests
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("DataValidationDialog.xaml");
 
         xaml.Should().Contain("<TabControl");
-        xaml.ShouldContainLocalizedAttribute("Header", "_Settings");
+        // Excel's Settings tab has no access key, leaving Alt+S for the Source box.
+        xaml.ShouldContainLocalizedAttribute("Header", "Settings");
         xaml.ShouldContainLocalizedAttribute("Header", "_Input Message");
         xaml.ShouldContainLocalizedAttribute("Header", "_Error Alert");
     }
@@ -196,7 +197,7 @@ public sealed partial class DataValidationDialogTests
         var codeBehind = DialogSourceTestSupport.ReadHostSources("DataValidationDialog.xaml.cs");
 
         xaml.Should().Contain("<TabControl x:Name=\"ValidationTabs\"");
-        xaml.Should().Contain("<TabItem x:Name=\"SettingsTab\" Header=\"_Settings\"");
+        xaml.Should().Contain("<TabItem x:Name=\"SettingsTab\" Header=\"Settings\"");
         codeBehind.Should().Contain("DialogFocus.ShowWarningAndFocus(this, criteriaError, Title, ResolveInvalidCriteriaInput(type, op));");
         codeBehind.Should().Contain("private TextBox ResolveInvalidCriteriaInput(DvType type, DvOperator op)");
         codeBehind.Should().Contain("ValidationTabs.SelectedItem = SettingsTab;");

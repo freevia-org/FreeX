@@ -23,6 +23,38 @@ public sealed class PrintPreviewTextInteractionTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(false, RawInputModifiers.Meta)]
+    [InlineData(true, RawInputModifiers.Control)]
+    public Task SelectAllCopiesTheFocusedPreviewPage(bool backstage, RawInputModifiers modifier) =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Beta"));
+            Window host;
+            if (backstage)
+            {
+                typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, null);
+                await DrainAsync();
+                host = window;
+            }
+            else
+                host = await OpenPreviewAsync(window);
+
+            var canvas = host.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().First();
+            canvas.Focus();
+            host.KeyPress(Key.A, modifier, PhysicalKey.A, null);
+            host.KeyRelease(Key.A, modifier, PhysicalKey.A, null);
+            canvas.HasSelection.Should().BeTrue();
+            host.KeyPress(Key.C, modifier, PhysicalKey.C, null);
+            host.KeyRelease(Key.C, modifier, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Contain("Alpha").And.Contain("Beta");
+            sheet.GetValue(new CellAddress(sheet.Id, 1, 1)).Should().Be(new TextValue("Alpha"));
+        });
+
     [Fact]
     public Task FindNavigatesPrintedPagesHighlightsMatchesAndSupportsCopy() =>
         Run(async (window, clipboard) =>

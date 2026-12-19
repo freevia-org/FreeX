@@ -7365,7 +7365,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Veri Doğrulama</value>
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Ayarlar</value>
+    <value>Ayarlar</value>
   </data>
   <data name="DataValidation_ValidationCriteria" xml:space="preserve">
     <value>Doğrulama kriterleri</value>
@@ -7521,10 +7521,10 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Biçim...</value>
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Temizle</value>
+    <value>Temizle</value>
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Hücreden Seç...</value>
+    <value>Hücreden Seç...</value>
   </data>
   <data name="FindReplace_Replace" xml:space="preserve">
     <value>_Değiştir</value>

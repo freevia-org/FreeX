@@ -7344,7 +7344,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Settings</value>
+    <value>Settings</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7552,11 +7552,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Clear</value>
+    <value>Clear</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>Choose From _Cell...</value>
+    <value>Choose From Cell...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

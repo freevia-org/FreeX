@@ -23,10 +23,10 @@ public sealed class FindReplaceDialogXamlTests
 
         WithDialog(dialog =>
         {
-            GetPrivateControl<Label>(dialog, "FindWhatLabel").Content.Should().Be("_Find what:");
-            GetPrivateControl<Label>(dialog, "ReplaceWithLabel").Content.Should().Be("_Replace with:");
+            GetPrivateControl<Label>(dialog, "FindWhatLabel").Content.Should().Be("Fi_nd what:");
+            GetPrivateControl<Label>(dialog, "ReplaceWithLabel").Content.Should().Be("R_eplace with:");
             GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").Content.Should().Be("Match _case");
-            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell _contents");
+            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell c_ontents");
             new[] { "FindAllBtn", "FindNextBtn", "ReplaceBtn", "ReplaceAllBtn", "CloseBtn" }
                 .Select(name => GetPrivateControl<Button>(dialog, name).Content)
                 .Should()
@@ -160,7 +160,7 @@ public sealed class FindReplaceDialogXamlTests
 
         WithDialog(dialog =>
         {
-            GetPrivateControl<Expander>(dialog, "OptionsExpander").Header.Should().Be("_Options >>");
+            GetPrivateControl<Expander>(dialog, "OptionsExpander").Header.Should().Be("Op_tions >>");
             GetPrivateControl<ComboBox>(dialog, "WithinCombo").Items.Cast<string>()
                 .Should().Equal("Sheet", "Workbook");
             GetPrivateControl<ComboBox>(dialog, "SearchCombo").Items.Cast<string>()
@@ -168,10 +168,10 @@ public sealed class FindReplaceDialogXamlTests
             GetPrivateControl<ComboBox>(dialog, "LookInCombo").Items.Cast<string>()
                 .Should().Equal("Formulas", "Values", "Notes", "Comments");
             GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").Content.Should().Be("Match _case");
-            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell _contents");
+            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell c_ontents");
             GetPrivateControl<Button>(dialog, "FindFormatButton").Content.Should().Be("For_mat...");
-            GetPrivateControl<Button>(dialog, "FindChooseFormatFromCellButton").Content.Should().Be("Choose From _Cell...");
-            GetPrivateControl<Button>(dialog, "FindClearFormatButton").Content.Should().Be("_Clear");
+            GetPrivateControl<Button>(dialog, "FindChooseFormatFromCellButton").Content.Should().Be("Choose From Cell...");
+            GetPrivateControl<Button>(dialog, "FindClearFormatButton").Content.Should().Be("Clear");
         });
     }
 

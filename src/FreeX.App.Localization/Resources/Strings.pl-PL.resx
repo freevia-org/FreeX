@@ -7366,7 +7366,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Ustawienia</value>
+    <value>Ustawienia</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Jasne</value>
+    <value>Jasne</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Wybierz z komórki...</value>
+    <value>Wybierz z komórki...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">
