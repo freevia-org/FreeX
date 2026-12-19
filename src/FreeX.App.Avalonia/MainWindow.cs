@@ -29845,6 +29845,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        // Handle the Mac chord before the shared current-region shortcut.
+        if ((IsSelectVisibleCellsOnlyShortcut(e) ||
+             IsMacSelectVisibleCellsOnlyShortcut(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers)) &&
+            !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
+        {
+            e.Handled = true;
+            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
+            return;
+        }
+
         if (await TryHandleApplicationOrLocalShortcutAsync(e))
             return;
 
@@ -29879,13 +29889,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             e.Handled = true;
             InsertAutoSumFormula("SUM");
-            return;
-        }
-
-        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e))
-        {
-            e.Handled = true;
-            SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
             return;
         }
 
