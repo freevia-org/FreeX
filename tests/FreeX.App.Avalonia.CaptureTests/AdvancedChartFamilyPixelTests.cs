@@ -55,7 +55,9 @@ public sealed class AdvancedChartFamilyPixelTests
         for (var x = 0; x < width; x++)
         {
             var pixel = bitmap.GetPixel(x, y);
-            if (pixel.Red > 140 && pixel.Green < 70 && pixel.Blue < 70)
+            // Windows subpixel antialiasing can tint gray axis glyphs (#8d4040).
+            // Select the saturated legend color so those glyphs do not count as legend ink.
+            if (pixel.Red > 140 && pixel.Green < 25 && pixel.Blue < 25)
                 ink.Add(x);
         }
         ink.Should().NotBeEmpty();
