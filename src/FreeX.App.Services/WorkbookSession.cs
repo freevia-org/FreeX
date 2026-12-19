@@ -3934,7 +3934,8 @@ public sealed partial class WorkbookSession : IDisposable
             text,
             addresses,
             useR1C1ReferenceStyle,
-            out var edits);
+            out var edits,
+            formulaAnchor: ActiveCell);
         if (failure is not null)
             return failure;
 
@@ -3954,13 +3955,15 @@ public sealed partial class WorkbookSession : IDisposable
         string text,
         IReadOnlyList<CellAddress> addresses,
         bool useR1C1ReferenceStyle,
-        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
+        CellAddress? formulaAnchor = null)
     {
         var plan = CellEntryCommitPlanner.BuildSelection(
             text,
             addresses,
             useR1C1ReferenceStyle,
-            Workbook);
+            Workbook,
+            formulaAnchor);
         if (!plan.Success)
         {
             edits = [];
@@ -4490,8 +4493,9 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths = false,
         bool clipboardReadFailed = false,
-        string? html = null) =>
-        RecordPaste(PasteSpecialClipboardAtActiveCellCore(text: text, mode: mode, options: options, keepSourceColumnWidths: keepSourceColumnWidths, clipboardReadFailed: clipboardReadFailed, html: html));
+        string? html = null,
+        string? clipboardMarker = null) =>
+        RecordPaste(PasteSpecialClipboardAtActiveCellCore(text: text, mode: mode, options: options, keepSourceColumnWidths: keepSourceColumnWidths, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: clipboardMarker));
 
     private WorkbookCellEditResult PasteSpecialClipboardAtActiveCellCore(
         string? text,
@@ -4499,7 +4503,8 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths = false,
         bool clipboardReadFailed = false,
-        string? html = null)
+        string? html = null,
+        string? clipboardMarker = null)
     {
         if (!Enum.IsDefined(mode))
         {
@@ -4544,10 +4549,11 @@ public sealed partial class WorkbookSession : IDisposable
             return PasteExternalTextAtActiveCell(text, preserveText: false, options, html);
         }
 
-        if (text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal))
+        if (clipboardMarker is not null
+            ? !string.Equals(internalClipboard.Marker, clipboardMarker, StringComparison.Ordinal)
+            : text is not null && !string.Equals(internalClipboard.Text, text, StringComparison.Ordinal))
         {
-            // A FreeX-internal clipboard exists, but the live OS clipboard text no longer matches
-            // it (another app/window changed the platform clipboard since the FreeX copy). Matching
+            // The live clipboard marker or text identifies a different copy. Matching
             // the WPF host's ExecutePaste (which treats the shared session's
             // UseExternalClipboardText result as "clipboard changed externally" and falls through to
             // CreateExternalTextPasteCommand with the selected options), clear the stale internal

@@ -2038,8 +2038,8 @@ public sealed class AvaloniaShellSourceTests
         // actually reachable from this shell (previously only the WPF host read it).
         source.Should().Contain("WorkbookClipboardSession.PasteReadRequest");
         source.Should().Contain("clipboardMarker: textRead.Marker");
-        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html)");
-        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html)");
+        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteColumnWidthsFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteColumnWidthsFromClipboardAtActiveCell(text)");
         source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label)");

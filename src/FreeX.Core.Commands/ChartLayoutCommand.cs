@@ -34,7 +34,13 @@ public sealed record ChartAxisPositionSettings(
 }
 
 /// <summary>Optional trendline name, forecast periods and fixed intercept. Null members clear the corresponding setting.</summary>
-public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept);
+public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
+public sealed record ChartDataLabelFormatEdit(string? Code);
+public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
+public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
+{
+    public ChartTrendlineLabelFormat? LabelFormat { get; init; }
+}
 
 public sealed record ChartAxisDisplayUnitSettings(
     ChartAxisDisplayUnit? Unit, double? CustomUnit, bool ShowLabel)
@@ -246,6 +252,8 @@ public sealed record ChartLayoutOptions(
     public string? SecondaryAxisNumberFormatCode { get; init; }
     public string? DataLabelNumberFormatCode { get; init; }
     public bool? DataLabelNumberFormatSourceLinked { get; init; }
+    public ChartDataLabelFormatEdit? DataLabelFormatEdit { get; init; }
+    public ChartAxisFormatEdit? AxisFormatEdit { get; init; }
     public bool? XAxisNumberFormatSourceLinked { get; init; }
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
@@ -596,7 +604,10 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisTitleLayout = chart.XAxisTitleLayout,
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
-            TrendlineDetails = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept),
+            TrendlineDetails = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept)
+            {
+                LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
+            },
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
             AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml.ToArray(),

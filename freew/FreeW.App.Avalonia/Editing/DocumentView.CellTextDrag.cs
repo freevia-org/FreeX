@@ -101,10 +101,10 @@ public sealed partial class DocumentView
             || drag.Cell.Paragraphs.Skip(start.ParaIdx).Take(end.ParaIdx - start.ParaIdx + 1)
                 .Any(p => !IsEditable(p) || !IsNestedTextParagraph(p) || p.Runs.Any(r => r.Control is not null)))
             return;
-        // Deleting an existing insertion can shrink the source. Paragraph breaks also need
-        // structural revisions, so only move ordinary text in one paragraph while tracking.
-        if (TrackChangesEnabled && !copy && (start.ParaIdx != end.ParaIdx
-            || drag.Cell.Paragraphs[start.ParaIdx].Runs.Any(r => r.Revision != RevisionKind.None)))
+        // Deleting an existing insertion can shrink the source and invalidate the drop address.
+        if (TrackChangesEnabled && !copy && drag.Cell.Paragraphs.Skip(start.ParaIdx)
+            .Take(end.ParaIdx - start.ParaIdx + 1)
+            .Any(p => p.MarkRevision != RevisionKind.None || p.Runs.Any(r => r.Revision != RevisionKind.None)))
             return;
         if (!TryHitTest(point, out var bodyDrop)) { RestoreCellTextDrag(drag); return; }
         var cellDrop = _cellCaret;
@@ -130,6 +130,16 @@ public sealed partial class DocumentView
         {
             if (!copy && (!DeleteCellSelection(drag.Caret, beginUndoGroup: false) || !IsCellTextDragCurrentAfterDelete(drag)))
                 return;
+            if (!copy && TrackChangesEnabled)
+            {
+                // Text deletion retains characters; each selected paragraph break needs its own revision.
+                for (var index = start.ParaIdx; index < end.ParaIdx; index++)
+                {
+                    if (!IsCellTextDragCurrentAfterDelete(drag)) return;
+                    drag.Bus.Execute(new SetCellParagraphMarkRevisionCommand(start.TableBlock, start.Row, start.Col,
+                        index, RevisionKind.Deleted, RevisionAuthor, _editingSession.RevisionDateXmlForEdit()));
+                }
+            }
             if (cellDrop is { } target)
             {
                 if (!ReferenceEquals(CellAt(target.TableBlock, target.Row, target.Col), destinationCell)) return;

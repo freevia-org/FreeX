@@ -237,7 +237,7 @@ public static class ChartErrorBarsPlanner
                     projection.ErrorBarMinusRangeCacheXml = ranges.MinusCacheXml;
                 }
                 projection.ErrorBarAxisDirection = axis;
-                entries.Add(ChartSeriesErrorBars.FromChart(projection, target));
+                entries.Add(ChartSeriesErrorBars.FromChart(projection, target) with { PreservedXml = previous?.PreservedXml });
             }
 
             // The first modeled entry is needed to render and write a series. Promote a

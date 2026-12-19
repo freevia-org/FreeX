@@ -69,7 +69,11 @@ public readonly record struct ChartDataLabelsInput(
     CellColor? TextColor = null,
     double? BorderThickness = null,
     double? FontSize = null,
-    double? Angle = null);
+    double? Angle = null)
+{
+    public string? NumberFormatCode { get; init; }
+    public ChartDataLabelFormatEdit? FormatEdit { get; init; }
+}
 
 /// <summary>A semantic validation failure for the "Data Labels" dialog input.</summary>
 public enum ChartDataLabelsValidationIssue
@@ -218,7 +222,7 @@ public static class ChartDataLabelsPlanner
             chart.DataLabelTextColor,
             chart.DataLabelBorderThickness,
             chart.DataLabelFontSize,
-            chart.DataLabelAngle));
+            chart.DataLabelAngle)) with { NumberFormatCode = chart.DataLabelNumberFormatCode };
 
     /// <summary>
     /// Normalizes result/default state for the data-label dialog: unknown enum values fall back to
@@ -298,7 +302,7 @@ public static class ChartDataLabelsPlanner
             DataLabelTextColor: normalized.TextColor,
             DataLabelBorderThickness: normalized.BorderThickness,
             DataLabelFontSize: normalized.FontSize,
-            DataLabelAngle: normalized.Angle);
+            DataLabelAngle: normalized.Angle) { DataLabelFormatEdit = normalized.FormatEdit };
     }
 
     public static bool TryParseDialogInput(

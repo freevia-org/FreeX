@@ -121,7 +121,8 @@ public static class ChartAxisTitleStyle
     {
         var themeColor = secondary ? chart.SecondaryAxisTitleTextThemeColor : horizontal ? chart.XAxisTitleTextThemeColor : chart.YAxisTitleTextThemeColor;
         var color = secondary ? chart.SecondaryAxisTitleTextColor : horizontal ? chart.XAxisTitleTextColor : chart.YAxisTitleTextColor;
-        return themeColor?.Resolve(theme) ?? color ?? chart.ResolveAxisTitleTextColor(theme);
+        return themeColor?.Resolve(theme) ?? color ?? chart.ResolveAxisTitleTextColor(theme)
+            ?? chart.ResolveChartDefaultTextColor(theme);
     }
 }
 
@@ -138,6 +139,7 @@ public static class ChartAxisLabelStyle
     public static CellColor? Color(ChartModel chart, WorkbookTheme theme, bool horizontal, bool secondary = false) =>
         secondary
             ? chart.SecondaryAxisLabelTextThemeColor?.Resolve(theme) ?? chart.SecondaryAxisLabelTextColor ??
-              chart.ResolveYAxisLabelTextColor(theme)
-            : horizontal ? chart.ResolveXAxisLabelTextColor(theme) : chart.ResolveYAxisLabelTextColor(theme);
+              chart.ResolveYAxisLabelTextColor(theme) ?? chart.ResolveChartDefaultTextColor(theme)
+            : (horizontal ? chart.ResolveXAxisLabelTextColor(theme) : chart.ResolveYAxisLabelTextColor(theme))
+              ?? chart.ResolveChartDefaultTextColor(theme);
 }

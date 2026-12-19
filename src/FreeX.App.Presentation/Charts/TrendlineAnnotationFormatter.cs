@@ -1,3 +1,4 @@
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 using System.Globalization;
 
@@ -35,7 +36,9 @@ public static class TrendlineAnnotationFormatter
         if (chart.ShowTrendlineRSquared
             && TrendlineCalculator.TryCalculateFittedRSquared(chart.TrendlineType, chart.TrendlineOrder,
                 sourcePoints, trendPoints, out var rSquared))
-            lines.Add($"R² = {rSquared:0.0000}");
+            lines.Add("R² = " + (string.IsNullOrWhiteSpace(chart.TrendlineLabelNumberFormatCode)
+                ? rSquared.ToString("0.0000", CultureInfo.CurrentCulture)
+                : NumberFormatter.Format(new NumberValue(rSquared), chart.TrendlineLabelNumberFormatCode)));
 
         return lines;
     }
@@ -49,7 +52,7 @@ public static class TrendlineAnnotationFormatter
             var coefficients = TrendlineCalculator.GetPolynomialCoefficients(sourcePoints, chart.TrendlineOrder);
             return coefficients is null
                 ? GetTitle(chart.TrendlineType)
-                : FormatPolynomialEquation(coefficients, sourcePoints);
+                : FormatPolynomialEquation(chart, coefficients, sourcePoints);
         }
         if (trendPoints.Count < 2)
             return GetTitle(chart.TrendlineType);
@@ -63,16 +66,21 @@ public static class TrendlineAnnotationFormatter
         return chart.TrendlineType switch
         {
             ChartTrendlineType.Exponential when first.Y > 0 && last.Y > 0 =>
-                FormatExponentialEquation(first, last, dx),
+                FormatExponentialEquation(chart, first, last, dx),
             ChartTrendlineType.Logarithmic when first.X > 0 && last.X > 0 =>
-                FormatLogarithmicEquation(first, last),
+                FormatLogarithmicEquation(chart, first, last),
             ChartTrendlineType.Power when first.X > 0 && last.X > 0 && first.Y > 0 && last.Y > 0 =>
-                FormatPowerEquation(first, last),
-            _ => FormatLinearEquation(first, last, dx),
+                FormatPowerEquation(chart, first, last),
+            _ => FormatLinearEquation(chart, first, last, dx),
         };
     }
 
-    private static string FormatPolynomialEquation(IReadOnlyList<double> coefficients, IReadOnlyList<TrendPoint> source)
+    private static string FormatNumber(ChartModel chart, double value, string defaultFormat) =>
+        string.IsNullOrWhiteSpace(chart.TrendlineLabelNumberFormatCode)
+            ? value.ToString(defaultFormat, CultureInfo.CurrentCulture)
+            : NumberFormatter.Format(new NumberValue(value), chart.TrendlineLabelNumberFormatCode);
+
+    private static string FormatPolynomialEquation(ChartModel chart, IReadOnlyList<double> coefficients, IReadOnlyList<TrendPoint> source)
     {
         var maxX = Math.Max(1, source.Max(p => Math.Abs(p.X)));
         var yScale = Math.Max(1, source.Max(p => Math.Abs(p.Y)));
@@ -85,7 +93,7 @@ public static class TrendlineAnnotationFormatter
             if (Math.Abs(coefficient) * Math.Pow(maxX, power) <= yScale * 1e-10)
                 continue;
             var magnitude = Math.Abs(coefficient);
-            var number = magnitude.ToString("G6", CultureInfo.CurrentCulture);
+            var number = FormatNumber(chart, magnitude, "G6");
             var term = power == 0 ? number : (number == "1" ? "" : number) + "x" + powers[power];
             terms.Add(terms.Count == 0 ? (coefficient < 0 ? "-" : "") + term
                 : (coefficient < 0 ? " - " : " + ") + term);
@@ -93,21 +101,21 @@ public static class TrendlineAnnotationFormatter
         return "y = " + (terms.Count == 0 ? "0" : string.Concat(terms));
     }
 
-    private static string FormatLinearEquation(TrendPoint first, TrendPoint last, double dx)
+    private static string FormatLinearEquation(ChartModel chart, TrendPoint first, TrendPoint last, double dx)
     {
         var slope = (last.Y - first.Y) / dx;
         var intercept = first.Y - (slope * first.X);
-        return $"y = {slope:0.###}x {FormatSigned(intercept)}";
+        return $"y = {FormatNumber(chart, slope, "0.###")}x {FormatSigned(chart, intercept)}";
     }
 
-    private static string FormatExponentialEquation(TrendPoint first, TrendPoint last, double dx)
+    private static string FormatExponentialEquation(ChartModel chart, TrendPoint first, TrendPoint last, double dx)
     {
         var b = Math.Log(last.Y / first.Y) / dx;
         var a = first.Y / Math.Exp(b * first.X);
-        return $"y = {a:0.###}e^({b:0.###}x)";
+        return $"y = {FormatNumber(chart, a, "0.###")}e^({FormatNumber(chart, b, "0.###")}x)";
     }
 
-    private static string FormatLogarithmicEquation(TrendPoint first, TrendPoint last)
+    private static string FormatLogarithmicEquation(ChartModel chart, TrendPoint first, TrendPoint last)
     {
         var dLogX = Math.Log(last.X) - Math.Log(first.X);
         if (Math.Abs(dLogX) < double.Epsilon)
@@ -115,10 +123,10 @@ public static class TrendlineAnnotationFormatter
 
         var b = (last.Y - first.Y) / dLogX;
         var a = first.Y - (b * Math.Log(first.X));
-        return $"y = {b:0.###}ln(x) {FormatSigned(a)}";
+        return $"y = {FormatNumber(chart, b, "0.###")}ln(x) {FormatSigned(chart, a)}";
     }
 
-    private static string FormatPowerEquation(TrendPoint first, TrendPoint last)
+    private static string FormatPowerEquation(ChartModel chart, TrendPoint first, TrendPoint last)
     {
         var dLogX = Math.Log(last.X) - Math.Log(first.X);
         if (Math.Abs(dLogX) < double.Epsilon)
@@ -126,11 +134,11 @@ public static class TrendlineAnnotationFormatter
 
         var b = Math.Log(last.Y / first.Y) / dLogX;
         var a = first.Y / Math.Pow(first.X, b);
-        return $"y = {a:0.###}x^{b:0.###}";
+        return $"y = {FormatNumber(chart, a, "0.###")}x^{FormatNumber(chart, b, "0.###")}";
     }
 
-    private static string FormatSigned(double value) =>
-        value < 0 ? $"- {Math.Abs(value):0.###}" : $"+ {value:0.###}";
+    private static string FormatSigned(ChartModel chart, double value) =>
+        value < 0 ? $"- {FormatNumber(chart, Math.Abs(value), "0.###")}" : $"+ {FormatNumber(chart, value, "0.###")}";
 
     /// <summary>
     /// The legend text Excel shows for a series' trendline: the user-given name when set, otherwise

@@ -40,6 +40,31 @@ public sealed class CellEntryCommitPlannerTests
     }
 
     [Fact]
+    public void BuildSelection_ShiftsA1ReferencesFromTheActiveCellAndKeepsAbsoluteAxes()
+    {
+        var anchor = new CellAddress(SheetId, 3, 3);
+        var destination = new CellAddress(SheetId, 4, 4);
+
+        var plan = CellEntryCommitPlanner.BuildSelection(
+            "=SUM(A3:$B3,C$1,$D$4)", [destination, anchor], false, formulaAnchor: anchor);
+
+        plan.Success.Should().BeTrue();
+        plan.Edits.Select(edit => edit.NewCell.FormulaText)
+            .Should().Equal("SUM(B4:$B4,D$1,$D$4)", "SUM(A3:$B3,C$1,$D$4)");
+    }
+
+    [Fact]
+    public void BuildSelection_ShiftsCorrectedFormulasAndProducesRefErrorsAtSheetEdges()
+    {
+        var anchor = new CellAddress(SheetId, 2, 2);
+        var plan = CellEntryCommitPlanner.BuildSelection(
+            "=SUM(A1", [anchor, new CellAddress(SheetId, 1, 1)], false, formulaAnchor: anchor);
+
+        plan.Success.Should().BeTrue();
+        plan.Edits.Select(edit => edit.NewCell.FormulaText).Should().Equal("SUM(A1)", "SUM(#REF!)");
+    }
+
+    [Fact]
     public void BuildSelection_ReturnsOneFailureAndNoPartialEditsForMalformedFormula()
     {
         var plan = CellEntryCommitPlanner.BuildSelection(
