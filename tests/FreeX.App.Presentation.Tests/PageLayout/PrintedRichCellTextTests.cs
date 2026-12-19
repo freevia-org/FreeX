@@ -7,6 +7,43 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PrintedRichCellTextTests
 {
+    [Theory]
+    [InlineData(CellTextRunVertAlign.Superscript, -0.33)]
+    [InlineData(CellTextRunVertAlign.Subscript, 0.14)]
+    public void ScriptOffsetUsesEachRunsOriginalFontSize(CellTextRunVertAlign alignment, double shift)
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12 };
+        var runs = CellRichRunLayoutPlanner.Resolve(
+        [
+            new("base", null, null, null, null, "Arial", 12, null),
+            new("script", null, null, null, null, "Arial", 24, null, alignment)
+        ], style, workbook.Theme, workbook.IndexedColors);
+        var layout = new PrintedCellTextLayout([new("basescript", 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan("basescript", runs, layout, style, false, null,
+            new FakeTextMeasurer(), new LayoutRect(0, 0, 200, 80), 1, 0)!;
+        Assert.Equal(24 * shift, plan.Spans[1].Baseline - plan.Spans[0].Baseline, 5);
+    }
+
+    [Fact]
+    public void RichRunsInheritCellScriptWithoutDoubleScalingExplicitScripts()
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12, Superscript = true };
+        var runs = CellRichRunLayoutPlanner.Resolve(
+        [
+            new("A", null, null, null, null, "Arial", 12, null),
+            new("B", null, null, null, null, "Arial", 24, null, CellTextRunVertAlign.Subscript)
+        ], style, workbook.Theme, workbook.IndexedColors);
+        var layout = new PrintedCellTextLayout([new("AB", 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan("AB", runs, layout, style, false, null,
+            new FakeTextMeasurer(), new LayoutRect(0, 0, 200, 80), 1, 0)!;
+        Assert.Equal(12 * 0.583, plan.Spans[0].Font.FontSize, 5);
+        Assert.Equal(40 - 12 * 0.33, plan.Spans[0].Baseline, 5);
+        Assert.Equal(24 * 0.67, plan.Spans[1].Font.FontSize, 5);
+        Assert.Equal(40 + 24 * 0.14, plan.Spans[1].Baseline, 5);
+    }
+
     [Fact]
     public void ShrinkToFitMeasuresRichRunsAndPreservesTheirRelativeSizes()
     {

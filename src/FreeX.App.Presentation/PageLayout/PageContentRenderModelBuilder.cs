@@ -643,7 +643,9 @@ public static class PageContentRenderModelBuilder
                                 logicalEdge, gridLeft, measurement, leftIsRangeEdge, rightIsRangeEdge);
                             return gridLeft + gridRight - extended;
                         },
-                        textMeasurer);
+                        textMeasurer,
+                        applyCellScript: !sheet.RichTextRuns.TryGetValue(contentAddress, out var printRuns) ||
+                            printRuns.Count == 0 || string.Concat(printRuns.Select(run => run.Text)) != text);
 
                 if (textLayout is not null && spillBoundaries is not null && merge is null)
                 {
@@ -1412,7 +1414,8 @@ public static class PageContentRenderModelBuilder
         bool isMerged,
         double iconGutter,
         Func<bool, double, double> extendOverEmptyCells,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        bool applyCellScript)
     {
         var points = double.IsFinite(font.FontSize) && font.FontSize > 0
             ? font.FontSize
@@ -1440,7 +1443,8 @@ public static class PageContentRenderModelBuilder
             isMerged,
             isRightToLeft,
             extendOverEmptyCells,
-            textMeasurer);
+            textMeasurer,
+            applyCellScript);
     }
 
     /// <summary>
