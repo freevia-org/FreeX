@@ -55,6 +55,53 @@ public sealed class ShippingChartDialogBehaviorTests
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData("ShowChartDataLabelsDialog", "ChartDataLabels", "ChartDataLabelsCategoryCheck")]
+    [InlineData("ShowChartTrendlineDialog", "ChartTrendline", "ChartTrendlineShowCheck")]
+    [InlineData("ShowChartErrorBarsDialog", "ChartErrorBars", "ChartErrorBarsShowCheck")]
+    public Task RibbonAdornmentDialogs_KeepEditsOnSelectedSeries(string method, string prefix, string checkId) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Type = ChartTrendlineType.Polynomial, Order = 3 }];
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars { SeriesIndex = 0, Kind = ChartErrorBarKind.Percentage, Value = 7 }];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataPoint(1, 0));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var opener = type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, types: Type.EmptyTypes, modifiers: null)!;
+        var pending = (Task)opener.Invoke(f.Window, null)!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        var check = Find<CheckBox>(dialog, checkId);
+        check.IsChecked.Should().BeFalse();
+        check.IsChecked = true;
+        Click(dialog, prefix + "OkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            if (prefix == "ChartDataLabels")
+            {
+                chart.ShowDataLabelCategoryName.Should().BeFalse();
+                chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+            }
+            else if (prefix == "ChartTrendline")
+            {
+                chart.SeriesTrendlines.Should().ContainSingle(entry => entry.SeriesIndex == 0 && entry.Order == 3);
+                chart.SeriesTrendlines.Should().ContainSingle(entry => entry.SeriesIndex == 1);
+            }
+            else
+            {
+                chart.SeriesErrorBars.Should().ContainSingle(entry => entry.SeriesIndex == 0 && entry.Value == 7);
+                chart.SeriesErrorBars.Should().ContainSingle(entry => entry.SeriesIndex == 1);
+            }
+        });
+    }, ChartType.Line);
+
     [Fact]
     public Task SeriesLabelDialog_FormatsOnlySelectedSeries() => Run(async f =>
     {
