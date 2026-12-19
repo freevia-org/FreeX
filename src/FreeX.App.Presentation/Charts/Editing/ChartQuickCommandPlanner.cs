@@ -309,6 +309,26 @@ public static class ChartQuickCommandPlanner
         return new ChartLayoutOptions(UseComboLineForSecondarySeries: indexes.Count > 0, ComboLineSeriesIndexes: indexes);
     }
 
+    /// <summary>Toggles the selected series between the base plot and the line overlay.</summary>
+    public static ChartLayoutOptions PlanComboSeriesForSeries(ChartModel chart, int seriesIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (!CanApply(chart, ChartQuickCommand.ComboSeries))
+            throw new InvalidOperationException("The chart does not support a combo series.");
+        if (seriesIndex <= 0 || !IsSeriesIndexInRange(chart, seriesIndex))
+            throw new ArgumentOutOfRangeException(nameof(seriesIndex));
+
+        var indexes = chart.UseComboLineForSecondarySeries
+            ? chart.ComboLineSeriesIndexes.Where(index => index > 0 && IsSeriesIndexInRange(chart, index)).ToHashSet()
+            : new HashSet<int>();
+        if (!indexes.Remove(seriesIndex))
+            indexes.Add(seriesIndex);
+
+        return new ChartLayoutOptions(
+            UseComboLineForSecondarySeries: indexes.Count > 0,
+            ComboLineSeriesIndexes: indexes.Order().ToArray());
+    }
+
     private static ChartLayoutOptions PlanComboSeries(ChartModel chart)
     {
         var nextIndexes = ChartQuickFormatCycler.NextComboLineSeries(chart);
