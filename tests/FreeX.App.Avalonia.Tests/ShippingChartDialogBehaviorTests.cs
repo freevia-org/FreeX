@@ -88,6 +88,7 @@ public sealed class ShippingChartDialogBehaviorTests
         var before = f.Capture();
         var dialog = await f.OpenNamedAsync("ShowChartTitlesDialog", "ChartTitlesDialog");
         Find<TextBox>(dialog, "ChartTitleBox").Text = "Edited title";
+        Find<CheckBox>(dialog, "ChartTitleOverlayCheck").IsChecked = true;
         if (changeSelection)
             typeof(ShippingMainWindow).GetField("_selectedDrawingObjectId", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(f.Window, other.Id);
@@ -99,6 +100,7 @@ public sealed class ShippingChartDialogBehaviorTests
         else
         {
             original.Title.Should().Be("Edited title");
+            original.TitleOverlay.Should().BeTrue();
             f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
         }
     });
