@@ -21,7 +21,8 @@ internal sealed partial class AutosaveCoordinator
         DocumentView editor,
         FileCommands file,
         Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession>? sessionFactory = null,
-        Func<AutosaveRecoveryCandidate, bool>? recoverInNewWindow = null)
+        Func<AutosaveRecoveryCandidate, bool>? recoverInNewWindow = null,
+        Action? commitPendingPanes = null)
     {
         var ports = new AutosaveDocumentPorts<TextDocument>(
             GetOriginalFilePath: () => file.CurrentPath,
@@ -30,14 +31,25 @@ internal sealed partial class AutosaveCoordinator
             GetDirtyGeneration: () => file.DirtyGeneration,
             ExecuteWithDocument: writeDocument =>
             {
-                editor.CommitToModel();
+                void SnapshotOnUiThread()
+                {
+                    commitPendingPanes?.Invoke();
+                    editor.CommitToModel();
                 // Same guard as FileCommands' GetDocument port: while Mailings > Preview Results is active,
                 // editor.Model is the merged, single-record preview document, not the template. Autosave
                 // snapshots (and the crash-recovery snapshot that reuses this same port via
                 // AutosaveCoordinator.TryEmergencySnapshot) must persist the real template so an
                 // untimely autosave/crash doesn't leave the recovered document with its merge fields baked
                 // away.
-                writeDocument(editor.MailMergeSession?.Template ?? editor.Model);
+                    writeDocument(editor.MailMergeSession?.Template ?? editor.Model);
+                }
+
+                // Emergency snapshots may originate off the dispatcher. Never access the editor
+                // from the crash thread or leave an unbounded dispatcher request behind.
+                if (editor.Dispatcher.CheckAccess())
+                    SnapshotOnUiThread();
+                else
+                    editor.Dispatcher.Invoke(SnapshotOnUiThread, TimeSpan.FromSeconds(8));
             });
 
         _host = new WpfAutosaveHost<TextDocument>(

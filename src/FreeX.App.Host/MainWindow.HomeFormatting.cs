@@ -371,9 +371,20 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void FontColorPickerBtn_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (!TryShowColorPicker("Font Color", _selectedFontColor, allowNoColor: false, out var color, out var themeColor) ||
-            color is not { } selected)
+        // Excel's Font Color gallery opens on Automatic, which removes any explicit font color.
+        if (!TryShowColorPicker("Font Color", _selectedFontColor,
+                allowNoColor: true,
+                out var color,
+                out var themeColor,
+                noColorButtonText: UiText.Get("Options_Automatic"),
+                focusNoColorButton: true))
         {
+            return;
+        }
+
+        if (color is not { } selected)
+        {
+            ApplyStyleDiff(new StyleDiff(ClearFontColor: true));
             return;
         }
 
@@ -445,7 +456,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         bool allowNoColor,
         out CellColor? color,
         out WorkbookThemeColorReference? themeColor,
-        string? noColorButtonText = null)
+        string? noColorButtonText = null,
+        bool focusNoColorButton = false)
     {
         // Pass the live workbook theme (R142-services-theme-colors-1) so the dialog's Theme Colors
         // gallery actually shows this workbook's Accent colors -- and hence its swatches' theme
@@ -454,7 +466,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var dialog = new ColorPickerDialog(initialColor, allowNoColor, noColorButtonText, _workbook.Theme)
         {
             Owner = this,
-            Title = title
+            Title = title,
+            FocusNoColorButtonFirst = focusNoColorButton
         };
 
         if (dialog.ShowDialog() == true)

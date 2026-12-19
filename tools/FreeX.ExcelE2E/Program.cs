@@ -90,7 +90,7 @@ internal static class Program
         // End everything this run started even when it is stopped (Ctrl+C or closing the console).
         AppDomain.CurrentDomain.ProcessExit += (_, _) => StartedProcesses.EndAll();
         Console.CancelKeyPress += (_, _) => StartedProcesses.EndAll();
-        using var guard = new HumanInputGuard();
+        using var guard = Environment.GetEnvironmentVariable("FREEX_E2E_NO_INPUT_GUARD") == "1" ? null : new HumanInputGuard();
         HumanInputGuard.Current = guard;
         var quiet = TimeSpan.FromMinutes(2);
         try
@@ -102,12 +102,12 @@ internal static class Program
                 while (true)
                 {
                     // Start only on an idle PC, and redo a scenario a person typed or clicked into.
-                    guard.WaitForQuiet(quiet);
+                    guard?.WaitForQuiet(quiet);
                     attempt++;
                     Console.Write($"  {scenario.Name} ... ");
-                    var started = guard.LastHumanInputTicks;
+                    var started = guard?.LastHumanInputTicks ?? 0;
                     result = runner.Run(scenario);
-                    if (!guard.HumanInputSince(started))
+                    if (guard is null || !guard.HumanInputSince(started))
                     {
                         break;
                     }

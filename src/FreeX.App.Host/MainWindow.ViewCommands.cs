@@ -132,6 +132,10 @@ public partial class MainWindow
                 "Workbook View"))
             return;
 
+        // Each view has its own zoom (Page Break Preview opens at 60%), so pick up the zoom the
+        // view switch restored.
+        if (_workbook.GetSheet(_currentSheetId) is { } activeSheet)
+            SyncZoomFromSheet(activeSheet.ZoomPercent);
         UpdateViewport();
     }
 

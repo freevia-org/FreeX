@@ -52,6 +52,7 @@ public sealed class EmergencySnapshotFanOutTests
         });
         var registration = fanOut.Register(new object());
 
+        // Blocking callbacks need dedicated threads so this test does not depend on pool growth.
         var fanOutTask = Task.Factory.StartNew(fanOut.TrySnapshotAll, CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
         Task? disposeTask = null;
@@ -71,9 +72,10 @@ public sealed class EmergencySnapshotFanOutTests
         finally
         {
             release.Set();
+            await Task.WhenAll(fanOutTask, disposeTask ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10));
+            registration.Dispose();
         }
 
-        await Task.WhenAll(fanOutTask, disposeTask!);
         fanOut.ActiveCount.Should().Be(0);
     }
 }

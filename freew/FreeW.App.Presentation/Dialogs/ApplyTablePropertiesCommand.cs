@@ -10,8 +10,11 @@ public sealed class ApplyTablePropertiesCommand(
     int blockIndex,
     int rowIndex,
     int cellIndex,
-    TablePropertiesValues values) : IDocumentCommand
+    TablePropertiesValues values,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public ApplyTablePropertiesCommand(int blockIndex, int rowIndex, int cellIndex, TablePropertiesValues values)
+        : this(blockIndex, rowIndex, cellIndex, values, null) { }
     private Snapshot? _previous;
 
     public string Label => "Table Properties";
@@ -28,6 +31,15 @@ public sealed class ApplyTablePropertiesCommand(
 
     public void Revert(IDocumentCommandContext context)
     {
+        if (nestedAddress is not null)
+        {
+            if (_previous is not null && RecursiveTableCellAddress.TryGetTable(context.Document, blockIndex, nestedAddress, out var nested))
+            {
+                _previous.Restore(nested);
+                _previous = null;
+            }
+            return;
+        }
         if (_previous is null
             || blockIndex < 0
             || blockIndex >= context.Document.Blocks.Count
@@ -43,6 +55,15 @@ public sealed class ApplyTablePropertiesCommand(
     private bool TryGetContext(TextDocument document, out ModelTableContext tableContext)
     {
         tableContext = null!;
+        if (nestedAddress is not null)
+        {
+            if (!RecursiveTableCellAddress.TryGetCell(document, blockIndex, nestedAddress, out var nested, out var cell, out _))
+                return false;
+            var nestedRow = nested.Rows.FirstOrDefault(candidate => candidate.Cells.Contains(cell));
+            if (nestedRow is null) return false;
+            tableContext = new ModelTableContext(nested, nestedRow, cell);
+            return true;
+        }
         if (blockIndex < 0
             || blockIndex >= document.Blocks.Count
             || document.Blocks[blockIndex] is not Table table

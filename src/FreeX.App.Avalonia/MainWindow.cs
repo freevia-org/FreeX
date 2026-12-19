@@ -5291,6 +5291,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_inlineCellEditAddress is not null && _inlineCellEditor is { } liveEditor)
             _inlineCellEditText = liveEditor.Text ?? "";
         RecordSheetGridBuilt();
+        // Mirror the host as well as the grid so pointer positions and automation
+        // bounds are expressed in the same logical coordinates as the viewport.
+        _sheetGridHost.FlowDirection = _session.ActiveSheet.IsRightToLeft
+            ? FlowDirection.RightToLeft
+            : FlowDirection.LeftToRight;
         _pageLayoutRulers.Clear();
         _autofillPreviewVisual = null;
         if (IsChartsheet(_session.ActiveSheet))
@@ -5337,7 +5342,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         BuildPivotAdornmentLookups(_session.Workbook, _session.ActiveSheet);
         _activeSheetHasBackgroundImage = _session.ActiveSheet.BackgroundImage != null;
         var backgroundBrush = BuildWorksheetBackgroundBrush(_session.ActiveSheet.BackgroundImage);
-        var grid = new WorksheetGridSurface { Background = Brushes.White };
+        var grid = new WorksheetGridSurface
+        {
+            Background = Brushes.White,
+            FlowDirection = _session.ActiveSheet.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
         UpdateWorksheetAutomation(grid, rowMetrics, colMetrics);
 
         if (showHeadings)
@@ -5583,6 +5592,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var composite = new AvaloniaGrid
         {
             ClipToBounds = true,
+            FlowDirection = grid.FlowDirection,
             Children = { grid },
         };
         // The overlays carry an explicit Width/Height equal to the projected grid size, which is

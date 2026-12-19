@@ -33,6 +33,42 @@ public sealed class WorkbookSessionGroupedWorksheetViewStateTests
     }
 
     [Fact]
+    public void ViewMode_RemembersZoomPerViewAndOpensPageBreakPreviewAt60Percent()
+    {
+        using var session = CreateGroupedSession(out var first, out _);
+        session.SetZoomPercent(130).Success.Should().BeTrue();
+
+        session.SetWorksheetViewMode(WorksheetViewMode.PageBreakPreview).Success.Should().BeTrue();
+        first.ZoomPercent.Should().Be(60);
+        session.SetZoomPercent(80).Success.Should().BeTrue();
+
+        session.SetWorksheetViewMode(WorksheetViewMode.Normal).Success.Should().BeTrue();
+        first.ZoomPercent.Should().Be(130);
+
+        session.SetWorksheetViewMode(WorksheetViewMode.PageBreakPreview).Success.Should().BeTrue();
+        first.ZoomPercent.Should().Be(80);
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.ViewMode.Should().Be(WorksheetViewMode.Normal);
+        first.ZoomPercent.Should().Be(130);
+    }
+
+    [Fact]
+    public void ClearFontColor_RemovesExplicitAndThemeFontColor()
+    {
+        var style = new CellStyle
+        {
+            FontColor = new CellColor(255, 0, 0),
+            FontThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1, 0)
+        };
+
+        var cleared = new StyleDiff(ClearFontColor: true).ApplyTo(style);
+
+        cleared.FontColor.Should().Be(CellColor.Black);
+        cleared.FontThemeColor.Should().BeNull();
+    }
+
+    [Fact]
     public void DisplayToggles_ApplyToGroupedSheetsAndPreserveEachSheetsOtherOptions()
     {
         using var session = CreateGroupedSession(out var first, out var second);
