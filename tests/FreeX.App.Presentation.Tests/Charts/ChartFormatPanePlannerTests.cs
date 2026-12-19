@@ -9,6 +9,30 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Theory]
+    [InlineData("line")]
+    [InlineData("scatter")]
+    public void Combo_marker_controls_follow_the_rendered_series(string overlay)
+    {
+        var chart = Column();
+        if (overlay == "line")
+        {
+            chart.UseComboLineForSecondarySeries = true;
+            chart.ComboLineSeriesIndexes = [1];
+        }
+        else
+            chart.ComboScatterSeriesIndexes = [1];
+
+        var series = new ChartElementRef(ChartElementKind.Series, 1);
+        var baseSeries = new ChartElementRef(ChartElementKind.Series, 0);
+        ChartFormatPanePlanner.Build(chart, series).Rows.Should().Contain(row => row.Id == ChartFormatPanePlanner.RowSeriesMarkerStyle);
+        ChartFormatPanePlanner.Build(chart, baseSeries).Rows.Should().NotContain(row => row.Id == ChartFormatPanePlanner.RowSeriesMarkerStyle);
+        ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SeriesMarkerSize, 1).Should().BeTrue();
+        ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SeriesMarkerSize, 0).Should().BeFalse();
+        ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.SeriesMarkerSize, 1).SeriesFormats.Should()
+            .ContainSingle(format => format.SeriesIndex == 1 && format.MarkerStyle == ChartMarkerStyle.Circle);
+    }
+
     [Fact]
     public void Series_label_dialog_preserves_other_formats_and_hidden_points()
     {

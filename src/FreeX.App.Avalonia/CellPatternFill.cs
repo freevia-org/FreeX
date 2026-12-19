@@ -62,7 +62,7 @@ internal static class CellPatternFill
         return Build(fillPlan);
     }
 
-    public static IBrush? Build(CellFillMaterializationPlan fillPlan)
+    public static IBrush? Build(CellFillMaterializationPlan fillPlan, double scale = 1)
     {
         var patternPlan = fillPlan.Pattern;
         if (patternPlan.Kind == CellFillPatternPlanKind.None || fillPlan.PatternColor is not { } patternColor)
@@ -77,12 +77,12 @@ internal static class CellPatternFill
         }
 
         // Line/cross-hatch patterns — build a tiling DrawingBrush.
-        return BuildHatchBrush(patternPlan, fgColor);
+        return BuildHatchBrush(patternPlan, fgColor, scale);
     }
 
     // ── Hatch DrawingBrush construction ───────────────────────────────────────────────────────────
 
-    private static DrawingBrush BuildHatchBrush(CellFillPatternPlan patternPlan, Color fgColor)
+    private static DrawingBrush BuildHatchBrush(CellFillPatternPlan patternPlan, Color fgColor, double scale)
     {
         var pen  = new Pen(new SolidColorBrush(fgColor), patternPlan.StrokeThickness);
         var size = patternPlan.TileSize;
@@ -117,7 +117,7 @@ internal static class CellPatternFill
         return new DrawingBrush(group)
         {
             TileMode        = TileMode.Tile,
-            DestinationRect = new RelativeRect(0, 0, size, size, RelativeUnit.Absolute),
+            DestinationRect = new RelativeRect(0, 0, size * scale, size * scale, RelativeUnit.Absolute),
             SourceRect      = new RelativeRect(0, 0, 1, 1, RelativeUnit.Relative),
         };
     }

@@ -43,14 +43,15 @@ public sealed class ChartErrorBarsDialog : Window
         ChartErrorBarKind kind,
         ChartErrorBarDirection direction,
         double value,
-        bool endCaps)
+        bool endCaps,
+        ChartErrorBarRanges? ranges = null)
     {
         return ChartErrorBarsPlanner.Normalize(new ChartErrorBarsInput(
             showErrorBars,
             kind,
             direction,
             value,
-            endCaps));
+            endCaps) { Ranges = ranges });
     }
 
     private StackPanel CreateContent()
@@ -104,7 +105,8 @@ public sealed class ChartErrorBarsDialog : Window
             input.Kind,
             input.Direction,
             input.Value,
-            input.EndCaps);
+            input.EndCaps,
+            Result.Ranges);
         DialogResult = true;
     }
 

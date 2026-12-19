@@ -50,7 +50,7 @@ public sealed partial class MainWindow
                 Label("ChartSeriesFormat_LineWidthLabel"), width,
             },
         });
-        var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chart.Type);
+        var supportsMarkers = ChartRenderPolicyPlanner.SupportsSeriesMarkers(chart, series);
         markerGroup.IsVisible = supportsMarkers;
         var fillLabel = Label("ChartPointFormat_Fill");
         var fillTransparencyLabel = Label("ChartFormatPane_SeriesFillTransparency");
