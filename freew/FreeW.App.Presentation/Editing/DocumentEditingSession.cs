@@ -329,12 +329,30 @@ public sealed class DocumentEditingSession
             foreach (var run in tail.Runs)
                 lastParagraph.Runs.Add(run);
             CoalesceEditableRuns(lastParagraph);
+            lastParagraph.MarkRevision = destination.MarkRevision;
+            lastParagraph.MarkRevisionAuthor = destination.MarkRevisionAuthor;
+            lastParagraph.MarkRevisionDateXml = destination.MarkRevisionDateXml;
         }
         else if (tail.Runs.Count > 0)
         {
             caretBlock = blocks.Count;
             blocks.Add(tail);
             caretBlockOffset = 0;
+        }
+
+        // Splitting the destination inserts paragraph marks as well as runs. Without these
+        // revisions, rejecting a tracked multiline paste leaves empty paragraphs behind.
+        if (trackChanges)
+        {
+            var author = ResolveRevisionAuthor();
+            var dateXml = _revisionDateXml();
+            foreach (var paragraph in blocks.Take(blocks.Count - 1).OfType<Paragraph>())
+            {
+                if (paragraph.MarkRevision != RevisionKind.None) continue;
+                paragraph.MarkRevision = RevisionKind.Inserted;
+                paragraph.MarkRevisionAuthor = author;
+                paragraph.MarkRevisionDateXml = dateXml;
+            }
         }
 
         RestartUnrelatedNumberListRuns(blocks, PrecedingParagraphContinuesNumberList(caret.BlockIndex - 1));
