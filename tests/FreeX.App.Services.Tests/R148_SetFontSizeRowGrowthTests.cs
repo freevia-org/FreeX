@@ -55,7 +55,7 @@ public sealed class R148_SetFontSizeRowGrowthTests
 
         const double fontSize = 14;
         var fittingHeight = FontSizePlanner.EstimateFittingRowHeight(fontSize);
-        fittingHeight.Should().Be(24); // matches the finding's evidence exactly
+        fittingHeight.Should().Be(25); // 18.75 pt, Excel's height for 14 pt Calibri
 
         var result = session.SetSelectedRangeFontSize(fontSize);
 
@@ -143,7 +143,7 @@ public sealed class R148_SetFontSizeRowGrowthTests
         var result = session.SetSelectedRangeFontSize(24);
 
         result.Success.Should().BeTrue();
-        sheet.RowHeights[1].Should().Be(37); // ceil(24*96/72+5) = 37, same as the existing clamp test
+        sheet.RowHeights[1].Should().Be(41); // round((24*1.25+1)*96/72) = 41, same as the existing clamp test
     }
 
     private static WorkbookSession CreateSession(Workbook workbook) =>

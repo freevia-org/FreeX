@@ -132,7 +132,7 @@ public sealed class R128_MultiAreaCompactFormatTests
         sheet.MergedRegions.Should().Contain(mergedRange);
         workbook.GetStyle(sheet.GetCell(a1)!.StyleId).Bold.Should().BeTrue();
         workbook.GetStyle(sheet.GetCell(a1)!.StyleId).FontSize.Should().Be(24);
-        sheet.RowHeights[1].Should().Be(37);
+        sheet.RowHeights[1].Should().Be(41);
 
         var undo = session.UndoLastEdit();
         undo.Success.Should().BeTrue();

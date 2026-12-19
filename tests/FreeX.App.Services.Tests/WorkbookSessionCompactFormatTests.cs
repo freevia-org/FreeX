@@ -40,8 +40,8 @@ public sealed class WorkbookSessionCompactFormatTests
         b2Style.FontSize.Should().Be(24);
         b2Style.BorderRight.Should().Be(expectedBorder);
         b2Style.BorderBottom.Should().Be(expectedBorder);
-        sheet.RowHeights[1].Should().Be(37);
-        sheet.RowHeights[2].Should().Be(37);
+        sheet.RowHeights[1].Should().Be(41);
+        sheet.RowHeights[2].Should().Be(41);
 
         var undo = session.UndoLastEdit();
 
@@ -59,8 +59,8 @@ public sealed class WorkbookSessionCompactFormatTests
         session.CanRedo.Should().BeFalse();
         GetStyle(workbook, sheet, a1).FontSize.Should().Be(24);
         GetStyle(workbook, sheet, b2).BorderBottom.Should().Be(expectedBorder);
-        sheet.RowHeights[1].Should().Be(37);
-        sheet.RowHeights[2].Should().Be(37);
+        sheet.RowHeights[1].Should().Be(41);
+        sheet.RowHeights[2].Should().Be(41);
     }
 
     [Fact]
