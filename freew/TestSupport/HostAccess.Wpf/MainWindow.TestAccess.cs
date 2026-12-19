@@ -64,6 +64,11 @@ public sealed partial class MainWindow
         _documentNotesPaneSession.State;
     internal void OpenNotesPaneAtNoteForTests(bool footnote, int id) => OpenNotesPaneAtNote(footnote, id);
     internal bool ApplyPendingNoteEditForTests() => ApplyPendingNoteEdit();
+    internal bool IsFileDirtyForNotesTest => _file.IsDirty;
+    internal bool SaveNotesCopyForTest(string path) => _file.SaveCopyToPath(path);
+    internal void DeleteNoteForTest() => DeleteSelectedNote();
+    internal AutosaveCoordinator CreateNotesAutosaveForTest(Free.Shared.AppServices.AutosaveSnapshotStore store) =>
+        new(_editor, _file, ports => new FreeWAutosaveSession(ports, store), commitPendingPanes: CommitPendingPaneEdits);
     internal void SelectNotesFilterForTests(int index) => _notesFilterBox.SelectedIndex = index;
     internal void ToggleNotesPaneForTests() => ToggleNotesPane();
 
