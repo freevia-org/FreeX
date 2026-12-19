@@ -49,7 +49,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
             var part = message.Attachments.OfType<MimePart>().Should().ContainSingle().Subject;
             part.FileName.Should().Be("document.docx");
             using var docx = new MemoryStream();
-            part.Content.DecodeTo(docx);
+            (part.Content ?? throw new InvalidDataException("Missing attachment content.")).DecodeTo(docx);
             docx.Position = 0;
             new DocxFileAdapter().Load(docx).PlainText.Should().Contain("Hello Grace");
         }
@@ -152,7 +152,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         var image = message.BodyParts.OfType<MimePart>().Single(part => part.ContentId is not null);
         message.HtmlBody.Should().Contain("cid:" + image.ContentId).And.NotContain("data:image");
         using var bytes = new MemoryStream();
-        image.Content.DecodeTo(bytes);
+        (image.Content ?? throw new InvalidDataException("Missing image content.")).DecodeTo(bytes);
         bytes.ToArray().Take(8).Should().Equal(137, 80, 78, 71, 13, 10, 26, 10);
     }
 
@@ -177,7 +177,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         using var payload = new MemoryStream();
         if (format == MailMergeEmailOutputFormat.Attachment)
         {
-            message.Attachments.OfType<MimePart>().Single().Content.DecodeTo(payload);
+            (message.Attachments.OfType<MimePart>().Single().Content ?? throw new InvalidDataException("Missing attachment content.")).DecodeTo(payload);
             payload.Position = 0;
             using var archive = new ZipArchive(payload, ZipArchiveMode.Read);
             using (var document = new StreamReader(archive.GetEntry("word/document.xml")!.Open()))
@@ -190,7 +190,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         else
         {
             message.HtmlBody.Should().NotContain("PrivateAltText");
-            message.BodyParts.OfType<MimePart>().Single(p => p.ContentId is not null).Content.DecodeTo(payload);
+            (message.BodyParts.OfType<MimePart>().Single(p => p.ContentId is not null).Content ?? throw new InvalidDataException("Missing image content.")).DecodeTo(payload);
             Encoding.ASCII.GetString(payload.ToArray()).Should().NotContain("PrivateGPS").And.NotContain("tEXt");
         }
         sourceImage.AltText.Should().Be("PrivateAltText");
@@ -214,7 +214,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         result.Success.Should().BeTrue();
         using var message = MimeMessage.Load(result.Files.Should().ContainSingle().Subject);
         using var image = new MemoryStream();
-        message.BodyParts.OfType<MimePart>().Single(p => p.ContentId is not null).Content.DecodeTo(image);
+        (message.BodyParts.OfType<MimePart>().Single(p => p.ContentId is not null).Content ?? throw new InvalidDataException("Missing image content.")).DecodeTo(image);
         var bytes = image.ToArray();
         using var compressed = new MemoryStream();
         for (var offset = 8; offset < bytes.Length;)
@@ -354,7 +354,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         result.Success.Should().BeTrue();
         using var message = MimeMessage.Load(result.Files.Should().ContainSingle().Subject);
         using var docx = new MemoryStream();
-        message.Attachments.OfType<MimePart>().Single().Content.DecodeTo(docx);
+        (message.Attachments.OfType<MimePart>().Single().Content ?? throw new InvalidDataException("Missing attachment content.")).DecodeTo(docx);
         docx.Position = 0;
         using var archive = new System.IO.Compression.ZipArchive(docx, System.IO.Compression.ZipArchiveMode.Read);
         foreach (var entry in archive.Entries.Where(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
