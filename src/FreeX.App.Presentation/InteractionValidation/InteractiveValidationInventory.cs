@@ -163,6 +163,7 @@ public static class InteractiveValidationInventory
 
         Shortcut("shortcut.insert.autosum", "Insert", "FormulaWorkflows", "Alt+=", "Inserts a SUM formula through AutoSum."),
         Shortcut("shortcut.insert.table", "Insert", "TableWorkflows", "Ctrl+L / Ctrl+T", "Opens Create Table with focus in the table-range field.", ["Ctrl+T"]),
+        Shortcut("shortcut.table.total-row", "Insert", "TableWorkflows", "Ctrl+Shift+T", "Turns the active table's Total Row on or off."),
         Shortcut("shortcut.insert.hyperlink", "Insert", "HyperlinkWorkflows", "Ctrl+K", "Opens Insert Hyperlink for the active cell."),
         Shortcut("shortcut.insert.open-hyperlink", "Insert", "HyperlinkWorkflows", "Ctrl+Enter on hyperlink cell", "Opens the active cell's hyperlink without entering edit mode.", isExternal: true),
         Shortcut("shortcut.insert.chart", "Insert", "ChartWorkflows", "Alt+F1 / F11", "Inserts an embedded default chart or creates and activates a chart sheet.", ["F11"]),
@@ -397,6 +398,7 @@ public static class InteractiveValidationInventory
 
         "shortcut.insert.autosum" => [K("Alt+=", Worksheet, "Equals", Alt)],
         "shortcut.insert.table" => [K("Ctrl+L", WorksheetSelection, "L", Ctrl), K("Ctrl+T", WorksheetSelection, "T", Ctrl)],
+        "shortcut.table.total-row" => [K("Ctrl+Shift+T", Worksheet, "T", CtrlShift)],
         "shortcut.insert.hyperlink" => [K("Ctrl+K", Worksheet, "K", Ctrl)],
         "shortcut.insert.open-hyperlink" => [K("Ctrl+Enter on hyperlink cell", HyperlinkCell, "Enter", Ctrl, ShortcutInteractionKind.ContextualKeyGesture)],
         "shortcut.insert.chart" => [K("Alt+F1", WorksheetSelection, "F1", Alt), K("F11", WorksheetSelection, "F11")],

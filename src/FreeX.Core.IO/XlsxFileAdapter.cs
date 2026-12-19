@@ -582,8 +582,21 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                         if (arrayRef.LastAddress.RowNumber > arrayRef.FirstAddress.RowNumber ||
                             arrayRef.LastAddress.ColumnNumber > arrayRef.FirstAddress.ColumnNumber)
                         {
-                            legacyArrayRows = (uint)(arrayRef.LastAddress.RowNumber - arrayRef.FirstAddress.RowNumber + 1);
-                            legacyArrayCols = (uint)(arrayRef.LastAddress.ColumnNumber - arrayRef.FirstAddress.ColumnNumber + 1);
+                            // A spilled dynamic-array formula (Excel 365's own, or FreeX's since it marks them
+                            // too) carries the XLDAPR cell-metadata marker; only an unmarked one is a
+                            // legacy Ctrl+Shift+Enter array confined to its declared extent.
+                            var isSpilledDynamicArray = packageHasDynamicArrayMetadata &&
+                                GetDynamicArrayMetadataCellAddresses(
+                                        packageStream,
+                                        xlSheet.Name,
+                                        dynamicArrayMetadataCellsBySheet!,
+                                        ref dynamicArrayMetadataWorksheetPathMap)
+                                    .Contains(addr.ToA1());
+                            if (!isSpilledDynamicArray)
+                            {
+                                legacyArrayRows = (uint)(arrayRef.LastAddress.RowNumber - arrayRef.FirstAddress.RowNumber + 1);
+                                legacyArrayCols = (uint)(arrayRef.LastAddress.ColumnNumber - arrayRef.FirstAddress.ColumnNumber + 1);
+                            }
 
                             arraySpillRanges ??= [];
                             arraySpillRanges.Add((

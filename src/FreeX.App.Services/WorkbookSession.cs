@@ -6242,9 +6242,14 @@ public sealed partial class WorkbookSession : IDisposable
         var range = SelectedRange;
         var areas = GetCurrentSelectedRanges().ToArray();
         var activeCell = ActiveCell;
-        var areaCommands = areas.Select(area => CreateMergeAndCenterCommand(area, contentResolution)).ToList();
-        var command = CellMergePlanner.WrapCommands("Merge & Center", areaCommands);
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        // Repeatable (F4) like Excel's Merge & Center: a repeat merges the then-current selection.
+        var result = _cellEditService.ExecuteRepeatableEditCommand(
+            Workbook,
+            () => CellMergePlanner.WrapCommands(
+                "Merge & Center",
+                GetCurrentSelectedRanges()
+                    .Select(area => CreateMergeAndCenterCommand(area, contentResolution))
+                    .ToList()));
         if (!result.Success)
             return result;
 

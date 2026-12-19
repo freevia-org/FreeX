@@ -7356,7 +7356,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Instellingen</value>
+    <value>Instellingen</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7564,11 +7564,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Wissen</value>
+    <value>Wissen</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Kies uit cel...</value>
+    <value>Kies uit cel...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

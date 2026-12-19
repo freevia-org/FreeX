@@ -437,16 +437,26 @@ public sealed class WorkbookCellEditService
         }
 
         var newCell = edits[0].NewCell;
-        if (newCell.HasFormula || newCell.Value is not (NumberValue or DateTimeValue))
-            return null;
-
         var previousStyleId = sheet.GetCell(address.Row, address.Col)?.StyleId ?? StyleId.Default;
         var style = workbook.GetStyle(newCell.StyleId);
         var isGeneral = string.IsNullOrEmpty(style.NumberFormat) ||
             string.Equals(style.NumberFormat, "General", StringComparison.OrdinalIgnoreCase);
 
+        // A formula that picked up a format on entry (=PMT(..) currency) widens like a typed
+        // number, measured from its result.
+        var value = newCell.Value;
+        if (newCell.HasFormula)
+        {
+            if (isGeneral || newCell.StyleId == previousStyleId || newCell.FormulaText is not { } formulaText)
+                return null;
+            value = new FreeX.Core.Formula.FormulaEvaluator().Evaluate(formulaText, sheet, workbook, address);
+        }
+
+        if (value is not (NumberValue or DateTimeValue))
+            return null;
+
         // A typed date shows as the short date even in a General cell.
-        var isTypedDate = isGeneral && newCell.Value is DateTimeValue { Value: >= 1 };
+        var isTypedDate = isGeneral && value is DateTimeValue { Value: >= 1 };
         if (!isTypedDate && (newCell.StyleId == previousStyleId || isGeneral))
             return null;
 
@@ -454,8 +464,8 @@ public sealed class WorkbookCellEditService
         var isShortDate = isTypedDate ||
             (BuiltInNumberFormatCatalog.TryResolveNumberFormatIdForCode(style.NumberFormat, out var formatId) && formatId == 14);
         var text = isShortDate
-            ? ShortDateText(newCell.Value, workbook.Uses1904DateSystem)
-            : NumberFormatter.Format(newCell.Value, style.NumberFormat);
+            ? ShortDateText(value, workbook.Uses1904DateSystem)
+            : NumberFormatter.Format(value, style.NumberFormat);
         if (text is null)
             return null;
 
@@ -473,9 +483,14 @@ public sealed class WorkbookCellEditService
             DateTimeValue dateTime => dateTime.Value,
             _ => double.NaN,
         };
-        return ExcelDateSystem.TrySerialToDate(serial, uses1904DateSystem, out var date)
-            ? date.ToString(System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern, System.Globalization.CultureInfo.CurrentCulture)
-            : null;
+        if (!ExcelDateSystem.TrySerialToDate(serial, uses1904DateSystem, out var date))
+            return null;
+
+        var text = date.ToString(System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern, System.Globalization.CultureInfo.CurrentCulture);
+        // A typed date with a time ("1/2/2025 14:00") shows both, as m/d/yyyy h:mm.
+        return serial % 1 != 0
+            ? text + " " + date.ToString("H:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : text;
     }
 
     private WorkbookCellEditResult ApplyHistoryOutcome(Workbook workbook, CommandOutcome outcome)

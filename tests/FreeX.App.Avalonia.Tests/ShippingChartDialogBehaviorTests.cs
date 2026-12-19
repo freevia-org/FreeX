@@ -56,6 +56,46 @@ public sealed class ShippingChartDialogBehaviorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task SeriesLabelDialog_FormatsOnlySelectedSeries() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        var before = f.Capture();
+        var pending = (Task)type.GetMethod("OpenChartElementFormatDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [f.Chart, ChartElementRef.ForDataLabels(1)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<CheckBox>(dialog, "ChartDataLabelsCategoryCheck").IsChecked = true;
+        Click(dialog, "ChartDataLabelsOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ShowDataLabelCategoryName.Should().BeFalse();
+            chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task SeriesLabelPane_ChangesOnlySelectedSeries() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        var labels = ChartElementRef.ForDataLabels(1);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, labels);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, labels]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var before = f.Capture();
+        body.Children.OfType<CheckBox>().ElementAt(2).IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ShowDataLabelCategoryName.Should().BeFalse();
+            chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
     public Task PointLabelPane_ChangesOnlySelectedPoint() => Run(async f =>
     {
         f.Chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -22,6 +23,55 @@ public sealed class PrintPreviewTextInteractionTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public Task PreviewPaintsWorksheetCellHatch() => Run(async (window, _) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var cell = Cell.FromValue(new TextValue("Pattern"));
+        cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+        {
+            FillColor = new CellColor(10, 20, 30), FillPatternStyle = CellFillPatternStyle.LightTrellis,
+            FillPatternColor = new CellColor(200, 150, 100)
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+        var dialog = await OpenPreviewAsync(window);
+        var hatch = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Line>()
+            .Where(line => line.Stroke is ISolidColorBrush brush && brush.Color == Color.FromRgb(200, 150, 100));
+        hatch.Should().NotBeEmpty().And.OnlyContain(line => line.Clip != null);
+    });
+
+    [Theory]
+    [InlineData(false, RawInputModifiers.Meta)]
+    [InlineData(true, RawInputModifiers.Control)]
+    public Task SelectAllCopiesTheFocusedPreviewPage(bool backstage, RawInputModifiers modifier) =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Beta"));
+            Window host;
+            if (backstage)
+            {
+                typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, null);
+                await DrainAsync();
+                host = window;
+            }
+            else
+                host = await OpenPreviewAsync(window);
+
+            var canvas = host.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().First();
+            canvas.Focus();
+            host.KeyPress(Key.A, modifier, PhysicalKey.A, null);
+            host.KeyRelease(Key.A, modifier, PhysicalKey.A, null);
+            canvas.HasSelection.Should().BeTrue();
+            host.KeyPress(Key.C, modifier, PhysicalKey.C, null);
+            host.KeyRelease(Key.C, modifier, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Contain("Alpha").And.Contain("Beta");
+            sheet.GetValue(new CellAddress(sheet.Id, 1, 1)).Should().Be(new TextValue("Alpha"));
+        });
 
     [Fact]
     public Task FindNavigatesPrintedPagesHighlightsMatchesAndSupportsCopy() =>

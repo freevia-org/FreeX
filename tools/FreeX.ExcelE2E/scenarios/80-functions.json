@@ -1,0 +1,755 @@
+[
+ {
+  "name": "fn-financial",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=PMT(5%/12,60,-20000)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=FV(4%/12,120,-200)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=NPV(8%,-1000,300,400,500)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=IRR({-1000,300,400,500})"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=PV(6%,10,-1000)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=RATE(36,-300,9000)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=NPER(1%,-100,1000)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-statistics",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=MEDIAN(B2:B4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=STDEV.S(C2:C4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=VAR.P(B2:B4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=PERCENTILE.INC(D2:D4,0.4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=RANK.EQ(B3,B2:B4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=LARGE(D2:D4,2)&\"|\"&SMALL(D2:D4,1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=QUARTILE.INC(B2:B4,1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MODE.SNGL(1,2,2,3)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-lookup",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=INDEX(A2:D4,MATCH(\"Fig\",A2:A4,0),3)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=XLOOKUP(\"Apple\",A2:A4,D2:D4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=VLOOKUP(\"Pear\",A2:D4,4,FALSE)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=HLOOKUP(\"Price\",A1:D4,3,FALSE)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=CHOOSE(2,\"a\",\"b\",\"c\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=XLOOKUP(\"Kiwi\",A2:A4,B2:B4,\"none\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MATCH(7,B2:B4,0)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ADDRESS(2,3)&ROW(C7)&COLUMN(D1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-rounding",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=ROUND(2.675,2)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ROUNDUP(-1.21,1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ROUNDDOWN(1.29,1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MROUND(17,5)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=CEILING.MATH(4.1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=FLOOR.MATH(-4.1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=INT(-3.5)&\"|\"&TRUNC(-3.5)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MOD(-7,3)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=EVEN(3)+ODD(4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ABS(-2)*SIGN(-5)+SQRT(16)+POWER(2,10)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-conditional-agg",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=SUMIFS(D2:D4,B2:B4,\">5\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=COUNTIFS(B2:B4,\">2\",C2:C4,\"<2\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=AVERAGEIFS(D2:D4,A2:A4,\"<>Fig\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MAXIFS(C2:C4,B2:B4,\"<10\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=MINIFS(D2:D4,B2:B4,\">3\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=SUMPRODUCT(B2:B4,C2:C4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=COUNTA(A1:D5)-COUNTBLANK(A1:D5)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=SUMIF(A2:A4,\"*e*\",B2:B4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-info-errors",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=IFERROR(1/0,\"div\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ISNUMBER(B2)&ISTEXT(A2)&ISBLANK(E1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=IFNA(MATCH(\"x\",A2:A4,0),-1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ERROR.TYPE(#N/A)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ISERR(#N/A)&ISERROR(#N/A)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=IFS(B2>5,\"big\",B2>2,\"mid\",TRUE,\"small\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=SWITCH(B3,12,\"twelve\",\"other\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=TYPE(\"a\")+TYPE(1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-text-more",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=TEXTJOIN(\", \",TRUE,A2:A4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=PROPER(\"hello wORLD\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=REPLACE(\"abcdef\",2,3,\"X\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=CHAR(65)&CODE(\"a\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=TEXT(0.256,\"0.0%\")&TEXT(45000,\"yyyy-mm-dd\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=NUMBERVALUE(\"1.234,5\",\",\",\".\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=CLEAN(\"a\"&CHAR(7)&\"b\")&UNICHAR(9731)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-dates-more",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=EOMONTH(DATE(2024,1,31),1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=NETWORKDAYS(DATE(2024,1,1),DATE(2024,1,31))"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=WEEKDAY(DATE(2024,3,10),2)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=DATEDIF(DATE(2020,5,1),DATE(2024,3,1),\"m\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=YEARFRAC(DATE(2024,1,1),DATE(2024,7,1))"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=EDATE(DATE(2024,1,31),1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=WORKDAY(DATE(2024,1,5),3)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=ISOWEEKNUM(DATE(2024,12,30))"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fn-dynamic-arrays",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "H1"
+   },
+   {
+    "type": "=SEQUENCE(3)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "I1"
+   },
+   {
+    "type": "=SORT(B2:B4,,-1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "J1"
+   },
+   {
+    "type": "=UNIQUE({1;2;2;3})"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "K1"
+   },
+   {
+    "type": "=FILTER(A2:A4,B2:B4>5)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "L1"
+   },
+   {
+    "type": "=SUM(SEQUENCE(4))"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "entry-parsing-more",
+  "area": "Grid/Entry",
+  "seed": {
+   "Sheet1": {}
+  },
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "type": "1/2/2025 14:00"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "-$5"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1 1/2"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "TRUE"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "'012"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "(25)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1.5E+3"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "12%"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "3:45:30 PM"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "Jan-25"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "$1,234.50"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=1/0"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "C1"
+   }
+  ]
+ },
+ {
+  "name": "data-sort-desc-keytip",
+  "area": "Data/Sort",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keyTips": "A S D"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "data-sort-asc-keytip-text",
+  "area": "Data/Sort",
+  "seed": {
+   "Sheet1": {
+    "A1": "Name",
+    "A2": "pear",
+    "A3": "Apple",
+    "A4": "fig",
+    "A5": "banana",
+    "B1": "N",
+    "B2": 1,
+    "B3": 2,
+    "B4": 3,
+    "B5": 4
+   }
+  },
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "A S A"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "table-total-row-shortcut",
+  "area": "Insert/Tables",
+  "seed": {
+   "Sheet1": {
+    "A1": "Item",
+    "B1": "Qty",
+    "A2": "Pear",
+    "B2": 3,
+    "A3": "Fig",
+    "B3": 7
+   }
+  },
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^t"
+   },
+   {
+    "wait": 1200,
+    "shot": "dialog"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "keys": "^+t"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "D1"
+   }
+  ]
+ },
+ {
+  "name": "home-delete-sheet-keytip",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "+{F11}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keyTips": "H D S"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]
