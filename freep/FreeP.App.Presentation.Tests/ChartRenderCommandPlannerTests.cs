@@ -123,6 +123,63 @@ public sealed class ChartRenderCommandPlannerTests
             (labels[0].Bounds.Y - labels[1].Bounds.Y).Should().NotBe(0);
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void SecondaryXyMarksAndLabels_ShareGeometryAndSecondaryMaximum(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            ShowDataLabelsOverMaximum = false,
+            ValueAxis = new ChartAxis { Max = 4 },
+            SecondaryValueAxis = new ChartAxis { Max = 10 }
+        };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([2, 4]);
+        chart.Series.Add(columns);
+        var xy = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        xy.XValues.AddRange([2, 8]);
+        xy.Values.AddRange([9, 15]);
+        xy.BubbleSizes.AddRange([25, 100]);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type, XAxis = new ChartAxis { Min = 0, Max = 10 },
+            YAxis = new ChartAxis { Min = 0, Max = 10 },
+            ScatterStyle = ScatterStyle.Marker, DataLabels = new ChartDataLabels { ShowValue = true }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var label = scene.DataLabels.Single();
+        label.CategoryIndex.Should().Be(0);
+        ChartPlanPoint center;
+        double radius = 0;
+        if (type == ChartType.Bubble)
+        {
+            scene.ComboBubbles.Should().HaveCount(2);
+            center = scene.ComboBubbles[0].Center;
+            radius = scene.ComboBubbles[0].Radius;
+        }
+        else
+        {
+            var scatter = scene.ComboScatterSeries.Single();
+            scatter.Markers.Should().HaveCount(2);
+            center = scatter.Points[0]!.Value;
+        }
+        (label.Bounds.X + label.Bounds.Width / 2).Should().BeApproximately(center.X, 0.0001);
+        label.Bounds.Bottom.Should().BeApproximately(center.Y - radius - 3, 0.0001);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+        {
+            var commands = ChartRenderCommandPlanner.Plan(scene, profile);
+            commands.OfType<ChartRenderCommand.Text>().Count(c => c.Plan.Role == ChartTextRole.DataLabel).Should().Be(1);
+            if (type == ChartType.Bubble)
+                commands.OfType<ChartRenderCommand.Bubble>().Should().HaveCount(2);
+            else
+                commands.OfType<ChartRenderCommand.Marker>().Should().HaveCount(2);
+        }
+    }
+
     [Fact]
     public void ComboLabels_ResolveOnlyTheirOwnPlotGroup()
     {

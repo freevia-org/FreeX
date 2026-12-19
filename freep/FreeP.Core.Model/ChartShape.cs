@@ -1066,6 +1066,12 @@ public sealed class ChartShape
 public sealed class ChartPlotGroup
 {
     public ChartType ChartType { get; set; }
+    public ChartAxis? XAxis { get; set; }
+    public ChartAxis? YAxis { get; set; }
+    public ScatterStyle? ScatterStyle { get; set; }
+    public int? BubbleScalePercent { get; set; }
+    public BubbleSizeRepresentation? BubbleSizeRepresents { get; set; }
+    public bool? ShowNegativeBubbles { get; set; }
     public ChartDataLabels? DataLabels { get; set; }
     public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
 }

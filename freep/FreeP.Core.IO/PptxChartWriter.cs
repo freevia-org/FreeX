@@ -1448,7 +1448,9 @@ internal static class PptxChartWriter
         bool hasSecondary = chart.SecondaryValueAxis is not null
                             && !noCatAx
                             && !isScatterLike
-                            && chart.Series.Any(s => s.OnSecondaryAxis);
+                            && chart.Series.Any(s => s.OnSecondaryAxis &&
+                                (s.PlotGroupIndex <= 0 || s.PlotGroupIndex > chart.AdditionalPlotGroups.Count ||
+                                 chart.AdditionalPlotGroups[s.PlotGroupIndex - 1].ChartType is not (ChartType.Scatter or ChartType.Bubble)));
 
         bool ownedGroups = chart.AdditionalPlotGroups.Count > 0;
         var primarySeries = ownedGroups
@@ -1502,6 +1504,7 @@ internal static class PptxChartWriter
         }
 
         var additionalGroups = new List<XElement>();
+        var xyAxes = new List<XElement>();
         if (ownedGroups)
         {
             for (int groupIndex = 0; groupIndex < chart.AdditionalPlotGroups.Count; groupIndex++)
@@ -1513,25 +1516,34 @@ internal static class PptxChartWriter
                 {
                     ChartType = group.ChartType,
                     VaryColors = chart.VaryColors,
-                    ScatterStyle = chart.ScatterStyle,
-                    BubbleScalePercent = chart.BubbleScalePercent,
-                    BubbleSizeRepresents = chart.BubbleSizeRepresents,
-                    ShowNegativeBubbles = chart.ShowNegativeBubbles,
+                    ScatterStyle = group.ScatterStyle ?? chart.ScatterStyle,
+                    BubbleScalePercent = group.BubbleScalePercent ?? chart.BubbleScalePercent,
+                    BubbleSizeRepresents = group.BubbleSizeRepresents ?? chart.BubbleSizeRepresents,
+                    ShowNegativeBubbles = group.ShowNegativeBubbles ?? chart.ShowNegativeBubbles,
                     BarGapWidthPercent = chart.BarGapWidthPercent,
                     BarOverlapPercent = chart.BarOverlapPercent
                 };
                 bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
+                int xAxisId = scatterLike ? 6 + groupIndex * 2 : secondary ? SecondaryCatAxId : PrimaryCatAxId;
+                int yAxisId = scatterLike ? xAxisId + 1 : secondary ? SecondaryValAxId : PrimaryValAxId;
                 var elements = members.Select(s => scatterLike
                     ? BuildScatterSeriesEl(chart, s, chart.Series.IndexOf(s), group.ChartType)
                     : BuildSeriesEl(chart, s, chart.Series.IndexOf(s), SeriesSchemaFor(group.ChartType))).ToList();
-                var groupElement = BuildChartTypeEl(groupChart, elements, scatterLike,
-                    secondary ? SecondaryCatAxId : PrimaryCatAxId,
-                    secondary ? SecondaryValAxId : PrimaryValAxId);
+                var groupElement = BuildChartTypeEl(groupChart, elements, scatterLike, xAxisId, yAxisId);
                 if (groupElement is null)
                     continue;
                 if (BuildDataLabelsEl(group.DataLabels, group.ChartType, group.PointDataLabels) is { } labels)
                     AddDataLabelsInSchemaOrder(groupElement, labels);
                 additionalGroups.Add(groupElement);
+                if (scatterLike)
+                {
+                    var xAxis = group.XAxis ?? chart.CategoryAxis;
+                    var yAxis = group.YAxis ?? (members.Any(s => s.OnSecondaryAxis)
+                        ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+                    xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: "b"));
+                    xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId,
+                        axPos: members.Any(s => s.OnSecondaryAxis) ? "r" : "l"));
+                }
             }
         }
 
@@ -1583,6 +1595,7 @@ internal static class PptxChartWriter
             serAxEl,
             secCatAxEl,
             secValAxEl,
+            xyAxes,
             dataTableEl,
             BuildChartShapePropertiesEl(chart.PlotAreaFill, chart.PlotAreaOutline));
     }

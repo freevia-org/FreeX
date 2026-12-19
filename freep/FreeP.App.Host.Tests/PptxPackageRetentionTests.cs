@@ -1981,6 +1981,53 @@ public sealed class PptxPackageRetentionTests
         reloadedDataTable.TextStyle.Color!.Resolved.Should().Be(new SrgbColor(0x22, 0x44, 0x66));
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void ComboXyGroups_RoundTripIndependentValueAxisPairs(ChartType type)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.SecondaryValueAxis = new ChartAxis { Min = 0, Max = 10 };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type,
+            XAxis = new ChartAxis { Min = 0, Max = 20 },
+            YAxis = new ChartAxis { Min = 0, Max = 10 },
+            BubbleScalePercent = 150,
+            ScatterStyle = ScatterStyle.Marker,
+            DataLabels = new ChartDataLabels { ShowValue = true }
+        });
+        var series = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        series.XValues.AddRange([2, 8]);
+        series.Values.AddRange([9, 15]);
+        series.BubbleSizes.AddRange([25, 100]);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var group = xml.Descendants(ChartNs + (type == ChartType.Bubble ? "bubbleChart" : "scatterChart")).Single();
+            var ids = group.Elements(ChartNs + "axId").Select(e => (string)e.Attribute("val")!).ToArray();
+            ids.Should().HaveCount(2);
+            var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(e => (string)e.Element(ChartNs + "axId")!.Attribute("val")!);
+            axes.ContainsKey(ids[0]).Should().BeTrue();
+            axes.ContainsKey(ids[1]).Should().BeTrue();
+            axes[ids[0]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[1]);
+            axes[ids[1]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[0]);
+            axes[ids[1]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be("r");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.Series[1].OnSecondaryAxis.Should().BeTrue();
+        reloaded.AdditionalPlotGroups[0].XAxis!.Max.Should().Be(20);
+        reloaded.AdditionalPlotGroups[0].YAxis!.Max.Should().Be(10);
+        reloaded.AdditionalPlotGroups[0].DataLabels!.ShowValue.Should().BeTrue();
+    }
+
     [Fact]
     public void PlotGroupLabels_PrecedeChartSpecificOptions()
     {

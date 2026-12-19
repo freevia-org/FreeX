@@ -268,6 +268,15 @@ public static class ChartRenderCommandPlanner
 
         foreach (var primitive in scene.ComboLineSeries)
             AddLineSeries(commands, primitive);
+        foreach (var primitive in scene.ComboScatterSeries)
+        {
+            foreach (var path in primitive.LinePaths)
+                commands.Add(new ChartRenderCommand.LinePath(path));
+            foreach (var marker in primitive.Markers)
+                commands.Add(new ChartRenderCommand.Marker(PlanMarker(marker)));
+        }
+        foreach (var primitive in scene.ComboBubbles)
+            commands.Add(new ChartRenderCommand.Bubble(primitive));
 
         foreach (var trendline in scene.Trendlines)
         {

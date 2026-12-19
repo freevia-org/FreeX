@@ -321,6 +321,12 @@ public static class SlideCloner
             var groupCopy = new ChartPlotGroup
             {
                 ChartType = group.ChartType,
+                XAxis = group.XAxis is null ? null : CloneChartAxis(group.XAxis),
+                YAxis = group.YAxis is null ? null : CloneChartAxis(group.YAxis),
+                ScatterStyle = group.ScatterStyle,
+                BubbleScalePercent = group.BubbleScalePercent,
+                BubbleSizeRepresents = group.BubbleSizeRepresents,
+                ShowNegativeBubbles = group.ShowNegativeBubbles,
                 DataLabels = CloneChartDataLabels(group.DataLabels)
             };
             foreach (var (index, labels) in group.PointDataLabels)

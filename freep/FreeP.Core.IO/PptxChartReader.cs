@@ -117,7 +117,13 @@ internal static class PptxChartReader
             shape.OfPieSeriesLinesSpecified = shape.SeriesLinesSpecified;
         ApplyPowerPointAutomaticTitleDefault(chartEl, shape);
 
+        bool hasComboXy = shape.AdditionalPlotGroups.Any(g => g.ChartType is ChartType.Scatter or ChartType.Bubble);
+        if (hasComboXy)
+            ReadComboPlotAxes(plotArea, shape, serIdxMap, scheme);
+
         // Axes (catAx / dateAx = category axis; valAx = value axis)
+        if (!hasComboXy)
+        {
         bool primaryValAxRead = false;
         foreach (var axEl in plotArea.Elements())
         {
@@ -136,6 +142,7 @@ internal static class PptxChartReader
                     ReadAxis(axEl, shape.SecondaryValueAxis, scheme);
                 }
             }
+        }
         }
 
         // Chart-level data labels (c:plotArea/c:xxx/c:dLbls or chart-level)
@@ -167,7 +174,7 @@ internal static class PptxChartReader
         bool hasIndependentXAndYAxis = shape.ChartType is ChartType.Scatter or ChartType.Bubble;
 
         // If we have 2+ valAx elements, the second one is the secondary axis.
-        if (!hasIndependentXAndYAxis && valAxIds.Count >= 2)
+        if (!hasComboXy && !hasIndependentXAndYAxis && valAxIds.Count >= 2)
         {
             int secondaryAxId = valAxIds[1]; // second valAx is secondary
 
@@ -218,6 +225,53 @@ internal static class PptxChartReader
         }
 
         return shape;
+    }
+
+    private static void ReadComboPlotAxes(XElement plotArea, ChartShape shape,
+        Dictionary<int, ChartSeries> seriesByIndex, PresentationColorScheme scheme)
+    {
+        var axes = plotArea.Elements().Where(e => e.Name == C + "catAx" || e.Name == C + "dateAx" || e.Name == C + "valAx")
+            .Where(e => e.Element(C + "axId") is not null)
+            .ToDictionary(e => ParseInt(e.Element(C + "axId")?.Attribute("val")?.Value));
+        var groups = plotArea.Elements().Where(IsChartTypeElement).ToList();
+        if (groups.Count == 0)
+            return;
+
+        var primaryIds = groups[0].Elements(C + "axId")
+            .Select(e => ParseInt(e.Attribute("val")?.Value)).ToArray();
+        if (primaryIds.Length >= 2)
+        {
+            if (axes.TryGetValue(primaryIds[0], out var x))
+                ReadAxis(x, shape.CategoryAxis, scheme);
+            if (axes.TryGetValue(primaryIds[1], out var y))
+                ReadAxis(y, shape.ValueAxis, scheme);
+        }
+
+        for (int i = 1; i < groups.Count && i <= shape.AdditionalPlotGroups.Count; i++)
+        {
+            var group = shape.AdditionalPlotGroups[i - 1];
+            var ids = groups[i].Elements(C + "axId").Select(e => ParseInt(e.Attribute("val")?.Value)).ToArray();
+            if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
+                continue;
+            bool secondary = yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
+            if (group.ChartType is ChartType.Scatter or ChartType.Bubble)
+            {
+                if (axes.TryGetValue(ids[0], out var xAxis))
+                {
+                    group.XAxis = new ChartAxis();
+                    ReadAxis(xAxis, group.XAxis, scheme);
+                }
+                group.YAxis = new ChartAxis();
+                ReadAxis(yAxis, group.YAxis, scheme);
+            }
+            if (!secondary)
+                continue;
+            shape.SecondaryValueAxis ??= new ChartAxis();
+            ReadAxis(yAxis, shape.SecondaryValueAxis, scheme);
+            foreach (var ser in groups[i].Elements(C + "ser"))
+                if (seriesByIndex.TryGetValue(ParseInt(ser.Element(C + "idx")?.Attribute("val")?.Value), out var series))
+                    series.OnSecondaryAxis = true;
+        }
     }
 
     /// <summary>
@@ -831,6 +885,21 @@ internal static class PptxChartReader
                     ChartType = overrideType ?? shape.ChartType,
                     DataLabels = ReadDataLabels(groupLabels, scheme)
                 };
+                if (group.ChartType == ChartType.Scatter)
+                    group.ScatterStyle = el.Element(C + "scatterStyle")?.Attribute("val")?.Value switch
+                    {
+                        "marker" => ScatterStyle.Marker, "line" => ScatterStyle.Line,
+                        "smooth" => ScatterStyle.Smooth, "smoothMarker" => ScatterStyle.SmoothMarker,
+                        _ => ScatterStyle.LineMarker
+                    };
+                if (group.ChartType == ChartType.Bubble)
+                {
+                    if (el.Element(C + "bubbleScale") is { } scale)
+                        group.BubbleScalePercent = ParseInt(scale.Attribute("val")?.Value);
+                    group.BubbleSizeRepresents = el.Element(C + "sizeRepresents")?.Attribute("val")?.Value == "w"
+                        ? BubbleSizeRepresentation.Width : BubbleSizeRepresentation.Area;
+                    group.ShowNegativeBubbles = ParseBoolAttr(el.Element(C + "showNegBubbles"));
+                }
                 foreach (var (index, labels) in ReadPointLabelOverrides(groupLabels, scheme))
                     group.PointDataLabels[index] = labels;
                 int groupIndex = shape.AdditionalPlotGroups.Count + 1;
