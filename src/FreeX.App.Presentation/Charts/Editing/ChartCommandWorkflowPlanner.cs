@@ -185,7 +185,7 @@ public static class ChartCommandWorkflowPlanner
             selectedChartId,
             targetPolicy,
             chart => ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex),
-            chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
+            chart => ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex));
     }
 
     public static ChartLayoutCommandPlan PlanSecondaryAxisForSeries(
