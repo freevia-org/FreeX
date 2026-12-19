@@ -26023,11 +26023,10 @@ public sealed partial class DocumentView : Control
     {
         var ranges = new List<DocumentFormattingTextRange>();
 
-        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph
-            && _nestedAnchor != nested.Offset)
+        if (_nestedCaret is not null && HasNestedSelection())
         {
-            ranges.Add(new DocumentFormattingTextRange(nestedParagraph,
-                Math.Min(_nestedAnchor, nested.Offset), Math.Max(_nestedAnchor, nested.Offset), false));
+            foreach (var range in NestedSelectionRanges())
+                ranges.Add(new DocumentFormattingTextRange(range.Paragraph, range.Start, range.End, false));
             return ranges;
         }
 
@@ -26247,9 +26246,9 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return false;
 
-        if (_nestedCaret is { } nested)
+        if (_nestedCaret is not null)
         {
-            if (_nestedAnchor == nested.Offset)
+            if (!HasNestedSelection())
                 return false;
             EditNestedText(string.Empty, delete: true);
             return true;
@@ -26268,9 +26267,7 @@ public sealed partial class DocumentView : Control
     {
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } paragraph)
         {
-            _nestedAnchor = 0;
-            _nestedCaret = nested with { Offset = paragraph.PlainText.Length };
-            InvalidateVisual();
+            SelectAllNestedText(nested);
             return;
         }
         if (_hfCaret is not null)
