@@ -17,6 +17,8 @@ public static class HomeNumberFormatDropdownPlanner
     public const string AccountingNumberFormatCode = "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)";
     public const string CommaStyleNumberFormatCode = "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)";
     public const string MoreNumberFormatsLabel = "More Number Formats...";
+    public const string LongDateNumberFormatCode = "[$-F800]dddd, mmmm dd, yyyy";
+    public const string TimeNumberFormatCode = "[$-F400]h:mm:ss AM/PM";
 
     public static IReadOnlyList<HomeNumberFormatDropdownOption> Options { get; } =
     [
@@ -25,8 +27,9 @@ public static class HomeNumberFormatDropdownPlanner
         new("$#,##0.00", "Currency", "$#,##0.00"),
         new(AccountingNumberFormatCode, "Accounting", AccountingNumberFormatCode),
         new("m/d/yyyy", "Short Date", "m/d/yyyy"),
-        new("[$-F800]", "Long Date", "[$-F800]"),
-        new("h:mm AM/PM", "Time", "h:mm AM/PM"),
+        // Excel's list applies the system long date and long time with their en-US patterns.
+        new(LongDateNumberFormatCode, "Long Date", LongDateNumberFormatCode),
+        new(TimeNumberFormatCode, "Time", TimeNumberFormatCode),
         // Excel's Number Format list applies two decimals for Percentage (the % button applies 0%).
         new("0%", "Percentage", "0.00%"),
         new("# ?/?", "Fraction", "# ?/?"),

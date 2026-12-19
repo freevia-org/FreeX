@@ -36,9 +36,12 @@ public static class AutoFilterChecklistHierarchyPlanner
         var visibleDateItems = visibleItems.Where(item => item.DateYear is not null && item.DateMonth is not null).ToList();
         var datesByYear = visibleDateItems.ToLookup(item => item.DateYear!.Value);
         var datesByMonth = visibleDateItems.ToLookup(item => (item.DateYear!.Value, item.DateMonth!.Value));
+        var datesByDay = visibleDateItems.Where(item => item.DateDay is not null)
+            .ToLookup(item => (item.DateYear!.Value, item.DateMonth!.Value, item.DateDay!.Value));
         var rows = new List<AutoFilterChecklistRow>();
         var emittedYears = new HashSet<int>();
         var emittedMonths = new HashSet<(int Year, int Month)>();
+        var emittedDays = new HashSet<(int Year, int Month, int Day)>();
 
         foreach (var item in visibleItems)
         {
@@ -82,7 +85,14 @@ public static class AutoFilterChecklistHierarchyPlanner
             }
 
             var isMonthExpanded = IsExpanded(monthKey);
-            if (isMonthExpanded)
+            if (isMonthExpanded && item.DateDay is int day)
+            {
+                if (emittedDays.Add((year, month, day)))
+                    rows.Add(new AutoFilterChecklistRow(
+                        DayKey(year, month, day), day.ToString("D2", culture),
+                        AutoFilterChecklistRowKind.Day, 2, false, SelectionState(datesByDay[(year, month, day)].ToList())));
+            }
+            else if (isMonthExpanded)
             {
                 rows.Add(new AutoFilterChecklistRow(
                     ValueKey(item.Value), item.DisplayText, AutoFilterChecklistRowKind.Value, 2, false, item.IsSelected, item.Value));
@@ -111,6 +121,8 @@ public static class AutoFilterChecklistHierarchyPlanner
                 belongsToGroup = item.DateYear == year;
             else if (TryParseMonthKey(groupKey, out year, out var month))
                 belongsToGroup = item.DateYear == year && item.DateMonth == month;
+            else if (TryParseDayKey(groupKey, out year, out month, out var day))
+                belongsToGroup = item.DateYear == year && item.DateMonth == month && item.DateDay == day;
             updated.Add(belongsToGroup && visibleValues.Contains(item.Value)
                 ? item with { IsSelected = isSelected }
                 : item);
@@ -123,6 +135,9 @@ public static class AutoFilterChecklistHierarchyPlanner
 
     public static string MonthKey(int year, int month) =>
         $"date-month:{year.ToString(CultureInfo.InvariantCulture)}:{month.ToString("D2", CultureInfo.InvariantCulture)}";
+
+    public static string DayKey(int year, int month, int day) =>
+        $"date-day:{year.ToString(CultureInfo.InvariantCulture)}:{month.ToString("D2", CultureInfo.InvariantCulture)}:{day.ToString("D2", CultureInfo.InvariantCulture)}";
 
     public static string ValueKey(string value) => "value:" + value;
 
@@ -140,6 +155,20 @@ public static class AutoFilterChecklistHierarchyPlanner
         year = 0;
         return key.StartsWith(prefix, StringComparison.Ordinal)
             && int.TryParse(key.AsSpan(prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out year);
+    }
+
+    private static bool TryParseDayKey(string key, out int year, out int month, out int day)
+    {
+        year = month = day = 0;
+        const string prefix = "date-day:";
+        if (!key.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+        var parts = key[prefix.Length..].Split(':');
+        return parts.Length == 3 &&
+            int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out year) &&
+            int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out month) &&
+            int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out day) &&
+            month is >= 1 and <= 12 && day is >= 1 and <= 31;
     }
 
     private static bool TryParseMonthKey(string key, out int year, out int month)

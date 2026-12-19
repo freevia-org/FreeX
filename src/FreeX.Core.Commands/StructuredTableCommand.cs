@@ -261,7 +261,8 @@ public sealed record StructuredTableStyleBanding(
     CellColor EvenRowFill,
     CellColor HeaderFontColor,
     CellColor? BodyFill = null,
-    CellColor? Border = null)
+    CellColor? Border = null,
+    bool HorizontalBorders = false)
 {
     public CellColor EffectiveBodyFill => BodyFill ?? CellColor.White;
 
@@ -526,7 +527,8 @@ public sealed class ApplyStructuredTableStyleCommand : IWorkbookCommand, IEstima
                     FillColor: _banding.HeaderFill,
                     FontColor: _banding.HeaderFontColor,
                     Bold: true,
-                    BorderBottom: bodyBorderDiff));
+                    BorderBottom: _banding.HorizontalBorders ? null : bodyBorderDiff,
+                    BorderTop: _banding.HorizontalBorders ? bodyBorderDiff : null));
         }
 
         if (dataStartRow <= dataEndRow)
@@ -543,14 +545,17 @@ public sealed class ApplyStructuredTableStyleCommand : IWorkbookCommand, IEstima
                     table.Range.Start.Col,
                     row,
                     table.Range.End.Col,
+                    // Excel's Medium 1-7 leave the unbanded rows without a fill (gridlines still
+                    // show there), rather than painting them white.
                     new StyleDiff(
-                        FillColor: fill,
+                        FillColor: _banding.HorizontalBorders && fill == CellColor.White ? null : fill,
+                        ClearFill: _banding.HorizontalBorders && fill == CellColor.White ? true : null,
                         FontColor: CellColor.Black,
                         Bold: false,
                         BorderTop: bodyBorderDiff,
-                        BorderRight: bodyBorderDiff,
-                        BorderBottom: bodyBorderDiff,
-                        BorderLeft: bodyBorderDiff));
+                        BorderRight: _banding.HorizontalBorders ? null : bodyBorderDiff,
+                        BorderBottom: _banding.HorizontalBorders && row != dataEndRow ? null : bodyBorderDiff,
+                        BorderLeft: _banding.HorizontalBorders ? null : bodyBorderDiff));
             }
 
             if (table.ShowColumnStripes)
@@ -572,6 +577,19 @@ public sealed class ApplyStructuredTableStyleCommand : IWorkbookCommand, IEstima
                             BorderLeft: bodyBorderDiff));
                 }
             }
+        }
+
+        // Excel's Medium 1-7 styles draw horizontal lines between rows plus the table's left and
+        // right edges, not a full grid.
+        if (_banding.HorizontalBorders && bodyBorderDiff is not null)
+        {
+            var lastBorderRow = hasTotalsRow && table.Range.End.Row > table.Range.Start.Row ? table.Range.End.Row - 1 : table.Range.End.Row;
+            yield return CreateRangeStyleCommand(
+                table.Range.Start.Row, table.Range.Start.Col, lastBorderRow, table.Range.Start.Col,
+                new StyleDiff(BorderLeft: bodyBorderDiff));
+            yield return CreateRangeStyleCommand(
+                table.Range.Start.Row, table.Range.End.Col, lastBorderRow, table.Range.End.Col,
+                new StyleDiff(BorderRight: bodyBorderDiff));
         }
 
         if (hasTotalsRow)
