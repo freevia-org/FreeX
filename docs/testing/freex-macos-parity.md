@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: RTL worksheets preserve drawing orientation while mirroring object positions. Picture editing previews use the same orientation. Focused Avalonia raster checks passed 5/5, including authored horizontal flips in both sheet directions. Native visual comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Right-to-left worksheet arrows, Shift+arrows and Ctrl+arrows follow displayed columns. Protected-cell skipping uses the same direction. Tab retains worksheet order. Shared navigation checks passed 84/84. No WPF tests ran.
 
 - 2026-12-19: Right-to-left worksheet grids and screen-picture captures now mirror column order. The worksheet host uses the same logical coordinates for pointer resolution. Focused Avalonia layout and pointer checks passed 16/16. Native visual comparison remains open. No WPF tests ran.
