@@ -4567,7 +4567,8 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetId,
                 internalClipboard.SourceRange,
                 RemapAddressToSheet(destination, sheetId).Col,
-                RemapRangeToSheet(destinationRange, sheetId).ColCount));
+                RemapRangeToSheet(destinationRange, sheetId).ColCount,
+                internalClipboard.SourceAreas));
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
@@ -7304,7 +7305,8 @@ public sealed partial class WorkbookSession : IDisposable
                     "Paste Special",
                     [
                         command,
-                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col)
+                        new PasteColumnWidthsCommand(sheetId, clipboard.SourceRange, sheetDestination.Start.Col,
+                            clipboard.SourceRange.ColCount, clipboard.SourceAreas)
                     ]);
             }
 
@@ -7357,7 +7359,8 @@ public sealed partial class WorkbookSession : IDisposable
                 sheetDestination,
                 sheetDestinationRange,
                 sourceSheetName,
-                transpose);
+                transpose,
+                clipboard.SourceAreas);
             IWorkbookCommand command = new EditCellsCommand(sheetId, linkedCells);
             if (keepSourceColumnWidths)
             {
@@ -7369,7 +7372,8 @@ public sealed partial class WorkbookSession : IDisposable
                             sheetId,
                             clipboard.SourceRange,
                             sheetDestination.Col,
-                            sheetDestinationRange.ColCount)
+                            sheetDestinationRange.ColCount,
+                            clipboard.SourceAreas)
                     ]);
             }
 
