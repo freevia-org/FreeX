@@ -175,6 +175,36 @@ public sealed class TrendlineCalculatorTests
         }
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public void Polynomial_fit_remains_stable_on_date_serial_axes(int degree)
+    {
+        const double date = 45000;
+        var source = Enumerable.Range(0, 12)
+            .Select(i => new TrendPoint(date + i, 3 + 2 * i + i * i)).ToArray();
+        var trend = TrendlineCalculator.Calculate(ChartTrendlineType.Polynomial, source, 2, degree, 2, 3);
+        trend.Should().NotBeEmpty();
+        foreach (var point in trend)
+        {
+            var day = point.X - date;
+            point.Y.Should().BeApproximately(3 + 2 * day + day * day, 1e-6);
+        }
+        trend[0].X.Should().Be(date - 2);
+        trend[^1].X.Should().Be(date + 14);
+    }
+
+    [Fact]
+    public void Polynomial_coefficients_are_returned_in_original_coordinates()
+    {
+        var source = Points((100, 1), (101, 0), (102, 1), (103, 4));
+        var coefficients = TrendlineCalculator.GetPolynomialCoefficients(source, 2)!;
+        coefficients[0].Should().BeApproximately(10201, 1e-7);
+        coefficients[1].Should().BeApproximately(-202, 1e-8);
+        coefficients[2].Should().BeApproximately(1, 1e-10);
+    }
+
     [Fact]
     public void Regression_trendlines_aggregate_points_in_single_passes()
     {
