@@ -808,6 +808,10 @@ public static class DocumentViewLayoutPlanner
                 pageHasNote = false;
             }
 
+            // A collapsed spacer still applies its page-break-before property.
+            if (DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_document, paragraph))
+                return;
+
             var charsPerLine = paragraph.StyleId?.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) == true
                 ? Math.Max(16, (int)Math.Round(_charsPerColumnLine * 0.78))
                 : _charsPerColumnLine;
