@@ -946,7 +946,7 @@ public sealed class AvaloniaChartRenderer
             AddLine(canvas, radar.Center.X, radar.Center.Y, spoke.Outer.X, spoke.Outer.Y, RadarGridBrush, 1);
 
             var label = spoke.CategoryIndex < radar.CategoryLabels.Count ? radar.CategoryLabels[spoke.CategoryIndex] : "";
-            if (string.IsNullOrEmpty(label))
+            if (string.IsNullOrEmpty(label) || _chart.HideXAxis || !_chart.ShowXAxisLabels)
                 continue;
 
             var anchor = Polar(radar.Center, spoke.AngleDegrees, radar.OuterRadius + 10);
@@ -954,8 +954,9 @@ public sealed class AvaloniaChartRenderer
             {
                 Text = label,
                 FontFamily = ChartUiFontFamily,
-                FontSize = AxisLabelFontSize,
-                Foreground = AxisLabelBrush,
+                FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: true),
+                Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: true) is { } color
+                    ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
             var width = text.DesiredSize.Width;
@@ -968,19 +969,26 @@ public sealed class AvaloniaChartRenderer
             canvas.Children.Add(text);
         }
 
-        AddRadarAxisLabel(canvas, radar, 0, 0);
-        foreach (var ring in radar.Rings)
-            AddRadarAxisLabel(canvas, radar, ring.Radius, ring.Value);
+        if (!_chart.HideYAxis && _chart.ShowYAxisLabels)
+        {
+            AddRadarAxisLabel(canvas, radar, 0, 0);
+            foreach (var ring in radar.Rings)
+                AddRadarAxisLabel(canvas, radar, ring.Radius, ring.Value);
+        }
     }
 
-    private static void AddRadarAxisLabel(Canvas canvas, RadarLayout radar, double radius, double value)
+    private void AddRadarAxisLabel(Canvas canvas, RadarLayout radar, double radius, double value)
     {
+        var formatCode = _chart.YAxisNumberFormatCode;
         var text = new TextBlock
         {
-            Text = value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture),
+            Text = string.IsNullOrWhiteSpace(formatCode) && _chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
+                ? value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)
+                : ChartDataLabelTextPlanner.FormatAxisValue(_chart.YAxisNumberFormat, value, formatCode),
             FontFamily = ChartUiFontFamily,
-            FontSize = AxisLabelFontSize,
-            Foreground = AxisLabelBrush,
+            FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false),
+            Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: false) is { } color
+                ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
         Canvas.SetLeft(text, radar.Center.X - text.DesiredSize.Width - 3);
