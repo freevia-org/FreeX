@@ -1921,7 +1921,7 @@
     <value>Shift cells _down</value>
   </data>
   <data name="CellShift_Insert_ShiftCellsRight" xml:space="preserve">
-    <value>Shift cells _right</value>
+    <value>Shift cells r_ight</value>
   </data>
   <data name="ConditionalFormatDialog_TitleFormat" xml:space="preserve">
     <value>Conditional Formatting - {0}</value>
@@ -7472,7 +7472,7 @@
   </data>
 
 <data name="DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings" xml:space="preserve">
-    <value>Apply these changes to all other cells _with the same settings</value>
+    <value>A_pply these changes to all other cells with the same settings</value>
   </data>
 
 <data name="DataValidation_InputMessage" xml:space="preserve">
@@ -8640,23 +8640,23 @@
   </data>
 
 <data name="PageSetup_PrintGridlines" xml:space="preserve">
-    <value>_Print gridlines</value>
+    <value>_Gridlines</value>
   </data>
 
 <data name="PageSetup_PrintRowAndColumnHeadings" xml:space="preserve">
-    <value>Print row and column _headings</value>
+    <value>Row and co_lumn headings</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>Pa_ge order:</value>
+    <value>Page order:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Down, then over</value>
+    <value>_Down, then over</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Over, then down</value>
+    <value>O_ver, then down</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -8664,7 +8664,7 @@
   </data>
 
 <data name="PageSetup_DraftQuality" xml:space="preserve">
-    <value>_Draft quality</value>
+    <value>Draft _quality</value>
   </data>
 
 <data name="PageSetup_CellErrorsAs" xml:space="preserve">
@@ -8712,7 +8712,7 @@
   </data>
 
 <data name="PageSetup_PrintPreview" xml:space="preserve">
-    <value>Print Pre_view</value>
+    <value>Print Previe_w</value>
   </data>
 
 <data name="PageSetup_PrintPreviewAutomationName" xml:space="preserve">
@@ -9584,7 +9584,7 @@
   </data>
 
 <data name="GoalSeek_SetCell" xml:space="preserve">
-    <value>_Set cell:</value>
+    <value>S_et cell:</value>
   </data>
 
 <data name="GoalSeek_SetCellAutomationName" xml:space="preserve">
@@ -9608,7 +9608,7 @@
   </data>
 
 <data name="GoalSeek_ToValue" xml:space="preserve">
-    <value>_To value:</value>
+    <value>To _value:</value>
   </data>
 
 <data name="GoalSeek_ToValueAutomationName" xml:space="preserve">
@@ -9620,7 +9620,7 @@
   </data>
 
 <data name="GoalSeek_ByChangingCell" xml:space="preserve">
-    <value>_By changing cell:</value>
+    <value>By _changing cell:</value>
   </data>
 
 <data name="GoalSeek_ByChangingCellAutomationName" xml:space="preserve">
@@ -11415,13 +11415,13 @@
     <value>Format cells greater _than:</value>
   </data>
   <data name="Remaining_RowHeight2" xml:space="preserve">
-    <value>Row _height:</value>
+    <value>_Row height:</value>
   </data>
   <data name="Remaining_EnterARowHeightFrom0To409" xml:space="preserve">
     <value>Enter a row height from 0 to 409.</value>
   </data>
   <data name="Remaining_ColumnWidth2" xml:space="preserve">
-    <value>Column _width:</value>
+    <value>_Column width:</value>
   </data>
   <data name="Sparkline_SelectDataRange" xml:space="preserve">
     <value>_Select Data Range</value>
@@ -11925,7 +11925,7 @@
     <value>_Custom:</value>
   </data>
   <data name="Zoom_FitSelection" xml:space="preserve">
-    <value>Fit _selection</value>
+    <value>_Fit selection</value>
   </data>
   <data name="Zoom_Zoom" xml:space="preserve">
     <value>Zoom</value>

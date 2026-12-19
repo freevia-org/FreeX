@@ -52,11 +52,11 @@ public sealed class PageSetupDialogXamlTests
             "_Columns to repeat at left:",
             "_Center horizontally",
             "Center _vertically",
-            "_Print gridlines",
-            "Print row and column _headings",
-            "Pa_ge order:",
+            "_Gridlines",
+            "Row and co_lumn headings",
+            "Page order:",
             "_Black and white",
-            "_Draft quality",
+            "Draft _quality",
             "Cell _errors as:",
             "Co_mments:",
             "_OK",
@@ -502,7 +502,7 @@ public sealed class PageSetupDialogXamlTests
         var source = ReadPageSetupDialogSource();
         var handlerSource = DialogSourceTestSupport.ReadHostSources("MainWindow.PageLayout.cs");
 
-        foreach (var content in new[] { "Print Pre_view", "_Print...", "_Options..." })
+        foreach (var content in new[] { "Print Previe_w", "_Print...", "_Options..." })
             xaml.ShouldContainLocalizedAttribute("Content", content);
 
         xaml.Should().Contain("Click=\"OptionsButton_Click\"");

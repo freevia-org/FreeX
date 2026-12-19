@@ -1117,7 +1117,7 @@
     <value>Column range like A:B, or blank for none.</value>
   </data>
   <data name="PageSetup_PrintGridlines" xml:space="preserve">
-    <value>_Print gridlines</value>
+    <value>_Gridlines</value>
   </data>
   <data name="PageSetup_PrintHeadings" xml:space="preserve">
     <value>Print row and column headings</value>
@@ -1126,16 +1126,16 @@
     <value>_Black and white</value>
   </data>
   <data name="PageSetup_DraftQuality" xml:space="preserve">
-    <value>_Draft quality</value>
+    <value>Draft _quality</value>
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>Pa_ge order:</value>
+    <value>Page order:</value>
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Down, then over</value>
+    <value>_Down, then over</value>
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Over, then down</value>
+    <value>O_ver, then down</value>
   </data>
   <data name="PageSetup_CellErrorsAs" xml:space="preserve">
     <value>Cell _errors as:</value>
@@ -6254,7 +6254,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Comment added to {0}.</value>
   </data>
   <data name="GoalSeek_ByChangingCell" xml:space="preserve">
-    <value>_By changing cell:</value>
+    <value>By _changing cell:</value>
   </data>
   <data name="MainWindow_TooltipDescription_ToggleBlankLinesAfterPivotTableItems" xml:space="preserve">
     <value>Toggle blank lines after PivotTable items.</value>
@@ -9112,7 +9112,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>3D Column Chart</value>
   </data>
   <data name="DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings" xml:space="preserve">
-    <value>Apply these changes to all other cells _with the same settings</value>
+    <value>A_pply these changes to all other cells with the same settings</value>
   </data>
   <data name="Options_LocalTesterDiagnostics" xml:space="preserve">
     <value>Local tester diagnostics</value>
@@ -9656,7 +9656,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Rename sheet tab</value>
   </data>
   <data name="PageSetup_PrintRowAndColumnHeadings" xml:space="preserve">
-    <value>Print row and column _headings</value>
+    <value>Row and co_lumn headings</value>
   </data>
   <data name="MainWindowMessage_UnhideWindowTitle" xml:space="preserve">
     <value>Unhide Window</value>
@@ -11231,7 +11231,7 @@ Saved PDF file:&#xD;
     <value>Format Bubble Chart</value>
   </data>
   <data name="GoalSeek_ToValue" xml:space="preserve">
-    <value>_To value:</value>
+    <value>To _value:</value>
   </data>
   <data name="MainWindow_Text_GetTransformData" xml:space="preserve">
     <value>Get &amp; Transform Data</value>
@@ -12049,7 +12049,7 @@ Saved PDF file:&#xD;
     <value>PivotTable Fields</value>
   </data>
   <data name="PageSetup_PrintPreview" xml:space="preserve">
-    <value>Print Pre_view</value>
+    <value>Print Previe_w</value>
   </data>
   <data name="ConditionalFormatDialog_CellValueOperator_LessThan" xml:space="preserve">
     <value>less than</value>
@@ -15096,7 +15096,7 @@ A new blank workbook was opened instead.</value>
     <value>New Formatting Rule</value>
   </data>
   <data name="Remaining_RowHeight2" xml:space="preserve">
-    <value>Row _height:</value>
+    <value>_Row height:</value>
   </data>
   <data name="SpellCheck_IgnoreAll" xml:space="preserve">
     <value>Ignore _All</value>
@@ -16716,7 +16716,7 @@ Continue saving?</value>
     <value>Reapply</value>
   </data>
   <data name="CellShift_Insert_ShiftCellsRight" xml:space="preserve">
-    <value>Shift cells _right</value>
+    <value>Shift cells r_ight</value>
   </data>
   <data name="ColorPicker_Blue" xml:space="preserve">
     <value>_Blue:</value>
@@ -17220,7 +17220,7 @@ Continue saving?</value>
     <value>digital signatures</value>
   </data>
   <data name="Zoom_FitSelection" xml:space="preserve">
-    <value>Fit _selection</value>
+    <value>_Fit selection</value>
   </data>
   <data name="PivotValueFilter_PositiveItemCountMessage" xml:space="preserve">
     <value>Enter a positive item count.</value>
@@ -17562,7 +17562,7 @@ Continue saving?</value>
     <value>_Standard column width:</value>
   </data>
   <data name="Remaining_ColumnWidth2" xml:space="preserve">
-    <value>Column _width:</value>
+    <value>_Column width:</value>
   </data>
   <data name="AutoFilter_NoFill" xml:space="preserve">
     <value>No Fill</value>
@@ -18335,7 +18335,7 @@ Options: {1}</value>
     <value>Arrange All</value>
   </data>
   <data name="GoalSeek_SetCell" xml:space="preserve">
-    <value>_Set cell:</value>
+    <value>S_et cell:</value>
   </data>
   <data name="MainWindow_Content_Link" xml:space="preserve">
     <value>Link</value>

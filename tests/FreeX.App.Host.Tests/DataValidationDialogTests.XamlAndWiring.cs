@@ -77,7 +77,7 @@ public sealed partial class DataValidationDialogTests
             "Use _Selection",
             "_In-cell dropdown",
             "Ignore _blank",
-            "Apply these changes to all other cells _with the same settings",
+            "A_pply these changes to all other cells with the same settings",
             "Show _input message when cell is selected",
             "Show error _alert after invalid data is entered",
             "C_lear All",
