@@ -290,7 +290,7 @@ public sealed class AvaloniaChartRenderer
             return;
 
         var fontSize = _chart.ChartTitleFontSize > 0 ? _chart.ChartTitleFontSize : 16;
-        IBrush foreground = _chart.ResolveChartTitleTextColor(_theme) is { } titleColor
+        IBrush foreground = (_chart.ResolveChartTitleTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } titleColor
             ? SolidBrush(titleColor)
             : SolidBrush(0x26, 0x26, 0x26);
 
@@ -2534,7 +2534,7 @@ public sealed class AvaloniaChartRenderer
         if (labels.Count == 0)
             return;
 
-        var foreground = _chart.ResolveYAxisLabelTextColor(_theme) is { } labelColor ? SolidBrush(labelColor) : AxisLabelBrush;
+        var foreground = (_chart.ResolveYAxisLabelTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } labelColor ? SolidBrush(labelColor) : AxisLabelBrush;
         foreach (var label in labels)
         {
             var text = new TextBlock
@@ -2614,7 +2614,7 @@ public sealed class AvaloniaChartRenderer
                     ? SolidBrush(pointTextColor)
                     : seriesFormat?.ResolveTextColor(_theme) is { } seriesTextColor
                         ? SolidBrush(seriesTextColor)
-                        : _chart.ResolveDataLabelTextColor(_theme) is { } dlTextColor
+                        : (_chart.ResolveDataLabelTextColor(_theme) ?? _chart.ResolveChartDefaultTextColor(_theme)) is { } dlTextColor
                         ? SolidBrush(dlTextColor)
                         : DefaultDataLabelBrush;
 
