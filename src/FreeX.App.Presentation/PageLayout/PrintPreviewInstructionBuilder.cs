@@ -355,6 +355,8 @@ public static class PrintPreviewInstructionBuilder
         {
             if (cell.Fill is { } fill)
                 instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, fill));
+            if (cell.FillPattern is { Pattern.Kind: not CellFillPatternPlanKind.None } pattern)
+                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale);
         }
 
         // 3b. Data-bar / icon-set conditional-format overlays, painted over the cell fill and under
@@ -741,6 +743,39 @@ public static class PrintPreviewInstructionBuilder
                 var b = rotation.Transform(new LayoutPoint(item.X2, item.Y2));
                 instructions[i] = item with { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y };
             }
+        }
+    }
+
+    private static void AddCellFillPattern(List<PrintPreviewPaintInstruction> instructions, LayoutRect bounds,
+        PresentationRgb? background, CellFillMaterializationPlan fill, double scale)
+    {
+        if (fill.PatternColor is not { } foreground || bounds.Width <= 0 || bounds.Height <= 0 || scale <= 0)
+            return;
+        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
+        {
+            var back = background is { } color ? new CellColor(color.R, color.G, color.B) : CellColor.White;
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds,
+                PresentationRgb.FromCellColor(CellFillPatternPlanner.Blend(back, foreground, fill.Pattern.Opacity))));
+            return;
+        }
+
+        var tile = fill.Pattern.TileSize * scale;
+        var thickness = fill.Pattern.StrokeThickness * scale;
+        if (tile <= 0 || thickness <= 0)
+            return;
+        var stroke = PresentationRgb.FromCellColor(foreground);
+        for (var y = bounds.Top; y < bounds.Bottom; y += tile)
+        for (var x = bounds.Left; x < bounds.Right; x += tile)
+        foreach (var primitive in fill.Pattern.Lines)
+        {
+            var (start, end) = primitive switch
+            {
+                CellFillPatternLinePrimitive.Horizontal => (new LayoutPoint(x, y + tile), new LayoutPoint(x + tile, y + tile)),
+                CellFillPatternLinePrimitive.Vertical => (new LayoutPoint(x + tile, y), new LayoutPoint(x + tile, y + tile)),
+                CellFillPatternLinePrimitive.DescendingDiagonal => (new LayoutPoint(x, y), new LayoutPoint(x + tile, y + tile)),
+                _ => (new LayoutPoint(x, y + tile), new LayoutPoint(x + tile, y))
+            };
+            instructions.Add(PrintPreviewPaintInstruction.Line(start, end, stroke, thickness) with { Clip = bounds });
         }
     }
 
