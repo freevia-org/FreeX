@@ -93,6 +93,25 @@ public sealed class RadarLayoutTests
     }
 
     [Fact]
+    public void Radar_rotated_label_bounds_stay_inside_plot()
+    {
+        var radar = ChartLayoutEngine.Layout(Request(Chart(ChartType.Radar), ["A", "B", "C"],
+            [Series(0, "S1", 1, 2, 3)], SquarePlot)).Radar!;
+        var size = new FreeX.App.Presentation.Text.TextSize(80, 12);
+        var rotated = RadarLabelPlacement.RotatedSize(size, 90);
+        rotated.Width.Should().BeApproximately(12, 1e-6);
+        rotated.Height.Should().BeApproximately(80, 1e-6);
+        var origin = RadarLabelPlacement.CategoryOrigin(radar, 90, size, 90);
+        var left = origin.X + (size.Width - rotated.Width) / 2;
+        var top = origin.Y + (size.Height - rotated.Height) / 2;
+        left.Should().BeGreaterThanOrEqualTo(radar.PlotBounds.Left - 1e-6);
+        top.Should().BeGreaterThanOrEqualTo(radar.PlotBounds.Top - 1e-6);
+        (left + rotated.Width).Should().BeLessThanOrEqualTo(radar.PlotBounds.Right + 1e-6);
+        (top + rotated.Height).Should().BeLessThanOrEqualTo(radar.PlotBounds.Bottom + 1e-6);
+        RadarLabelPlacement.Rotation(double.NaN).Should().Be(0);
+    }
+
+    [Fact]
     public void Radar_hidden_category_labels_do_not_reduce_radius()
     {
         var chart = Chart(ChartType.Radar, c => c.ShowXAxisLabels = false);
