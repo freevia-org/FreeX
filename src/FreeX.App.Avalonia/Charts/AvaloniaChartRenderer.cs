@@ -788,7 +788,8 @@ public sealed class AvaloniaChartRenderer
             series.SeriesIndex,
             SeriesFill(series.SeriesIndex),
             stroke,
-            format?.MarkerStyle ?? ChartMarkerStyle.Circle);
+            format?.MarkerStyle ?? ChartMarkerStyle.Circle,
+            defaultMarkerStrokeThickness: 1);
     }
 
     private void RenderPie(Canvas canvas, SeriesLayout series)
@@ -1564,15 +1565,15 @@ public sealed class AvaloniaChartRenderer
         int seriesIndex,
         IBrush fill,
         IBrush stroke,
-        ChartMarkerStyle markerStyle = ChartMarkerStyle.Circle)
+        ChartMarkerStyle markerStyle = ChartMarkerStyle.Circle,
+        double defaultMarkerStrokeThickness = 2)
     {
         var seriesFormat = FindSeriesFormat(seriesIndex);
         var seriesMarkerSize = seriesFormat?.MarkerSize;
         var markerBorder = ChartStylePlanner.ResolveMarkerBorderColor(seriesFormat, _theme) is { } border
             ? SolidBrush(border)
             : stroke;
-        // OxyPlot LineSeries defaults MarkerStrokeThickness to 2; ScatterSeries defaults it to 1.
-        var defaultMarkerStrokeThickness = _chart.Type == ModelChartType.Scatter ? 1 : 2;
+        // LineSeries defaults to 2 and ScatterSeries to 1, including combo overlays.
         foreach (var p in seriesPoints)
         {
             if (!double.IsFinite(p.Position.X) || !double.IsFinite(p.Position.Y))

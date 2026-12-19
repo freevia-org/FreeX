@@ -17,6 +17,47 @@ public sealed partial class DocumentView
     private int? _nestedAnchorParagraph;
     private RunFormatting? _nestedPendingFormat;
     private double? _nestedPreferredX;
+    private enum NestedTableMutation { RowBefore, RowAfter, DeleteRow, ColumnBefore, ColumnAfter, DeleteColumn }
+
+    private void MutateNestedTable(NestedTableMutation mutation)
+    {
+        if (_nestedCaret is not { } caret || ResolveNestedTable(caret) is not { } table) return;
+        var leaf = NestedLeaf(caret.Address);
+        var row = leaf.RowIndex;
+        var column = TableGridProjection.StartColumn(table.Rows[row], leaf.CellIndex);
+        var span = TableGridProjection.NormalizeSpan(table.Rows[row].Cells[leaf.CellIndex].GridSpan);
+        var width = TableGridProjection.RowWidth(table.Rows[0]);
+        if (mutation == NestedTableMutation.DeleteRow && table.Rows.Count <= 1
+            || mutation == NestedTableMutation.DeleteColumn && width <= 1) return;
+        var targetRow = row;
+        var targetColumn = column;
+        IDocumentCommand command = mutation switch
+        {
+            NestedTableMutation.RowBefore => new InsertTableRowCommand(caret.Block, row, caret.Address),
+            NestedTableMutation.RowAfter => new InsertTableRowCommand(caret.Block, row + 1, caret.Address),
+            NestedTableMutation.DeleteRow => new DeleteTableRowCommand(caret.Block, row, caret.Address),
+            NestedTableMutation.ColumnBefore => new InsertTableColumnCommand(caret.Block, column, caret.Address),
+            NestedTableMutation.ColumnAfter => new InsertTableColumnCommand(caret.Block, column + span, caret.Address),
+            _ => new DeleteTableColumnCommand(caret.Block, column, caret.Address),
+        };
+        _bus.Execute(command);
+        if (mutation == NestedTableMutation.RowAfter) targetRow++;
+        if (mutation == NestedTableMutation.ColumnAfter) targetColumn += span;
+        targetRow = Math.Clamp(targetRow, 0, table.Rows.Count - 1);
+        var target = TableGridProjection.At(table.Rows[targetRow], targetColumn)
+            ?? TableGridProjection.At(table.Rows[targetRow], Math.Max(0, targetColumn - 1));
+        if (target is { } projected && projected.Cell.Paragraphs.Count > 0)
+        {
+            var address = WithNestedCell(caret.Address, targetRow, projected.CellIndex);
+            _nestedCaret = caret with { Address = address, Paragraph = projected.Cell.Paragraphs[0], Offset = 0 };
+            _nestedAnchor = 0;
+        }
+        else _nestedCaret = null;
+        _nestedAnchorParagraph = null;
+        _nestedPendingFormat = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
 
     private static IReadOnlyList<(int Offset, Table Table, int Index)> OrderedCellTables(TableCell cell) =>
         Enumerable.Range(0, cell.NestedTables.Count)
