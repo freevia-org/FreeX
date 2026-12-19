@@ -4558,11 +4558,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // clears its focus (InputElement.OnDetachedFromVisualTreeCore), so checking focus AFTER the
         // rebuild would always see "nothing focused" and this would never re-focus the new cell.
         var gridHadFocus = IsGridFocused();
+        var slicerFocus = CaptureSlicerFocus();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
         var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
-        if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
+        if (slicerFocus is not null)
+            RestoreSlicerFocus(slicerFocus);
+        else if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
             FocusTextBoxInlineEditor();
         else if (focusedFormControl is not null &&
                  _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
