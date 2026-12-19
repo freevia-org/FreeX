@@ -29677,8 +29677,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         args.Key == Key.OemPlus && args.KeyModifiers == KeyModifiers.Alt;
 
     private static bool IsSelectVisibleCellsOnlyShortcut(KeyEventArgs args) =>
-        args.Key == Key.Oem1 && args.KeyModifiers == KeyModifiers.Alt ||
-        IsMacSelectVisibleCellsOnlyShortcut(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers);
+        args.Key == Key.Oem1 && args.KeyModifiers == KeyModifiers.Alt;
 
     private static bool IsOpenActiveDropdownShortcut(KeyEventArgs args) =>
         args.Key == Key.Down && args.KeyModifiers == KeyModifiers.Alt;
@@ -29847,7 +29846,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         // Handle the Mac chord before the shared current-region shortcut.
-        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
+        if ((IsSelectVisibleCellsOnlyShortcut(e) ||
+             IsMacSelectVisibleCellsOnlyShortcut(OperatingSystem.IsMacOS(), e.Key, e.KeyModifiers)) &&
+            !IsTextEditingEventSource(e) && !_formulaBox.IsFocused)
         {
             e.Handled = true;
             SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
