@@ -1295,8 +1295,8 @@ public sealed class ShippingChartDialogBehaviorTests
         internal async Task<Window> OpenNamedAsync(string opener, string automationId, bool seriesTarget = false)
         {
             var method = typeof(ShippingMainWindow).GetMethod(opener, BindingFlags.Instance | BindingFlags.NonPublic,
-                binder: null, types: seriesTarget ? [typeof(int?)] : Type.EmptyTypes, modifiers: null)!;
-            PendingOpener = (Task)method.Invoke(_window, seriesTarget ? [(int?)1] : null)!;
+                binder: null, types: seriesTarget ? [typeof(int?), typeof(int)] : Type.EmptyTypes, modifiers: null)!;
+            PendingOpener = (Task)method.Invoke(_window, seriesTarget ? [(int?)1, 0] : null)!;
             await DrainAsync();
             var dialog = _window.OwnedWindows.Should().ContainSingle().Which;
             AutomationProperties.GetAutomationId(dialog).Should().Be(automationId);
