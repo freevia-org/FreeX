@@ -70,34 +70,6 @@ public sealed class DocumentViewCellTextDragTests
         ran.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Tracked_move_of_existing_revision_is_refused_without_mutation()
-    {
-        var ran = await HeadlessUiThread.Run(() =>
-        {
-            var table = Table.Create(1, 2);
-            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
-            paragraph.Runs.Clear();
-            paragraph.Runs.Add(new Run("ABC") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
-            var document = TextDocument.CreateEmpty();
-            document.Blocks.Clear();
-            document.Blocks.Add(table);
-            var view = new DocumentView();
-            view.LoadDocument(document);
-            view.Measure(new Size(800, 2000));
-            var press = CellPoint(view, 0, 1);
-            var drop = CellPoint(view, 1, 0, true);
-            view.ToggleTrackChanges();
-            view.SetCellTextSelectionForTest(0, 0, 0, 0, 0, 0, 0, 0, 2);
-            view.TryArmCellTextDragForTest(press).Should().BeTrue();
-            view.UpdateCellTextDragForTest(drop, false);
-            view.CommitCellTextDragForTest(drop, false);
-            paragraph.Runs.Should().ContainSingle(r => r.Text == "ABC" && r.Revision == RevisionKind.Inserted);
-            table.Rows[0].Cells[1].PlainText.Should().BeEmpty();
-        });
-        ran.Should().BeTrue();
-    }
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -133,6 +105,82 @@ public sealed class DocumentViewCellTextDragTests
             view.Undo();
             source.PlainText.Should().Be("ABCDEFG");
             if (otherCell) target.PlainText.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Tracked_move_of_existing_revision_is_refused_without_mutation()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("ABC") { Revision = RevisionKind.Inserted, RevisionAuthor = "FreeW User" });
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = CellPoint(view, 0, 1);
+            var drop = CellPoint(view, 1, 0, true);
+            view.ToggleTrackChanges();
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 0, 0, 0, 0, 2);
+            view.TryArmCellTextDragForTest(press).Should().BeTrue();
+            view.UpdateCellTextDragForTest(drop, false);
+            view.CommitCellTextDragForTest(drop, false);
+            paragraph.Runs.Should().ContainSingle(r => r.Text == "ABC" && r.Revision == RevisionKind.Inserted);
+            table.Rows[0].Cells[1].PlainText.Should().BeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Tracked_multi_paragraph_move_resolves_text_and_breaks(bool toBody, bool accept)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var source = table.Rows[0].Cells[0];
+            source.Paragraphs.Clear();
+            foreach (var text in new[] { "one", "", "two" }) source.Paragraphs.Add(new Paragraph(text));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            document.Blocks.Add(new Paragraph("target"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = CellPoint(view, 0, 1);
+            Point drop;
+            if (toBody)
+            {
+                view.MoveCaretToBlockForTest(1, 6);
+                var rect = view.CaretRectForTest!.Value;
+                drop = new Point(rect.X, rect.Y + rect.Height / 2);
+            }
+            else drop = CellPoint(view, 1, 0, true);
+            view.ToggleTrackChanges();
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 1, 0, 0, 2, 2);
+            view.TryArmCellTextDragForTest(press).Should().BeTrue();
+            view.UpdateCellTextDragForTest(drop, false);
+            view.CommitCellTextDragForTest(drop, false);
+            source.Paragraphs.Take(2).Should().OnlyContain(p => p.MarkRevision == RevisionKind.Deleted);
+            if (accept) view.AcceptAllRevisions().Should().BeTrue();
+            else view.RejectAllRevisions().Should().BeTrue();
+            source.Paragraphs.Select(p => p.PlainText).Should().Equal(accept ? ["oo"] : ["one", "", "two"]);
+            if (toBody)
+                document.Blocks.OfType<Paragraph>().Select(p => p.PlainText)
+                    .Should().Equal(accept ? ["targetne", "", "tw"] : ["target"]);
+            else
+                table.Rows[0].Cells[1].Paragraphs.Select(p => p.PlainText)
+                    .Should().Equal(accept ? ["ne", "", "tw"] : [""]);
         });
         ran.Should().BeTrue();
     }

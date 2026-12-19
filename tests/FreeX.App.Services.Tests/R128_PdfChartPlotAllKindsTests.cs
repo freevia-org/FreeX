@@ -56,6 +56,48 @@ public sealed class R128_PdfChartPlotAllKindsTests
             ops.OfType<PdfPath>().Should().ContainSingle(op => op.StrokeColor == color);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuildWithPageSetup_RadarDrawsGridAndRespectsAxisLabelFormatting(bool showLabels)
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("Other"));
+        for (uint row = 2; row <= 4; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 3), new NumberValue(row * 2));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:C4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowXAxisLabels = showLabels, ShowYAxisLabels = showLabels,
+            XAxisLabelTextColor = new CellColor(180, 20, 40), XAxisLabelFontSize = 16,
+            YAxisLabelTextColor = new CellColor(20, 70, 180), YAxisLabelFontSize = 14,
+            YAxisNumberFormatCode = "0.00"
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var ops = Flatten(document.Pages.Single().Ops).ToArray();
+        ops.OfType<PdfStrokeEllipse>().Should().Contain(op => op.Color == new PdfColor(0x40, 0, 0));
+        ops.OfType<PdfLine>().Count(op => op.Color == new PdfColor(0x40, 0, 0)).Should().Be(3,
+            "the grid is drawn once for the chart even with multiple series");
+        var categoryLabels = ops.OfType<PdfText>().Where(op => op.Color == new PdfColor(180, 20, 40)).ToArray();
+        var valueLabels = ops.OfType<PdfText>().Where(op => op.Color == new PdfColor(20, 70, 180)).ToArray();
+        if (showLabels)
+        {
+            categoryLabels.Select(op => op.Text).Should().BeEquivalentTo(["Jan", "Feb", "Mar"]);
+            valueLabels.Should().Contain(op => op.Text == "0.00");
+            valueLabels.Should().OnlyContain(op => op.Text.EndsWith(".00"));
+        }
+        else
+        {
+            categoryLabels.Should().BeEmpty();
+            valueLabels.Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
     {

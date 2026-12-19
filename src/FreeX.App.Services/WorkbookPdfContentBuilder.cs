@@ -1947,6 +1947,8 @@ public static partial class WorkbookPdfContentBuilder
             scaleX,
             scaleY);
         AddChartGridlineOps(chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
+        if (chartLayout.Radar is { } radarGrid)
+            AddChartRadarGridOps(chartBlock.Bounds, radarGrid, ops, pageHeightPoints, scaleX, scaleY);
 
         var barSeriesCount = chartLayout.Series.Count(series =>
             series.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
@@ -2018,6 +2020,8 @@ public static partial class WorkbookPdfContentBuilder
 
         AddChartAxisLineOps(chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
         AddChartAxisLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+        if (chartLayout.Radar is { } radarLabels)
+            AddChartRadarLabelOps(workbook, chart, chartBlock.Bounds, radarLabels, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         AddChartAxisTitleOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         AddChartLegendOps(workbook, chart, chartBlock.Bounds, chartLayout, palette, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
 
@@ -4099,6 +4103,79 @@ public static partial class WorkbookPdfContentBuilder
                 pointFormat?.BorderAlpha ?? (pointBorder is null ? strokeOpacity : 1),
                 pointFormat?.BorderThickness ?? format?.MarkerBorderThickness ?? format?.StrokeThickness ?? 1,
                 ops, pageHeightPoints, scaleX, scaleY);
+        }
+    }
+
+    private static void AddChartRadarGridOps(
+        LayoutRect bounds, RadarLayout radar, List<PdfDrawOp> ops, double pageHeight, double scaleX, double scaleY)
+    {
+        var color = new PdfColor(0x40, 0, 0);
+        var thickness = Math.Min(scaleX, scaleY);
+        foreach (var ring in radar.Rings)
+        {
+            if (ring.Radius <= 0)
+                continue;
+            ops.Add(new PdfStrokeEllipse(
+                ToPdfX(bounds.Left + radar.Center.X - ring.Radius, scaleX),
+                ToPdfY(bounds.Top + radar.Center.Y + ring.Radius, pageHeight, scaleY),
+                2 * ring.Radius * scaleX, 2 * ring.Radius * scaleY, color, thickness));
+        }
+        foreach (var spoke in radar.Spokes)
+            ops.Add(new PdfLine(
+                ToPdfX(bounds.Left + radar.Center.X, scaleX), ToPdfY(bounds.Top + radar.Center.Y, pageHeight, scaleY),
+                ToPdfX(bounds.Left + spoke.Outer.X, scaleX), ToPdfY(bounds.Top + spoke.Outer.Y, pageHeight, scaleY),
+                color, thickness));
+    }
+
+    private static void AddChartRadarLabelOps(
+        Workbook workbook, ChartModel chart, LayoutRect bounds, RadarLayout radar, ITextMeasurer measurer,
+        List<PdfDrawOp> ops, double pageHeight, double scaleX, double scaleY)
+    {
+        if (!chart.HideXAxis && chart.ShowXAxisLabels)
+        {
+            foreach (var spoke in radar.Spokes)
+            {
+                if (spoke.CategoryIndex >= radar.CategoryLabels.Count)
+                    continue;
+                var label = radar.CategoryLabels[spoke.CategoryIndex];
+                if (string.IsNullOrWhiteSpace(label))
+                    continue;
+                var radians = spoke.AngleDegrees * Math.PI / 180;
+                var radius = radar.OuterRadius + 10;
+                var anchorX = radar.Center.X + radius * Math.Sin(radians);
+                var anchorY = radar.Center.Y - radius * Math.Cos(radians);
+                var size = Measure(label, horizontal: true);
+                AddLabel(label, anchorX - size.Width / 2 + Math.Sin(radians) * size.Width / 2,
+                    anchorY - size.Height / 2 - Math.Cos(radians) * size.Height / 2, size, horizontal: true);
+            }
+        }
+        if (!chart.HideYAxis && chart.ShowYAxisLabels)
+        {
+            AddRadiusLabel(0, 0);
+            foreach (var ring in radar.Rings)
+                AddRadiusLabel(ring.Value, ring.Radius);
+        }
+
+        void AddRadiusLabel(double value, double radius)
+        {
+            var label = string.IsNullOrWhiteSpace(chart.YAxisNumberFormatCode) &&
+                        chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
+                ? value.ToString("0.##", CultureInfo.CurrentCulture)
+                : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value, chart.YAxisNumberFormatCode);
+            var size = Measure(label, horizontal: false);
+            AddLabel(label, radar.Center.X - size.Width - 3, radar.Center.Y - radius - size.Height / 2, size, horizontal: false);
+        }
+
+        TextSize Measure(string label, bool horizontal) => measurer.Measure(label, PrintChartTextOverlayPlanner.FontFamily,
+            ChartAxisLabelStyle.FontSize(chart, horizontal), false, false);
+
+        void AddLabel(string label, double left, double top, TextSize size, bool horizontal)
+        {
+            var color = ChartAxisLabelStyle.Color(chart, workbook.Theme, horizontal) ?? new CellColor(0x40, 0x40, 0x40);
+            ops.Add(new PdfText(ToPdfX(bounds.Left + left, scaleX),
+                ToPdfY(bounds.Top + top + size.Height, pageHeight, scaleY),
+                ChartAxisLabelStyle.FontSize(chart, horizontal) * scaleY, PdfFontFace.Regular,
+                ToPdfColor(color), PdfWinAnsiTextCapability.Truncate(label, 128), PrintChartTextOverlayPlanner.FontFamily));
         }
     }
 

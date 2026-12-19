@@ -23,7 +23,8 @@ public static class CellEntryCommitPlanner
         string text,
         IEnumerable<CellAddress> addresses,
         bool useR1C1ReferenceStyle,
-        Workbook? workbook = null)
+        Workbook? workbook = null,
+        CellAddress? formulaAnchor = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(addresses);
@@ -33,9 +34,10 @@ public static class CellEntryCommitPlanner
         {
             foreach (var address in addresses)
             {
+                formulaAnchor ??= address;
                 edits.Add((
                     address,
-                    CellEntryParser.CreateCell(text, address, useR1C1ReferenceStyle, workbook)));
+                    CellEntryParser.CreateCell(text, address, useR1C1ReferenceStyle, workbook, formulaAnchor)));
             }
         }
         catch (FormulaParseException ex)

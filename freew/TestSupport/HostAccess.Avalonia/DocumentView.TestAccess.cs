@@ -286,6 +286,9 @@ public sealed partial class DocumentView
 
     internal Rect? CaretRectForTest => TryGetCaretRect(out var rect) ? rect : null;
 
+    internal (int Block, int Offset, int? CellOffset)? HitTextOffsetForTest(Point point) =>
+        TryHitTest(point, out var position) ? (position.Block, position.Offset, _cellCaret?.Offset) : null;
+
     /// <summary>Insertion-point caret rect for the active shape-text edit, or null when not editing shape text
     /// or the caret has no matching layout stop -- mirrors <see cref="CaretRectForTest"/>/<see cref="HfCaretRectForTest"/>
     /// for the shape-text caret painted by DrawFloatingShape.</summary>
