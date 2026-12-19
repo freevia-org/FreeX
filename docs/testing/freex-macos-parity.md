@@ -656,3 +656,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Right-to-left worksheet print preview and PDF position columns, headings, merged cells and anchored objects in the worksheet direction. Focused presentation checks passed 53/53 and PDF checks 9/9. Native visual comparison remains open. No WPF tests ran.
 
 - 2026-12-19: RTL merged-cell print borders now use the physical left and right edges of each perimeter cell. PDF also limits conditional borders to the merge perimeter. Focused presentation checks passed 54/54 and PDF checks 30/30. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet form controls accept keyboard activation and arrow steps for checkboxes, option buttons, spinners, scrollbars and lists. Dropdowns open from the keyboard, and focus survives worksheet refresh after a control edit. Focused Avalonia checks passed 33/33. Native VoiceOver and keyboard interaction remain open. No WPF tests ran.
