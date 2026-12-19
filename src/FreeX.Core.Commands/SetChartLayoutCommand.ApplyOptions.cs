@@ -535,6 +535,8 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyTrendlineOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (options.AdditionalSeriesTrendlinesXml is not null)
+            chart.AdditionalSeriesTrendlinesXml = options.AdditionalSeriesTrendlinesXml.ToList();
         if (options.SeriesTrendlines is not null)
         {
             chart.SeriesTrendlines = options.SeriesTrendlines
@@ -550,6 +552,9 @@ public sealed partial class SetChartLayoutCommand
             ApplyTargetedTrendline(chart, options, target);
             return;
         }
+
+        if (options.ShowLinearTrendline == false)
+            chart.AdditionalSeriesTrendlinesXml = [];
 
         // Chart-wide edit: the legacy "every series" meaning. With per-series entries present it edits
         // every entry (and clears them all when hidden), so old commands keep working on new charts.
@@ -573,7 +578,7 @@ public sealed partial class SetChartLayoutCommand
                 var scratch = chart.ShallowClone();
                 entry.ApplyTo(scratch);
                 ApplyTrendlineFields(scratch, options);
-                return ChartSeriesTrendline.FromChart(scratch, entry.SeriesIndex);
+                return ChartSeriesTrendline.FromChart(scratch, entry.SeriesIndex) with { PreservedXml = entry.PreservedXml };
             })
             .ToList();
     }
@@ -587,6 +592,8 @@ public sealed partial class SetChartLayoutCommand
         {
             if (existing >= 0)
                 entries.RemoveAt(existing);
+            chart.AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml
+                .Where(entry => entry.SeriesIndex != target).ToList();
         }
         else if (existing >= 0 || options.ShowLinearTrendline == true)
         {
@@ -594,7 +601,10 @@ public sealed partial class SetChartLayoutCommand
             if (existing >= 0)
                 entries[existing].ApplyTo(scratch);
             ApplyTrendlineFields(scratch, options);
-            var updated = ChartSeriesTrendline.FromChart(scratch, target);
+            var updated = ChartSeriesTrendline.FromChart(scratch, target) with
+            {
+                PreservedXml = existing >= 0 ? entries[existing].PreservedXml : null
+            };
             if (existing >= 0)
                 entries[existing] = updated;
             else

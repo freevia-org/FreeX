@@ -3249,11 +3249,11 @@ public static class ChartLayoutEngine
             var yScale = onSecondary ? secondaryScale! : primaryScale;
             LayoutPoint Map(TrendPoint point) => new(xToPixel(point.X), yScale.Transform(point.Y));
             var trends = new List<TrendlineLayout>();
-            foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
                 var plan = PlanSeriesTrendline(trendChart, series, scatter: false, swapAxes: false, categoryPositions);
                 if (plan is not null)
-                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip));
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
             }
             SetTrendlines(seriesLayouts, s, trends);
         }
@@ -3274,11 +3274,11 @@ public static class ChartLayoutEngine
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? valueScale : valueScale;
             LayoutPoint Map(TrendPoint point) => new(seriesScale.Transform(point.X), categoryScale.Transform(point.Y));
             var trends = new List<TrendlineLayout>();
-            foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
                 var plan = PlanSeriesTrendline(trendChart, series, scatter: false, swapAxes: true, categoryPositions);
                 if (plan is not null)
-                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip));
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
             }
             SetTrendlines(seriesLayouts, s, trends);
         }
@@ -3307,11 +3307,11 @@ public static class ChartLayoutEngine
             }
 
             var trends = new List<TrendlineLayout>();
-            foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
                 var plan = TrendlineProjectionPlanner.Plan(trendChart, sourcePoints, seriesName: SeriesDisplayName(series));
                 if (plan is not null)
-                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip));
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
             }
             SetTrendlines(seriesLayouts, s, trends);
         }
@@ -3326,7 +3326,8 @@ public static class ChartLayoutEngine
         IReadOnlyList<LayoutPoint> pixelPoints,
         Func<TrendPoint, LayoutPoint> toPixel,
         ChartModel style,
-        LayoutRect? clip = null)
+        LayoutRect? clip = null,
+        int trendlineIndex = 0)
     {
         // A forecast (Forward/Backward) can run past the axes; Excel only draws what is inside the
         // plot area, so the line must stop at the plot edge instead of running under the legend.
@@ -3340,6 +3341,7 @@ public static class ChartLayoutEngine
         return new TrendlineLayout
         {
             Fit = ToFitKind(plan.Type),
+            TrendlineIndex = trendlineIndex,
             Label = plan.Title,
             Points = pixelPoints,
             AnnotationLines = plan.AnnotationLines,

@@ -219,6 +219,9 @@ public readonly record struct RadarSpoke(int CategoryIndex, double AngleDegrees,
 public sealed class TrendlineLayout
 {
     public required TrendlineFitKind Fit { get; init; }
+
+    /// <summary>Zero identifies the primary trendline and subsequent values identify preserved trendlines.</summary>
+    public int TrendlineIndex { get; init; }
     public required IReadOnlyList<LayoutPoint> Points { get; init; }
 
     /// <summary>The legend text Excel shows for this trendline, e.g. "Linear (Sales)".</summary>
