@@ -6476,7 +6476,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double height,
         WorkbookTheme theme,
         bool isSheetRightToLeft = false,
-        double zoomFactor = 1)
+        double zoomFactor = 1,
+        bool mirrorSheetCoordinates = true)
     {
         var drawingObject = renderPlan.Bounds;
         var visual = renderPlan.PrimitiveKind switch
@@ -6496,7 +6497,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 drawingObject.FlipVertical);
         // The worksheet mirrors object positions on RTL sheets. Keep the drawing's
         // authored orientation inside that mirrored coordinate system.
-        if (isSheetRightToLeft)
+        if (isSheetRightToLeft && mirrorSheetCoordinates)
         {
             return new AvaloniaGrid
             {
