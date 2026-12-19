@@ -3335,6 +3335,12 @@ public static partial class WorkbookPdfContentBuilder
                 : chart.Type == ChartType.Histogram && paint.StrokeColor is null ? CellColor.White
                 : paint.StrokeColor;
             var strokeThickness = chart.Type == ChartType.Histogram && paint.StrokeColor is null ? 1 : paint.StrokeThickness;
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            if (pointFillFormat?.NoLine == true)
+                stroke = null;
+            else if (pointStroke is not null)
+                stroke = pointStroke;
+            strokeThickness = pointFillFormat?.StrokeThickness ?? (strokeThickness > 0 ? strokeThickness : pointStroke is not null ? 0.75 : 0);
             if (stroke is { } strokeColor && strokeThickness > 0)
             {
                 var strokeOp = new PdfStrokeRect(
@@ -3344,7 +3350,9 @@ public static partial class WorkbookPdfContentBuilder
                     bar.Rect.Height * scaleY,
                     ToPdfColor(strokeColor),
                     Math.Max(0.25, strokeThickness * Math.Min(scaleX, scaleY)));
-                if (isBoxPlot || isFunnel || chart.Type == ChartType.Histogram)
+                if (pointStroke is not null || pointFillFormat?.StrokeAlpha is not null)
+                    AddSeriesStrokeOp(ops, strokeOp, ResolvePointStrokeOpacity(pointFillFormat));
+                else if (isBoxPlot || isFunnel || chart.Type == ChartType.Histogram)
                     AddSeriesStrokeOp(ops, strokeOp, 1);
                 else
                     AddSeriesStrokeOp(ops, strokeOp, chart, series.SeriesIndex, workbook.Theme);
@@ -3936,7 +3944,6 @@ public static partial class WorkbookPdfContentBuilder
             ? 1
             : ResolveSeriesStrokeOpacity(chart, series.SeriesIndex, workbook.Theme);
         var defaultStrokeThickness = chart.Type == ChartType.Sunburst ? 1.5 : 1;
-        var strokeWidth = Math.Max(0.25, (format?.StrokeThickness ?? defaultStrokeThickness) * Math.Min(scaleX, scaleY));
         foreach (var slice in series.Slices)
         {
             if (slice.Arc.SweepAngleDegrees <= 0 || slice.Arc.OuterRadius <= 0)
@@ -3949,12 +3956,19 @@ public static partial class WorkbookPdfContentBuilder
             var fillColor = pointFill
                 ?? seriesFill
                 ?? ChartStylePlanner.GetPaletteColor(palette, slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
-            var fillOpacity = pointFillFormat is not null
+            var fillOpacity = pointFill is not null
                 ? ResolvePointFillOpacity(pointFillFormat)
                 : seriesFill is null
                     ? 1
                     : ResolveSeriesFillOpacity(chart, series.SeriesIndex);
 
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            var drawStroke = pointFillFormat?.NoLine != true && (pointStroke is not null || format?.NoLine != true);
+            var pointStrokeColor = pointStroke is { } color ? ToPdfColor(color) : strokeColor;
+            var pointStrokeWidth = Math.Max(0.25, (pointFillFormat?.StrokeThickness ?? format?.StrokeThickness ?? defaultStrokeThickness) * Math.Min(scaleX, scaleY));
+            var pointStrokeOpacity = pointFillFormat?.StrokeAlpha is not null
+                ? ResolvePointStrokeOpacity(pointFillFormat)
+                : pointStroke is not null ? 1 : strokeOpacity;
             var contour = BuildPieSliceContour(chartBounds, slice.Arc, scaleX, scaleY, pageHeightPoints);
             var drawFill = format?.NoFill != true || pointFill is not null;
             if (slice.Arc.SweepAngleDegrees >= 360 - 1e-9)
@@ -3965,20 +3979,20 @@ public static partial class WorkbookPdfContentBuilder
                 var fillContour = slice.Arc.InnerRadius > 0 ? contour : outer;
                 if (drawFill)
                     AddSeriesFillOp(ops, new PdfPath([fillContour], ToPdfColor(fillColor), null, 0), fillOpacity);
-                if (format?.NoLine != true)
+                if (drawStroke)
                 {
-                    AddSeriesStrokeOp(ops, new PdfPath([outer], null, strokeColor, strokeWidth), strokeOpacity);
+                    AddSeriesStrokeOp(ops, new PdfPath([outer], null, pointStrokeColor, pointStrokeWidth), pointStrokeOpacity);
                     if (slice.Arc.InnerRadius > 0)
                     {
                         var inner = BuildPieCircleContour(chartBounds, slice.Arc, slice.Arc.InnerRadius, scaleX, scaleY, pageHeightPoints);
-                        AddSeriesStrokeOp(ops, new PdfPath([inner], null, strokeColor, strokeWidth), strokeOpacity);
+                        AddSeriesStrokeOp(ops, new PdfPath([inner], null, pointStrokeColor, pointStrokeWidth), pointStrokeOpacity);
                     }
                 }
             }
             else
             {
                 AddPieSlicePath(ops, contour, drawFill ? ToPdfColor(fillColor) : null,
-                    format?.NoLine == true ? null : strokeColor, strokeWidth, fillOpacity, strokeOpacity);
+                    drawStroke ? pointStrokeColor : null, pointStrokeWidth, fillOpacity, pointStrokeOpacity);
             }
         }
 
@@ -3988,7 +4002,7 @@ public static partial class WorkbookPdfContentBuilder
             var pointFillFormat = ChartStylePlanner.FindPointFillFormat(chart, series.SeriesIndex, bar.PointIndex);
             var pointFill = pointFillFormat?.ResolveFillColor(workbook.Theme);
             var fillColor = pointFill ?? seriesFill ?? ChartStylePlanner.GetPaletteColor(palette, bar.PointIndex);
-            var fillOpacity = pointFillFormat is not null
+            var fillOpacity = pointFill is not null
                 ? ResolvePointFillOpacity(pointFillFormat)
                 : seriesFill is null
                     ? 1
@@ -3996,9 +4010,11 @@ public static partial class WorkbookPdfContentBuilder
             if (format?.NoFill != true || pointFill is not null)
                 AddSeriesFillRect(ops, chartBounds, bar.Rect, ToPdfColor(fillColor),
                     pageHeightPoints, scaleX, scaleY, fillOpacity);
-            if (format?.NoLine != true)
-                AddSeriesStrokeRect(ops, chartBounds, bar.Rect, strokeColor, format?.StrokeThickness ?? 1,
-                    pageHeightPoints, scaleX, scaleY, strokeOpacity);
+            var pointStroke = pointFillFormat?.ResolveStrokeColor(workbook.Theme);
+            if (pointFillFormat?.NoLine != true && (pointStroke is not null || format?.NoLine != true))
+                AddSeriesStrokeRect(ops, chartBounds, bar.Rect, pointStroke is { } color ? ToPdfColor(color) : strokeColor,
+                    pointFillFormat?.StrokeThickness ?? format?.StrokeThickness ?? 1, pageHeightPoints, scaleX, scaleY,
+                    pointFillFormat?.StrokeAlpha is not null ? ResolvePointStrokeOpacity(pointFillFormat) : pointStroke is not null ? 1 : strokeOpacity);
         }
 
         if (series.OfPieSeriesLines.Count > 0)
@@ -4407,6 +4423,9 @@ public static partial class WorkbookPdfContentBuilder
         var opacity = ChartStylePlanner.FindSeriesFormat(chart, seriesIndex)?.FillAlpha;
         return opacity is { } value ? Math.Clamp(value, 0, 1) : Math.Clamp(fallback, 0, 1);
     }
+
+    private static double ResolvePointStrokeOpacity(ChartPointFillFormat? format) =>
+        format?.StrokeAlpha is { } value && double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1;
 
     private static double ResolvePointFillOpacity(ChartPointFillFormat? format) =>
         format?.FillAlpha is { } value && double.IsFinite(value)
