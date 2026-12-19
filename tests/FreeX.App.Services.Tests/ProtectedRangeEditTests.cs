@@ -13,6 +13,101 @@ namespace FreeX.App.Services.Tests;
 public sealed class ProtectedRangeEditTests
 {
     [Theory]
+    [InlineData(null, false)]
+    [InlineData("wrong", false)]
+    [InlineData("secret", true)]
+    public void GoalSeek_RequestsChangingCellPasswordBeforeSolving(string? password, bool succeeds)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        var range = GridRange.Parse("A1:B1", sheet.Id);
+        sheet.SetCell(range.Start, new NumberValue(1));
+        var setCell = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetFormula(setCell, "A1*3");
+        sheet.AllowEditRanges.Add(range);
+        sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        sheet.IsProtected = true;
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false), 240, 320);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            requested.Should().Be(range);
+            prompts++;
+            return password;
+        };
+
+        var proposal = session.FindGoalSeekProposal(new GoalSeekRequest(setCell, 12, range.Start));
+        proposal.Success.Should().Be(succeeds);
+        prompts.Should().Be(1);
+        if (succeeds)
+        {
+            session.ApplyGoalSeekProposal(proposal).Success.Should().BeTrue();
+            prompts.Should().Be(1);
+            sheet.GetValue(range.Start.Row, range.Start.Col).Should().BeOfType<NumberValue>()
+                .Which.Value.Should().BeApproximately(4, 1e-4);
+            session.UndoLastEdit().Success.Should().BeTrue();
+        }
+        else
+        {
+            sheet.UnlockedAllowEditRanges.Should().BeEmpty();
+            session.IsDirty.Should().BeFalse();
+            session.CanUndo.Should().BeFalse();
+        }
+        sheet.GetValue(range.Start.Row, range.Start.Col).Should().Be(new NumberValue(1));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("wrong", false)]
+    [InlineData("secret", true)]
+    public void DataTable_RequestsOnlyOutputRangePassword(string? password, bool succeeds)
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var output = GridRange.Parse("C3:D4", sheet.Id);
+        var header = GridRange.Parse("B2:D2", sheet.Id);
+        foreach (var range in new[] { output, header })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        }
+        var input = new CellAddress(sheet.Id, 1, 7);
+        var formula = new CellAddress(sheet.Id, 2, 3);
+        sheet.SetCell(input, new NumberValue(2));
+        sheet.SetFormula(formula, "G1*2");
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 2), new NumberValue(4));
+        var plan = new DataTablePlan(DataTablePlanMode.OneVariable, GridRange.Parse("B2:D4", sheet.Id),
+            formula, DataTableInputOrientation.Column, null, input, output);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            requested.Should().Be(output);
+            prompts++;
+            return password;
+        };
+
+        var result = session.ExecuteDataTablePlan(plan);
+        result.Success.Should().Be(succeeds, result.ErrorMessage);
+        prompts.Should().Be(1);
+        if (succeeds)
+        {
+            session.UndoLastEdit().Success.Should().BeTrue();
+            session.RedoLastEdit().Success.Should().BeTrue();
+        }
+        else
+        {
+            sheet.GetCell(output.Start).Should().BeNull();
+            session.IsDirty.Should().BeFalse();
+            session.CanUndo.Should().BeFalse();
+        }
+        sheet.UnlockedAllowEditRanges.Should().NotContain(header);
+    }
+
+    [Theory]
     [InlineData("secret", true)]
     [InlineData("wrong", false)]
     [InlineData(null, false)]

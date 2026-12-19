@@ -436,6 +436,20 @@ public static class ChartRenderPolicyPlanner
         seriesIndex >= 0 &&
         chart.ComboAreaSeriesIndexes.Contains(seriesIndex);
 
+    /// <summary>Whether the series can display markers in its rendered chart type.</summary>
+    public static bool SupportsSeriesMarkers(ChartModel chart, int seriesIndex)
+    {
+        if (seriesIndex < 0 || seriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return false;
+
+        // Match the overlay precedence used by the chart layout engine.
+        if (IsComboScatterSeries(chart, seriesIndex))
+            return true;
+        if (IsComboAreaSeries(chart, seriesIndex))
+            return false;
+        return IsComboLineSeries(chart, seriesIndex) || ChartTypeSupport.SupportsSeriesMarkers(chart.Type);
+    }
+
     /// <summary>Returns whether a series legend entry is deleted in declaration order.</summary>
     public static bool IsLegendEntryDeleted(ChartModel chart, int seriesIndex)
     {

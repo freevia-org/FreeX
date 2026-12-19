@@ -148,6 +148,15 @@ public sealed partial class MainWindow
                     _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                     ChartWorkflowTargetPolicy.SelectedOrFirst, selected.SeriesIndex);
             }
+            if (command.Command == ChartQuickCommand.ComboSeries &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } comboChart &&
+                GetSelectedChartElement(comboChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } combo &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(comboChart, combo.SeriesIndex))
+            {
+                return ChartCommandWorkflowPlanner.PlanComboSeriesForSeries(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, combo.SeriesIndex);
+            }
             var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
                 _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                 ChartWorkflowTargetPolicy.SelectedOrFirst, command);
