@@ -206,6 +206,29 @@ public sealed class DocumentViewNoteRenderTests
             "endnote content must remain below its final-page separator");
     }
 
+    [Fact]
+    public async Task Long_endnote_continues_on_physical_pages_without_repeating_its_number()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var text = string.Join(" ", Enumerable.Repeat("continuation", 1800)) + " finalword";
+            var doc = DocWithEndnote(1, text);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, double.PositiveInfinity));
+            view.PageCount.Should().BeGreaterThan(2);
+            var items = view.NoteRenderItems;
+            items.Count(item => item.IsNumberMarker).Should().Be(1);
+            items.Should().NotContain(item => item.Text == "Endnotes");
+            view.NoteSeparators.Count.Should().BeGreaterThan(1);
+            items.Min(item => item.Y).Should().BeLessThan(1000, "endnotes start after the body when space remains");
+            items.Should().Contain(item => item.Text.Contains("finalword"));
+            items.Max(item => item.Y).Should().BeLessThan(view.DesiredSize.Height);
+            (items.Max(item => item.Y) - items.Min(item => item.Y)).Should().BeGreaterThan(0);
+        });
+        if (!ran) return;
+    }
+
     // ── Test 5: footnote numbers match multiple references ───────────────────────────────────────────
 
     [Fact]
