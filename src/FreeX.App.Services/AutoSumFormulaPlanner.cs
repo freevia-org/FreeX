@@ -136,6 +136,9 @@ public static class AutoSumFormulaPlanner
         {
             var blankRow = new CellAddress(address.Sheet, address.Row - 1, address.Col);
             var topAboveBlank = FindTopNumericRow(sheet, blankRow, stopAtTotals);
+            // Two rows under a total (one blank between), Excel sums the total: =SUM(B5) from B7.
+            if (topAboveBlank == blankRow.Row && stopAtTotals && TryBuildSumOfTotalsAbove(sheet, blankRow) is { } totalsAboveBlank)
+                return totalsAboveBlank;
             if (topAboveBlank < blankRow.Row)
                 return BuildFunctionFormula(functionName, address.Col, topAboveBlank, address.Col, blankRow.Row);
         }

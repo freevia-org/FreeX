@@ -1,6 +1,7 @@
 using System.Globalization;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.Rendering;
 using FreeX.App.Presentation.SparklineUI;
 using FreeX.App.Presentation.Sparklines;
 using FreeX.App.Presentation.Text;
@@ -528,6 +529,13 @@ public static class PageContentRenderModelBuilder
                 var fill = cfResult.Style?.FillColor is { } cfFillColor
                     ? PresentationRgb.FromCellColor(cfFillColor)
                     : ResolveFill(style, theme);
+                var fillGradient = !sheet.PrintBlackAndWhite && cfResult.Style?.FillColor is null
+                    ? CellFillMaterializationPlanner.PlanGradient(style.GradientFill, EmptyCellGradientBehavior.UseFallback)
+                    : null;
+                var fillPattern = !sheet.PrintBlackAndWhite && cfResult.Style?.FillColor is null &&
+                    style.FillPatternStyle is not (CellFillPatternStyle.None or CellFillPatternStyle.Solid)
+                    ? CellFillMaterializationPlanner.Plan(style, theme, CellFillMaterializationProfile.PatternOverlay, CellFillFallbackKind.White)
+                    : null;
                 var font = ApplyConditionalFontDelta(ScaleFont(ResolveFont(style, theme), scaleRatio), cfResult.Style);
 
                 // Match the target-width overflow indicator ('####') the interactive grid and WPF
@@ -561,7 +569,7 @@ public static class PageContentRenderModelBuilder
                     if (diagonalUp.IsVisible) diagonalUp = diagonalUp with { Color = new PresentationRgb(0, 0, 0) };
                 }
                 var hasValidationCircle = validationCircleCells.Contains(address);
-                if (string.IsNullOrEmpty(text) && fill is null && !borders.HasAny &&
+                if (string.IsNullOrEmpty(text) && fill is null && fillGradient is null && fillPattern is null && !borders.HasAny &&
                     (borderSegments is null || borderSegments.Count == 0) &&
                     !diagonalDown.IsVisible && !diagonalUp.IsVisible &&
                     cfResult.DataBar is null && cfResult.IconSet is null && !hasValidationCircle)
@@ -652,6 +660,9 @@ public static class PageContentRenderModelBuilder
                     iconSet,
                     hasValidationCircle)
                 {
+                    FillGradient = fillGradient,
+                    FillPattern = fillPattern,
+                    FillPatternScale = scaleRatio,
                     BorderSegments = borderSegments,
                     DiagonalBorders = diagonals,
                     TextLayout = textLayout,

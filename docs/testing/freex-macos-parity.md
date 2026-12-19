@@ -11,6 +11,20 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Paste Special Comments and Validation preserve disjoint copied areas, excluding metadata in the gaps. Focused session checks passed 6/6, including undo. No WPF tests ran.
+
+The Combo Chart Series button toggles the selected series or data point’s series and preserves other line overlays. With the base series or no series selected, the existing cycle remains available. Focused planner checks passed 1/1 and shipping Avalonia checks passed 2/2 with undo, redo and XLSX reopen. No WPF tests ran.
+
+Worksheet linear and path gradients now render in print preview and PDF. Focused shared PDF, presentation, service and Avalonia checks passed 3/3, 2/2, 3/3 and 2/2. A PDF raster check verified the elliptical shading. Conditional fills and black-and-white printing suppress the gradient. No WPF tests ran.
+
+Worksheet fill patterns now appear in print preview and PDF export. Focused presentation, service and Avalonia checks passed 39/39, 76/76 and 11/11. Black-and-white printing and conditional fills suppress the raw pattern. No WPF tests ran.
+
+PDF export now draws gradient data bars as smooth gradients over the cell fill. Focused PDF and vector checks passed 84/84, including raster pixel checks, portable PDF output, and negative and right-to-left directions. No WPF tests ran.
+
+Text to Columns rejects results that extend beyond the worksheet, including overflow on a grouped sheet. The wizard retains the workbook and allows destination correction. Focused shared checks passed 28/28 and Avalonia wizard checks passed 17/17. No WPF tests ran.
+
+Cell text overflow stops at vertical split dividers in both directions. Focused Avalonia overflow and split-pane checks passed 15/15. Native visual comparison remains open. No WPF tests ran.
+
 Print preview also supports Command+A and Control+A on the focused page in the dialog and Backstage. Focused Avalonia text interaction checks passed 10/10. Native interaction remains open. No WPF tests ran.
 
 | Date | Feature | Result | Evidence and limits |
@@ -450,6 +464,16 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 | 2026-12-17 | Protected worksheet selection | Shared and Avalonia checks pass | Drag endpoints respect selection permissions, edit-commit navigation skips locked cells, and Tab/Enter cycling skips nonselectable cells across selected areas. Sparse and compressed style runs support large selections. Shared navigation checks passed 11/11 and focused Avalonia checks 67/67. Native interaction remains open. |
 
 | 2026-12-17 | Automatic calculation except data tables | Calculation and Avalonia build pass | Switching to Automatic Except Data Tables, changing iterative settings, and structural edits or their undo and redo recalculate ordinary formulas while retaining what-if table results. Explicit Calculate Now refreshes the tables. Calculation workflow checks passed 49/49 and data-table interaction checks 4/4. Avalonia built with zero warnings and errors. |
+
+- 2026-12-19: Avalonia ribbon dialogs for data labels, trendlines and error bars now edit the selected series or data point’s series. Chart selection retains chart-wide editing. Focused shipping host checks passed 3/3 with undo, redo and XLSX reopen. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Combo line and scatter series expose marker controls in the format pane and point dialog. Marker-size quick editing follows the selected series and enables a circular marker when markers were absent. Focused shared checks passed 206/206 and Avalonia point-dialog checks passed 2/2. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia scatter markers use the scatter stroke default even in combo charts. Explicit series and point widths retain precedence. Focused marker geometry and renderer checks passed 18/18. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Goal Seek requests the changing cell’s allowed-range password before solving. Data Tables request passwords only for the result body. Cancellation and incorrect passwords leave the workbook unchanged. Focused session checks passed 47/47, including undo and redo. No WPF tests ran.
+
+- 2026-12-19: Advanced Filter copy requests protected-range passwords for the full destination, including stale rows cleared by the operation. Locked columns beyond the source width are rejected. Cancellation leaves data unchanged. Session checks passed 44/44 and core filter checks passed 20/20 with one benchmark skipped. No WPF tests ran.
 
 ## Open checks
 

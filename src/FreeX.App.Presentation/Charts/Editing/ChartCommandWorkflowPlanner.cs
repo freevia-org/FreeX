@@ -185,7 +185,7 @@ public static class ChartCommandWorkflowPlanner
             selectedChartId,
             targetPolicy,
             chart => ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex),
-            chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
+            chart => ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex));
     }
 
     public static ChartLayoutCommandPlan PlanSecondaryAxisForSeries(
@@ -194,6 +194,13 @@ public static class ChartCommandWorkflowPlanner
         PlanLayoutCommand(sheetId, sheet, selectedChartId, targetPolicy,
             chart => ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, seriesIndex),
             chart => ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SecondaryAxisSeries));
+
+    public static ChartLayoutCommandPlan PlanComboSeriesForSeries(
+        SheetId sheetId, Sheet? sheet, Guid? selectedChartId,
+        ChartWorkflowTargetPolicy targetPolicy, int seriesIndex) =>
+        PlanLayoutCommand(sheetId, sheet, selectedChartId, targetPolicy,
+            chart => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, seriesIndex),
+            chart => ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.ComboSeries));
 
     public static SetChartLayoutCommand BuildLayoutCommand(
         SheetId sheetId,

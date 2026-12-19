@@ -176,7 +176,11 @@ public static class RevisionList
 
         if (run.Revision == dropKind)
         {
+            var bookmarks = BookmarkBoundaryMapper.Capture(paragraph);
+            var start = paragraph.Runs.Take(index).Sum(r => r.Text.Length);
             paragraph.Runs.RemoveAt(index);
+            if (bookmarks.Count > 0)
+                BookmarkBoundaryMapper.RestoreAfterRemovingRanges(paragraph, bookmarks, [(start, run.Text.Length)]);
         }
         else
         {
@@ -310,8 +314,23 @@ public static class RevisionList
         {
             foreach (var cell in row.Cells)
             {
-                if (TryResolveMarkInParagraphList(cell.Paragraphs, target, accept))
-                    return true;
+                for (var index = 0; index < cell.Paragraphs.Count; index++)
+                {
+                    var paragraph = cell.Paragraphs[index];
+                    if (ReferenceEquals(paragraph, target))
+                    {
+                        var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+                        if (paragraph.MarkRevision == dropKind && index + 1 < cell.Paragraphs.Count)
+                            TableCellParagraphRevisionMerge.RemoveAt(cell, index, mergeWithNext: true);
+                        else if (paragraph.MarkRevision == dropKind && IsEmptyUnanchoredParagraph(paragraph) && cell.Paragraphs.Count > 1)
+                            TableCellParagraphRevisionMerge.RemoveAt(cell, index, mergeWithNext: false);
+                        else
+                            ClearMarkRevision(paragraph);
+                        return true;
+                    }
+                    if (TryResolveMarkInShapes(paragraph, target, accept))
+                        return true;
+                }
                 foreach (var nested in cell.NestedTables)
                     if (TryResolveMarkInTable(nested, target, accept))
                         return true;

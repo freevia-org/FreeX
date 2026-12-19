@@ -307,8 +307,13 @@ public static partial class WorkbookPdfContentBuilder
             // B&W mode: suppress colored cell fills (treat as white / transparent).
             // The page background is already white so simply omitting the fill rect is correct.
             var bw = sheet.PrintBlackAndWhite;
-            if (!bw && (fill is not null || cell.IsTitle))
+            var hasGradient = !bw && cell.ConditionalFillColor is null &&
+                AddCellGradientFill(ops, style, x, y, w, h);
+            if (!bw && !hasGradient && (fill is not null || cell.IsTitle))
                 ops.Add(new PdfFillRect(x, y, w, h, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
+            if (!bw && cell.ConditionalFillColor is null)
+                AddCellPatternFill(ops, style, fill, x, y, w, h,
+                    PixelToPointRatio * effectiveScaleRatio, PixelToPointRatio * effectiveScaleRatio, workbook.Theme);
 
             // R127-services-pdf-cell-borders-1: Format Cells > Border (style.BorderTop/Right/Bottom/
             // Left) was never drawn on this page-setup-aware PDF export path -- fills, gridlines
@@ -343,7 +348,8 @@ public static partial class WorkbookPdfContentBuilder
             // gap was already fixed (R72).
             var iconGutterPt = 0.0;
             if (!bw && cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, w, h);
+                DrawConditionalDataBar(ops, dataBar, x, y, w, h,
+                    fill is { } barBackground ? ToPdfColor(barBackground) : cell.IsTitle ? TitleFillColor : new PdfColor(255, 255, 255));
             if (!bw && cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, w, h, sheet.IsRightToLeft);
 
@@ -688,8 +694,13 @@ public static partial class WorkbookPdfContentBuilder
             // R72-render-cf-visual-4-1: same conditional-format fill override as the page-setup-aware
             // path above.
             var fill = cell.ConditionalFillColor ?? style.ResolveFillColor(workbook.Theme);
-            if (fill is not null || cell.IsTitle)
+            var hasGradient = cell.ConditionalFillColor is null &&
+                AddCellGradientFill(ops, style, x, y, columnWidth, options.RowHeightPoints);
+            if (!hasGradient && (fill is not null || cell.IsTitle))
                 ops.Add(new PdfFillRect(x, y, columnWidth, options.RowHeightPoints, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
+            if (cell.ConditionalFillColor is null)
+                AddCellPatternFill(ops, style, fill, x, y, columnWidth, options.RowHeightPoints,
+                    PixelToPointRatio, PixelToPointRatio, workbook.Theme);
 
             ops.Add(new PdfStrokeRect(x, y, columnWidth, options.RowHeightPoints, GridStrokeColor, 0.5));
 
@@ -719,7 +730,8 @@ public static partial class WorkbookPdfContentBuilder
             // so it must not silently drop them either.
             var iconGutterPt = 0.0;
             if (cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, columnWidth, options.RowHeightPoints);
+                DrawConditionalDataBar(ops, dataBar, x, y, columnWidth, options.RowHeightPoints,
+                    fill is { } barBackground ? ToPdfColor(barBackground) : cell.IsTitle ? TitleFillColor : new PdfColor(255, 255, 255));
             if (cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, columnWidth, options.RowHeightPoints, sheet.IsRightToLeft);
 
@@ -4557,7 +4569,7 @@ public static partial class WorkbookPdfContentBuilder
             var fill = style.ResolveFillColor(theme);
             if (fill is { } solidFill)
                 ops.Add(new PdfFillRect(pdfX, pdfY, pdfWidth, pdfHeight, ToPdfColor(solidFill)));
-            AddPictureCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme);
+            AddCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme);
             DrawCellBorders(ops, style, null, pdfX, pdfY, pdfWidth, pdfHeight, blackAndWhite: false, theme: theme);
 
             if (string.IsNullOrEmpty(cell.Text))
@@ -4626,7 +4638,27 @@ public static partial class WorkbookPdfContentBuilder
         }
     }
 
-    private static void AddPictureCellPatternFill(
+    private static bool AddCellGradientFill(List<PdfDrawOp> ops, CellStyle style,
+        double x, double y, double width, double height)
+    {
+        var plan = CellFillMaterializationPlanner.PlanGradient(style.GradientFill, EmptyCellGradientBehavior.UseFallback);
+        if (plan is null || width <= 0 || height <= 0)
+            return false;
+
+        var stops = plan.Stops.Select(stop => new PdfGradientStop(stop.Offset, ToPdfColor(stop.Color))).ToArray();
+        var fallback = stops[0].Color;
+        double X(double fraction) => x + width * fraction;
+        double Y(double fraction) => y + height * (1 - fraction);
+        if (plan.Kind == CellFillBackgroundKind.RadialGradient)
+            ops.Add(new PdfFillRectRadialGradient(x, y, width, height,
+                new PdfRadialGradient(X(plan.Center.X), Y(plan.Center.Y), width * plan.RadiusX, height * plan.RadiusY, stops), fallback));
+        else
+            ops.Add(new PdfFillRectLinearGradient(x, y, width, height,
+                new PdfLinearGradient(X(plan.Start.X), Y(plan.Start.Y), X(plan.End.X), Y(plan.End.Y), stops), fallback));
+        return true;
+    }
+
+    private static void AddCellPatternFill(
         List<PdfDrawOp> ops,
         CellStyle style,
         CellColor? background,
@@ -4638,6 +4670,9 @@ public static partial class WorkbookPdfContentBuilder
         double scaleY,
         WorkbookTheme theme)
     {
+        if (style.FillPatternStyle is CellFillPatternStyle.None or CellFillPatternStyle.Solid)
+            return;
+
         var fill = CellFillMaterializationPlanner.Plan(
             style,
             theme,
@@ -4649,11 +4684,7 @@ public static partial class WorkbookPdfContentBuilder
         if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
         {
             var baseColor = background ?? CellColor.White;
-            var amount = fill.Pattern.Opacity;
-            var blended = new CellColor(
-                Blend(baseColor.R, foreground.R, amount),
-                Blend(baseColor.G, foreground.G, amount),
-                Blend(baseColor.B, foreground.B, amount));
+            var blended = CellFillPatternPlanner.Blend(baseColor, foreground, fill.Pattern.Opacity);
             ops.Add(new PdfFillRect(x, y, width, height, ToPdfColor(blended)));
             return;
         }
@@ -4695,8 +4726,6 @@ public static partial class WorkbookPdfContentBuilder
         if (lines.Count > 0)
             ops.Add(new PdfClipGroup(x, y, width, height, lines));
 
-        static byte Blend(byte background, byte foreground, double opacity) =>
-            (byte)Math.Clamp((int)Math.Round(background + ((foreground - background) * opacity)), 0, 255);
     }
 
     private static void AddTextOverlay(
@@ -5191,7 +5220,7 @@ public static partial class WorkbookPdfContentBuilder
     // time. Quarter wedges and partial stars use the shared geometry helpers.
 
     /// <summary>Draws one cell's data bar into its cell rect, or does nothing if it would be empty.</summary>
-    private static void DrawConditionalDataBar(List<PdfDrawOp> ops, DataBarLayout dataBar, double x, double y, double w, double h)
+    private static void DrawConditionalDataBar(List<PdfDrawOp> ops, DataBarLayout dataBar, double x, double y, double w, double h, PdfColor background)
     {
         if (ConditionalDataBarLayoutPlanner.Plan(dataBar.StartFraction, dataBar.EndFraction) is not { } bar)
             return;
@@ -5209,17 +5238,14 @@ public static partial class WorkbookPdfContentBuilder
         var fill = ToPdfColor(dataBar.FillColor);
         if (dataBar.Gradient)
         {
-            // PDF rectangles share the preview's transparent-to-solid ramp. Each strip uses
-            // its midpoint opacity so the gradient also composites over the cell fill.
-            const int strips = 24;
-            var stripWidth = barWidth / strips;
-            for (var i = 0; i < strips; i++)
-            {
-                var t = (i + 0.5) / strips;
-                var opacity = (90 + (255 - 90) * ((dataBar.IsNegative ^ dataBar.IsRightToLeft) ? 1 - t : t)) / 255d;
-                ops.Add(new PdfOpacityGroup(opacity,
-                    [new PdfFillRect(barX + i * stripWidth, barY, stripWidth, innerHeight, fill)]));
-            }
+            // Composite the faded endpoint over the same cell fill painted beneath the bar.
+            // A single linear gradient avoids visible seams between narrow rectangle strips.
+            static byte Blend(byte foreground, byte behind) => (byte)((foreground * 90 + behind * 165 + 127) / 255);
+            var faded = new PdfColor(Blend(fill.R, background.R), Blend(fill.G, background.G), Blend(fill.B, background.B));
+            var reverse = dataBar.IsNegative ^ dataBar.IsRightToLeft;
+            var gradient = new PdfLinearGradient(barX, barY, barX + barWidth, barY,
+                [new PdfGradientStop(0, reverse ? fill : faded), new PdfGradientStop(1, reverse ? faded : fill)]);
+            ops.Add(new PdfFillRectLinearGradient(barX, barY, barWidth, innerHeight, gradient, fill));
         }
         else
             ops.Add(new PdfFillRect(barX, barY, barWidth, innerHeight, fill));

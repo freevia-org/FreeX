@@ -6847,7 +6847,7 @@ Changing cell value: {2}</value>
     <value>Less Than Or Equal</value>
   </data>
   <data name="Consolidate_LeftColumn" xml:space="preserve">
-    <value>Left _column</value>
+    <value>_Left column</value>
   </data>
   <data name="MainWindow_TooltipTitle_UnhideWindow" xml:space="preserve">
     <value>Unhide</value>
@@ -8383,7 +8383,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Insert Function</value>
   </data>
   <data name="Consolidate_DestinationCell" xml:space="preserve">
-    <value>_Destination cell:</value>
+    <value>Desti_nation cell:</value>
   </data>
   <data name="FindReplace_Search" xml:space="preserve">
     <value>_Search:</value>
@@ -8944,7 +8944,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>_Date field to connect</value>
   </data>
   <data name="AdvancedFilter_CriteriaRange2" xml:space="preserve">
-    <value>Criteria _range:</value>
+    <value>_Criteria range:</value>
   </data>
   <data name="AdvancedFilter_ListRange2" xml:space="preserve">
     <value>_List range:</value>
@@ -9139,7 +9139,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Flash Fill found examples, but there are no blank adjacent cells to fill.</value>
   </data>
   <data name="Consolidate_CreateLinksToSourceData" xml:space="preserve">
-    <value>Create _links to source data</value>
+    <value>Create links to _source data</value>
   </data>
   <data name="ChartDataLabels_Callouts" xml:space="preserve">
     <value>Data label callo_uts</value>
@@ -12494,7 +12494,7 @@ Saved PDF file:&#xD;
     <value>Quickly format a range as a styled table.</value>
   </data>
   <data name="Consolidate_AllReferences" xml:space="preserve">
-    <value>_All references:</value>
+    <value>All r_eferences:</value>
   </data>
   <data name="FormatCells_FillPatternLightGray" xml:space="preserve">
     <value>25% Gray</value>
@@ -15066,7 +15066,7 @@ A new blank workbook was opened instead.</value>
     <value>Replaced {0} cell(s).</value>
   </data>
   <data name="AdvancedFilter_CopyToAnotherLocation" xml:space="preserve">
-    <value>_Copy to another location</value>
+    <value>C_opy to another location</value>
   </data>
   <data name="MainWindow_Content_3DBar" xml:space="preserve">
     <value>3D Bar</value>
@@ -16082,7 +16082,7 @@ Continue saving?</value>
     <value>Remove custom dictionary word</value>
   </data>
   <data name="AdvancedFilter_UniqueRecordsOnly" xml:space="preserve">
-    <value>_Unique records only</value>
+    <value>Unique _records only</value>
   </data>
   <data name="PivotValueFilter_ValueHelpText" xml:space="preserve">
     <value>Enter the value or item count to compare.</value>
@@ -22103,5 +22103,8 @@ and {0} more.</value>
   </data>
   <data name="ChartFormatPane_InvalidCrossingValue" xml:space="preserve">
     <value>Enter a finite axis crossing value.</value>
+  </data>
+  <data name="TextToColumns_OutsideWorksheetBounds" xml:space="preserve">
+    <value>The Text to Columns result falls outside the worksheet bounds. Choose a destination with more space.</value>
   </data>
 </root>

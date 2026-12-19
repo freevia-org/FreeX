@@ -51,13 +51,16 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
     /// </summary>
     public static bool CanResolve(TextDocument document, RevisionEntry? entry)
     {
-        // A null Run means entry describes a paragraph-mark revision (Paragraph.MarkRevision) rather than
-        // a run. Resolving one can merge this paragraph's runs into the next paragraph in its container
-        // (RevisionList.ResolveMarkRevision), which this command's TargetParagraph snapshot (one
-        // paragraph's own runs/formatting/marks) is too narrow to undo correctly -- so this legacy
-        // undoable-command path deliberately does not support it yet, exactly as it could not before
-        // RevisionEntry.Run became nullable (there was no way to construct such an entry at all).
-        if (entry is null || entry.Run is not { } run || !ContainsParagraph(document, entry.Paragraph) || !entry.Paragraph.Runs.Contains(run))
+        if (entry is null || !ContainsParagraph(document, entry.Paragraph))
+            return false;
+        if (entry.Run is not { } run)
+            return entry.Kind switch
+            {
+                RevisionEntryKind.Insertion => entry.Paragraph.MarkRevision == RevisionKind.Inserted,
+                RevisionEntryKind.Deletion => entry.Paragraph.MarkRevision == RevisionKind.Deleted,
+                _ => false
+            };
+        if (!entry.Paragraph.Runs.Contains(run))
             return false;
 
         return entry.Kind switch
@@ -267,6 +270,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<Paragraph> _paragraphs;
         private readonly List<ParagraphSnapshot> _paragraphSnapshots;
         private readonly List<TableSnapshot> _nestedTables;
+        private readonly int[] _nestedTableOffsets;
 
         private CellSnapshot(
             TableCell cell,
@@ -279,6 +283,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraphs = paragraphs;
             _paragraphSnapshots = paragraphSnapshots;
             _nestedTables = nestedTables;
+            _nestedTableOffsets = [.. cell.NestedTableParagraphOffsets];
             EstimatedBytes = estimatedBytes;
         }
 
@@ -307,6 +312,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
             _cell.Paragraphs.Clear();
             _cell.Paragraphs.AddRange(_paragraphs);
+            _cell.NestedTableParagraphOffsets.Clear();
+            _cell.NestedTableParagraphOffsets.AddRange(_nestedTableOffsets);
         }
     }
 
@@ -315,6 +322,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly Paragraph _paragraph;
         private readonly List<Run> _runs;
         private readonly List<RunSnapshot> _runSnapshots;
+        private readonly List<BookmarkBoundary> _bookmarks;
+        private readonly List<string> _bookmarkNames;
         private readonly ParagraphFormatting _formatting;
         private readonly ParagraphFormatRevision? _formatRevision;
         private readonly RevisionKind _markRevision;
@@ -335,6 +344,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraph = paragraph;
             _runs = runs;
             _runSnapshots = runSnapshots;
+            _bookmarks = [.. paragraph.BookmarkBoundaries];
+            _bookmarkNames = [.. paragraph.BookmarkNames];
             _formatting = formatting;
             _formatRevision = formatRevision;
             _markRevision = markRevision;
@@ -368,6 +379,10 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
             _paragraph.Runs.Clear();
             _paragraph.Runs.AddRange(_runs);
+            _paragraph.BookmarkBoundaries.Clear();
+            _paragraph.BookmarkBoundaries.AddRange(_bookmarks);
+            _paragraph.BookmarkNames.Clear();
+            _paragraph.BookmarkNames.AddRange(_bookmarkNames);
             _paragraph.Formatting = _formatting;
             _paragraph.ParagraphFormatRevision = _formatRevision;
             _paragraph.MarkRevision = _markRevision;
@@ -435,7 +450,7 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     public override string Label => "Accept Change";
 
-    protected override Paragraph? TargetParagraph => entry.Paragraph;
+    protected override Paragraph? TargetParagraph => entry.Run is null ? null : entry.Paragraph;
 
     protected override bool Resolve(TextDocument document) =>
         CanResolve(document, entry) && RevisionList.Accept(document, entry);
@@ -445,7 +460,7 @@ internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     public override string Label => "Reject Change";
 
-    protected override Paragraph? TargetParagraph => entry.Paragraph;
+    protected override Paragraph? TargetParagraph => entry.Run is null ? null : entry.Paragraph;
 
     protected override bool Resolve(TextDocument document) =>
         CanResolve(document, entry) && RevisionList.Reject(document, entry);

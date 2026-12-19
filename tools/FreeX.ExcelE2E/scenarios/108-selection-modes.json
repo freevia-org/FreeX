@@ -1,0 +1,8 @@
+[
+ {"name":"select-f8-extend-bold","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"A2"},{"keys":"{F8}"},{"keys":"{RIGHT}{RIGHT}{DOWN}"},{"keys":"{F8}"},{"keys":"^b"},{"wait":400},{"select":"H1"}]},
+ {"name":"select-current-region-ctrl-star","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"B3"},{"keys":"^+8"},{"keys":"^i"},{"wait":400},{"select":"H1"}]},
+ {"name":"select-ctrl-a-region-underline","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"C3"},{"keys":"^a"},{"keys":"^u"},{"wait":400},{"select":"H1"}]},
+ {"name":"select-ctrl-shift-end-bold","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"B3"},{"keys":"^+{END}"},{"keys":"^b"},{"wait":400},{"select":"H1"}]},
+ {"name":"select-precedents-ctrl-bracket","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"D5"},{"keys":"^["},{"wait":300},{"keys":"^b"},{"wait":400},{"select":"H1"}]},
+ {"name":"select-shift-f8-add-areas","area":"Grid/Selection","seedPreset":"table","steps":[{"select":"A2"},{"keys":"+{F8}"},{"keys":"{DOWN}{DOWN}{RIGHT}{RIGHT}"},{"keys":"+{F8}"},{"keys":"^b"},{"wait":400},{"keys":"{ESC}"},{"select":"H1"}]}
+]

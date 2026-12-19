@@ -29,6 +29,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         Paragraph Paragraph,
         List<Run> Runs,
         List<RunMarks> Marks,
+        List<BookmarkBoundary> Bookmarks,
+        List<string> BookmarkNames,
         ParagraphFormatting Formatting,
         ParagraphFormatRevision? FormatRevision,
         RevisionKind MarkRevision,
@@ -48,6 +50,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
     private List<ListSnapshot<Block>>? _blockListSnapshots;
     private List<ListSnapshot<TableRow>>? _rowListSnapshots;
     private List<ListSnapshot<Paragraph>>? _paragraphListSnapshots;
+    private List<(TableCell Cell, List<int> Offsets)>? _cellOffsetSnapshots;
 
     public abstract string Label { get; }
 
@@ -73,6 +76,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _blockListSnapshots = [];
         _rowListSnapshots = [];
         _paragraphListSnapshots = [];
+        _cellOffsetSnapshots = [];
 
         var document = context.Document;
         if (TargetParagraphs(document) is { } targetParagraphs)
@@ -117,6 +121,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
             ReplaceContents(snapshot.Container, snapshot.OriginalContents);
         foreach (var snapshot in _blockListSnapshots!)
             ReplaceContents(snapshot.Container, snapshot.OriginalContents);
+        foreach (var snapshot in _cellOffsetSnapshots!)
+            ReplaceContents(snapshot.Cell.NestedTableParagraphOffsets, snapshot.Offsets);
 
         foreach (var rowSnapshot in _rowSnapshots!)
         {
@@ -140,6 +146,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
 
             snapshot.Paragraph.Runs.Clear();
             snapshot.Paragraph.Runs.AddRange(snapshot.Runs);
+            ReplaceContents(snapshot.Paragraph.BookmarkBoundaries, snapshot.Bookmarks);
+            ReplaceContents(snapshot.Paragraph.BookmarkNames, snapshot.BookmarkNames);
             snapshot.Paragraph.Formatting = snapshot.Formatting;
             snapshot.Paragraph.ParagraphFormatRevision = snapshot.FormatRevision;
             snapshot.Paragraph.MarkRevision = snapshot.MarkRevision;
@@ -164,6 +172,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
         _blockListSnapshots = null;
         _rowListSnapshots = null;
         _paragraphListSnapshots = null;
+        _cellOffsetSnapshots = null;
     }
 
     private void CaptureBlockList(IList<Block> blocks)
@@ -186,6 +195,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
             _rowSnapshots!.Add(new RowSnapshot(row, row.RowRevision, row.RowRevisionAuthor, row.RowRevisionDateXml));
             foreach (var cell in row.Cells)
             {
+                _cellOffsetSnapshots!.Add((cell, cell.NestedTableParagraphOffsets.ToList()));
                 CaptureParagraphContainer(cell.Paragraphs);
                 foreach (var nestedTable in cell.NestedTables)
                     CaptureTable(nestedTable);
@@ -221,6 +231,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
                 run.RevisionDateXml,
                 run.FormatRevision,
                 run.Formatting)).ToList(),
+            paragraph.BookmarkBoundaries.ToList(),
+            paragraph.BookmarkNames.ToList(),
             paragraph.Formatting,
             paragraph.ParagraphFormatRevision,
             paragraph.MarkRevision,
@@ -265,6 +277,8 @@ internal sealed class ResolveOneRevisionCommand(
 
     protected override IReadOnlyList<Paragraph>? TargetParagraphs(TextDocument document)
     {
+        if (target.Entry.Run is null)
+            return null;
         var paragraph = target.Entry.Paragraph;
         if (target.Entry.Run is { } run
             && RevisionList.FindMovePairParagraph(document, run) is { } pairParagraph

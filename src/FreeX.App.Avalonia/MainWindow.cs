@@ -7573,6 +7573,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var colLeftByCol = new Dictionary<uint, double>(colMetrics.Count);
         var colLeft = showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0;
+        var splitColumnCount = overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var splitBoundary = colLeft;
+        for (var index = 0; index < Math.Min(splitColumnCount, colMetrics.Count); index++)
+            splitBoundary += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
         foreach (var metric in colMetrics)
         {
             colLeftByCol[metric.Col] = colLeft;
@@ -7698,6 +7702,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                if (splitColumnCount > 0 && colIndex < splitColumnCount)
+                    rightLimit = Math.Min(rightLimit, splitBoundary);
                 spillRight = Math.Min(rightLimit, spillRight);
                 AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, Math.Max(cellRight, textLeft), spillRight, cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
@@ -7729,6 +7735,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                if (splitColumnCount > 0 && colIndex >= splitColumnCount)
+                    leftLimit = Math.Max(leftLimit, splitBoundary);
                 spillLeft = Math.Max(leftLimit, spillLeft);
                 AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, spillLeft, Math.Min(left, textLeft + overflowExtentWidth), cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(

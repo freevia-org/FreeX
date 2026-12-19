@@ -137,6 +137,17 @@ public static class PortablePdfWriter
                 else
                     AppendFilledRectanglePattern(content, fill.X, fill.Y, fill.Width, fill.Height, fill.Pattern, patternResources);
                 break;
+            case PdfFillRectRadialGradient fill:
+                if (colorOverride is null && patternResources.ByRadial.TryGetValue(fill.Gradient, out var radial))
+                {
+                    content.AppendLine("q");
+                    AppendFillPattern(content, radial.ResourceName);
+                    content.AppendLine($"{FormatNumber(fill.X)} {FormatNumber(fill.Y)} {FormatNumber(fill.Width)} {FormatNumber(fill.Height)} re f");
+                    content.AppendLine("Q");
+                }
+                else
+                    AppendFilledRectangle(content, fill.X, fill.Y, fill.Width, fill.Height, colorOverride ?? fill.FallbackColor);
+                break;
             case PdfFillRectLinearGradient fill:
                 if (colorOverride is { } gradientColor)
                     AppendFilledRectangle(content, fill.X, fill.Y, fill.Width, fill.Height, gradientColor);
@@ -568,6 +579,7 @@ public static class PortablePdfWriter
     {
         var byGradient = new Dictionary<PdfLinearGradient, PdfPatternResource>(ReferenceEqualityComparer.Instance);
         var byPattern = new Dictionary<PdfPatternFill, PdfPatternResource>();
+        var byRadial = new Dictionary<PdfRadialGradient, PdfPatternResource>(ReferenceEqualityComparer.Instance);
         var resources = new List<PdfPatternResource>();
 
         foreach (var gradient in document.Pages
@@ -583,6 +595,18 @@ public static class PortablePdfWriter
             byGradient.Add(gradient, resource);
         }
 
+        foreach (var fill in document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps).OfType<PdfFillRectRadialGradient>())
+        {
+            var radial = fill.Gradient;
+            if (byRadial.ContainsKey(radial) || !double.IsFinite(radial.CenterX) || !double.IsFinite(radial.CenterY) ||
+                !double.IsFinite(radial.RadiusX) || !double.IsFinite(radial.RadiusY) || radial.RadiusX <= 0 || radial.RadiusY <= 0 ||
+                !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, radial.Stops), out var stops))
+                continue;
+            var resource = new PdfPatternResource($"P{resources.Count + 1}", Radial: radial with { Stops = stops });
+            resources.Add(resource);
+            byRadial.Add(radial, resource);
+        }
+
         foreach (var pattern in document.Pages
             .SelectMany(page => page.Ops)
             .SelectMany(EnumerateOps)
@@ -596,7 +620,7 @@ public static class PortablePdfWriter
             byPattern.Add(pattern, resource);
         }
 
-        return new PatternResourceSet(resources, byGradient, byPattern);
+        return new PatternResourceSet(resources, byGradient, byPattern, byRadial);
     }
 
     private static bool TryCreateImageResource(
@@ -796,6 +820,17 @@ public static class PortablePdfWriter
     {
         if (pattern.Pattern is { } tiledPattern)
             return CreateTiledPatternObject(tiledPattern);
+
+        if (pattern.Radial is { } radial)
+        {
+            var radialFunction = radial.Stops.Count == 2
+                ? BuildLinearInterpolationFunction(radial.Stops[0].Color, radial.Stops[1].Color)
+                : BuildStitchingFunction(radial.Stops);
+            return PdfObject.Ascii(
+                "<< /Type /Pattern /PatternType 2 /Matrix [" +
+                $"{FormatNumber(radial.RadiusX)} 0 0 {FormatNumber(radial.RadiusY)} {FormatNumber(radial.CenterX)} {FormatNumber(radial.CenterY)}] " +
+                $"/Shading << /ShadingType 3 /ColorSpace /DeviceRGB /Coords [0 0 0 0 0 1] /Function {radialFunction} /Extend [true true] >> >>");
+        }
 
         if (pattern.Gradient is null)
             throw new InvalidOperationException("PDF pattern resources require a gradient or tiled pattern.");
@@ -2322,7 +2357,8 @@ public static class PortablePdfWriter
     private sealed record PatternResourceSet(
         IReadOnlyList<PdfPatternResource> Resources,
         IReadOnlyDictionary<PdfLinearGradient, PdfPatternResource> ByGradient,
-        IReadOnlyDictionary<PdfPatternFill, PdfPatternResource> ByPattern);
+        IReadOnlyDictionary<PdfPatternFill, PdfPatternResource> ByPattern,
+        IReadOnlyDictionary<PdfRadialGradient, PdfPatternResource> ByRadial);
 
     private sealed record PdfImageResource(
         string ResourceName,
@@ -2348,7 +2384,8 @@ public static class PortablePdfWriter
     private sealed record PdfPatternResource(
         string ResourceName,
         PdfLinearGradient? Gradient = null,
-        PdfPatternFill? Pattern = null);
+        PdfPatternFill? Pattern = null,
+        PdfRadialGradient? Radial = null);
 
     private readonly record struct EffectBlurStamp(double X, double Y, double Weight);
 

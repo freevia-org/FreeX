@@ -1,0 +1,5 @@
+[
+ {"name":"home-format-lock-cell-keytip","area":"Home/Cells","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H O L"},{"wait":700},{"select":"F1"}]},
+ {"name":"formulas-manual-calc-then-f9","area":"Formulas/Calculation","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"M X M"},{"wait":600},{"select":"B2"},{"type":"10"},{"keys":"{ENTER}"},{"wait":400,"shot":"stale"},{"keys":"{F9}"},{"wait":600},{"select":"F1"}]},
+ {"name":"grid-ctrl-d-copies-formula-down","area":"Grid/Formulas","seed":{"Sheet1":{"A1":1,"A2":2,"A3":3,"B1":"=A1*2"}},"steps":[{"select":"B1:B3"},{"keys":"^d"},{"wait":500},{"select":"D1"}]}
+]

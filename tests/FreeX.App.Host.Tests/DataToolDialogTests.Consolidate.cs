@@ -533,11 +533,11 @@ public sealed partial class DataToolDialogTests
         {
             "_Function:",
             "_Reference:",
-            "_All references:",
-            "_Destination cell:",
+            "All r_eferences:",
+            "Desti_nation cell:",
             "_Top row",
-            "Left _column",
-            "Create _links to source data"
+            "_Left column",
+            "Create links to _source data"
         };
         accessKeyLabels
             .GroupBy(GetAccessKey)

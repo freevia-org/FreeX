@@ -1,0 +1,10 @@
+[
+ {"name":"formulas-name-manager-new","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"M M D"},{"wait":900,"shot":"dialog"},{"type":"Qtys"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"formulas-create-from-selection","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"A1:B4"},{"keys":"^+{F3}"},{"wait":800,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"formulas-math-trig-sum","area":"Formulas/Library","seedPreset":"table","steps":[{"select":"F1"},{"type":"=SUMPRODUCT(B2:B4,C2:C4)"},{"keys":"{ENTER}"},{"type":"=ROUND(F1/3,2)"},{"keys":"{ENTER}"},{"type":"=MOD(B3,5)"},{"keys":"{ENTER}"},{"select":"F1"}]},
+ {"name":"formulas-text-join","area":"Formulas/Library","seedPreset":"table","steps":[{"select":"F1"},{"type":"=TEXTJOIN(\", \",TRUE,A2:A4)"},{"keys":"{ENTER}"},{"type":"=CONCAT(A2,\"-\",B2)"},{"keys":"{ENTER}"},{"select":"F1"}]},
+ {"name":"formulas-xlookup","area":"Formulas/Library","seedPreset":"table","steps":[{"select":"F1"},{"type":"=XLOOKUP(\"Fig\",A2:A4,C2:C4)"},{"keys":"{ENTER}"},{"type":"=INDEX(D2:D4,MATCH(12,B2:B4,0))"},{"keys":"{ENTER}"},{"select":"F1"}]},
+ {"name":"formulas-unique-sort","area":"Formulas/Library","seed":{"Sheet1":{"A1":"b","A2":"a","A3":"b","A4":"c"}},"steps":[{"select":"C1"},{"type":"=SORT(UNIQUE(A1:A4))"},{"keys":"{ENTER}"},{"select":"E1"}]},
+ {"name":"review-new-note-keytip","area":"Review/Notes","seedPreset":"table","steps":[{"select":"B3"},{"keyTips":"R T N"},{"wait":700},{"type":"Check qty"},{"keys":"{ESC}"},{"wait":400},{"select":"F1"}]},
+ {"name":"review-delete-comment-keytip","area":"Review/Comments","seedPreset":"table","steps":[{"select":"B3"},{"keys":"+{F2}"},{"wait":700},{"type":"tmp"},{"keys":"{ESC}"},{"wait":400},{"select":"B3"},{"keyTips":"R D"},{"wait":600},{"select":"F1"}]}
+]

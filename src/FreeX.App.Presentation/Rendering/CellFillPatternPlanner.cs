@@ -29,6 +29,14 @@ public sealed record CellFillPatternPlan(
 /// </summary>
 public static class CellFillPatternPlanner
 {
+    public static CellColor Blend(CellColor background, CellColor foreground, double opacity)
+    {
+        static byte Channel(byte back, byte front, double amount) =>
+            (byte)Math.Clamp((int)Math.Round(back + (front - back) * amount), 0, 255);
+        return new(Channel(background.R, foreground.R, opacity), Channel(background.G, foreground.G, opacity),
+            Channel(background.B, foreground.B, opacity));
+    }
+
     private const double LineTileSize = 6.0;
     private const double DiagonalTileSize = 8.0;
     private const double StrokeThickness = 0.75;

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -22,6 +23,52 @@ public sealed class PrintPreviewTextInteractionTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData(CellGradientFillType.Linear)]
+    [InlineData(CellGradientFillType.Path)]
+    public Task PreviewPaintsWorksheetCellGradient(CellGradientFillType type) => Run(async (window, _) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var cell = Cell.FromValue(new TextValue("Gradient"));
+        cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+        {
+            GradientFill = new CellGradientFill
+            {
+                Type = type, Degree = 90, Left = .2, Right = .4,
+                Stops = [new(0, new CellColor(255, 0, 0)), new(1, new CellColor(0, 0, 255))]
+            }
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+        var dialog = await OpenPreviewAsync(window);
+        var gradients = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+            .Select(rect => rect.Fill).OfType<IGradientBrush>()
+            .Where(brush => brush.GradientStops.Any(stop => stop.Color == Color.FromRgb(255, 0, 0)));
+        var gradient = gradients.Should().ContainSingle().Subject;
+        if (type == CellGradientFillType.Linear)
+            gradient.Should().BeOfType<LinearGradientBrush>();
+        else
+            gradient.Should().BeOfType<RadialGradientBrush>();
+    });
+
+    [Fact]
+    public Task PreviewPaintsWorksheetCellHatch() => Run(async (window, _) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var cell = Cell.FromValue(new TextValue("Pattern"));
+        cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+        {
+            FillColor = new CellColor(10, 20, 30), FillPatternStyle = CellFillPatternStyle.LightTrellis,
+            FillPatternColor = new CellColor(200, 150, 100)
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+        var dialog = await OpenPreviewAsync(window);
+        var hatch = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+            .Select(rect => rect.Fill).OfType<DrawingBrush>()
+            .Where(brush => brush.Drawing is DrawingGroup group && group.Children.OfType<GeometryDrawing>()
+                .Any(drawing => drawing.Pen?.Brush is ISolidColorBrush pen && pen.Color == Color.FromRgb(200, 150, 100)));
+        hatch.Should().ContainSingle();
+    });
 
     [Theory]
     [InlineData(false, RawInputModifiers.Meta)]
