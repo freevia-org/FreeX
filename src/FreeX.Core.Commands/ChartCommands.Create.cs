@@ -25,8 +25,16 @@ public sealed class AddChartCommand : IWorkbookCommand
         double height = 300)
     {
         _sheetId = sheetId;
+        _chart = CreateChartModel(dataRange, type, title, left, top, width, height);
+    }
+
+    /// <summary>Creates the same detached chart model used by insertion and previews.</summary>
+    public static ChartModel CreateChartModel(
+        GridRange dataRange, ChartType type, string? title = null,
+        double left = 20, double top = 20, double width = 400, double height = 300)
+    {
         var chartType = ValidEnumOrDefault(type, ChartType.Column);
-        _chart = new ChartModel
+        return new ChartModel
         {
             Type = chartType,
             DataRange = dataRange,
@@ -36,8 +44,7 @@ public sealed class AddChartCommand : IWorkbookCommand
             Top = top,
             Width = width,
             Height = height,
-            // Excel draws series lines for the split plot in Of-Pie charts and connector lines on
-            // new Waterfall charts. Both are opt-out chart features in Excel.
+            // Excel enables series lines on new Of-Pie and Waterfall charts.
             ShowSeriesLines = ChartTypeSupport.IsOfPie(chartType) || chartType == ChartType.Waterfall
         };
     }

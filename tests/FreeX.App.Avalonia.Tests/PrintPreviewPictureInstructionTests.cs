@@ -88,6 +88,44 @@ public sealed class PrintPreviewPictureInstructionTests
     }
 
     [Fact]
+    public Task RenderedChartTextRemainsSelectableWithoutPaintingASecondCopy()
+    {
+        var workbook = new Workbook("Chart selection");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("North"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B2", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, Width = 300, Height = 100
+        };
+        sheet.Charts.Add(chart);
+        var block = new PageChartBlock(chart.Id, new LayoutRect(20, 30, 300, 100), null,
+            new(20, 30, 40), 1, []);
+        var visual = new PrintPreviewPaintInstruction(PrintPreviewPaintKind.Chart, 20, 30, 300, 100,
+            null, null, 0, "", default, PageTextAlignment.Left) { ChartBlock = block };
+        var label = PrintPreviewPaintInstruction.TextRun(new LayoutPoint(40, 100), 80, "North",
+            new PageTextFont("Arial", 12, false, false, new PresentationRgb(0, 0, 0)),
+            PageTextAlignment.Left) with { ChartBlock = block };
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, new[] { visual, label }, workbook]);
+            var text = canvas.Children.OfType<SelectableTextBlock>().Single();
+            ((ISolidColorBrush)text.Foreground!).Color.Should().Be(Colors.Transparent);
+            var match = new PrintPreviewTextMatch(0, 1, 0, 5);
+            canvas.GetType().GetMethod("SelectMatch")!.Invoke(canvas, [match]);
+            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be("North");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task ShapePreviewPreservesIndependentRunFormatting()
     {
         var workbook = new Workbook("Shape preview");
