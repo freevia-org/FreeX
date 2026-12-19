@@ -128,14 +128,6 @@ public sealed partial class MainWindow
     internal static Button CreateCellStyleTile(string name, CellStyle style, WorkbookTheme theme)
     {
         static IBrush Brush(CellColor color) => new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
-        static double BorderWidth(CellBorder border) => border.Style switch
-        {
-            BorderStyle.None => 0,
-            BorderStyle.Hair => 0.5,
-            BorderStyle.Medium or BorderStyle.MediumDashed or BorderStyle.MediumDashDot or BorderStyle.MediumDashDotDot => 2,
-            BorderStyle.Thick or BorderStyle.Double => 3,
-            _ => 1,
-        };
 
         var foreground = Brush(style.ResolveFontColor(theme));
         var fillPlan = CellFillMaterializationPlanner.Plan(style, theme,
@@ -185,22 +177,8 @@ public sealed partial class MainWindow
         }
         preview.Children.Add(text);
 
-        void AddEdge(CellBorder border, Thickness thickness)
-        {
-            if (border.Style == BorderStyle.None)
-                return;
-            preview.Children.Add(new Border
-            {
-                BorderBrush = Brush(border.ResolveColor(theme)),
-                BorderThickness = thickness,
-                IsHitTestVisible = false,
-            });
-        }
-
-        AddEdge(style.BorderTop, new Thickness(0, BorderWidth(style.BorderTop), 0, 0));
-        AddEdge(style.BorderRight, new Thickness(0, 0, BorderWidth(style.BorderRight), 0));
-        AddEdge(style.BorderBottom, new Thickness(0, 0, 0, BorderWidth(style.BorderBottom)));
-        AddEdge(style.BorderLeft, new Thickness(BorderWidth(style.BorderLeft), 0, 0, 0));
+        // Use the worksheet's border renderer for dash patterns, double lines and diagonals.
+        preview.Children.Add(new CellBorderPanel(style, theme: theme));
         var button = new Button { Content = preview, Margin = new Thickness(3), Padding = new Thickness(0) };
         AutomationProperties.SetName(button, name);
         return button;
