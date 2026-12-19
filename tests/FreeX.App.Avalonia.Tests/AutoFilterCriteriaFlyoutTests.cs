@@ -196,7 +196,7 @@ public sealed class AutoFilterCriteriaFlyoutTests
     }
 
     [Fact]
-    public async Task DateChecklistGroupsByYearAndMonthButAppliesOnlySelectedDateLeaves()
+    public async Task DateChecklistGroupsByYearMonthAndDayAndAppliesSelectedDay()
     {
         await Session.Dispatch(() =>
         {
@@ -218,12 +218,40 @@ public sealed class AutoFilterCriteriaFlyoutTests
             panel.GetLogicalDescendants().OfType<Button>().First(button => Equals(button.Tag, januaryKey))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-            var dateValue = AutoFilterChecklistPlanner.ToFilterText(DateTimeValue.FromDateTime(new DateTime(2024, 1, 3)));
-            var leaf = panel.GetLogicalDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, dateValue));
-            leaf.IsChecked = true;
+            var dayKey = AutoFilterChecklistHierarchyPlanner.DayKey(2024, 1, 3);
+            var day = panel.GetLogicalDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, dayKey));
+            day.IsChecked = true;
             Click(panel, "AutoFilterOkButton");
 
             Assert.Equal([3u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SelectingOneDayIncludesEveryTimeOnThatDate()
+    {
+        await Session.Dispatch(() =>
+        {
+            var date = new DateTime(2024, 1, 3);
+            using var fixture = new FilterFixture(
+            [
+                new NumberValue(date.AddHours(9).ToOADate()),
+                new NumberValue(date.AddHours(15).ToOADate()),
+                new NumberValue(date.AddDays(1).ToOADate())
+            ]);
+            fixture.SetDateFormat();
+            var panel = fixture.Open();
+            var yearKey = AutoFilterChecklistHierarchyPlanner.YearKey(2024);
+            panel.GetLogicalDescendants().OfType<global::Avalonia.Controls.Button>().First(button => Equals(button.Tag, yearKey))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var monthKey = AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1);
+            panel.GetLogicalDescendants().OfType<global::Avalonia.Controls.Button>().First(button => Equals(button.Tag, monthKey))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var day = panel.GetLogicalDescendants().OfType<CheckBox>().Single(box =>
+                Equals(box.Tag, AutoFilterChecklistHierarchyPlanner.DayKey(2024, 1, 3)));
+            day.IsChecked = false;
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal([2u, 3u], fixture.Sheet.FilterHiddenRows.Order());
         }, CancellationToken.None);
     }
 
@@ -383,6 +411,13 @@ public sealed class AutoFilterCriteriaFlyoutTests
             }
 
             _window.Show();
+        }
+
+        public void SetDateFormat()
+        {
+            var styleId = _window.Session.Workbook.RegisterStyle(new CellStyle { NumberFormat = "m/d/yyyy h:mm" });
+            for (uint row = 2; row <= 4; row++)
+                Sheet.GetCell(row, 1)!.StyleId = styleId;
         }
 
         public Control Open()

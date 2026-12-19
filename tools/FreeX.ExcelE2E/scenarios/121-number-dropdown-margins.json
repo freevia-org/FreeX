@@ -1,0 +1,12 @@
+[
+ {"name":"number-format-list-number","area":"Home/Number","seedPreset":"table","steps":[{"select":"D2:D4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-currency","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-accounting","area":"Home/Number","seedPreset":"table","steps":[{"select":"D2:D4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-short-date","area":"Home/Number","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-long-date-decimals","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-time","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-percentage","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-fraction","area":"Home/Number","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"number-format-list-text","area":"Home/Number","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H N"},{"wait":700,"shot":"menu"},{"keys":"{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{ENTER}"},{"wait":500},{"select":"A1"}]},
+ {"name":"page-margins-wide","area":"Page Layout","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"P M"},{"wait":600,"shot":"menu"},{"keys":"{DOWN}{ENTER}"},{"wait":500},{"select":"B2"}]}
+]

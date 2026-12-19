@@ -10,7 +10,8 @@ public sealed record AutoFilterChecklistItem(
     string Value,
     bool IsChecked = true,
     int? DateYear = null,
-    int? DateMonth = null);
+    int? DateMonth = null,
+    int? DateDay = null);
 
 public sealed record AutoFilterMenuPlan(
     string HeaderText,
@@ -61,7 +62,8 @@ public sealed record AutoFilterMenuEntry(
     bool IsEnabled = true,
     bool? IsChecked = null,
     int? DateYear = null,
-    int? DateMonth = null)
+    int? DateMonth = null,
+    int? DateDay = null)
 {
     public AutoFilterMenuEntry(
         string header,
@@ -116,7 +118,8 @@ public sealed record AutoFilterMenuEntry(
             true,
             item.IsChecked,
             item.DateYear,
-            item.DateMonth)
+            item.DateMonth,
+            item.DateDay)
     {
     }
 }

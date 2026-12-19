@@ -327,7 +327,7 @@ public sealed partial class MainWindow
                 Spacing = 2,
                 Margin = new Thickness(row.IndentLevel * 14, 0, 0, 0)
             };
-            if (row.IsGroup)
+            if (row.CanExpand)
             {
                 var expandButton = new Button
                 {

@@ -26213,6 +26213,13 @@ public sealed partial class DocumentView : Control
     {
         var ranges = new List<DocumentFormattingTextRange>();
 
+        if (_nestedBlockAnchor is not null)
+        {
+            foreach (var paragraph in NestedBlockParagraphs())
+                ranges.Add(new DocumentFormattingTextRange(paragraph, 0, paragraph.PlainText.Length, true));
+            return ranges;
+        }
+
         if (_nestedCaret is not null && HasNestedSelection())
         {
             foreach (var range in NestedSelectionRanges())
@@ -26438,6 +26445,11 @@ public sealed partial class DocumentView : Control
 
         if (_nestedCaret is not null)
         {
+            if (_nestedBlockAnchor is not null)
+            {
+                ReplaceNestedBlock(string.Empty);
+                return true;
+            }
             if (!HasNestedSelection())
                 return false;
             EditNestedText(string.Empty, delete: true);
