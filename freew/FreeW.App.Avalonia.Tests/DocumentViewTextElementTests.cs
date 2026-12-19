@@ -10,6 +10,32 @@ public sealed class DocumentViewTextElementTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Layout_measures_and_places_complete_text_elements(bool cell)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            const string text = "A\U0001F469\u200D\U0001F4BBe\u0301Z";
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0] = new TableCell(text);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(cell ? table : new Paragraph(text));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var elements = view.TextElementPlacementsForTest();
+            elements.Where(p => !p.Continuation).Select(p => p.Text)
+                .Should().Equal("\U0001F469\u200D\U0001F4BB", "e\u0301");
+            elements.Where(p => !p.Continuation).Should().OnlyContain(p => p.Width > 0);
+            elements.Where(p => p.Continuation).Should().OnlyContain(p => p.Width == 0);
+            elements.Count(p => p.Continuation).Should().Be(5);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Pointer_hits_snap_to_whole_text_elements(bool cell)
     {
         var ran = await HeadlessUiThread.Run(() =>
