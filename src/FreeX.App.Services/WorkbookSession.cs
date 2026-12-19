@@ -1601,6 +1601,20 @@ public sealed partial class WorkbookSession : IDisposable
                 0, selectedRange, null, title);
         }
 
+        // Excel displays Quick Analysis % Total results as percentages. Preserve the
+        // destination's other formatting and include the format in the same cell edit
+        // so Undo/Redo restores both the formula and its number format together.
+        if (operation.Kind == QuickAnalysisHostOperationKind.InsertPercentTotalFormula)
+        {
+            foreach (var (address, cell) in allEdits)
+            {
+                var styleId = ActiveSheet.GetEffectiveStyleId(address.Row, address.Col);
+                var style = Workbook.GetStyle(styleId).Clone();
+                style.NumberFormat = "0%";
+                cell.StyleId = Workbook.RegisterStyle(style);
+            }
+        }
+
         var result = ExecuteRepeatableCommandPreservingSelection(
             () => new EditCellsCommand(ActiveSheet.Id, allEdits, applyStructuredTableEffects: false));
         if (!result.Success || result.IsNoOp)

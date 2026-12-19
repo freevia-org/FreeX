@@ -6,6 +6,38 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class WorkbookSessionQuickAnalysisOwnershipTests
 {
+    [Fact]
+    public void ExecuteQuickAnalysisPercentTotal_FormatsResultsAndRestoresDestinationStylesOnUndoRedo()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var range = Range(sheet.Id, 1, 1, 3, 2);
+        SeedNumericRange(sheet, range);
+        var target = new CellAddress(sheet.Id, 1, 3);
+        var originalStyle = session.Workbook.GetStyle(StyleId.Default).Clone();
+        originalStyle.Bold = true;
+        originalStyle.NumberFormat = "0.00";
+        var originalStyleId = session.Workbook.RegisterStyle(originalStyle);
+        sheet.SetStyleOnly(target.Row, target.Col, originalStyleId);
+        session.SelectRange(range);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, "total.percenttotal"));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        sheet.GetCell(target)!.FormulaText.Should().Be("SUM(A1:B1)/SUM($A$1:$B$3)");
+        var formatted = session.Workbook.GetStyle(sheet.GetEffectiveStyleId(target.Row, target.Col));
+        formatted.NumberFormat.Should().Be("0%");
+        formatted.Bold.Should().BeTrue();
+        session.Workbook.GetStyle(sheet.GetEffectiveStyleId(2, 3)).NumberFormat.Should().Be("0%");
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(target).Should().BeNull();
+        sheet.GetEffectiveStyleId(target.Row, target.Col).Should().Be(originalStyleId);
+        session.RedoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(target)!.FormulaText.Should().Be("SUM(A1:B1)/SUM($A$1:$B$3)");
+        session.Workbook.GetStyle(sheet.GetEffectiveStyleId(target.Row, target.Col)).NumberFormat.Should().Be("0%");
+    }
+
     [Theory]
     [InlineData("total.sum", 2u, 3u, "SUM(A2:B2)", 3)]
     [InlineData("total.percenttotal", 2u, 3u, "SUM(A2:B2)/SUM($A$2:$B$4)", 3)]
