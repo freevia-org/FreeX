@@ -1,6 +1,7 @@
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using FreeW.App.Presentation.Dialogs;
 using Avalonia.Input;
 using System.IO;
 
@@ -8,6 +9,301 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Convert_nested_table_to_text_preserves_neighbor_tables_and_undo(bool deep)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].Cells[0] = new TableCell("target");
+            inner.Rows[0].Cells[1] = new TableCell("B");
+            inner.Rows[1].Cells[0] = new TableCell("C");
+            inner.Rows[1].Cells[1] = new TableCell("D");
+            var before = Table.Create(1, 1);
+            var after = Table.Create(1, 1);
+            var container = new TableCell("before text");
+            container.Paragraphs.Add(new Paragraph("after text"));
+            container.NestedTables.AddRange([before, inner, after]);
+            container.NestedTableParagraphOffsets.AddRange([1, 1, 1]);
+            var root = Table.Create(1, 1);
+            root.Rows[0].Cells[0] = container;
+            if (deep)
+            {
+                var middleCell = new TableCell("outer");
+                middleCell.NestedTables.Add(root);
+                root = Table.Create(1, 1);
+                root.Rows[0].Cells[0] = middleCell;
+            }
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(root);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.CanConvertTableToText.Should().BeTrue();
+            view.ConvertTableToText('|');
+            container.Paragraphs.Select(p => p.PlainText).Should().Equal("before text", "target|B", "C|D", "after text");
+            container.NestedTables.Should().Equal(before, after);
+            container.NestedTableParagraphOffsets.Should().Equal(1, 3);
+            view.InsertText("X");
+            container.Paragraphs[1].PlainText.Should().Be("Xtarget|B");
+            view.Undo();
+            view.Undo();
+            container.NestedTables.Should().Equal(before, inner, after);
+            container.NestedTableParagraphOffsets.Should().Equal(1, 1, 1);
+            container.Paragraphs.Select(p => p.PlainText).Should().Equal("before text", "after text");
+            view.Redo();
+            container.Paragraphs[1].PlainText.Should().Be("target|B");
+            container.NestedTables.Should().Equal(before, after);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sort_nested_table_preserves_header_caret_and_undo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(4, 2);
+            inner.Rows[0].Cells[0] = new TableCell("header");
+            inner.Rows[1].Cells[0] = new TableCell("10");
+            inner.Rows[2].Cells[0] = new TableCell("2");
+            inner.Rows[3].Cells[0] = new TableCell("1");
+            inner.Rows[1].Cells[1] = new TableCell("ten");
+            var middleCell = new TableCell("middle");
+            middleCell.NestedTables.Add(inner);
+            var middle = Table.Create(1, 1);
+            middle.Rows[0].Cells[0] = middleCell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(middle);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            // Sort by the first column of a deeply nested table.
+            var keyPoint = view.NestedCaretStopsForTest.Single(stop => stop.Text == "10" && stop.Offset == 1).Point;
+            view.PlaceNestedCaretForTest(keyPoint).Should().BeTrue();
+            view.SortCaretTableRows(SortKind.Number, true, false, true);
+            inner.Rows.Select(row => row.Cells[0].PlainText).Should().Equal("header", "1", "2", "10");
+            outerCell.PlainText.Should().Be("outer");
+            view.InsertText("X");
+            inner.Rows[3].Cells[0].PlainText.Should().Be("1X0");
+            view.Undo();
+            view.Undo();
+            inner.Rows.Select(row => row.Cells[0].PlainText).Should().Equal("header", "10", "2", "1");
+            view.Redo();
+            inner.Rows.Select(row => row.Cells[0].PlainText).Should().Equal("header", "1", "2", "10");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sort_nested_table_uses_the_caret_grid_column()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(3, 2);
+            inner.Rows[0].Cells[1] = new TableCell("b");
+            inner.Rows[1].Cells[1] = new TableCell("c");
+            inner.Rows[2].Cells[1] = new TableCell("a");
+            var cell = new TableCell("outer");
+            cell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = cell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "b" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SortCaretTableRows(SortKind.Text, true, false, false);
+            inner.Rows.Select(row => row.Cells[1].PlainText).Should().Equal("a", "b", "c");
+            view.InsertText("X");
+            inner.Rows[1].Cells[1].PlainText.Should().Be("Xb");
+            view.Undo();
+            view.Undo();
+            view.InsertText("Y");
+            inner.Rows[0].Cells[1].PlainText.Should().Be("bY");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Split_nested_cell_changes_only_the_inner_table_and_is_reversible()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].Cells[0] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SplitCurrentCell(2, 2);
+            inner.Rows.Should().HaveCount(3);
+            outer.Rows.Should().ContainSingle();
+            outer.Rows[0].Cells.Should().ContainSingle();
+            view.Undo();
+            inner.Rows.Should().HaveCount(2);
+            inner.Rows[0].Cells.Should().HaveCount(2);
+            view.Redo();
+            inner.Rows.Should().HaveCount(3);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Formula_in_nested_cell_uses_inner_table_and_is_reversible()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 1);
+            inner.Rows[0].Cells[0] = new TableCell("12");
+            inner.Rows[1].Cells[0] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.InsertTableFormula(new TableFormulaField("=SUM(ABOVE)"));
+            var paragraph = inner.Rows[1].Cells[0].Paragraphs[0];
+            var formula = paragraph.Runs.Single(run => run.TableFormula is not null);
+            formula.Text.Should().Be("12");
+            outerCell.PlainText.Should().Be("outer");
+            view.Undo();
+            paragraph.PlainText.Should().Be("target");
+            view.Redo();
+            paragraph.Runs.Should().ContainSingle(run => run.TableFormula != null);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Layout_and_properties_target_nested_table_and_restore_on_undo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].HeightPt = 20;
+            inner.Rows[1].HeightPt = 40;
+            inner.ColumnWidthsPt.AddRange([70, 110]);
+            inner.Rows[1].Cells[1] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.DistributeTableRows();
+            inner.Rows[0].HeightPt.Should().Be(inner.Rows[1].HeightPt);
+            view.DistributeTableColumns();
+            inner.ColumnWidthsPt[0].Should().Be(inner.ColumnWidthsPt[1]);
+            view.SetTableAutoFit(AutoFitMode.Contents);
+            inner.AutoFit.Should().Be(AutoFitMode.Contents);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var beforeLayout = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            var values = new TablePropertiesValues(300, TableAlignment.Right, false, 12,
+                new TableCellMargins(0, 6, 0, 6), 2, 36, TableRowHeightRule.Exact, false, true,
+                120, 140, TableCellVerticalAlignment.Center, new TableCellMargins(2, 8, 2, 8), false, true);
+            view.ApplyTableProperties(values);
+            inner.PreferredWidthPt.Should().Be(300);
+            inner.Rows[1].Cells[1].WidthPt.Should().Be(140);
+            inner.Rows[1].Cells[1].VerticalAlignment.Should().Be(TableCellVerticalAlignment.Center);
+            outer.PreferredWidthPt.Should().BeNull();
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var afterLayout = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            afterLayout.X.Should().BeGreaterThan(beforeLayout.X);
+            view.Undo();
+            inner.PreferredWidthPt.Should().BeNull();
+            view.Undo();
+            view.Undo();
+            inner.ColumnWidthsPt.Should().Equal(70, 110);
+            view.Undo();
+            inner.Rows[0].HeightPt.Should().Be(20);
+            inner.Rows[1].HeightPt.Should().Be(40);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cell_and_table_formatting_targets_nested_objects_and_undoes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            var cell = new TableCell("target");
+            inner.Rows[1].Cells[1] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.CaretTableCell()!.Value.Table.Should().BeSameAs(inner);
+            view.SetCellShading("#123456");
+            cell.ShadingColorHex.Should().Be("#123456");
+            view.SetCellBorders(CellBorderEdges.Outside);
+            cell.Borders!.Top.Should().NotBeNull();
+            view.SetCaretCellAlignment(TableCellVerticalAlignment.Bottom, TextAlignment.Center);
+            cell.VerticalAlignment.Should().Be(TableCellVerticalAlignment.Bottom);
+            cell.Paragraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SetCaretCellTextDirection(CellTextDirection.Rotate90);
+            cell.TextDirection.Should().Be(CellTextDirection.Rotate90);
+            view.ToggleTableHeaderRow();
+            inner.Formatting.HeaderRow.Should().BeTrue();
+            var style = DocumentTableStyle.Catalog[1];
+            view.ApplyTableStyle(style);
+            inner.TableStyleId.Should().Be(style.WordStyleId);
+            outerCell.ShadingColorHex.Should().BeNull();
+            outer.TableStyleId.Should().BeNull();
+            for (var i = 0; i < 6; i++) view.Undo();
+            cell.ShadingColorHex.Should().BeNull();
+            cell.Borders.Should().BeNull();
+            cell.VerticalAlignment.Should().NotBe(TableCellVerticalAlignment.Bottom);
+            cell.TextDirection.Should().Be(CellTextDirection.Horizontal);
+            inner.TableStyleId.Should().BeNull();
+            inner.Formatting.HeaderRow.Should().BeFalse();
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(0, 3, 2)]
     [InlineData(1, 3, 2)]

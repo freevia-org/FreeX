@@ -53,6 +53,9 @@ public sealed partial class MainWindow
 
     private ExcelSelectionMode _keyboardSelectionMode;
 
+    internal static bool HasReorderModifier(KeyModifiers modifiers, bool isMacOS) =>
+        modifiers.HasFlag(KeyModifiers.Control) || isMacOS && modifiers.HasFlag(KeyModifiers.Meta);
+
     /// <summary>
     /// Windows copies on Ctrl+drag (fill handle and selection move). On macOS Ctrl+click is the
     /// context click and Option is the platform's copy-drag modifier, so Option copies there too.

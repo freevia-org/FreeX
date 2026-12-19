@@ -4559,10 +4559,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // rebuild would always see "nothing focused" and this would never re-focus the new cell.
         var gridHadFocus = IsGridFocused();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
+        var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
         if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
             FocusTextBoxInlineEditor();
+        else if (focusedFormControl is not null &&
+                 _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
+                     .FirstOrDefault(control => ReferenceEquals(control.Model, focusedFormControl)) is { } replacement)
+            replacement.Focus();
         else if (gridHadFocus)
             MoveFocusToActiveCellBorder();
         _sheetTabsHost.Content = BuildSheetTabs();
@@ -5291,6 +5296,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_inlineCellEditAddress is not null && _inlineCellEditor is { } liveEditor)
             _inlineCellEditText = liveEditor.Text ?? "";
         RecordSheetGridBuilt();
+        // Mirror the host as well as the grid so pointer positions and automation
+        // bounds are expressed in the same logical coordinates as the viewport.
+        _sheetGridHost.FlowDirection = _session.ActiveSheet.IsRightToLeft
+            ? FlowDirection.RightToLeft
+            : FlowDirection.LeftToRight;
         _pageLayoutRulers.Clear();
         _autofillPreviewVisual = null;
         if (IsChartsheet(_session.ActiveSheet))
@@ -5337,7 +5347,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         BuildPivotAdornmentLookups(_session.Workbook, _session.ActiveSheet);
         _activeSheetHasBackgroundImage = _session.ActiveSheet.BackgroundImage != null;
         var backgroundBrush = BuildWorksheetBackgroundBrush(_session.ActiveSheet.BackgroundImage);
-        var grid = new WorksheetGridSurface { Background = Brushes.White };
+        var grid = new WorksheetGridSurface
+        {
+            Background = Brushes.White,
+            FlowDirection = _session.ActiveSheet.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
         UpdateWorksheetAutomation(grid, rowMetrics, colMetrics);
 
         if (showHeadings)
@@ -5583,6 +5597,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var composite = new AvaloniaGrid
         {
             ClipToBounds = true,
+            FlowDirection = grid.FlowDirection,
             Children = { grid },
         };
         // The overlays carry an explicit Width/Height equal to the projected grid size, which is
@@ -6472,6 +6487,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 drawingObject.RotationDegrees,
                 drawingObject.FlipHorizontal,
                 drawingObject.FlipVertical);
+        // The worksheet mirrors object positions on RTL sheets. Keep the drawing's
+        // authored orientation inside that mirrored coordinate system.
+        if (isSheetRightToLeft)
+        {
+            return new AvaloniaGrid
+            {
+                Width = Math.Max(1, width),
+                Height = Math.Max(1, height),
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                RenderTransform = new ScaleTransform(-1, 1),
+                Children = { visual }
+            };
+        }
         return visual;
     }
 
@@ -29714,6 +29743,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task MainWindow_KeyDownAsync(KeyEventArgs e)
     {
+        // Unhandled navigation keys on a form control belong to focus traversal or the control.
+        // Keep them away from the worksheet's cell-navigation and selection shortcuts.
+        if (e.Source is FormControlVisual &&
+            (e.KeyModifiers == KeyModifiers.None &&
+             e.Key is Key.Tab or Key.Space or Key.Enter or Key.Up or Key.Down or Key.Left or Key.Right ||
+             e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Tab))
+            return;
+
         // Shortcuts such as Option+Arrow can return before the ribbon dispatcher runs.
         CancelStandaloneAltCandidateForKey(e.Key);
 

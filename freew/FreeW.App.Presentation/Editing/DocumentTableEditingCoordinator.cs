@@ -50,6 +50,80 @@ public sealed class DocumentTableEditingCoordinator
 
     internal DocumentTableEditingCoordinator(DocumentEditingSession session) => _session = session;
 
+    public void SetNestedCellShading(int block, TableParagraphAddress address, string? color) =>
+        _session.Commands.Execute(new SetCellShadingCommand(block, 0, 0, color, address));
+
+    public void SetNestedCellBorders(int block, TableParagraphAddress address, CellBorderEdges edges,
+        BorderLineStyle style, string color, double width, bool clear) =>
+        _session.Commands.Execute(new SetCellBordersCommand(block, 0, 0, edges, style, color, width, clear, address));
+
+    public void SetNestedCellAlignment(int block, TableParagraphAddress address,
+        TableCellVerticalAlignment vertical, TextAlignment horizontal) =>
+        _session.Commands.Execute(new SetCellAlignmentCommand(block, 0, 0, vertical, horizontal, address));
+
+    public void SetNestedCellTextDirection(int block, TableParagraphAddress address, CellTextDirection direction) =>
+        _session.Commands.Execute(new SetCellTextDirectionCommand(block, 0, 0, direction, address));
+
+    public void SetNestedTableFormatting(int block, TableParagraphAddress address, TableFormatting formatting) =>
+        _session.Commands.Execute(new SetTableFormattingCommand(block, formatting, address));
+
+    public void ApplyNestedTableStyle(int block, TableParagraphAddress address, DocumentTableStyle style) =>
+        _session.Commands.Execute(new ApplyTableStyleCommand(block, style, address));
+
+    public void ApplyNestedTableProperties(int block, TableParagraphAddress address, TablePropertiesValues values) =>
+        _session.Commands.Execute(new ApplyTablePropertiesCommand(block, 0, 0, values, address));
+
+    public void DistributeNestedTableRows(int block, TableParagraphAddress address) =>
+        _session.Commands.Execute(new DistributeTableRowsCommand(block, address));
+
+    public void DistributeNestedTableColumns(int block, TableParagraphAddress address) =>
+        _session.Commands.Execute(new DistributeTableColumnsCommand(block, address));
+
+    public void SetNestedTableAutoFit(int block, TableParagraphAddress address, AutoFitMode mode) =>
+        _session.Commands.Execute(new SetTableAutoFitCommand(block, mode, address));
+
+    public int? SortNestedRows(int block, TableParagraphAddress address, SortKind kind,
+        bool ascending, bool caseSensitive, bool hasHeaderRow)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out var table, out _, out _))
+            return null;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        var row = table.Rows[leaf.RowIndex];
+        var gridColumn = TableGridProjection.StartColumn(row, leaf.CellIndex);
+        _session.Commands.Execute(new SortNestedTableRowsCommand(block, address, gridColumn,
+            kind, ascending, caseSensitive, hasHeaderRow));
+        return table.Rows.IndexOf(row);
+    }
+
+    public TableParagraphAddress? ConvertNestedToText(int block, TableParagraphAddress address, char delimiter)
+    {
+        var command = new ConvertNestedTableToTextCommand(block, address, delimiter);
+        _session.Commands.Execute(command);
+        return command.ResultAddress;
+    }
+
+    public void SplitNestedCell(int block, TableParagraphAddress address, int rows, int columns)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
+            return;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        _session.Commands.Execute(new SplitCellCommand(block, leaf.RowIndex, leaf.CellIndex, rows, columns, address));
+    }
+
+    public int? InsertNestedFormula(int block, TableParagraphAddress address, int offset, TableFormulaField formula)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
+            return null;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        var command = new InsertTableCellFormulaCommand(block, leaf.RowIndex, leaf.CellIndex,
+            leaf.ParagraphIndex, offset, formula, address);
+        _session.Commands.Execute(command);
+        return command.InsertedTextLength > 0 ? command.EffectiveInsertionOffset + command.InsertedTextLength : null;
+    }
+
     public DocumentTableCellAddress? AddressFromCellIndex(
         int blockIndex,
         int rowIndex,

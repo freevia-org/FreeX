@@ -279,8 +279,8 @@ public static partial class WorkbookPdfContentBuilder
                 return false;
             }
 
-            x = _colXs[c0];
-            w = _colXs[c1] + _colWidths[c1] - x;
+            x = Math.Min(_colXs[c0], _colXs[c1]);
+            w = Math.Max(_colXs[c0] + _colWidths[c0], _colXs[c1] + _colWidths[c1]) - x;
             y = _rowYs[r1];
             h = _rowYs[r0] + _rowHeights[r0] - y;
             return true;
@@ -294,13 +294,14 @@ public static partial class WorkbookPdfContentBuilder
         {
             if (!_columnIndex.TryGetValue(column, out var index))
                 return edge;
-            var step = toRight ? 1 : -1;
+            var forward = toRight != _sheet.IsRightToLeft;
+            var step = forward ? 1 : -1;
             for (var next = index + step; next >= 0 && next < _columns.Count && next < _colWidths.Length; next += step)
             {
                 var neighbor = _columns[next].Column;
                 // Title columns repeat at the page's left edge; spilling stops where the page's
                 // column sequence jumps.
-                if (toRight ? neighbor <= column : neighbor >= column)
+                if (forward ? neighbor <= column : neighbor >= column)
                     break;
                 if (IsOccupied(row, neighbor))
                     break;
@@ -309,7 +310,7 @@ public static partial class WorkbookPdfContentBuilder
             }
 
             // Ran off the page: unbounded when this is the printed range's own edge.
-            var atRangeEdge = toRight
+            var atRangeEdge = forward
                 ? index == _columns.Count - 1 && _printRange is { } right && _columns[index].Column >= right.End.Col
                 : index == 0 && _printRange is { } left && _columns[index].Column <= left.Start.Col;
             if (atRangeEdge)
@@ -328,24 +329,5 @@ public static partial class WorkbookPdfContentBuilder
             return raw?.FormulaText is not null || _sheet.GetValue(row, column) is not BlankValue;
         }
 
-        /// <summary>
-        /// A copy of a merged cell's style that keeps only the border edges lying on the merged
-        /// area's outline -- Excel never prints borders inside a merged area.
-        /// </summary>
-        public static CellStyle OuterEdgesOnly(CellStyle style, GridRange merge, uint row, uint column)
-        {
-            var keepTop = row == merge.Start.Row;
-            var keepBottom = row == merge.End.Row;
-            var keepLeft = column == merge.Start.Col;
-            var keepRight = column == merge.End.Col;
-            if (keepTop && keepBottom && keepLeft && keepRight)
-                return style;
-            var copy = style.Clone();
-            if (!keepTop) copy.BorderTop = default;
-            if (!keepBottom) copy.BorderBottom = default;
-            if (!keepLeft) copy.BorderLeft = default;
-            if (!keepRight) copy.BorderRight = default;
-            return copy;
-        }
     }
 }

@@ -11,6 +11,18 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
+
+- 2026-12-19: The Selection Pane accepts Command+Up/Down for object reordering on macOS and retains Control+Up/Down. Focused Avalonia keyboard and source checks passed 8/8. Native shortcut interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia worksheet chart raster checks passed 2/2, confirming ascending column categories retain their authored order on both LTR and RTL sheets. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: RTL worksheets preserve drawing orientation while mirroring object positions. Picture editing previews use the same orientation. Focused Avalonia raster checks passed 5/5, including authored horizontal flips in both sheet directions. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet arrows, Shift+arrows and Ctrl+arrows follow displayed columns. Protected-cell skipping uses the same direction. Tab retains worksheet order. Shared navigation checks passed 84/84. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet grids and screen-picture captures now mirror column order. The worksheet host uses the same logical coordinates for pointer resolution. Focused Avalonia layout and pointer checks passed 16/16. Native visual comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Paste Link requests protected-range passwords only for cells receiving formulas. Unselected gaps retain their contents without prompting. Focused session checks passed 6/6, including grouped sheets and undo. No WPF tests ran.
 
 - 2026-12-19: Paste Link and Paste Column Widths retain disjoint copied columns and leave destination gaps unchanged. Focused session checks passed 8/8, including undo. No WPF tests ran.
@@ -640,3 +652,9 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Clear All requests passwords for editable protected ranges when the sheet permits formatting and no protected validation or comment operation blocks the edit. Clear Formats and Clear All preserve cell protection flags on protected sheets. Focused session checks passed 35/35, including canceled passwords and undo. Native interaction remains open. No WPF tests ran.
 
 - 2026-12-19: Embedded non-image files on macOS retain the labeled icon preview in the package, including the filename. The original file remains extractable. The Skia preview check passed 1/1 and picker workflow checks passed 43/43. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet print preview and PDF position columns, headings, merged cells and anchored objects in the worksheet direction. Focused presentation checks passed 53/53 and PDF checks 9/9. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: RTL merged-cell print borders now use the physical left and right edges of each perimeter cell. PDF also limits conditional borders to the merge perimeter. Focused presentation checks passed 54/54 and PDF checks 30/30. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet form controls accept keyboard activation and arrow steps for checkboxes, option buttons, spinners, scrollbars and lists. Dropdowns open from the keyboard, and focus survives worksheet refresh after a control edit. Focused Avalonia checks passed 33/33. Native VoiceOver and keyboard interaction remain open. No WPF tests ran.
