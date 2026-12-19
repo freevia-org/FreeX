@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -27,13 +29,59 @@ public sealed partial class MainWindow
     // The Most Recently Used list shown in the Insert Function category dropdown. Promoted whenever a
     // function is inserted (most recent first) and seeded from the catalog defaults.
     private IReadOnlyList<string> _insertFunctionMostRecentlyUsed = InsertFunctionCatalogPlanner.DefaultMostRecentlyUsed;
+    private MenuFlyout? _formulaLibraryFlyout;
 
     private void InsertFunction() => RunGuarded(() => ShowInsertFunctionDialogAsync());
 
-    // Formulas > Function Library category buttons: open Insert Function on that category, so the
-    // list shows every function Excel's button would list.
-    private Action InsertFunctionInCategory(string category) =>
-        () => RunGuarded(() => ShowInsertFunctionDialogAsync(category));
+    // Function Library menus use the current recent list each time they open. Resolve the
+    // mounted ribbon button so mouse and keyboard invocations share the same popup anchor.
+    private void ShowFormulaLibraryMenu(string commandId, string? category)
+    {
+        if (_isOpening || _isSaving || !IsVisible)
+            return;
+
+        var names = category is null
+            ? _insertFunctionMostRecentlyUsed
+            : InsertFunctionCatalogPlanner.FunctionLibraryNames(category);
+        var anchor = _ribbonControl?.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.IsVisible && Equals(button.Tag, commandId)) as Control ?? this;
+        _formulaLibraryFlyout?.Hide();
+        var menu = CreateFormulaLibraryFlyout(names);
+        _formulaLibraryFlyout = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_formulaLibraryFlyout, menu))
+                _formulaLibraryFlyout = null;
+        };
+        menu.ShowAt(anchor);
+    }
+
+    private MenuFlyout CreateFormulaLibraryFlyout(IReadOnlyList<string> names)
+    {
+        var menu = new MenuFlyout();
+        foreach (var name in names)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => RunGuarded(() => ShowFormulaLibraryFunctionAsync(name));
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    private async Task ShowFormulaLibraryFunctionAsync(string name)
+    {
+        if (_isOpening || _isSaving)
+            return;
+
+        var function = InsertFunctionCatalogPlanner.BuildCatalog()
+            .FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (function is null)
+            return;
+
+        var formula = await ShowFunctionArgumentsDialogAsync(function);
+        if (formula is not null)
+            InsertComposedFunctionFormula(function.Name, formula);
+    }
 
     private async Task ShowInsertFunctionDialogAsync(string? initialCategory = null)
     {
