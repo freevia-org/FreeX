@@ -11,6 +11,7 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     private readonly GridRange? _destinationRange;
     private readonly bool _transpose;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private IReadOnlyList<GridRange>? _includedSourceRanges;
     private IReadOnlyList<GridRange>? _destinationRanges;
     private List<DataValidation>? _previous;
 
@@ -37,11 +38,13 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     // PasteCommandFactory.CreateInternalPasteCommand tiles Values/Formulas/Formats/All onto a
     // destination selection that is a whole multiple of the copied range, instead of only ever
     // filling the selection's first (top-left) cell.
-    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, IReadOnlyList<GridRange>? destinationRanges = null)
+    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, IReadOnlyList<GridRange>? destinationRanges = null,
+        IReadOnlyList<GridRange>? includedSourceRanges = null)
         : this(sheetId, sourceRange, destinationRange.Start, transpose, sourceAreas)
     {
         _destinationRange = destinationRange;
         _destinationRanges = destinationRanges;
+        _includedSourceRanges = includedSourceRanges;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -71,7 +74,13 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         // its surviving (non-overlapping) portion(s), not deleted wholesale, or cells outside the
         // paste destination silently lose validation they were never part of pasting over.
         foreach (var footprint in footprints)
-            ClearOverlappingValidationRanges(targetSheet, footprint);
+        {
+            var clearRanges = _includedSourceRanges is { } included
+                ? PastePlacementPolicy.MapIncludedRanges(_sourceRange, footprint, _transpose, included)
+                : [footprint];
+            foreach (var clearRange in clearRanges)
+                ClearOverlappingValidationRanges(targetSheet, clearRange);
+        }
 
         var tiles = footprints.SelectMany(range => PastePlacementPolicy.EnumerateClippedTiles(_sourceRange, range, _transpose));
         foreach (var (tileAnchor, sourceClip) in tiles)
@@ -153,27 +162,17 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     // intersecting against the whole _sourceRange bounding box would also pick up a rule that only
     // touches the gap between disjoint areas, which was never part of the selection. With no (or a
     // single) area recorded, this is unchanged from intersecting against the whole bounding box.
-    private IEnumerable<GridRange> IntersectWithSource(GridRange sourceRuleRange)
+    private IEnumerable<GridRange> IntersectWithSource(GridRange ruleRange)
     {
-        if (_sourceAreas is not { } areas)
+        foreach (var area in _sourceAreas ?? [_sourceRange])
         {
-            if (Intersect(sourceRuleRange, _sourceRange) is { } intersection)
-                yield return intersection;
-            yield break;
-        }
-
-        foreach (var area in areas)
-        {
-            if (Intersect(sourceRuleRange, area) is { } intersection)
-                yield return intersection;
+            if (!GridRange.TryIntersect(ruleRange, area, out var intersection))
+                continue;
+            foreach (var included in PastePlacementPolicy.IntersectIncludedRanges(intersection, _includedSourceRanges))
+                yield return included;
         }
     }
 
-    // R52-commands-data-validation-apply-3-1/-3-2: mirrors ClearDataValidationCommand.Apply's
-    // subtract-and-replace loop (SetDataValidationCommand.cs) -- checking AppliesTo AND
-    // AdditionalRanges for overlap (-3-2) and, for any rule that overlaps, replacing it with
-    // clones covering only the surviving (non-overlapping) remainder of each of its ranges,
-    // instead of deleting the whole rule just because part of it touches the paste footprint.
     private static void ClearOverlappingValidationRanges(Sheet sheet, GridRange footprint)
     {
         for (var i = sheet.DataValidations.Count - 1; i >= 0; i--)
