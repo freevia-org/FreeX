@@ -87,8 +87,7 @@ public sealed partial class DocumentView
 
     private bool? TryPasteMatchingCellRectangle(TextDocument source)
     {
-        // A tracked replacement needs deletion/insertion revisions, handled by the ordinary paste path.
-        if (TrackChangesEnabled || SelectedCellRange is not { } selection
+        if (SelectedCellRange is not { } selection
             || source.Blocks.Count != 1 || source.Blocks[0] is not Table incoming
             || selection.TableBlock < 0 || selection.TableBlock >= _doc.Blocks.Count
             || _doc.Blocks[selection.TableBlock] is not Table destination)
@@ -113,6 +112,8 @@ public sealed partial class DocumentView
                 if (projected is not { Span: 1 } cell || cell.Cell.VerticalMerge != VerticalMergeState.None)
                     return null;
                 if (cell.Cell.Paragraphs.Any(p => !IsEditable(p))) return false;
+                // Removing nested table structure requires structural revisions, not just run deletions.
+                if (TrackChangesEnabled && cell.Cell.NestedTables.Count > 0) return false;
                 targets.Add((selection.MinRow + row, cell.CellIndex, cell.Cell));
             }
         }
@@ -122,8 +123,43 @@ public sealed partial class DocumentView
         var cloned = (Table)DocumentMerge.CloneBlocksForInsertion(document, source)[0];
         var replacements = targets.Select((target, index) => (target.Row, target.CellIndex, target.Destination,
             Source: cloned.Rows[index / width].Cells[index % width])).ToArray();
-        var command = new PasteTableCellContentsCommand(selection.TableBlock, replacements);
-        bus.Execute(command);
+        if (TrackChangesEnabled)
+        {
+            var ownsGroup = !bus.IsUndoGroupOpen;
+            if (ownsGroup) bus.BeginUndoGroup();
+            var completed = false;
+            try
+            {
+                foreach (var target in replacements)
+                {
+                    if (!ReferenceEquals(bus, _bus) || !ReferenceEquals(document, _doc)
+                        || selection.TableBlock >= document.Blocks.Count
+                        || !ReferenceEquals(document.Blocks[selection.TableBlock], destination)
+                        || !ReferenceEquals(destination.Rows[target.Row].Cells[target.CellIndex], target.Destination))
+                        return false;
+                    var column = TableGridProjection.StartColumn(destination.Rows[target.Row], target.CellIndex);
+                    DeleteWholeCell(new TableCellEntry(selection.TableBlock, target.Row, column, target.Destination));
+                    var blocks = CellContentsInReadingOrder(target.Source);
+                    foreach (var block in blocks) MarkPastedBlockAsInserted(block);
+                    var command = new PasteTableCellBlocksCommand(selection.TableBlock,
+                        new TableParagraphAddress(target.Row, target.CellIndex, 0), 0, blocks,
+                        RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+                    if (!command.Prepare(document)) return false;
+                    bus.Execute(command);
+                }
+                completed = true;
+            }
+            finally
+            {
+                if (ownsGroup && bus.IsUndoGroupOpen)
+                {
+                    if (completed) bus.CommitUndoGroup("Paste table cells");
+                    else bus.RollbackUndoGroup();
+                }
+            }
+        }
+        else
+            bus.Execute(new PasteTableCellContentsCommand(selection.TableBlock, replacements));
         if (!ReferenceEquals(bus, _bus) || !ReferenceEquals(document, _doc)
             || selection.TableBlock >= document.Blocks.Count || !ReferenceEquals(document.Blocks[selection.TableBlock], destination))
             return false;
@@ -134,5 +170,19 @@ public sealed partial class DocumentView
         CaretMoved?.Invoke();
         Focus();
         return true;
+    }
+
+    private static IReadOnlyList<Block> CellContentsInReadingOrder(TableCell cell)
+    {
+        var blocks = new List<Block>();
+        for (var index = 0; index <= cell.Paragraphs.Count; index++)
+        {
+            for (var table = 0; table < cell.NestedTables.Count; table++)
+                if ((table < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[table] : 0) == index)
+                    blocks.Add(cell.NestedTables[table]);
+            if (index < cell.Paragraphs.Count) blocks.Add(cell.Paragraphs[index]);
+        }
+        if (blocks.Count == 0) blocks.Add(new Paragraph());
+        return blocks;
     }
 }
