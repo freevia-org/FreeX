@@ -45,7 +45,7 @@ public sealed class InteractiveValidationInventoryTests
     }
 
     [Fact]
-    public void WorksheetRangeTargets_ContainTheWpfInventoryByArea()
+    public void WorksheetRangeTargets_ContainExpectedInventoryByArea()
     {
         InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(34);
 
