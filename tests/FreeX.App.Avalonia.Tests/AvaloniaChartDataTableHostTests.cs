@@ -78,6 +78,36 @@ public sealed class AvaloniaChartDataTableHostTests
             return true;
         }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public Task UnresolvedTableRows_UseTheSameIndependentCoordinatesAsTheSharedPlanner(ChartType type) =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = type, ShowLegend = false, DataTable = new ChartDataTableModel { ShowLegendKeys = true }
+            };
+            var request = new global::FreeX.App.Presentation.Charts.ChartLayoutRequest
+            {
+                Chart = chart, Categories = [],
+                Series =
+                [
+                    new() { SeriesIndex = 0, Name = "Alpha", XValues = [1], XDisplayValues = ["01"], Values = [4], SizeValues = [9] },
+                    new() { SeriesIndex = 1, Name = "Beta", XValues = [6], XDisplayValues = ["06"], Values = [8], SizeValues = [3] }
+                ],
+                PlotArea = new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 360, 240),
+                TextMeasurer = new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer()
+            };
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 400, 280);
+            var labels = visual.Canvas.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
+            labels.Should().Contain(["Alpha X", "Alpha", "Beta X", "Beta", "01", "06", "4", "8"]);
+            if (type == ChartType.Bubble)
+                labels.Should().Contain(["Alpha Size", "Beta Size", "9", "3"]);
+            return true;
+        }, CancellationToken.None);
+
     [Fact]
     public Task CachedStockTable_UsesAuthoredDimensionNames() =>
         Session.Dispatch(() =>
