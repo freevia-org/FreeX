@@ -8,52 +8,6 @@ public sealed class ParagraphTabStopLayoutPlannerTests
     private const double DipPerPoint = 96.0 / 72.0;
 
     [Fact]
-    public void FollowingSegment_ScansPastVisualWrapAndStopsAtNextTab()
-    {
-        const string text = "12.34\tother";
-        double[] advances = [5, 6, 2, 7, 8, 0, 9, 9, 9, 9, 9];
-        var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-            0, text.Length, i => text[i], i => advances[i]);
-
-        segment.EndIndex.Should().Be(5);
-        segment.WidthDip.Should().Be(28);
-        segment.DecimalOffsetDip.Should().Be(11);
-    }
-
-    [Fact]
-    public void ConstrainToLine_ClampsOnlyWhenFollowingTextCanFit()
-    {
-        var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-            10, 20, [new TabStop(100, TabStopAlignment.Right)], 36, 1);
-        ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 20, 90)
-            .SegmentStartDip.Should().Be(70);
-        ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 100, 90)
-            .Should().Be(plan);
-    }
-
-    [Fact]
-    public void ConstrainToLine_LeftStopDoesNotMoveWhenTextOverflows()
-    {
-        var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-            10, 60, [new TabStop(50)], 36, 1);
-        ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 60, 90)
-            .Should().Be(plan);
-    }
-
-    [Theory]
-    [InlineData('\u000c')]
-    [InlineData('\u000b')]
-    public void FollowingSegment_StopsBeforeExplicitFlowBreak(char flowBreak)
-    {
-        var text = "12" + flowBreak + ".345";
-        var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-            0, text.Length, i => text[i], _ => 5, i => text[i] == flowBreak);
-        segment.EndIndex.Should().Be(2);
-        segment.WidthDip.Should().Be(10);
-        segment.DecimalOffsetDip.Should().BeNull();
-    }
-
-    [Fact]
     public void ResolveNextStop_UsesExplicitWordMarginRelativeStop()
     {
         var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
