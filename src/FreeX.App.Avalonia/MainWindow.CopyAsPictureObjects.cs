@@ -438,7 +438,7 @@ public sealed partial class MainWindow
             }
 
             var granularity = sourceSession.ResolveTimelineGranularity(timeline);
-            var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
+            var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity, scrollable: true);
             var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor, interactive: false);
             visual.IsHitTestVisible = false;
             Canvas.SetLeft(visual, bounds.Left);

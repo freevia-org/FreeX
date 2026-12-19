@@ -64,8 +64,9 @@ public sealed class GeneralCellAlignmentTests
                 .Single(c => c.AutomationCoordinate == (1u, 1u));
             var words = Descendants(border).OfType<StackPanel>()
                 .Single(p => p.Orientation == global::Avalonia.Layout.Orientation.Horizontal);
-            Assert.True(words.Spacing > 0);
-            Assert.Equal(new[] { "A", "B", "C" }, words.Children.OfType<TextBlock>().Select(t => t.Text));
+            var fragments = words.Children.OfType<TextBlock>().ToArray();
+            Assert.Equal(new[] { "A ", "B ", "C" }, fragments.Select(t => t.Text));
+            Assert.True(fragments.Sum(fragment => fragment.Width - fragment.TextLayout.WidthIncludingTrailingWhitespace) > 0);
         }, CancellationToken.None);
     }
 

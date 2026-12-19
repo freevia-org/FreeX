@@ -21418,6 +21418,9 @@ and {0} more.</value>
   <data name="SheetTabs_UnhidStatusFormat" xml:space="preserve">
     <value>Unhid {0}</value>
   </data>
+  <data name="Slicer_MultiSelect" xml:space="preserve">
+    <value>Slicer multi-select</value>
+  </data>
   <data name="Slicer_AutomationNameFormat" xml:space="preserve">
     <value>Slicer {0}</value>
   </data>
@@ -21468,6 +21471,9 @@ and {0} more.</value>
   </data>
   <data name="ThreadedComment_ConvertFailed" xml:space="preserve">
     <value>Convert to Comments failed.</value>
+  </data>
+  <data name="Timeline_ScrollAutomationNameFormat" xml:space="preserve">
+    <value>{0} timeline scroll</value>
   </data>
   <data name="Timeline_AutomationNameFormat" xml:space="preserve">
     <value>Timeline {0}</value>

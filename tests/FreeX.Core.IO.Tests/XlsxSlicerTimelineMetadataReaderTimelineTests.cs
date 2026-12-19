@@ -50,6 +50,28 @@ public sealed class XlsxSlicerTimelineMetadataReaderTimelineTests
         timeline.ScrollPosition.Should().Be("2026-01-01");
     }
 
+    [Fact]
+    public void Save_RewritesChangedTimelineScrollPosition()
+    {
+        using var package = BuildTimelinePackageWithLevelAndScroll(level: 2, scrollPosition: "2026-01-01T00:00:00");
+        using var workbook = new MemoryStream();
+        package.CopyTo(workbook);
+        var model = new global::FreeX.Core.Model.Workbook("Timeline");
+        model.AddSheet("Sheet1");
+        model.Timelines.Add(new global::FreeX.Core.Model.TimelineModel
+        {
+            Name = "T1", CacheName = "T1Cache", ScrollPosition = "2026-04-01", Level = 2,
+            SourceFieldName = "SaleDate", StartDate = "2026-01-01", EndDate = "2027-01-01",
+            SelectedStartDate = "2026-02-01", SelectedEndDate = "2026-04-30"
+        });
+
+        XlsxSlicerTimelineStateRewriter.Save(workbook, model);
+        workbook.Position = 0;
+        using var archive = new ZipArchive(workbook, ZipArchiveMode.Read, leaveOpen: true);
+        XlsxSlicerTimelineMetadataReader.Load(archive).Timelines.Should().ContainSingle()
+            .Which.ScrollPosition.Should().Be("2026-04-01");
+    }
+
     private static MemoryStream BuildTimelinePackageWithLevelAndScroll(int level, string scrollPosition)
     {
         var stream = new MemoryStream();

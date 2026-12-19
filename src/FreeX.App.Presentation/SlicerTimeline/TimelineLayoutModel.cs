@@ -95,7 +95,17 @@ public sealed record TimelineLayoutModel(
     double ScrollThumbLeftRatio,
     double ScrollThumbWidthRatio,
     LayoutRect GranularityDropdownRect,
-    LayoutRect ClearFilterIconRect);
+    LayoutRect ClearFilterIconRect)
+{
+    public bool IsStartHandleVisible => IsBoundaryVisible(SelectedStart);
+    public bool IsEndHandleVisible => IsBoundaryVisible(SelectedEnd);
+    public bool IsSelectionVisible => SelectedStart is null && SelectedEnd is null ||
+        (SelectedEnd is null || WindowStart is null || SelectedEnd >= WindowStart) &&
+        (SelectedStart is null || WindowEnd is null || SelectedStart <= WindowEnd);
+
+    private bool IsBoundaryVisible(DateOnly? date) => date is null ||
+        (WindowStart is null || date >= WindowStart) && (WindowEnd is null || date <= WindowEnd);
+}
 
 /// <summary>
 /// Builds <see cref="TimelineLayoutModel"/> layouts, formats date labels per granularity, and
@@ -164,7 +174,8 @@ public static class TimelineLayoutBuilder
     public static TimelineLayoutModel Build(
         TimelineModel timeline,
         LayoutRect bounds,
-        TimelineGranularity granularity = TimelineGranularity.Month)
+        TimelineGranularity granularity = TimelineGranularity.Month,
+        bool scrollable = false)
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
@@ -219,8 +230,10 @@ public static class TimelineLayoutBuilder
         // When scrollPosition is present, the track renders only the visible window rather than the
         // full data range. The number of visible periods is derived from the track width divided by
         // the fixed per-period pixel width Excel uses for each granularity.
+        var scrollPosition = timeline.ScrollPosition ??
+            (scrollable ? rangeStart?.ToString(DateFormat, CultureInfo.InvariantCulture) : null);
         var (windowStart, windowEnd) = ComputeScrollWindow(
-            timeline.ScrollPosition, granularity, rangeStart, rangeEnd, trackRect.Width);
+            scrollPosition, granularity, rangeStart, rangeEnd, trackRect.Width);
 
         // Scrollbar thumb ratios: position/size of the visible window within the full range.
         var (thumbLeft, thumbWidth) = ComputeScrollThumbRatios(rangeStart, rangeEnd, windowStart, windowEnd);
@@ -382,25 +395,12 @@ public static class TimelineLayoutBuilder
             return (rangeStart, rangeEnd);
 
         // Per-period pixel width for this granularity (at 96 DPI logical pixels).
-        var periodPx = granularity switch
-        {
-            TimelineGranularity.Year => YearWidthPx,
-            TimelineGranularity.Quarter => QuarterWidthPx,
-            TimelineGranularity.Day => DayWidthPx,
-            _ => MonthWidthPx
-        };
-
-        // Number of full periods that fit in the track width.
-        var visibleCount = Math.Max(1, (int)Math.Floor(trackWidth / periodPx));
-
-        // Compute windowEnd: viewStart + visibleCount periods.
-        var viewEnd = granularity switch
-        {
-            TimelineGranularity.Year => viewStart.Value.AddYears(visibleCount),
-            TimelineGranularity.Quarter => viewStart.Value.AddMonths(visibleCount * 3),
-            TimelineGranularity.Day => viewStart.Value.AddDays(visibleCount),
-            _ => viewStart.Value.AddMonths(visibleCount) // Month
-        };
+        var visibleCount = VisiblePeriodCount(granularity, trackWidth);
+        var date = viewStart.Value;
+        var viewEnd = granularity == TimelineGranularity.Day
+            ? DateOnly.FromDayNumber((int)Math.Min(DateOnly.MaxValue.DayNumber, (long)date.DayNumber + visibleCount))
+            : AddTimelineMonthsClamped(date, visibleCount * (granularity == TimelineGranularity.Year ? 12 :
+                granularity == TimelineGranularity.Quarter ? 3 : 1));
 
         // Clamp to rangeEnd.
         if (viewEnd > rangeEnd.Value)
@@ -410,6 +410,59 @@ public static class TimelineLayoutBuilder
     }
 
     // Computes the scrollbar thumb position/size as ratios within the full data range.
+    private static int VisiblePeriodCount(TimelineGranularity granularity, double trackWidth)
+    {
+        var periodWidth = granularity switch
+        {
+            TimelineGranularity.Year => YearWidthPx,
+            TimelineGranularity.Quarter => QuarterWidthPx,
+            TimelineGranularity.Day => DayWidthPx,
+            _ => MonthWidthPx
+        };
+        return Math.Max(1, (int)Math.Floor(trackWidth / periodWidth));
+    }
+
+    /// <summary>Returns the first and last period starts that can fill the visible timeline window.</summary>
+    public static (DateOnly First, DateOnly Last)? GetScrollRange(TimelineLayoutModel layout)
+    {
+        if (layout.RangeStart is not { } first || layout.RangeEnd is not { } end || end <= first)
+            return null;
+
+        var count = VisiblePeriodCount(layout.Granularity, layout.TrackRect.Width);
+        var lastPeriod = SlicerTimelineHitDateResolver.PeriodBounds(end, layout.Granularity).Start;
+        DateOnly last;
+        if (layout.Granularity == TimelineGranularity.Day)
+        {
+            last = DateOnly.FromDayNumber(Math.Max(0, lastPeriod.DayNumber - count + 1));
+        }
+        else
+        {
+            var months = (count - 1L) * (layout.Granularity == TimelineGranularity.Year ? 12 :
+                layout.Granularity == TimelineGranularity.Quarter ? 3 : 1);
+            var availableMonths = (lastPeriod.Year - 1) * 12 + lastPeriod.Month - 1;
+            last = lastPeriod.AddMonths(-(int)Math.Min(months, availableMonths));
+        }
+        return (first, last < first ? first : last);
+    }
+
+    /// <summary>Snaps a scrollbar fraction to a valid period start.</summary>
+    public static DateOnly? GetScrollPosition(TimelineLayoutModel layout, double fraction)
+    {
+        if (GetScrollRange(layout) is not { } range || !double.IsFinite(fraction))
+            return null;
+
+        var days = range.Last.DayNumber - range.First.DayNumber;
+        var date = range.First.AddDays((int)Math.Round(Math.Clamp(fraction, 0, 1) * days));
+        var (period, periodEnd) = SlicerTimelineHitDateResolver.PeriodBounds(date, layout.Granularity);
+        if (periodEnd < DateOnly.MaxValue)
+        {
+            var next = periodEnd.AddDays(1);
+            if (next <= range.Last && next.DayNumber - date.DayNumber < date.DayNumber - period.DayNumber)
+                period = next;
+        }
+        return period < range.First ? range.First : period > range.Last ? range.Last : period;
+    }
+
     private static (double Left, double Width) ComputeScrollThumbRatios(
         DateOnly? rangeStart,
         DateOnly? rangeEnd,
@@ -439,11 +492,11 @@ public static class TimelineLayoutBuilder
     {
         ArgumentNullException.ThrowIfNull(layout);
 
-        if (Contains(layout.StartHandle.Rect, point))
+        if (layout.IsStartHandleVisible && Contains(layout.StartHandle.Rect, point))
             return new TimelineHitResult(TimelineHitKind.StartHandle, DateAt(layout, point.X));
-        if (Contains(layout.EndHandle.Rect, point))
+        if (layout.IsEndHandleVisible && Contains(layout.EndHandle.Rect, point))
             return new TimelineHitResult(TimelineHitKind.EndHandle, DateAt(layout, point.X));
-        if (Contains(layout.SelectionRect, point))
+        if (layout.IsSelectionVisible && Contains(layout.SelectionRect, point))
             return new TimelineHitResult(TimelineHitKind.Selection, DateAt(layout, point.X));
         if (Contains(layout.TrackRect, point))
             return new TimelineHitResult(TimelineHitKind.Track, DateAt(layout, point.X));
@@ -588,13 +641,13 @@ public static class TimelineLayoutBuilder
                 var current = new DateOnly(rangeStart.Year, rangeStart.Month, 1);
                 while (current < rangeEnd)
                 {
-                    var periodEnd = current.AddMonths(1);
+                    var periodEnd = AddTimelineMonthsClamped(current, 1);
                     // midpoint of the visible part of this month
                     var midDay = (current.DayNumber + Math.Min(periodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add((current.ToString("MMM", System.Globalization.CultureInfo.InvariantCulture).ToUpperInvariant(), centerX));
-                    current = current.AddMonths(1);
+                    current = AddTimelineMonthsClamped(current, 1);
                 }
                 break;
 
@@ -603,12 +656,12 @@ public static class TimelineLayoutBuilder
                 var yearCurrent = new DateOnly(rangeStart.Year, 1, 1);
                 while (yearCurrent < rangeEnd)
                 {
-                    var yearPeriodEnd = yearCurrent.AddYears(1);
+                    var yearPeriodEnd = AddTimelineMonthsClamped(yearCurrent, 12);
                     var midDay = (yearCurrent.DayNumber + Math.Min(yearPeriodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add((yearCurrent.Year.ToString(System.Globalization.CultureInfo.InvariantCulture), centerX));
-                    yearCurrent = yearCurrent.AddYears(1);
+                    yearCurrent = AddTimelineMonthsClamped(yearCurrent, 12);
                 }
                 break;
 
@@ -619,12 +672,12 @@ public static class TimelineLayoutBuilder
                 while (qCurrent < rangeEnd)
                 {
                     var qNum = ((qCurrent.Month - 1) / 3) + 1;
-                    var qPeriodEnd = qCurrent.AddMonths(3);
+                    var qPeriodEnd = AddTimelineMonthsClamped(qCurrent, 3);
                     var midDay = (qCurrent.DayNumber + Math.Min(qPeriodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add(($"Q{qNum}", centerX));
-                    qCurrent = qCurrent.AddMonths(3);
+                    qCurrent = AddTimelineMonthsClamped(qCurrent, 3);
                 }
                 break;
 
@@ -637,6 +690,8 @@ public static class TimelineLayoutBuilder
                     var ratio = Math.Clamp((dayCurrent.DayNumber - rangeStart.DayNumber) / (double)totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + ratio * layout.TrackRect.Width;
                     result.Add((dayCurrent.Day.ToString(System.Globalization.CultureInfo.InvariantCulture), centerX));
+                    if (rangeEnd.DayNumber - dayCurrent.DayNumber < dayStep)
+                        break;
                     dayCurrent = dayCurrent.AddDays(dayStep);
                 }
                 break;
@@ -668,7 +723,7 @@ public static class TimelineLayoutBuilder
         // Loop while the year period has at least one day before rangeEnd (exclusive).
         while (yearStart < rangeEnd)
         {
-            var yearEnd = yearStart.AddYears(1);
+            var yearEnd = AddTimelineMonthsClamped(yearStart, 12);
             // Clamp to the visible range
             var clampedStart = yearStart < rangeStart ? rangeStart : yearStart;
             var clampedEnd = yearEnd > rangeEnd ? rangeEnd : yearEnd;
@@ -678,11 +733,15 @@ public static class TimelineLayoutBuilder
             var spanWidth = (rightRatio - leftRatio) * layout.TrackRect.Width;
             if (spanWidth > 0)
                 result.Add((yearStart.Year, startX, spanWidth));
-            yearStart = yearStart.AddYears(1);
+            yearStart = AddTimelineMonthsClamped(yearStart, 12);
         }
 
         return result;
     }
+
+    private static DateOnly AddTimelineMonthsClamped(DateOnly date, int months) =>
+        (long)(date.Year - 1) * 12 + date.Month - 1 + months >= 9999L * 12
+            ? DateOnly.MaxValue : date.AddMonths(months);
 
     private static (double Left, double Width) ComputeSelectionRatios(
         DateOnly? rangeStart,
