@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Paste Link requests protected-range passwords only for cells receiving formulas. Unselected gaps retain their contents without prompting. Focused session checks passed 6/6, including grouped sheets and undo. No WPF tests ran.
+
 - 2026-12-19: Paste Link and Paste Column Widths retain disjoint copied columns and leave destination gaps unchanged. Focused session checks passed 8/8, including undo. No WPF tests ran.
 
 - 2026-12-19: Paste Special Comments and Validation preserve disjoint copied areas, excluding metadata in the gaps. Focused session checks passed 6/6, including undo. No WPF tests ran.
