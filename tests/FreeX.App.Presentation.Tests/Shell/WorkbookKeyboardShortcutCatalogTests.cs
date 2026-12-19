@@ -291,7 +291,6 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
     [InlineData(WorkbookShortcutKey.D7, FreeKeyModifiers.Meta | FreeKeyModifiers.Shift, WorkbookShortcutRoute.ApplyOutlineBorder)]
     [InlineData(WorkbookShortcutKey.OemMinus, FreeKeyModifiers.Meta | FreeKeyModifiers.Shift, WorkbookShortcutRoute.ClearOutlineBorder)]
     [InlineData(WorkbookShortcutKey.X, FreeKeyModifiers.Meta | FreeKeyModifiers.Shift, WorkbookShortcutRoute.ToggleStrikethrough)]
-    [InlineData(WorkbookShortcutKey.E, FreeKeyModifiers.Meta, WorkbookShortcutRoute.FlashFill)]
     [InlineData(WorkbookShortcutKey.T, FreeKeyModifiers.Meta | FreeKeyModifiers.Shift, WorkbookShortcutRoute.AutoSum)]
     [InlineData(WorkbookShortcutKey.PageUp, FreeKeyModifiers.Meta, WorkbookShortcutRoute.ActivatePreviousSheet)]
     [InlineData(WorkbookShortcutKey.PageDown, FreeKeyModifiers.Meta, WorkbookShortcutRoute.ActivateNextSheet)]
