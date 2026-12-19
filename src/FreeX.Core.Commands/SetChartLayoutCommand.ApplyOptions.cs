@@ -329,6 +329,24 @@ public sealed partial class SetChartLayoutCommand
             }
             chart.SecondaryAxisNumberFormat = format;
         }
+        if (options.AxisFormatEdit is { } axisFormat)
+        {
+            if (axisFormat.UseSecondaryAxis)
+            {
+                chart.SecondaryAxisNumberFormatCode = axisFormat.Code;
+                chart.SecondaryAxisNumberFormatSourceLinked = false;
+            }
+            else if (axisFormat.UseXAxis)
+            {
+                chart.XAxisNumberFormatCode = axisFormat.Code;
+                chart.XAxisNumberFormatSourceLinked = false;
+            }
+            else
+            {
+                chart.YAxisNumberFormatCode = axisFormat.Code;
+                chart.YAxisNumberFormatSourceLinked = false;
+            }
+        }
         if (options.LegendPosition is not null)
         {
             chart.LegendPosition = ValidEnumOrDefault(options.LegendPosition.Value, ChartLegendPosition.Right);

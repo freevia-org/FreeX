@@ -36,6 +36,7 @@ public sealed record ChartAxisPositionSettings(
 /// <summary>Optional trendline name, forecast periods and fixed intercept. Null members clear the corresponding setting.</summary>
 public sealed record ChartTrendlineLabelFormat(string? Code, bool? SourceLinked);
 public sealed record ChartDataLabelFormatEdit(string? Code);
+public sealed record ChartAxisFormatEdit(bool UseXAxis, bool UseSecondaryAxis, string? Code);
 public sealed record ChartTrendlineDetails(string? Name, double? Forward, double? Backward, double? Intercept)
 {
     public ChartTrendlineLabelFormat? LabelFormat { get; init; }
@@ -252,6 +253,7 @@ public sealed record ChartLayoutOptions(
     public string? DataLabelNumberFormatCode { get; init; }
     public bool? DataLabelNumberFormatSourceLinked { get; init; }
     public ChartDataLabelFormatEdit? DataLabelFormatEdit { get; init; }
+    public ChartAxisFormatEdit? AxisFormatEdit { get; init; }
     public bool? XAxisNumberFormatSourceLinked { get; init; }
     public bool? YAxisNumberFormatSourceLinked { get; init; }
     public bool? SecondaryAxisNumberFormatSourceLinked { get; init; }
