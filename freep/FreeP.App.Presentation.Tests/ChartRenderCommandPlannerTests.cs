@@ -83,7 +83,7 @@ public sealed class ChartRenderCommandPlannerTests
         foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
             ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
                 .Where(c => c.Plan.Role == ChartTextRole.SecondaryAxisLabel)
-                .Select(c => c.Plan.Text).Should().Contain("2000");
+                .Select(c => c.Plan.Label.Text).Should().Contain("2000");
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class ChartRenderCommandPlannerTests
             var texts = ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
                 .Where(command => command.Plan.Role == ChartTextRole.DataLabel).Select(command => command.Plan).ToArray();
             texts.Should().HaveCount(2);
-            texts.Select(text => text.Bounds.X).Should().Equal(280, 120);
+            texts.Select(text => text.Label.Bounds.X).Should().Equal(280, 120);
         }
     }
 
