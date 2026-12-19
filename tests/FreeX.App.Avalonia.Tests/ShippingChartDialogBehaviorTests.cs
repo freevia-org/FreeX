@@ -193,11 +193,32 @@ public sealed class ShippingChartDialogBehaviorTests
     }, ChartType.Line);
 
     [Fact]
+    public Task PointFormatPane_ChangesOnlySelectedMarker() => Run(async f =>
+    {
+        f.Chart.PointMarkerFormats.Add(new ChartPointMarkerFormat(0, 0, ChartMarkerStyle.Diamond));
+        var type = typeof(ShippingMainWindow);
+        var point = ChartElementRef.ForDataPoint(1, 2);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, point);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, point]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var style = body.GetVisualDescendants().OfType<ComboBox>().Single();
+        var before = f.Capture();
+        style.SelectedIndex = 3; // Automatic, None, Circle, Square
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointMarkerFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.MarkerStyle == ChartMarkerStyle.Square);
+            chart.PointMarkerFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.MarkerStyle == ChartMarkerStyle.Diamond);
+            chart.SeriesFormats.Should().BeEmpty();
+        });
+    }, ChartType.Line);
+
+    [Fact]
     public Task PointLabelPane_ChangesOnlySelectedPoint() => Run(async f =>
     {
         f.Chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
         var type = typeof(ShippingMainWindow);
-        var point = ChartElementRef.ForDataPoint(1, 2);
+        var point = ChartElementRef.ForDataLabel(1, 2);
         type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, point);
         type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
         type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, point]);
