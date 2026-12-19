@@ -21418,6 +21418,9 @@ and {0} more.</value>
   <data name="SheetTabs_UnhidStatusFormat" xml:space="preserve">
     <value>Unhid {0}</value>
   </data>
+  <data name="Slicer_MultiSelect" xml:space="preserve">
+    <value>Slicer multi-select</value>
+  </data>
   <data name="Slicer_AutomationNameFormat" xml:space="preserve">
     <value>Slicer {0}</value>
   </data>
