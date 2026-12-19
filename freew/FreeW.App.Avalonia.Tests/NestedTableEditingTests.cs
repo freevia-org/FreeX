@@ -10,6 +10,71 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class NestedTableEditingTests
 {
     [Fact]
+    public async Task Split_nested_cell_changes_only_the_inner_table_and_is_reversible()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].Cells[0] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SplitCurrentCell(2, 2);
+            inner.Rows.Should().HaveCount(3);
+            outer.Rows.Should().ContainSingle();
+            outer.Rows[0].Cells.Should().ContainSingle();
+            view.Undo();
+            inner.Rows.Should().HaveCount(2);
+            inner.Rows[0].Cells.Should().HaveCount(2);
+            view.Redo();
+            inner.Rows.Should().HaveCount(3);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Formula_in_nested_cell_uses_inner_table_and_is_reversible()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 1);
+            inner.Rows[0].Cells[0] = new TableCell("12");
+            inner.Rows[1].Cells[0] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.InsertTableFormula(new TableFormulaField("=SUM(ABOVE)"));
+            var paragraph = inner.Rows[1].Cells[0].Paragraphs[0];
+            var formula = paragraph.Runs.Single(run => run.TableFormula is not null);
+            formula.Text.Should().Be("12");
+            outerCell.PlainText.Should().Be("outer");
+            view.Undo();
+            paragraph.PlainText.Should().Be("target");
+            view.Redo();
+            paragraph.Runs.Should().ContainSingle(run => run.TableFormula != null);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Layout_and_properties_target_nested_table_and_restore_on_undo()
     {
         var ran = await HeadlessUiThread.Run(() =>
