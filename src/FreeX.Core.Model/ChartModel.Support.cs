@@ -465,10 +465,18 @@ public sealed record ChartPointFillFormat(
     int PointIndex,
     CellColor? FillColor = null,
     WorkbookThemeColorReference? FillThemeColor = null,
-    double? FillAlpha = null)
+    double? FillAlpha = null,
+    CellColor? StrokeColor = null,
+    WorkbookThemeColorReference? StrokeThemeColor = null,
+    double? StrokeThickness = null,
+    double? StrokeAlpha = null,
+    bool NoLine = false)
 {
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;
+
+    public CellColor? ResolveStrokeColor(WorkbookTheme theme) =>
+        StrokeThemeColor?.Resolve(theme) ?? StrokeColor;
 }
 
 /// <summary>
