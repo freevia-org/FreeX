@@ -122,6 +122,42 @@ public sealed class TrendlineAnnotationFormatterTests
     }
 
     [Fact]
+    public void Equation_coefficients_honor_the_trendline_label_number_format()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = new ChartModel
+        {
+            ShowTrendlineEquation = true,
+            ShowTrendlineRSquared = true,
+            TrendlineType = ChartTrendlineType.Linear,
+            TrendlineLabelNumberFormatCode = "0.00"
+        };
+        var source = Points((0, -1), (1, 1), (2, 3));
+        var trend = Points((0, -1), (2, 3));
+
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().Equal("y = 2.00x - 1.00", "R² = 1.00");
+    }
+
+    [Fact]
+    public void Polynomial_coefficients_honor_the_trendline_label_number_format()
+    {
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+        var chart = new ChartModel
+        {
+            ShowTrendlineEquation = true,
+            TrendlineType = ChartTrendlineType.Polynomial,
+            TrendlineOrder = 2,
+            TrendlineLabelNumberFormatCode = "0.00"
+        };
+        var source = Points((-1, 4), (0, 1), (1, 0), (2, 1));
+        var trend = TrendlineCalculator.Calculate(ChartTrendlineType.Polynomial, source, 2, 2);
+
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().ContainSingle().Which.Should().Be("y = 1.00x² - 2.00x + 1.00");
+    }
+
+    [Fact]
     public void MovingAverage_equation_reports_the_period()
     {
         var chart = new ChartModel
