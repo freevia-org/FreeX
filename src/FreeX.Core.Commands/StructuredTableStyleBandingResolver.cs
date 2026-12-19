@@ -121,7 +121,9 @@ public static class StructuredTableStyleBandingResolver
             ? MidpointColor(accent.Header, accent.Band)
             : null;
 
-        return new StructuredTableStyleBanding(accent.Header, oddFill, evenFill, accent.Font, Border: border);
+        return new StructuredTableStyleBanding(
+            accent.Header, oddFill, evenFill, accent.Font, Border: border,
+            HorizontalBorders: family == StyleFamily.Medium && index <= 7);
     }
 
     private static bool TryResolveFamily(string styleName, out StyleFamily family, out int index)
@@ -212,7 +214,9 @@ public static class StructuredTableStyleBandingResolver
             OddRowFill: theme.ResolveColor(slot, 0.8),
             EvenRowFill: CellColor.White,
             HeaderFontColor: CellColor.White,
-            Border: theme.ResolveColor(slot, 0.5));
+            // Excel's Medium 2-7: thin horizontal lines and table edges in the accent at tint 0.4.
+            Border: theme.ResolveColor(slot, 0.4),
+            HorizontalBorders: true);
 
     private static StructuredTableStyleBanding CreateThemedLightBanding(
         WorkbookTheme theme,

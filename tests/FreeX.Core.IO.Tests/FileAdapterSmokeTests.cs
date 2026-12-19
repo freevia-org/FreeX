@@ -3301,7 +3301,8 @@ public partial class FileAdapterSmokeTests
         var workbook = new Workbook("PageMarginsTest");
         var sheet = workbook.AddSheet("S1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
-        sheet.PageMargins = WorksheetPageMargins.Wide;
+        // Explicit, asymmetric margins so the round trip is checked independently of the presets.
+        sheet.PageMargins = new WorksheetPageMargins(1.25, 1.25, 1.0, 1.0);
 
         var ms = new MemoryStream();
         var adapter = new XlsxFileAdapter();

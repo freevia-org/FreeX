@@ -29,7 +29,8 @@ public sealed record AutoFilterMenuItem(
     bool ShowsContinuation = false,
     bool ParticipatesInSearch = false,
     int? DateYear = null,
-    int? DateMonth = null);
+    int? DateMonth = null,
+    int? DateDay = null);
 
 public sealed record AutoFilterMenuModel(
     string Header,
@@ -79,7 +80,7 @@ public static class AutoFilterMenuPlanner
         ArgumentNullException.ThrowIfNull(plan);
         return plan.Entries
             .Where(entry => entry.Kind == AutoFilterMenuEntryKind.ChecklistItem)
-            .Select(entry => new AutoFilterDialogItem(entry.Header, entry.Value, entry.IsChecked ?? true, entry.DateYear, entry.DateMonth))
+            .Select(entry => new AutoFilterDialogItem(entry.Header, entry.Value, entry.IsChecked ?? true, entry.DateYear, entry.DateMonth, entry.DateDay))
             .ToList();
     }
 
@@ -88,7 +89,8 @@ public static class AutoFilterMenuPlanner
         ArgumentNullException.ThrowIfNull(model);
         return model.Items
             .Where(item => item.Kind == AutoFilterMenuItemKind.ChecklistItem)
-            .Select(item => new AutoFilterDialogItem(item.Label, item.Value, item.IsChecked ?? true, item.DateYear, item.DateMonth))
+            .Select(item => new AutoFilterDialogItem(item.Label, item.Value, item.IsChecked ?? true, item.DateYear, item.DateMonth,
+            item.DateDay))
             .ToList();
     }
 
@@ -231,5 +233,5 @@ public static class AutoFilterMenuPlanner
             entry.Presentation.ShowsContinuation,
             entry.Presentation.ParticipatesInSearch,
             entry.DateYear,
-            entry.DateMonth);
+            entry.DateMonth, entry.DateDay);
 }

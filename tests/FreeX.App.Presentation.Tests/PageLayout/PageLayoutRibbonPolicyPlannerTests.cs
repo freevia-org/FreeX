@@ -8,7 +8,7 @@ public sealed class PageLayoutRibbonPolicyPlannerTests
 {
     [Theory]
     [InlineData(PageLayoutMarginPreset.Normal, 0.7, 0.75)]
-    [InlineData(PageLayoutMarginPreset.Wide, 1.25, 1.0)]
+    [InlineData(PageLayoutMarginPreset.Wide, 1.0, 1.0)]
     [InlineData(PageLayoutMarginPreset.Narrow, 0.25, 0.75)]
     public void ResolveMargins_MapsRibbonPresetToWorksheetMargins(
         PageLayoutMarginPreset preset,

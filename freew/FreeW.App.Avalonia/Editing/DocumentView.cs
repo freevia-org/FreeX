@@ -3078,6 +3078,8 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeShading(block, anchor, active, hexColor)))
+            return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellShading(block, address, hexColor)))
             return;
 
@@ -3133,6 +3135,9 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeBorders(
+                block, anchor, active, edges, style, colorHex, widthPt, clearEdges)))
+            return;
         var nestedEdges = edges & CellBorderEdges.All;
         if ((edges & CellBorderEdges.Outside) != 0) nestedEdges |= CellBorderEdges.All;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellBorders(block, address,
@@ -3182,6 +3187,9 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellAlignment(TableCellVerticalAlignment verticalAlignment, TextAlignment horizontalAlignment)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeAlignment(
+                block, anchor, active, verticalAlignment, horizontalAlignment)))
             return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellAlignment(block, address,
                 verticalAlignment, horizontalAlignment)))
@@ -3355,6 +3363,8 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellTextDirection(CellTextDirection direction)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedCellRange((block, anchor, active) => TableEdits.SetNestedRangeTextDirection(block, anchor, active, direction)))
             return;
         if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellTextDirection(block, address, direction)))
             return;
@@ -26203,6 +26213,13 @@ public sealed partial class DocumentView : Control
     {
         var ranges = new List<DocumentFormattingTextRange>();
 
+        if (_nestedBlockAnchor is not null)
+        {
+            foreach (var paragraph in NestedBlockParagraphs())
+                ranges.Add(new DocumentFormattingTextRange(paragraph, 0, paragraph.PlainText.Length, true));
+            return ranges;
+        }
+
         if (_nestedCaret is not null && HasNestedSelection())
         {
             foreach (var range in NestedSelectionRanges())
@@ -26428,6 +26445,11 @@ public sealed partial class DocumentView : Control
 
         if (_nestedCaret is not null)
         {
+            if (_nestedBlockAnchor is not null)
+            {
+                ReplaceNestedBlock(string.Empty);
+                return true;
+            }
             if (!HasNestedSelection())
                 return false;
             EditNestedText(string.Empty, delete: true);
@@ -26479,6 +26501,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_nestedCaret is not null)
+            return PasteNestedDocument(source);
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked

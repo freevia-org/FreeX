@@ -225,8 +225,9 @@ public sealed class TableStyleGalleryPlannerTests
         sheet.StructuredTables.Should().ContainSingle()
             .Which.StyleName.Should().Be("TableStyleMedium2");
         StyleAt(workbook, sheet, 1, 1).FillColor.Should().Be(option.Banding.HeaderFill);
+        // Excel leaves Medium2's unbanded rows without a fill.
+        StyleAt(workbook, sheet, 3, 1).FillColor.Should().BeNull();
         StyleAt(workbook, sheet, 2, 1).FillColor.Should().Be(option.Banding.OddRowFill);
-        StyleAt(workbook, sheet, 3, 1).FillColor.Should().Be(option.Banding.EvenRowFill);
     }
 
     [Fact]
