@@ -266,6 +266,10 @@ public sealed record StructuredTableStyleBanding(
 {
     public CellColor EffectiveBodyFill => BodyFill ?? CellColor.White;
 
+    /// <summary>Resolves the fill for a data row using the table's stripe settings.</summary>
+    public CellColor RowFill(uint dataRowIndex, bool showRowStripes) =>
+        showRowStripes ? dataRowIndex % 2 == 0 ? OddRowFill : EvenRowFill : EffectiveBodyFill;
+
     internal static StructuredTableStyleBanding CaptureCurrent(Workbook workbook, Sheet sheet, StructuredTableModel table)
     {
         var hasHeaderRow = table.HeaderRowCount is null or > 0;
@@ -536,10 +540,7 @@ public sealed class ApplyStructuredTableStyleCommand : IWorkbookCommand, IEstima
             for (var row = dataStartRow; row <= dataEndRow; row++)
             {
                 var rowOffset = row - dataStartRow;
-                var fill = table.ShowRowStripes
-                    // Excel paints the FIRST data row with the style's stripe (OddRowFill = 1st, 3rd, ... row).
-                    ? rowOffset % 2 == 0 ? _banding.OddRowFill : _banding.EvenRowFill
-                    : _banding.EffectiveBodyFill;
+                var fill = _banding.RowFill(rowOffset, table.ShowRowStripes);
                 yield return CreateRangeStyleCommand(
                     row,
                     table.Range.Start.Col,

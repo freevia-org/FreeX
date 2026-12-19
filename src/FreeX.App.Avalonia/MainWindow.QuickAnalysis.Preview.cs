@@ -40,7 +40,12 @@ public sealed partial class MainWindow
         };
         // Formatting and adjacent outputs operate on each selected area. Charts
         // and tables use the active range, so their previews retain that scope.
-        var areas = _session.SelectedRanges.Count > 1 &&
+        var tablePreview = item.Action.Kind == QuickAnalysisShellActionKind.CreateTable
+            ? QuickAnalysisTablePreview.Create(_session.ActiveSheet, _session.SelectedRange, _session.Workbook.Theme)
+            : null;
+        var areas = tablePreview is not null
+            ? [(Source: tablePreview.Range, Preview: tablePreview.Range)]
+            : _session.SelectedRanges.Count > 1 &&
             item.HoverPreview.PreviewKind is QuickAnalysisPreviewKind.ConditionalFormat or
                 QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline
             ? _session.SelectedRanges.Distinct().Select(area =>
@@ -60,7 +65,7 @@ public sealed partial class MainWindow
                     preview = new GridRange(new CellAddress(data.Start.Sheet, data.Start.Row, area.Source.End.Col + 1),
                         new CellAddress(data.Start.Sheet, data.End.Row, area.Source.End.Col + 1));
             }
-            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route, item.Action.ChartType, totalData);
+            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route, item.Action.ChartType, totalData, tablePreview);
         }
 
         if (layer.Children.Count == 0)
@@ -71,7 +76,7 @@ public sealed partial class MainWindow
 
     private void AddQuickAnalysisPreviewArea(
         Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind,
-        QuickAnalysisCommandRoute route, ChartType? chartType, GridRange? totalData)
+        QuickAnalysisCommandRoute route, ChartType? chartType, GridRange? totalData, QuickAnalysisTablePreview? tablePreview)
     {
         var initialChildCount = layer.Children.Count;
         var viewport = _session.Viewport;
@@ -189,6 +194,13 @@ public sealed partial class MainWindow
                         layer.Children.Add(icon);
                     }
                 }
+                else if (kind == QuickAnalysisPreviewVisualKind.Table)
+                {
+                    if (tablePreview is not null)
+                        AddTableQuickAnalysisPreviewCell(layer, tablePreview, sheet, row.Row, column.Col,
+                            cellLeft, cellTop, cellWidth, cellHeight, zoom);
+                    // PivotTable creation uses a separate destination and field layout.
+                }
                 else if (kind == QuickAnalysisPreviewVisualKind.TotalFormula && totalData is { } data && evaluator is not null)
                 {
                     var destination = new CellAddress(sheet.Id, row.Row, column.Col);
@@ -269,6 +281,61 @@ public sealed partial class MainWindow
         Canvas.SetLeft(rectangle, left);
         Canvas.SetTop(rectangle, top);
         canvas.Children.Add(rectangle);
+    }
+
+    private void AddTableQuickAnalysisPreviewCell(
+        Canvas layer, QuickAnalysisTablePreview preview, Sheet sheet, uint row, uint col,
+        double left, double top, double width, double height, double zoom)
+    {
+        if (!preview.Range.Contains(new CellAddress(sheet.Id, row, col)))
+            return;
+
+        var header = row == preview.Range.Start.Row;
+        var fill = preview.Fill(row);
+        var border = preview.Banding.Border;
+        AddPreviewRectangle(layer, left, top, width, height,
+            Brush(fill.R, fill.G, fill.B),
+            border is { } color ? Brush(color.R, color.G, color.B) : Brushes.Transparent,
+            border is null ? 0 : 1);
+
+        var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
+        var value = sheet.GetValue(row, col);
+        var label = new TextBlock
+        {
+            Text = NumberFormatter.Format(value, style.NumberFormat),
+            FontFamily = new FontFamily(style.FontName),
+            FontSize = Math.Max(1, style.FontSize * 4 / 3 * zoom),
+            FontWeight = header ? FontWeight.Bold : FontWeight.Normal,
+            Foreground = header
+                ? Brush(preview.Banding.HeaderFontColor.R, preview.Banding.HeaderFontColor.G, preview.Banding.HeaderFontColor.B)
+                : Brushes.Black,
+            Width = Math.Max(0, width - (header ? 20 * zoom : 6 * zoom)),
+            Height = height,
+            TextAlignment = !header && value is NumberValue ? TextAlignment.Right : TextAlignment.Left,
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            ClipToBounds = true,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(label, left + 3 * zoom);
+        Canvas.SetTop(label, top);
+        layer.Children.Add(label);
+
+        if (!header || width < 20 * zoom || height < 12 * zoom)
+            return;
+
+        // The newly created table has filter buttons on its header row.
+        var buttonSize = Math.Min(14 * zoom, height - 2);
+        var buttonLeft = left + width - buttonSize - 2;
+        var buttonTop = top + (height - buttonSize) / 2;
+        AddPreviewRectangle(layer, buttonLeft, buttonTop, buttonSize, buttonSize,
+            Brushes.White, Brush(142, 153, 166), 1);
+        var centerX = buttonLeft + buttonSize / 2;
+        var centerY = buttonTop + buttonSize / 2;
+        var pen = Brush(45, 55, 65);
+        AddPreviewLine(layer, new Point(centerX - buttonSize / 4, centerY - buttonSize / 8),
+            new Point(centerX, centerY + buttonSize / 8), pen, 1);
+        AddPreviewLine(layer, new Point(centerX, centerY + buttonSize / 8),
+            new Point(centerX + buttonSize / 4, centerY - buttonSize / 8), pen, 1);
     }
 
     private void AddChartQuickAnalysisPreview(
