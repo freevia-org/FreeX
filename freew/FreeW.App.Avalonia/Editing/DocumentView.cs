@@ -8364,6 +8364,26 @@ public sealed partial class DocumentView : Control
                         ? 0
                         : Build(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
 
+            double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
+            {
+                var width = 0.0;
+                foreach (var segment in group)
+                {
+                    if (segment.Image is null && segment.EmbeddedObject is null && segment.Text is { Length: > 0 } text)
+                    {
+                        var measured = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                            0, text.Length, index => text[index], _ => 0);
+                        if (measured.DecimalOffsetDip is not null)
+                        {
+                            var separator = text.IndexOfAny(['.', ',']);
+                            return width + (separator == 0 ? 0 : Build(text[..separator], segment.Fmt).WidthIncludingTrailingWhitespace);
+                        }
+                    }
+                    width += SegmentWidth(segment);
+                }
+                return totalWidth;
+            }
+
             void AddSegmentItem(HfSegment segment, double itemX)
             {
                 var width = SegmentWidth(segment);
@@ -8491,7 +8511,8 @@ public sealed partial class DocumentView : Control
                     {
                         TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
                         TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
-                        TabStopAlignment.Decimal => _contentLeft + stopX - groupWidth, // approximation: treat as right
+                        TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
+                            stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
                         _                        => _contentLeft + stopX,
                     };
                     // Clamp to content area so text never overflows the page edge.

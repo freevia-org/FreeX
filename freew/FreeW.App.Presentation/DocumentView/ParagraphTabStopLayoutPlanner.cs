@@ -112,13 +112,8 @@ public static class ParagraphTabStopLayoutPlanner
         var decimalOffset = decimalAlignmentOffsetDip is { } offset
             ? Math.Clamp(offset, 0, segmentWidth)
             : segmentWidth;
-        var desiredSegmentStart = resolution.Alignment switch
-        {
-            TabStopAlignment.Center => resolution.StopPositionDip - segmentWidth / 2,
-            TabStopAlignment.Right => resolution.StopPositionDip - segmentWidth,
-            TabStopAlignment.Decimal => resolution.StopPositionDip - decimalOffset,
-            _ => resolution.StopPositionDip
-        };
+        var desiredSegmentStart = AlignedSegmentStart(
+            resolution.StopPositionDip, resolution.Alignment, segmentWidth, decimalOffset);
         var segmentStart = Math.Max(penPositionDip + MinimumAdvanceDip, desiredSegmentStart);
         return new ParagraphTabStopPlacementPlan(
             resolution.StopPositionDip,
@@ -127,6 +122,20 @@ public static class ParagraphTabStopLayoutPlanner
             resolution.Alignment,
             resolution.Leader,
             resolution.IsExplicit);
+    }
+
+    public static double AlignedSegmentStart(
+        double stopDip, TabStopAlignment alignment, double segmentWidthDip, double? decimalOffsetDip)
+    {
+        var width = Math.Max(0, segmentWidthDip);
+        var decimalOffset = decimalOffsetDip is { } offset ? Math.Clamp(offset, 0, width) : width;
+        return alignment switch
+        {
+            TabStopAlignment.Center => stopDip - width / 2,
+            TabStopAlignment.Right => stopDip - width,
+            TabStopAlignment.Decimal => stopDip - decimalOffset,
+            _ => stopDip
+        };
     }
 
     public static double ComputeTabAdvance(
