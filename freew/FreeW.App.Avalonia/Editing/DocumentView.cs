@@ -3005,6 +3005,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_nestedCaret is { } nested)
+        {
+            TableEdits.SplitNestedCell(nested.Block, nested.Address, rows, cols);
+            InvalidateLayoutAndVisual();
+            return;
+        }
+
         if (_cellCaret is not { } cc)
             return;
         var blockIdx = cc.TableBlock;
@@ -3436,7 +3443,21 @@ public sealed partial class DocumentView : Control
 
     public void InsertTableFormula(TableFormulaField formula)
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.InsertNestedFormula(nested.Block, nested.Address, nested.Offset, formula) is { } offset)
+            {
+                _nestedCaret = nested with { Offset = offset };
+                _nestedAnchor = offset;
+                _nestedAnchorParagraph = null;
+                _nestedPendingFormat = null;
+                InvalidateLayoutAndVisual();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
             || _doc.Blocks[cc.TableBlock] is not Table table)
