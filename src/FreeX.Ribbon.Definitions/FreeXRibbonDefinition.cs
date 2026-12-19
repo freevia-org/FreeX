@@ -20,7 +20,7 @@ public static class FreeXRibbonDefinition
                 .Large("Table", "Table", Ico.Table, "T"))
             .Group("InsertChartsGroup", "Charts", null, priority: 60,
                 g => g
-                .Large("Recommended Charts", "Recommended Charts", Ico.ChartColumn, "RC")
+                .Large("Recommended Charts", "Recommended Charts", Ico.ChartColumn, "K")
                 .Medium("Column Chart", "Column", Ico.ChartColumn, "CC")
                 .Medium("Stacked Column Chart", "Stacked Column", Ico.ChartColumn, "SC")
                 .Medium("100% Stacked Column Chart", "100% Stacked Column", Ico.ChartColumn, "PCC")
@@ -39,7 +39,7 @@ public static class FreeXRibbonDefinition
             .Group("InsertSparklinesGroup", "Sparklines", null, priority: 120,
                 g => g
                 .Medium("Line Sparkline", "Line Sparkline", Ico.Sparkline, "SL")
-                .Medium("Column Sparkline", "Column Sparkline", Ico.Sparkline, "SK")
+                .Medium("Column Sparkline", "Column Sparkline", Ico.Sparkline, "SO")
                 .Medium("Win/Loss Sparkline", "Win/Loss Sparkline", Ico.Sparkline, "SW"))
             .Group("InsertFiltersGroup", "Filters", null, priority: 110,
                 g => g
@@ -57,7 +57,7 @@ public static class FreeXRibbonDefinition
                     .Item(FreeXRibbonCommandIds.InsertFormControlScrollBar, "Scroll Bar", "R")))
             .Group("InsertLinksGroup", "Links", null, priority: 100,
                 g => g
-                .Large("Insert Link", "Insert Link", Ico.Link, "K"))
+                .Large("Insert Link", "Insert Link", Ico.Link, "I2"))
             .Group("InsertCommentsGroup", "Comments", null, priority: 90,
                 g => g
                 .Large("Comment", "Comment", Ico.Comment, "CM"))
@@ -170,7 +170,7 @@ public static class FreeXRibbonDefinition
         .Tab("DataTab", "Data", "A", tab => tab
             .Group("DataGetTransformGroup", "Get Transform", null, priority: 180,
                 g => g
-                .Large("Get Data", "Get Data", Ico.GetData, "D"))
+                .Large("Get Data", "Get Data", Ico.GetData, "PN"))
             .Group("DataQueriesConnectionsGroup", "Queries Connections", null, priority: 170,
                 g => g
                 .Large("Refresh All", "Refresh All", Ico.Refresh, "R"))
@@ -305,7 +305,7 @@ public static class FreeXRibbonDefinition
             .Group("HelpHelpGroup", "Help", null, priority: 200,
                 g => g
                 .Large(FreeXRibbonCommandIds.HelpOnline, "Help Online", Ico.Help, "H")
-                .Large(FreeXRibbonCommandIds.HelpFeedback, "Feedback", Ico.Comment, "F")
+                .Large(FreeXRibbonCommandIds.HelpFeedback, "Feedback", Ico.Comment, "K")
                 .Large(FreeXRibbonCommandIds.HelpCopyDiagnostics, "Copy Diagnostics", Ico.List, "D")
                 .Large(FreeXRibbonCommandIds.HelpTestCrashReporting, "Test Crash Reporting", Ico.Info, "T")
                 .Large(FreeXRibbonCommandIds.HelpCheckForUpdates, "Check for Updates", Ico.Refresh, "U")
