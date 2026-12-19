@@ -445,6 +445,11 @@ public sealed partial class MainWindow
         numberFormatCombo.SelectedItem =
             numberFormatChoices.FirstOrDefault(c => c.NumberFormat == state.NumberFormat)
             ?? (numberFormatChoices.Count > 0 ? numberFormatChoices[0] : null);
+        var initialNumberFormat = numberFormatCombo.SelectedItem;
+        var customNumberFormat = CreateChartTextBox(state.NumberFormatCode ?? "", ControlWidth);
+        AutomationProperties.SetAutomationId(customNumberFormat, "ChartAxisCustomNumberFormatBox");
+        AutomationProperties.SetName(customNumberFormat, UiText.Get("ChartAxisFormat_CustomNumberFormat"));
+        numberFormatCombo.SelectionChanged += (_, _) => customNumberFormat.Text = "";
 
         var majorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MajorGridlines, state.ShowMajorGridlines);
         var minorGridCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.MinorGridlines, state.ShowMinorGridlines);
@@ -575,6 +580,10 @@ public sealed partial class MainWindow
                 UseSecondaryAxis = state.UseSecondaryAxis,
                 DisplayUnits = editedUnits,
                 Position = position,
+                FormatEdit = (string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim()) != state.NumberFormatCode ||
+                    (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null)
+                    ? new ChartDataLabelFormatEdit(string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim())
+                    : null,
             }));
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
@@ -595,6 +604,8 @@ public sealed partial class MainWindow
                 logCheck,
                 MakeAxisDescriptorLabel(ChartAxisDialogFieldId.NumberFormat),
                 numberFormatCombo,
+                new TextBlock { Text = UiText.Get("ChartAxisFormat_CustomNumberFormat"), FontSize = 12 },
+                customNumberFormat,
             },
         });
 

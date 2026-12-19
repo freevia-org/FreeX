@@ -848,6 +848,31 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task AxisCustomNumberFormatSurvivesHistoryAndXlsx(bool xAxis, bool secondary) => Run(async f =>
+    {
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [1];
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartAxisFormatDialog", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [xAxis, "Axis", secondary])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(dialog, "ChartAxisCustomNumberFormatBox").Text = "0.000";
+        Click(dialog, "ChartAxisFormatOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            (secondary ? chart.SecondaryAxisNumberFormatCode : xAxis ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode)
+                .Should().Be("0.000");
+            (xAxis ? chart.YAxisNumberFormatCode : chart.XAxisNumberFormatCode).Should().NotBe("0.000");
+        });
+    });
+
+    [Theory]
     [InlineData(true, "ChartAxisMinimumBox", "not-a-number", "ChartAxisFormat_InvalidMinimumMessage")]
     [InlineData(false, "ChartAxisMaximumBox", "0", "ChartAxisFormat_InvalidMaximumMessage")]
     [InlineData(true, "ChartAxisMajorUnitBox", "0", "ChartAxisFormat_InvalidMajorUnitMessage")]

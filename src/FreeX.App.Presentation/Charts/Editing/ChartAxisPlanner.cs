@@ -80,7 +80,11 @@ public readonly record struct ChartAxisInput(
     double? LineThickness = null,
     bool UseSecondaryAxis = false,
     ChartAxisDisplayUnitSettings? DisplayUnits = null,
-    ChartAxisPositionSettings? Position = null);
+    ChartAxisPositionSettings? Position = null)
+{
+    public string? NumberFormatCode { get; init; }
+    public ChartDataLabelFormatEdit? FormatEdit { get; init; }
+}
 
 /// <summary>A semantic validation failure for the "Format Axis" dialog input.</summary>
 public enum ChartAxisValidationIssue
@@ -320,7 +324,11 @@ public static class ChartAxisPlanner
             LineColor: chart.YAxisLineColor,
             LineThickness: chart.YAxisLineThickness,
             DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, false),
-            Position: ChartAxisPositionSettings.Read(chart, false)));
+            Position: ChartAxisPositionSettings.Read(chart, false))) with
+        {
+            NumberFormatCode = useSecondaryAxis ? chart.SecondaryAxisNumberFormatCode
+                : useXAxis ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode
+        };
 
     /// <summary>
     /// Normalizes result/default state for the axis dialog: unknown enum values fall back to Excel-like
@@ -416,6 +424,7 @@ public static class ChartAxisPlanner
                 ClearSecondaryAxisBounds = clearBounds,
                 SecondaryAxisDisplayUnits = normalized.DisplayUnits,
                 SecondaryAxisPosition = normalized.Position,
+                AxisFormatEdit = normalized.FormatEdit is { } secondaryEdit ? new(false, true, secondaryEdit.Code) : null,
             };
 
         return (normalized.UseXAxis
@@ -466,6 +475,7 @@ public static class ChartAxisPlanner
             YAxisDisplayUnits = normalized.UseXAxis ? null : normalized.DisplayUnits,
             XAxisPosition = normalized.UseXAxis ? normalized.Position : null,
             YAxisPosition = normalized.UseXAxis ? null : normalized.Position,
+            AxisFormatEdit = normalized.FormatEdit is { } edit ? new(normalized.UseXAxis, false, edit.Code) : null,
         };
     }
 
