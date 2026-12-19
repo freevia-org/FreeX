@@ -428,24 +428,24 @@ public static class FreeXRibbonDefinition
         .ContextualTab("TableDesignTab", "Table Design", new RibbonTabContext("table.active", "Table Design", RibbonContextColor.Blue, KeyTip: "JT", DisplayOrder: 4), tab => tab
             .Group("TableDesignPropertiesGroup", "Properties", null, priority: 180,
                 g => g
-                .Medium("Table Name", "Table Name", Ico.Table, "N")
-                .Medium("Resize Table", "Resize Table", Ico.Scale, "Z"))
+                .Medium("Table Name", "Table Name", Ico.Table, "A")
+                .Medium("Resize Table", "Resize Table", Ico.Scale, "I"))
             .Group("TableDesignToolsGroup", "Tools", null, priority: 170,
                 g => g
-                .Medium("Summarize with PivotTable", "Summarize with PivotTable", Ico.PivotTable, "S")
-                .Large(FreeXRibbonCommandIds.TableRemoveDuplicates, "Remove Duplicates", Ico.Delete, "D")
-                .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "V"))
+                .Medium("Summarize with PivotTable", "Summarize with PivotTable", Ico.PivotTable, "V")
+                .Large(FreeXRibbonCommandIds.TableRemoveDuplicates, "Remove Duplicates", Ico.Delete, "M")
+                .Medium("Convert to Range", "Convert to Range", Ico.Refresh, "G"))
             .Group("TableDesignStyleOptionsGroup", "Style Options", null, priority: 160,
                 g => g
                 .CheckBox("Total Row", "Total Row", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Sum), KeyTip = "T" })
-                .CheckBox("First Column", "First Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "FC" })
-                .CheckBox("Last Column", "Last Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "L" })
-                .CheckBox(FreeXRibbonCommandIds.TableBandedRows, "Banded Rows", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "B" })
-                .CheckBox(FreeXRibbonCommandIds.TableBandedColumns, "Banded Columns", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "C" })
-                .CheckBox("Filter Button", "Filter Button", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Filter), KeyTip = "A" }))
+                .CheckBox("First Column", "First Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "C" })
+                .CheckBox("Last Column", "Last Column", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "N" })
+                .CheckBox(FreeXRibbonCommandIds.TableBandedRows, "Banded Rows", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "R" })
+                .CheckBox(FreeXRibbonCommandIds.TableBandedColumns, "Banded Columns", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Table), KeyTip = "U" })
+                .CheckBox("Filter Button", "Filter Button", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Filter), KeyTip = "B" }))
             .Group("TableDesignStylesGroup", "Styles", null, priority: 150,
                 g => g
-                .Medium("Table Styles", "Table Styles", Ico.Theme, "Y"))
+                .Medium("Table Styles", "Table Styles", Ico.Theme, "S"))
         )
         .ContextualTab("PivotTableAnalyzeTab", "PivotTable Analyze", new RibbonTabContext("pivot.active", "PivotTable Analyze", RibbonContextColor.Orange, KeyTip: "JA", DisplayOrder: 5), tab => tab
             .Group("PivotTableAnalyzePivotTableGroup", "Pivot Table", null, priority: 180,
