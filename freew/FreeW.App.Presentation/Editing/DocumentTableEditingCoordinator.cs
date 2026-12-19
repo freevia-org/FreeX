@@ -82,6 +82,20 @@ public sealed class DocumentTableEditingCoordinator
     public void SetNestedTableAutoFit(int block, TableParagraphAddress address, AutoFitMode mode) =>
         _session.Commands.Execute(new SetTableAutoFitCommand(block, mode, address));
 
+    public int? SortNestedRows(int block, TableParagraphAddress address, SortKind kind,
+        bool ascending, bool caseSensitive, bool hasHeaderRow)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out var table, out _, out _))
+            return null;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        var row = table.Rows[leaf.RowIndex];
+        var gridColumn = TableGridProjection.StartColumn(row, leaf.CellIndex);
+        _session.Commands.Execute(new SortNestedTableRowsCommand(block, address, gridColumn,
+            kind, ascending, caseSensitive, hasHeaderRow));
+        return table.Rows.IndexOf(row);
+    }
+
     public void SplitNestedCell(int block, TableParagraphAddress address, int rows, int columns)
     {
         if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
