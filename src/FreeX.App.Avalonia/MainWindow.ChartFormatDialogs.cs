@@ -1232,11 +1232,24 @@ public sealed partial class MainWindow
         var minusPicker = CreateDialogRangePickerButton("ChartErrorBarsMinusPicker", minusLabel.Text ?? "");
         var plusRow = BuildDialogRangePickerRow(plusRange, plusPicker);
         var minusRow = BuildDialogRangePickerRow(minusRange, minusPicker);
+        var selectedKind = current.Kind;
+        var amounts = new Dictionary<ChartErrorBarKind, string>
+        {
+            [current.Kind] = valueBox.Text ?? "",
+        };
         void UpdateRangeVisibility()
         {
-            var custom = kindCombo.SelectedItem is ChartErrorBarKindChoice choice && choice.Kind == ChartErrorBarKind.Custom;
+            var kind = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind ?? ChartErrorBarKind.StandardError;
+            if (kind != selectedKind)
+            {
+                amounts[selectedKind] = valueBox.Text ?? "";
+                valueBox.Text = amounts.TryGetValue(kind, out var saved) ? saved
+                    : kind == ChartErrorBarKind.StdDev ? "1" : current.Value.ToString(CultureInfo.InvariantCulture);
+                selectedKind = kind;
+            }
+            var custom = kind == ChartErrorBarKind.Custom;
             plusLabel.IsVisible = plusRow.IsVisible = minusLabel.IsVisible = minusRow.IsVisible = custom;
-            valueLabel.IsVisible = valueBox.IsVisible = !custom;
+            valueLabel.IsVisible = valueBox.IsVisible = kind is not (ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError);
         }
         kindCombo.SelectionChanged += (_, _) => UpdateRangeVisibility();
         UpdateRangeVisibility();
@@ -1256,7 +1269,8 @@ public sealed partial class MainWindow
                     showCheck.IsChecked == true,
                     kind,
                     direction,
-                    kind == ChartErrorBarKind.Custom ? current.Value.ToString(CultureInfo.InvariantCulture) : valueBox.Text,
+                    kind is ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError
+                        ? current.Value.ToString(CultureInfo.InvariantCulture) : valueBox.Text,
                     endCapsCheck.IsChecked == true,
                     out var input,
                     out var issue))
