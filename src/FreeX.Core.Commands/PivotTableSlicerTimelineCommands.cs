@@ -373,9 +373,7 @@ public sealed class SetTimelineRangeCommand : IWorkbookCommand
     }
 }
 
-/// <summary>
-/// Updates the timeline's persisted scroll position without changing the pivot filter.
-/// </summary>
+/// <summary>Updates the timeline's visible scroll position.</summary>
 public sealed class SetTimelineScrollPositionCommand(string timelineName, string position) : IWorkbookCommand
 {
     private string? _previousPosition;
@@ -416,6 +414,7 @@ public sealed class SetTimelineScrollPositionCommand(string timelineName, string
     }
 }
 
+/// <summary>Updates the timeline's display granularity without changing its filter.</summary>
 public sealed class SetTimelineGranularityCommand : IWorkbookCommand
 {
     // OOXML level: 0=Years 1=Quarters 2=Months 3=Days (matches TimelineLayoutBuilder.LevelToGranularity).

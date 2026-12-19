@@ -438,9 +438,25 @@ public class ProtectionGuardCoverageTests
         return chart.Id;
     }
 
+    private static IWorkbookCommand CreateTimelineScrollForProtectionTest(Workbook workbook, Sheet sheet)
+    {
+        sheet.PivotTables.Add(new PivotTableModel
+        {
+            Name = "PivotTable1",
+            SourceRange = GridRange.Parse("A1:B3", sheet.Id),
+            TargetRange = GridRange.Parse("D3:F9", sheet.Id)
+        });
+        workbook.Timelines.Add(new TimelineModel
+        {
+            Name = "Timeline1", SourcePivotTableName = "PivotTable1", SourceSheetName = sheet.Name
+        });
+        return new SetTimelineScrollPositionCommand("Timeline1", "2024-04-01");
+    }
+
     private static readonly Dictionary<string, Func<Workbook, Sheet, IWorkbookCommand>>
         SheetProtectedFactoryMap = new(StringComparer.Ordinal)
         {
+            ["SetTimelineScrollPositionCommand"] = CreateTimelineScrollForProtectionTest,
             // Chart and sparkline edits require the Edit Objects permission.
             ["AddChartSeriesReferenceCommand"] = (wb, sheet) => new AddChartSeriesReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A2"),
             ["AddChartXySeriesReferencesCommand"] = (wb, sheet) => new AddChartXySeriesReferencesCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A1", "A2", null),
