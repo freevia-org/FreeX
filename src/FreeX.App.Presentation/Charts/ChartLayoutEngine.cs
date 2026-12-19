@@ -848,9 +848,10 @@ public static class ChartLayoutEngine
         var labelPosition = new LayoutPoint(horizontalEnd.X + (labelGap * side), horizontalEnd.Y);
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(request.Chart, seriesIndex, index);
         var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
-        var left = side > 0 ? labelPosition.X : labelPosition.X - size.Width;
-        var bounds = new LayoutRect(left, labelPosition.Y - (size.Height / 2), size.Width, size.Height);
-        var anchor = new LayoutPoint(left + (size.Width / 2), labelPosition.Y);
+        var projected = RotatedDataLabelSize(request.Chart, size);
+        var anchorX = labelPosition.X + (side * projected.Width / 2);
+        var bounds = new LayoutRect(anchorX - size.Width / 2, labelPosition.Y - size.Height / 2, size.Width, size.Height);
+        var anchor = new LayoutPoint(anchorX, labelPosition.Y);
         return new DataLabelBox(
             seriesIndex,
             index,
@@ -3820,10 +3821,21 @@ public static class ChartLayoutEngine
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, series.SeriesIndex, pointIndex);
         var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
         var position = ChartDataLabelTextPlanner.ResolvePosition(chart, series.SeriesIndex, pointIndex);
-        anchor = PositionDataLabel(position, size, anchor, outsideDirection, insideBaseAnchor,
+        anchor = PositionDataLabel(position, RotatedDataLabelSize(chart, size), anchor, outsideDirection, insideBaseAnchor,
             valueAxisHorizontal, centerAnchor, bestFitCenters);
 
         dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size), fontSize));
+    }
+
+    // Position using the on-screen extent while retaining the unrotated text box for painting.
+    private static TextSize RotatedDataLabelSize(ChartModel chart, TextSize size)
+    {
+        if (chart.Type == ChartType.Funnel || !double.IsFinite(chart.DataLabelAngle))
+            return size;
+        var radians = chart.DataLabelAngle * Math.PI / 180;
+        var cos = Math.Abs(Math.Cos(radians));
+        var sin = Math.Abs(Math.Sin(radians));
+        return new TextSize(size.Width * cos + size.Height * sin, size.Width * sin + size.Height * cos);
     }
 
     private static LayoutPoint PositionDataLabel(
