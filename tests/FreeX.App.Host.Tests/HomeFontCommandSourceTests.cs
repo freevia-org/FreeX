@@ -27,7 +27,10 @@ public sealed class HomeFontCommandSourceTests
         // the resolved flat color (ColorPickerDialog.SelectedThemeColor) so the applied
         // Font/Fill Color keeps tracking the workbook theme across a later theme change, mirroring
         // the Cell Styles gallery's Accent presets (CellStyleDiffPlanner.AccentDepth).
-        source.Should().Contain("TryShowColorPicker(\"Font Color\", _selectedFontColor, allowNoColor: false, out var color, out var themeColor)");
+        // Excel's Font Color picker offers Automatic, which clears the explicit font color.
+        source.Should().Contain("TryShowColorPicker(\"Font Color\", _selectedFontColor,");
+        source.Should().Contain("noColorButtonText: UiText.Get(\"Options_Automatic\")");
+        source.Should().Contain("ApplyStyleDiff(new StyleDiff(ClearFontColor: true));");
         source.Should().Contain("_selectedFontColor = selected;");
         source.Should().Contain("_selectedFontThemeColor = themeColor;");
         source.Should().Contain("TryShowColorPicker(\"Fill Color\", _selectedFillColor, allowNoColor: true, out var color, out var themeColor)");

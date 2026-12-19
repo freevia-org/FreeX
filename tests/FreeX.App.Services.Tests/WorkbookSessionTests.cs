@@ -3403,6 +3403,50 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void PasteLinkAndColumnWidths_PreserveDisjointCopiedColumns()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint col) => new(sheet.Id, 1, col);
+        var a1 = At(1);
+        var c1 = At(3);
+        var d1 = At(4);
+        var e1 = At(5);
+        var f1 = At(6);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(c1, new NumberValue(3));
+        sheet.SetCell(e1, new TextValue("keep"));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[2] = 22;
+        sheet.ColumnWidths[3] = 23;
+        sheet.ColumnWidths[5] = 15;
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        var first = new GridRange(a1, a1);
+        session.SelectRanges(first, [first, new GridRange(c1, c1)]);
+        var clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+
+        session.PasteLinkFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.GetCell(d1)!.FormulaText.Should().Be("Sheet1!A1");
+        sheet.GetValue(e1).Should().Be(new TextValue("keep"));
+        sheet.GetCell(f1)!.FormulaText.Should().Be("Sheet1!C1");
+        session.UndoLastEdit().Success.Should().BeTrue();
+
+        session.SelectRanges(first, [first, new GridRange(c1, c1)]);
+        clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.ColumnWidths[4].Should().Be(21);
+        sheet.ColumnWidths[5].Should().Be(15);
+        sheet.ColumnWidths[6].Should().Be(23);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[5].Should().Be(15);
+        sheet.ColumnWidths.Should().NotContainKey(4);
+        sheet.ColumnWidths.Should().NotContainKey(6);
+    }
+
+    [Fact]
     public void PasteColumnWidthsFromClipboardAtActiveCell_CopiesWidthsPreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();
@@ -3707,6 +3751,54 @@ public sealed class WorkbookSessionTests
         summary.GetStyleOnly(summaryC3.Row, summaryC3.Col).Should().Be(summaryStyle);
         details.GetValue(detailsC3).Should().Be(new TextValue("old"));
         details.GetCell(detailsC3)!.StyleId.Should().Be(detailsStyle);
+    }
+
+    [Fact]
+    public void PasteCommentsAndValidation_PreserveDisjointCopiedAreas()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint row, uint col) => new(sheet.Id, row, col);
+        var a1 = At(1, 1);
+        var a2 = At(2, 1);
+        var a3 = At(3, 1);
+        var d1 = At(1, 4);
+        var d2 = At(2, 4);
+        var d3 = At(3, 4);
+        foreach (var address in new[] { a1, a2, a3 })
+        {
+            sheet.SetCell(address, new TextValue(address.ToString()));
+            sheet.Comments[address] = $"note {address.Row}";
+            sheet.DataValidations.Add(new DataValidation
+            {
+                AppliesTo = new GridRange(address, address),
+                Type = DvType.Custom,
+                Formula1 = "=TRUE",
+                ErrorTitle = $"rule {address.Row}"
+            });
+        }
+
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        var first = new GridRange(a1, a1);
+        session.SelectRanges(first, [first, new GridRange(a3, a3)]);
+        var clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+
+        session.PasteCommentsFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.Comments[d1].Should().Be("note 1");
+        sheet.Comments.Should().NotContainKey(d2);
+        sheet.Comments[d3].Should().Be("note 3");
+
+        session.SelectCell(d1);
+        session.PasteDataValidationFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(d1) && rule.ErrorTitle == "rule 1");
+        sheet.DataValidations.Should().NotContain(rule => rule.AppliesTo.Contains(d2));
+        sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(d3) && rule.ErrorTitle == "rule 3");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.DataValidations.Should().NotContain(rule => rule.AppliesTo.Contains(d1));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Comments.Should().NotContainKey(d1);
     }
 
     [Fact]

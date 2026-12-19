@@ -149,8 +149,8 @@ public sealed class R127_ReviewDeleteCommentNoteEnablementTests
             SetActiveCell(window, a1);
             GetRibbonEnabled(window, "Delete Note").Should().BeTrue(
                 "the active cell A1 has a note");
-            GetRibbonEnabled(window, "Delete Comment").Should().BeFalse(
-                "A1 has no threaded comment");
+            GetRibbonEnabled(window, "Delete Comment").Should().BeTrue(
+                "Excel's Review > Delete also deletes the note in the active cell");
 
             // Moving to the threaded-comment cell must live-enable Delete Comment and live-disable
             // Delete Note -- this is the transition the bug missed entirely.
@@ -197,6 +197,30 @@ public sealed class R127_ReviewDeleteCommentNoteEnablementTests
 
             messages.InfoCalls.Should().ContainSingle(
                 "clicking Delete Note with nothing to delete must surface feedback, not fail silently");
+        }
+        finally
+        {
+            MainWindowTestCleanup.CloseWithoutSavePrompt(window);
+            PumpDispatcher();
+        }
+    });
+    // Excel's Review > Comments > Delete removes a note when the active cell has no threaded comment.
+    [Fact]
+    public void ReviewDeleteThreadedCommentBtnClick_NoteOnlyCell_DeletesTheNote() =>
+        StaTestRunner.Run(() =>
+    {
+        var messages = new RecordingUserMessageService();
+        var (window, workbook, sheet) = CreateAdoptedWindow(messages);
+        try
+        {
+            var a1 = new CellAddress(sheet.Id, 1, 1);
+            sheet.Comments[a1] = "a note";
+            SetActiveCell(window, a1);
+
+            InvokeClick(window, "ReviewDeleteThreadedCommentBtn_Click");
+
+            sheet.Comments.Should().NotContainKey(a1);
+            messages.InfoCalls.Should().BeEmpty();
         }
         finally
         {

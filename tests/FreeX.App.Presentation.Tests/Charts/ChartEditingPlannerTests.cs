@@ -8,6 +8,55 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartEditingPlannerTests
 {
     [Fact]
+    public void PointDataLabel_UpdatesOnlyTheRequestedPoint()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("D4", sheet.Id)),
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true
+        };
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, FontSize: 13));
+        var plan = ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.PointDataLabel, 1, 2);
+        plan.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 14);
+        plan.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+        Action invalid = () => ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.PointDataLabel, 1, 3);
+        invalid.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void ComboSeriesForSeries_PreservesOtherLineOverlaysAndBaseSeries()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("D4", sheet.Id)),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            UseComboLineForSecondarySeries = true, ComboLineSeriesIndexes = [2]
+        };
+        var added = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        added.UseComboLineForSecondarySeries.Should().BeTrue();
+        added.ComboLineSeriesIndexes.Should().Equal(1, 2);
+        chart.ComboLineSeriesIndexes = [1, 2];
+        var removed = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        removed.ComboLineSeriesIndexes.Should().Equal(2);
+        chart.ComboLineSeriesIndexes = [1];
+        var last = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        last.UseComboLineForSecondarySeries.Should().BeFalse();
+        last.ComboLineSeriesIndexes.Should().BeEmpty();
+        Action baseSeries = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 0);
+        Action outside = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 3);
+        baseSeries.Should().Throw<ArgumentOutOfRangeException>();
+        outside.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void SecondaryAxisForSeries_PreservesOtherAssignmentsAndClearsTheLastAxis()
     {
         var workbook = new Workbook("test");
@@ -1840,6 +1889,22 @@ public sealed class ChartEditingPlannerTests
 
         double.IsFinite(input.Value).Should().BeTrue();
         input.Value.Should().BeInRange(ChartErrorBarsPlanner.MinValue, ChartErrorBarsPlanner.MaxValue);
+    }
+
+    [Fact]
+    public void ErrorBars_ReadAndPlan_PreserveOnlyPresentCustomRangeData()
+    {
+        var chart = new ChartModel { Type = ChartType.Column, ShowErrorBars = true };
+        ChartErrorBarsPlanner.Read(chart).Ranges.Should().BeNull();
+        ChartErrorBarsPlanner.Plan(ChartErrorBarsPlanner.Read(chart)).ErrorBarRanges.Should().BeNull();
+
+        chart.ErrorBarKind = ChartErrorBarKind.Custom;
+        chart.ErrorBarPlusRangeFormula = "Sheet1!$B$2:$B$4";
+        chart.ErrorBarMinusRangeCacheXml = "<cache />";
+        var input = ChartErrorBarsPlanner.Read(chart);
+        var ranges = new ChartErrorBarRanges("Sheet1!$B$2:$B$4", null, null, "<cache />");
+        input.Ranges.Should().Be(ranges);
+        ChartErrorBarsPlanner.Plan(input with { Value = 5000 }).ErrorBarRanges.Should().Be(ranges);
     }
 
     [Fact]

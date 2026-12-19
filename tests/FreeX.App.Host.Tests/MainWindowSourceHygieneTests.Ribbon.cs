@@ -1191,7 +1191,7 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().NotContain("foreach (var group in displayModel.Groups)");
         requestPlanner.Should().Contain("QuickAnalysisSelectionInterpreter.Interpret(sheet, range)");
         selectionInterpreter.Should().Contain("QuickAnalysisSelectionReader.Describe(sheet, selection)");
-        requestPlanner.Should().Contain("QuickAnalysisModelBuilder.Build(description).ToDisplayModel()");
+        requestPlanner.Should().Contain("QuickAnalysisModelBuilder.BuildDisplayModel(description)");
         requestPlanner.Should().Contain("QuickAnalysisShellPlanner.BuildMenuPlan(displayModel, capabilities, range)");
         openPlanner.Should().Contain("new QuickAnalysisShellOpenIssuePlan(");
         openPlanner.Should().Contain("\"TableLoc_QaNoSuggestions\"");
@@ -1332,7 +1332,7 @@ public sealed partial class MainWindowSourceHygieneTests
         hostSource.Should().Contain("_session.ExecuteQuickAnalysisTotal(operation)");
         executorSource.Should().Contain("QuickAnalysisHostOperationKind.InsertPercentTotalFormula");
         executorSource.Should().Contain("QuickAnalysisHostOperationKind.InsertRunningTotalFormula");
-        sessionSource.Should().Contain("QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits)");
+        sessionSource.Should().Contain("QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, ActiveSheet, range, out var edits)");
         hostSource.Should().NotContain("QuickAnalysisTotalsPlanner.BuildPercentTotalEdits");
         hostSource.Should().NotContain("QuickAnalysisTotalsPlanner.BuildRunningTotalEdits");
         catalogSource.Should().Contain("QuickAnalysisCommand.PercentTotal");

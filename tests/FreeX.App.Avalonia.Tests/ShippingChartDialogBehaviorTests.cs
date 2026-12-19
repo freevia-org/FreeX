@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.IO;
@@ -55,6 +56,143 @@ public sealed class ShippingChartDialogBehaviorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData("ShowChartDataLabelsDialog", "ChartDataLabels", "ChartDataLabelsCategoryCheck")]
+    [InlineData("ShowChartTrendlineDialog", "ChartTrendline", "ChartTrendlineShowCheck")]
+    [InlineData("ShowChartErrorBarsDialog", "ChartErrorBars", "ChartErrorBarsShowCheck")]
+    public Task RibbonAdornmentDialogs_KeepEditsOnSelectedSeries(string method, string prefix, string checkId) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        f.Chart.ShowLinearTrendline = true;
+        f.Chart.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Type = ChartTrendlineType.Polynomial, Order = 3 }];
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [new ChartSeriesErrorBars { SeriesIndex = 0, Kind = ChartErrorBarKind.Percentage, Value = 7 }];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataPoint(1, 0));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var opener = type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, types: Type.EmptyTypes, modifiers: null)!;
+        var pending = (Task)opener.Invoke(f.Window, null)!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        var check = Find<CheckBox>(dialog, checkId);
+        check.IsChecked.Should().BeFalse();
+        check.IsChecked = true;
+        Click(dialog, prefix + "OkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            if (prefix == "ChartDataLabels")
+            {
+                chart.ShowDataLabelCategoryName.Should().BeFalse();
+                chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+            }
+            else if (prefix == "ChartTrendline")
+            {
+                chart.SeriesTrendlines.Should().ContainSingle(entry => entry.SeriesIndex == 0 && entry.Order == 3);
+                chart.SeriesTrendlines.Should().ContainSingle(entry => entry.SeriesIndex == 1);
+            }
+            else
+            {
+                chart.SeriesErrorBars.Should().ContainSingle(entry => entry.SeriesIndex == 0 && entry.Value == 7);
+                chart.SeriesErrorBars.Should().ContainSingle(entry => entry.SeriesIndex == 1);
+            }
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task SeriesLabelDialog_FormatsOnlySelectedSeries() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        var before = f.Capture();
+        var pending = (Task)type.GetMethod("OpenChartElementFormatDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [f.Chart, ChartElementRef.ForDataLabels(1)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        Find<CheckBox>(dialog, "ChartDataLabelsCategoryCheck").IsChecked = true;
+        Click(dialog, "ChartDataLabelsOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ShowDataLabelCategoryName.Should().BeFalse();
+            chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task SeriesLabelPane_ChangesOnlySelectedSeries() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var type = typeof(ShippingMainWindow);
+        var labels = ChartElementRef.ForDataLabels(1);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, labels);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, labels]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var before = f.Capture();
+        body.Children.OfType<CheckBox>().ElementAt(2).IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ShowDataLabelCategoryName.Should().BeFalse();
+            chart.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task PointLabelPane_ChangesOnlySelectedPoint() => Run(async f =>
+    {
+        f.Chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        var type = typeof(ShippingMainWindow);
+        var point = ChartElementRef.ForDataPoint(1, 2);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, point);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, point]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var category = body.Children.OfType<CheckBox>().ElementAt(2);
+        var before = f.Capture();
+        category.IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.ShowCategoryName == true);
+            chart.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 2).Should().BeTrue();
+            chart.ShowDataLabels.Should().BeFalse();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task PointLabelQuickCommand_FormatsSelectedPointAndKeepsOtherLabels() => Run(async f =>
+    {
+        var existing = new ChartPointDataLabelFormat(0, 0, FontSize: 12);
+        f.Chart.PointDataLabelFormats.Add(existing);
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataPoint(1, 2));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(f.Window)!;
+        var button = body.Children.OfType<Button>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel");
+        var before = f.Capture();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        body.Children.OfType<Button>().Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.PointDataLabelFormats.Should().Contain(existing);
+            chart.PointDataLabelFormats.Should().ContainSingle(format =>
+                format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 10);
+        });
+    }, ChartType.Line);
+
+    [Theory]
     [InlineData(ChartElementKind.Series)]
     [InlineData(ChartElementKind.DataPoint)]
     public Task SecondaryAxisQuickCommand_TogglesSelectedSeriesOnly(ChartElementKind kind) => Run(async f =>
@@ -77,6 +215,30 @@ public sealed class ShippingChartDialogBehaviorTests
             chart.SecondaryAxisSeriesIndexes.Should().Equal(2);
         });
     }, ChartType.Line);
+
+    [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task ComboSeriesQuickCommand_TogglesSelectedSeriesOnly(ChartElementKind kind) => Run(async f =>
+    {
+        f.Chart.UseComboLineForSecondarySeries = true;
+        f.Chart.ComboLineSeriesIndexes = [2];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var invoke = type.GetMethod("CycleChartComboSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        invoke.Invoke(f.Window, null);
+        f.Chart.ComboLineSeriesIndexes.Should().Equal(1, 2);
+        invoke.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.UseComboLineForSecondarySeries.Should().BeTrue();
+            chart.ComboLineSeriesIndexes.Should().Equal(2);
+        });
+    });
 
     [Theory]
     [InlineData("CycleChartSeriesWidth", ChartElementKind.Series)]
@@ -162,6 +324,31 @@ public sealed class ShippingChartDialogBehaviorTests
             await pending.WaitAsync(TimeSpan.FromSeconds(5));
         }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FormatComboPoint_UsesOverlayMarkerControls(bool scatter) => Run(async f =>
+    {
+        if (scatter)
+            f.Chart.ComboScatterSeriesIndexes = [1];
+        else
+        {
+            f.Chart.UseComboLineForSecondarySeries = true;
+            f.Chart.ComboLineSeriesIndexes = [1];
+        }
+        var method = typeof(ShippingMainWindow).GetMethod("OpenChartElementFormatDialogAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        var style = Find<ComboBox>(dialog, "ChartPointMarkerStyle");
+        style.IsEffectivelyVisible.Should().BeTrue();
+        style.SelectedItem = ChartMarkerStyle.Diamond;
+        Click(dialog, "ChartPointFormatOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Chart.PointMarkerFormats.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 2 && p.MarkerStyle == ChartMarkerStyle.Diamond);
+    }, ChartType.Column);
 
     [Theory]
     [InlineData(ChartType.Line)]

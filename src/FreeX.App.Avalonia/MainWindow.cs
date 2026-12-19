@@ -7573,6 +7573,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var colLeftByCol = new Dictionary<uint, double>(colMetrics.Count);
         var colLeft = showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0;
+        var splitColumnCount = overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var splitBoundary = colLeft;
+        for (var index = 0; index < Math.Min(splitColumnCount, colMetrics.Count); index++)
+            splitBoundary += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
         foreach (var metric in colMetrics)
         {
             colLeftByCol[metric.Col] = colLeft;
@@ -7698,6 +7702,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                if (splitColumnCount > 0 && colIndex < splitColumnCount)
+                    rightLimit = Math.Min(rightLimit, splitBoundary);
                 spillRight = Math.Min(rightLimit, spillRight);
                 AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, Math.Max(cellRight, textLeft), spillRight, cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
@@ -7729,6 +7735,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                if (splitColumnCount > 0 && colIndex >= splitColumnCount)
+                    leftLimit = Math.Max(leftLimit, splitBoundary);
                 spillLeft = Math.Max(leftLimit, spillLeft);
                 AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, spillLeft, Math.Min(left, textLeft + overflowExtentWidth), cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
@@ -15125,10 +15133,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var sheetName = _session.ActiveSheet.Name;
-        var confirmation = ShowSynchronousPrompt(
-            FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
-        if (confirmation != UserMessageResult.Yes)
-            return;
+        // Excel deletes an empty sheet without asking.
+        if (DeleteSheetPromptPlanner.NeedsConfirmation(workbook.Sheets.Where(sheet => selectedSheetIds.Contains(sheet.Id))))
+        {
+            var confirmation = ShowSynchronousPrompt(
+                FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
+            if (confirmation != UserMessageResult.Yes)
+                return;
+        }
 
         ClearSelectedDrawingObject();
         var result = _session.DeleteActiveSheet();
@@ -32094,6 +32106,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     _statusText.Foreground = Brush(67, 113, 83);
                     ApplyFileOperationProgress(update.Percent);
                 });
+
+            // Excel recalculates a Manual-mode workbook before saving ("Recalculate workbook before
+            // saving", on by default), so the file never carries stale formula results.
+            if (_session.Workbook.CalculationMode == WorkbookCalculationMode.Manual &&
+                _session.Workbook.HasPendingManualRecalculation)
+            {
+                _session.RecalculateWorkbook();
+            }
 
             // R120-corewriter-persist-saving-window-view-1: reconcile THIS view's own per-window
             // view state (zoom/view-mode/gridlines/headings/show-formulas/freeze/split) onto the

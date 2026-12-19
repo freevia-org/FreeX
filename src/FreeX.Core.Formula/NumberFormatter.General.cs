@@ -87,19 +87,71 @@ public static partial class NumberFormatter
         // characters, but Excel actually shows up to 11. Apply that calibrated bonus before
         // fitting so the real default-width path reproduces Excel's digit budget instead of the
         // generic (and too-narrow) text-sizing estimate.
-        var digitBudget = width + GeneralFormatDigitBudgetBonus;
-        for (var precision = 15; precision >= 1; precision--)
+        // Excel shows at most 11 characters (the sign not counted), whatever the column width,
+        // and in a narrower column as many as fit. Of the plain decimal and the scientific form
+        // that fit, it shows the one keeping more significant digits, the decimal on a tie:
+        // 0.000012345 but 1.23457E-05 for 0.0000123456789, 1.23457E+11 for 123456789012.
+        var digitBudget = Math.Min(width + GeneralFormatDigitBudgetBonus, GeneralFormatMaxCharacters + (value < 0 ? 1 : 0));
+        var fixedText = TryFormatGeneralFixed(value, digitBudget);
+        var scientificText = TryFormatGeneralScientific(value, digitBudget);
+        if (fixedText is not null && (scientificText is null || SignificantDigits(fixedText) >= SignificantDigits(scientificText)))
+            return fixedText;
+        if (scientificText is not null)
+            return scientificText;
+        return new string('#', Math.Max(width, 1));
+    }
+
+    private const int GeneralFormatMaxCharacters = 11;
+
+    private static string? TryFormatGeneralFixed(double value, int budget)
+    {
+        for (var decimals = 15; decimals >= 0; decimals--)
         {
-            var candidate = value.ToString("G" + precision, CultureInfo.InvariantCulture);
-            if (candidate.Length <= digitBudget)
-                return candidate;
+            var rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
+            if (rounded == 0 && value != 0)
+                return null;
+            var text = rounded.ToString(decimals == 0 ? "0" : "0." + new string('#', decimals), CultureInfo.InvariantCulture);
+            if (text.Length <= budget)
+                return text;
         }
 
-        // Not even the narrowest representation (G1, e.g. scientific notation "1E+14") fits the
-        // available column width -- match Excel's "value doesn't fit" indicator (a run of '#'
-        // characters sized to the column) instead of silently returning the still-too-wide text,
-        // which would otherwise just get clipped by the grid's cell clip geometry.
-        return new string('#', Math.Max(width, 1));
+        return null;
+    }
+
+    private static string? TryFormatGeneralScientific(double value, int budget)
+    {
+        if (value == 0)
+            return null;
+
+        var sign = value < 0 ? "-" : "";
+        var magnitude = Math.Abs(value);
+        for (var decimals = 14; decimals >= 0; decimals--)
+        {
+            var exponent = (int)Math.Floor(Math.Log10(magnitude));
+            var mantissa = Math.Round(magnitude / Math.Pow(10, exponent), decimals, MidpointRounding.AwayFromZero);
+            if (mantissa >= 10)
+            {
+                exponent++;
+                mantissa = Math.Round(magnitude / Math.Pow(10, exponent), decimals, MidpointRounding.AwayFromZero);
+            }
+
+            var text = sign + mantissa.ToString(decimals == 0 ? "0" : "0." + new string('#', decimals), CultureInfo.InvariantCulture) +
+                (exponent < 0 ? "E-" : "E+") + Math.Abs(exponent).ToString("00", CultureInfo.InvariantCulture);
+            if (text.Length <= budget)
+                return text;
+        }
+
+        return null;
+    }
+
+    private static int SignificantDigits(string text)
+    {
+        var mantissa = text.Split('E')[0];
+        var digits = mantissa.Where(char.IsDigit).SkipWhile(ch => ch == '0').ToArray();
+        var count = digits.Length;
+        while (count > 0 && digits[count - 1] == '0')
+            count--;
+        return count;
     }
 
     /// <summary>

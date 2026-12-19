@@ -91,6 +91,7 @@ public enum KeyboardCommandShortcut
     OpenErrorChecking,
     ToggleFormulaBarExpansion,
     ToggleFilter,
+    ToggleTableTotalRow,
     ReapplyFilter,
     QuickAnalysis,
     OpenPrintPreview,
@@ -241,6 +242,8 @@ public static class WorkbookKeyboardShortcutCatalog
         C(KeyboardCommandShortcut.OpenErrorChecking, WorkbookShortcutKey.F10, FreeKeyModifiers.Alt | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.ToggleFormulaBarExpansion, WorkbookShortcutKey.U, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.ToggleFilter, WorkbookShortcutKey.L, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
+        // Excel: Ctrl+Shift+T turns a table's Total Row on or off.
+        C(KeyboardCommandShortcut.ToggleTableTotalRow, WorkbookShortcutKey.T, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.ReapplyFilter, WorkbookShortcutKey.L, FreeKeyModifiers.Control | FreeKeyModifiers.Alt),
         C(KeyboardCommandShortcut.QuickAnalysis, WorkbookShortcutKey.Q, FreeKeyModifiers.Control),
         C(KeyboardCommandShortcut.InsertEmbeddedChart, WorkbookShortcutKey.F1, FreeKeyModifiers.Alt),

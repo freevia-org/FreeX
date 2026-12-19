@@ -3,6 +3,7 @@ using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.Sparklines;
+using FreeX.App.Presentation.Rendering;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
@@ -83,6 +84,11 @@ public sealed record PageCellBlock(
     IconSetResult? IconSet = null,
     bool HasValidationCircle = false)
 {
+    public CellGradientMaterializationPlan? FillGradient { get; init; }
+    /// <summary>Resolved worksheet fill pattern and its print scale.</summary>
+    public CellFillMaterializationPlan? FillPattern { get; init; }
+    public double FillPatternScale { get; init; } = 1;
+
     /// <summary>Whether the icon gutter belongs on the right side of the cell.</summary>
     public bool IconIsRightToLeft { get; init; }
 

@@ -503,7 +503,8 @@ public partial class MainWindow
     private void ConsolidateBtn_Click(object sender, RoutedEventArgs e)
     {
         var selected = SheetGrid.SelectedRange;
-        var defaultSource = selected is { } selectedRange ? FormatWorkbookRange(selectedRange) : "A1:B2";
+        // Excel opens Consolidate with an empty Reference box; the selection is the destination.
+        var defaultSource = "";
         var defaultDestination = selected?.Start.ToA1() ?? "A1";
         ConsolidateDialog? dialog = null;
         dialog = new ConsolidateDialog(

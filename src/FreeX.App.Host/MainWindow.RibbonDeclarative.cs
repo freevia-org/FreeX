@@ -274,11 +274,15 @@ public partial class MainWindow
 
             try
             {
-                handler(owner, sender, new RoutedEventArgs());
+                // A RoutedEventArgs needs its RoutedEvent before a handler may set Handled; a bare
+                // one threw from every handler that does (Fill Color, Font Color), so the command
+                // silently did nothing.
+                handler(owner, sender, new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, sender));
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Ribbon command delegate threw: {ex}");
+                Serilog.Log.Warning(ex, "Ribbon command {Handler} threw", handler.Method.Name);
             }
         }
     }

@@ -50,7 +50,7 @@ public sealed class CellMaterializationDedupSourceGuardTests
         var avalonia = ReadSource("src", "FreeX.App.Avalonia", "CellPatternFill.cs");
 
         wpf.Should().Contain("CellFillMaterializationPlan fillPlan");
-        avalonia.Should().Contain("Build(CellFillMaterializationPlan fillPlan)");
+        avalonia.Should().Contain("Build(CellFillMaterializationPlan fillPlan, double scale = 1)");
         wpf.Should().NotContain("style.ResolveFillPatternColor(theme)");
         avalonia.Should().NotContain("style.ResolveFillPatternColor(theme)");
     }

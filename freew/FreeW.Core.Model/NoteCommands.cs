@@ -148,6 +148,8 @@ public sealed class ReplaceNoteContentCommand(
 
     public string Label => footnote ? "Edit Footnote" : "Edit Endnote";
 
+    public bool HasEffect(IDocumentCommandContext context) => FindContent(context.Document) is not null;
+
     public void Apply(IDocumentCommandContext context)
     {
         var content = FindContent(context.Document);

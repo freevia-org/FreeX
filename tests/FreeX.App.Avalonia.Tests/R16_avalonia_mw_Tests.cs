@@ -49,6 +49,8 @@ public sealed class R16_avalonia_mw_Tests
             var deleteMeSheet = window.Session.Workbook.AddSheet("DeleteMeSheet");
 
             SeedStaleCrossSheetFormula(window, refSheet, formSheet);
+            // Excel deletes a blank sheet without asking; give it content so the confirmation shows.
+            deleteMeSheet.SetCell(new CellAddress(deleteMeSheet.Id, 1, 1), new NumberValue(1));
 
             window.Session.SelectSheet(deleteMeSheet.Id);
             window.Show();

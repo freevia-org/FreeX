@@ -1,4 +1,6 @@
 using FluentAssertions;
+using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -7,6 +9,97 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Theory]
+    [InlineData("line")]
+    [InlineData("scatter")]
+    public void Combo_marker_controls_follow_the_rendered_series(string overlay)
+    {
+        var chart = Column();
+        if (overlay == "line")
+        {
+            chart.UseComboLineForSecondarySeries = true;
+            chart.ComboLineSeriesIndexes = [1];
+        }
+        else
+            chart.ComboScatterSeriesIndexes = [1];
+
+        var series = new ChartElementRef(ChartElementKind.Series, 1);
+        var baseSeries = new ChartElementRef(ChartElementKind.Series, 0);
+        ChartFormatPanePlanner.Build(chart, series).Rows.Should().Contain(row => row.Id == ChartFormatPanePlanner.RowSeriesMarkerStyle);
+        ChartFormatPanePlanner.Build(chart, baseSeries).Rows.Should().NotContain(row => row.Id == ChartFormatPanePlanner.RowSeriesMarkerStyle);
+        ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SeriesMarkerSize, 1).Should().BeTrue();
+        ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SeriesMarkerSize, 0).Should().BeFalse();
+        ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.SeriesMarkerSize, 1).SeriesFormats.Should()
+            .ContainSingle(format => format.SeriesIndex == 1 && format.MarkerStyle == ChartMarkerStyle.Circle);
+    }
+
+    [Fact]
+    public void Series_label_dialog_preserves_other_formats_and_hidden_points()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.SeriesDataLabelFormats.Add(new ChartSeriesDataLabelFormat(0, FontSize: 14));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, IsDeleted: true));
+        var input = ChartSeriesDataLabelsPlanner.Read(chart, 1) with { ShowCategoryName = true, FontSize = 18 };
+        var options = ChartSeriesDataLabelsPlanner.Plan(chart, 1, input);
+        options.ShowDataLabelCategoryName.Should().BeNull();
+        options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true && format.FontSize == 18);
+        options.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.FontSize == 14);
+        options.PointDataLabelFormats.Should().BeNull("unchanged visibility preserves individual point overrides");
+    }
+
+    [Fact]
+    public void Series_label_options_and_delete_preserve_other_series()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.SeriesDataLabelFormats.Add(new ChartSeriesDataLabelFormat(0, FontSize: 15));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, IsDeleted: false));
+        var element = ChartElementRef.ForDataLabels(1);
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowShowCategory, "true")!;
+        options.ShowDataLabelCategoryName.Should().BeNull();
+        options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+        options.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.FontSize == 15);
+
+        var delete = ChartElementCommandPlanner.PlanDelete(chart, element);
+        delete.Options!.ShowDataLabels.Should().BeNull();
+        delete.Options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.IsDeleted == true);
+        delete.Options.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.IsDeleted == true);
+        chart.SeriesDataLabelFormats = delete.Options.SeriesDataLabelFormats.ToList();
+        chart.PointDataLabelFormats = delete.Options.PointDataLabelFormats.ToList();
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 2).Should().BeFalse();
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 0, 0).Should().BeTrue();
+        ChartElementCommandPlanner.PlanDelete(chart, element).Action.Should().Be(ChartElementDeleteAction.None);
+        var show = ChartFormatPanePlanner.SetSeriesDataLabelVisibility(chart, 1, true);
+        chart.SeriesDataLabelFormats = show.SeriesDataLabelFormats!.ToList();
+        chart.PointDataLabelFormats = show.PointDataLabelFormats!.ToList();
+        chart.ShowDataLabels = false;
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Point_label_options_inherit_and_edit_only_the_selected_point()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.ShowDataLabelCategoryName = true;
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, ShowCategoryName: false));
+        var point = ChartElementRef.ForDataPoint(1, 2);
+        var pane = ChartFormatPanePlanner.Build(chart, point);
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowCategory).Value.Should().Be("false");
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowValue).Value.Should().Be("true");
+
+        var options = ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowLabelFontSize, "18")!;
+        options.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 18 && format.ShowCategoryName == false);
+        options.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+        options.ShowDataLabels.Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowShowDataLabels, "false")!
+            .PointDataLabelFormats!.Single(format => format.SeriesIndex == 1).IsDeleted.Should().BeTrue();
+        ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowLabelFontSize, "100").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, ChartElementRef.ForDataPoint(1, 99), ChartFormatPanePlanner.RowShowValue, "true").Should().BeNull();
+    }
+
     private static ChartModel Column()
     {
         var sheet = SheetId.New();

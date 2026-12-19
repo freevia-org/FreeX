@@ -52,6 +52,8 @@ public sealed class ExcelEntryParityTests
     [InlineData("=ABS(A1)", "General")]
     [InlineData("=YEAR(DATE(2026,1,1))", "General")]
     [InlineData("=EDATE(DATE(2026,1,1),1)", "General")]
+    [InlineData("=IRR({-1000,300,400,500})", "0%")]
+    [InlineData("=RATE(36,-300,9000)", "0%")]
     public void TypedFormula_InAGeneralCell_TakesExcelsImpliedFormat(string formula, string expected)
     {
         // The implied currency format follows the current culture; the expectations are en-US.
@@ -74,5 +76,33 @@ public sealed class ExcelEntryParityTests
     public void CurrencyFormat_FollowsTheUsersLocale(string cultureName, string expected)
     {
         FormulaEntryNumberFormatPlanner.CurrencyFormat(new System.Globalization.CultureInfo(cultureName)).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("=PV(6%,10,-1000)")]
+    [InlineData("=FV(4%/12,120,-200)")]
+    public void CurrencyFormula_WidensADefaultWidthColumnLikeATypedNumber(string formula)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 6);
+        var cell = CellEntryParser.CreateCell(formula, address, useR1C1ReferenceStyle: false, workbook);
+
+        var widen = WorkbookCellEditService.PlanEntryColumnWiden(workbook, address, [(address, cell)]);
+
+        widen.Should().NotBeNull("Excel shows \"$29,449.96 \" by widening the column, not ####");
+    }
+
+    [Fact]
+    public void TypedDateTime_WidensForTheTimeToo()
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = CellEntryParser.CreateCell("1/2/2025 14:00", address, useR1C1ReferenceStyle: false, workbook);
+
+        WorkbookCellEditService.PlanEntryColumnWiden(workbook, address, [(address, cell)]).Should().NotBeNull();
     }
 }

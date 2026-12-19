@@ -371,9 +371,20 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void FontColorPickerBtn_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (!TryShowColorPicker("Font Color", _selectedFontColor, allowNoColor: false, out var color, out var themeColor) ||
-            color is not { } selected)
+        // Excel's Font Color gallery opens on Automatic, which removes any explicit font color.
+        if (!TryShowColorPicker("Font Color", _selectedFontColor,
+                allowNoColor: true,
+                out var color,
+                out var themeColor,
+                noColorButtonText: UiText.Get("Options_Automatic"),
+                focusNoColorButton: true))
         {
+            return;
+        }
+
+        if (color is not { } selected)
+        {
+            ApplyStyleDiff(new StyleDiff(ClearFontColor: true));
             return;
         }
 
@@ -445,7 +456,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         bool allowNoColor,
         out CellColor? color,
         out WorkbookThemeColorReference? themeColor,
-        string? noColorButtonText = null)
+        string? noColorButtonText = null,
+        bool focusNoColorButton = false)
     {
         // Pass the live workbook theme (R142-services-theme-colors-1) so the dialog's Theme Colors
         // gallery actually shows this workbook's Accent colors -- and hence its swatches' theme
@@ -454,7 +466,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var dialog = new ColorPickerDialog(initialColor, allowNoColor, noColorButtonText, _workbook.Theme)
         {
             Owner = this,
-            Title = title
+            Title = title,
+            FocusNoColorButtonFirst = focusNoColorButton
         };
 
         if (dialog.ShowDialog() == true)
@@ -471,6 +484,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private readonly HashSet<ComboBox> _renderedNumberFormatCombos = [];
     private int _numberFormatKeyboardIndex = -1;
+    // The ribbon combo can close its own popup while the box keeps focus, so track Excel's
+    // keyboard list state here instead of reading IsDropDownOpen.
+    private bool _numberFormatKeyboardListOpen;
 
     private bool _numberFormatWindowKeyHandlerAttached;
 
@@ -495,6 +511,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void BeginNumberFormatKeyboardSelection(ComboBox combo)
     {
         _numberFormatKeyboardIndex = -1;
+        _numberFormatKeyboardListOpen = false;
         combo.IsDropDownOpen = false;
         if (combo.Template?.FindName("PART_EditableTextBox", combo) is TextBox editor)
         {
@@ -513,8 +530,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var count = HomeNumberFormatDropdownPlanner.Options.Count;
         switch (e.Key)
         {
-            case Key.Down when !combo.IsDropDownOpen:
+            case Key.Down when !_numberFormatKeyboardListOpen:
                 _numberFormatKeyboardIndex = -1;
+                _numberFormatKeyboardListOpen = true;
                 combo.IsDropDownOpen = true;
                 e.Handled = true;
                 break;
@@ -523,14 +541,15 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 HighlightNumberFormatOption(combo);
                 e.Handled = true;
                 break;
-            case Key.Up when combo.IsDropDownOpen:
+            case Key.Up when _numberFormatKeyboardListOpen:
                 _numberFormatKeyboardIndex = Math.Max(_numberFormatKeyboardIndex - 1, 0);
                 HighlightNumberFormatOption(combo);
                 e.Handled = true;
                 break;
             case Key.Enter:
             {
-                var index = combo.IsDropDownOpen ? _numberFormatKeyboardIndex : -1;
+                var index = _numberFormatKeyboardListOpen ? _numberFormatKeyboardIndex : -1;
+                _numberFormatKeyboardListOpen = false;
                 combo.IsDropDownOpen = false;
                 _numberFormatKeyboardIndex = -1;
                 e.Handled = true;
@@ -540,6 +559,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 break;
             }
             case Key.Escape:
+                _numberFormatKeyboardListOpen = false;
                 combo.IsDropDownOpen = false;
                 _numberFormatKeyboardIndex = -1;
                 e.Handled = true;
@@ -553,12 +573,21 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (_numberFormatKeyboardIndex < 0)
             return;
 
-        if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
+        // Show the row as selected without applying it (Enter applies), and keep keyboard focus in
+        // the box: focusing the row moved focus into the popup, and the popup's closing then left
+        // Enter with no box to answer it.
+        _suppressToolbarSync = true;
+        try
         {
-            item.BringIntoView();
-            // Focusing the row shows Excel's highlight without selecting (and applying) it.
-            item.Focus();
+            combo.SelectedIndex = _numberFormatKeyboardIndex;
         }
+        finally
+        {
+            _suppressToolbarSync = false;
+        }
+
+        if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
+            item.BringIntoView();
     }
 
     private void NumberFormatBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1167,26 +1196,39 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private void CfDataBarMenuItem_Click(object sender, RoutedEventArgs e)  => ShowCfDialog("Data Bar");
     private void CfColorScaleMenuItem_Click(object sender, RoutedEventArgs e) => ShowCfDialog("Color Scale");
+    // Declarative gallery items carry their id (for example "Data Bar GradientBlue") as the
+    // ribbon command name and their visible label as Tag; the id is what names the preset.
+    private static string? GalleryMenuId(object sender) =>
+        sender is MenuItem item
+            ? RibbonMetadata.GetCommandName(item) ?? item.Tag as string
+            : null;
+
+    private static string? GalleryPresetStyle(object sender, Func<string, string?> styleForMenuId)
+    {
+        if (sender is not MenuItem item)
+            return null;
+        var commandName = RibbonMetadata.GetCommandName(item);
+        var tag = item.Tag as string;
+        return (commandName is null ? null : styleForMenuId(commandName))
+            ?? (tag is null ? null : styleForMenuId(tag) ?? tag);
+    }
+
     private void CfDataBarPresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
-            return;
-
-        ApplyDataBarPreset(ConditionalFormatPresetGalleryPlanner.DataBarStyleForMenuId(style) ?? style);
+        if (GalleryPresetStyle(sender, ConditionalFormatPresetGalleryPlanner.DataBarStyleForMenuId) is { } style)
+            ApplyDataBarPreset(style);
     }
 
     private void CfColorScalePresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
-            return;
-
-        ApplyColorScalePreset(ConditionalFormatPresetGalleryPlanner.ColorScaleStyleForMenuId(style) ?? style);
+        if (GalleryPresetStyle(sender, ConditionalFormatPresetGalleryPlanner.ColorScaleStyleForMenuId) is { } style)
+            ApplyColorScalePreset(style);
     }
 
     private void CfIconSetMenuItem_Click(object sender, RoutedEventArgs e)  => ShowCfDialog("Icon Set");
     private void CfIconSetPresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
+        if (GalleryMenuId(sender) is not { } style)
             return;
 
         style = ConditionalFormatPresetFactory.IconSetStyleForMenuId(style) ?? style;

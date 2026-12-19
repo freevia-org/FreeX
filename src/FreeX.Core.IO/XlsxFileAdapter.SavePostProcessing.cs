@@ -2393,7 +2393,7 @@ public sealed partial class XlsxFileAdapter
         private void Include(Sheet sheet)
         {
             HasNonDefaultDimensions |= XlsxWorksheetDimensionDefaultsWriter.HasNonDefaultDimensions(sheet);
-            HasColumnWidths |= sheet.ColumnWidths.Count > 0;
+            HasColumnWidths |= sheet.ColumnWidths.Count > 0 || sheet.ColOutlineLevels.Count > 0 || sheet.HiddenCols.Count > 0;
             HasFullCalculationOnLoad |= sheet.FullCalculationOnLoad;
             HasModeledPrinterAttributes |= XlsxWorksheetPageSetupMetadataWriter.HasModeledPrinterAttributes(sheet);
             HasPhoneticProperties |= sheet.PhoneticProperties is not null;

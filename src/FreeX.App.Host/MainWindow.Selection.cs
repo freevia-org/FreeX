@@ -1034,7 +1034,21 @@ public partial class MainWindow
         }
 
         if (_selectionMode == ExcelSelectionMode.Add && !moveOnly)
-            AddOrMoveAdditionalSelection(target.Value, extendSelection);
+        {
+            // In Add mode the arrow keys move the new area's cell, as in Excel, rather than adding
+            // a cell for every step: Shift+F8 at A2 then Down Down Right Right selects A2 and C4.
+            if (!extendSelection && _addModeAreaStarted)
+            {
+                _selectionAnchor = target.Value;
+                AddOrMoveAdditionalSelection(target.Value, extendSelection: true);
+            }
+            else
+            {
+                AddOrMoveAdditionalSelection(target.Value, extendSelection);
+            }
+
+            _addModeAreaStarted = true;
+        }
         else if (extendSelection && !moveOnly && _selectionAnchor.HasValue)
             ExtendSelection(_selectionAnchor.Value, target.Value);
         else

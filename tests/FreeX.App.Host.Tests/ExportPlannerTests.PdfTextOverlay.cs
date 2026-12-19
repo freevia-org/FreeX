@@ -246,7 +246,7 @@ public partial class ExportPlannerTests
             pdfText.Should().Contain("Pie Chart Title PDF Text");
             pdfText.Should().Contain("PDF pie Jan");
             pdfText.Should().Contain("PDF pie Feb");
-            pdfText.Should().Contain("PDF pie Jan, 24%");
+            pdfText.Should().Contain("PDF pie Jan, 8, 24%");
         });
     }
 

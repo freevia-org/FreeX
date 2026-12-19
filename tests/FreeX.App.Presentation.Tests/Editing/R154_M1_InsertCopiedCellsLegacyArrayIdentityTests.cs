@@ -50,7 +50,7 @@ public sealed class R154_M1_InsertCopiedCellsLegacyArrayIdentityTests
 
         var command = InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
 
@@ -101,7 +101,7 @@ public sealed class R154_M1_InsertCopiedCellsLegacyArrayIdentityTests
 
         var command = (CompositeWorkbookCommand)InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
         sheet.GetCell(d1)!.FormulaText.Should().Be("SUM(A10:A14)", "sanity: the fixup ran");
@@ -146,7 +146,7 @@ public sealed class R154_M1_InsertCopiedCellsLegacyArrayIdentityTests
 
         var command = InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
 
@@ -195,7 +195,7 @@ public sealed class R154_M1_InsertCopiedCellsLegacyArrayIdentityTests
 
         var command = InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
 

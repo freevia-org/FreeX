@@ -152,6 +152,15 @@ public sealed class AutoSumFormulaPlannerTests
     }
 
     [Fact]
+    public void BuildFormula_SumTwoRowsUnderATotal_StepsOverTheBlankAndSumsTheTotalLikeExcel()
+    {
+        var sheet = SheetWithTotalRow();
+
+        AutoSumFormulaPlanner.BuildFormula(sheet, "SUM", new CellAddress(sheet.Id, 7, 2))
+            .Should().Be("SUM(B5)");
+    }
+
+    [Fact]
     public void BuildFormula_StepsOverOneEmptyCellAboveLikeExcel()
     {
         // C2:C4 = 1.25, 0.5, 2.75 and C5 empty: AutoSum Max in C6 gives =MAX(C2:C5) in Excel.

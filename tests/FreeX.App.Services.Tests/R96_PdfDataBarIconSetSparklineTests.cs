@@ -2,6 +2,8 @@ using FluentAssertions;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.Core.Model;
 using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
+using SkiaSharp;
 
 namespace FreeX.App.Services.Tests;
 
@@ -122,12 +124,70 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
         });
 
         var doc = BuildDocument(workbook);
-        var gradients = doc.Pages[0].Ops.OfType<PdfOpacityGroup>()
-            .Where(g => g.Ops.OfType<PdfFillRect>().Any(r => r.Color == new PdfColor(99, 142, 198)))
-            .ToList();
-        gradients.Should().HaveCount(24);
-        gradients[0].Opacity.Should().Be(rtl ? gradients.Max(g => g.Opacity) : gradients.Min(g => g.Opacity));
-        gradients[^1].Opacity.Should().Be(rtl ? gradients.Min(g => g.Opacity) : gradients.Max(g => g.Opacity));
+        var gradient = doc.Pages[0].Ops.OfType<PdfFillRectLinearGradient>().Should().ContainSingle().Which;
+        var solid = new PdfColor(99, 142, 198);
+        var faded = new PdfColor(200, 215, 235);
+        gradient.Gradient.Stops.Select(stop => stop.Color).Should().Equal(rtl ? [solid, faded] : [faded, solid]);
+        gradient.Gradient.StartX.Should().Be(gradient.X);
+        gradient.Gradient.EndX.Should().Be(gradient.X + gradient.Width);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_DataBarFadeCompositesOverCellFill()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        var style = workbook.RegisterStyle(new CellStyle { FillColor = new CellColor(10, 20, 30) });
+        var cell = Cell.FromValue(new NumberValue(100));
+        cell.StyleId = style;
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(last, cell);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.DataBar, AppliesTo = new GridRange(first, last),
+            DataBarGradient = true, DataBarShowValue = false, DataBarMinThresholdType = CfThresholdType.AutoMin,
+            DataBarMaxThresholdType = CfThresholdType.AutoMax
+        });
+
+        var document = BuildDocument(workbook);
+        var gradient = document.Pages[0].Ops.OfType<PdfFillRectLinearGradient>().Should().ContainSingle().Which;
+        gradient.Gradient.Stops[0].Color.Should().Be(new PdfColor(41, 63, 89));
+        gradient.Gradient.Stops[1].Color.Should().Be(new PdfColor(99, 142, 198));
+        var portablePdf = System.Text.Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document));
+        portablePdf.Should().Contain("/ShadingType 2");
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        var y = (int)(document.Pages[0].HeightPoints - gradient.Y - gradient.Height / 2);
+        var left = bitmap.GetPixel((int)(gradient.X + gradient.Width * 0.1), y);
+        var right = bitmap.GetPixel((int)(gradient.X + gradient.Width * 0.9), y);
+        right.Red.Should().BeGreaterThan(left.Red);
+        right.Green.Should().BeGreaterThan(left.Green);
+        right.Blue.Should().BeGreaterThan(left.Blue);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_NegativeDataBarReversesTheGradient(bool rtl)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(first, new NumberValue(-100));
+        sheet.SetCell(last, new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.DataBar, AppliesTo = new GridRange(first, last),
+            DataBarGradient = true, DataBarNegativeFillSameAsPositive = true,
+            DataBarDirection = rtl ? "rightToLeft" : "leftToRight",
+            DataBarMinThresholdType = CfThresholdType.AutoMin, DataBarMaxThresholdType = CfThresholdType.AutoMax
+        });
+
+        var gradients = BuildDocument(workbook).Pages[0].Ops.OfType<PdfFillRectLinearGradient>().ToArray();
+        gradients.Should().HaveCount(2);
+        var solid = new PdfColor(99, 142, 198);
+        gradients[0].Gradient.Stops[rtl ? 1 : 0].Color.Should().Be(solid);
+        gradients[1].Gradient.Stops[rtl ? 0 : 1].Color.Should().Be(solid);
     }
 
     [Fact]
@@ -143,6 +203,7 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
         {
             RuleType = CfRuleType.DataBar,
             AppliesTo = new GridRange(a1, a2),
+            DataBarGradient = false,
             DataBarMinThresholdType = CfThresholdType.AutoMin,
             DataBarMaxThresholdType = CfThresholdType.AutoMax,
         });

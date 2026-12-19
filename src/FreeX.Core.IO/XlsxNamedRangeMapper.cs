@@ -941,7 +941,10 @@ internal static class XlsxNamedRangeMapper
 
         var startA1 = ToAbsoluteA1(range.Start);
         var endA1 = ToAbsoluteA1(range.End);
-        address = $"{SheetNameFormatter.QuoteIfNeeded(sheet.Name)}!{startA1}:{endA1}";
+        // A one-cell name is written as a single reference, as Excel does ($B$2, not $B$2:$B$2).
+        address = range.Start == range.End
+            ? $"{SheetNameFormatter.QuoteIfNeeded(sheet.Name)}!{startA1}"
+            : $"{SheetNameFormatter.QuoteIfNeeded(sheet.Name)}!{startA1}:{endA1}";
         return true;
     }
 
