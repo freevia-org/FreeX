@@ -19,7 +19,7 @@ public static class ChartErrorBarXmlReader
             var chart = new ChartModel();
             new ChartSeriesErrorBars { SeriesIndex = seriesIndex }.ApplyTo(chart);
             XlsxChartTrendlineErrorBarReader.ReadErrorBarsInto(element, chart);
-            return ChartSeriesErrorBars.FromChart(chart, seriesIndex);
+            return ChartSeriesErrorBars.FromChart(chart, seriesIndex) with { PreservedXml = xml };
         }
         catch (XmlException)
         {

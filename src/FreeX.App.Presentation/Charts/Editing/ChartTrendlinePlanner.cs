@@ -23,7 +23,10 @@ public readonly record struct ChartTrendlineInput(
     bool ShowRSquared,
     CellColor? Color = null,
     double? Thickness = null,
-    ChartLineDashStyle? DashStyle = null);
+    ChartLineDashStyle? DashStyle = null)
+{
+    public ChartTrendlineDetails? Details { get; init; }
+}
 
 public enum ChartTrendlineDialogControlKind
 {
@@ -174,7 +177,13 @@ public static class ChartTrendlinePlanner
             chart.ShowTrendlineRSquared,
             chart.TrendlineColor,
             chart.TrendlineThickness,
-            chart.TrendlineDashStyle));
+            chart.TrendlineDashStyle)) with
+        {
+            Details = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept)
+            {
+                LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
+            }
+        };
 
     /// <summary>
     /// Reads the trendline state of one series (Excel stores trendlines per series). A series without a
@@ -231,7 +240,13 @@ public static class ChartTrendlinePlanner
                 Color = normalized.Color ?? entry.Color,
                 ThemeColor = normalized.Color is null ? entry.ThemeColor : null,
                 Thickness = normalized.Thickness ?? entry.Thickness,
-                DashStyle = normalized.DashStyle ?? entry.DashStyle
+                DashStyle = normalized.DashStyle ?? entry.DashStyle,
+                Name = normalized.Details is { } details ? details.Name : entry.Name,
+                Forward = normalized.Details is { } forwardDetails ? forwardDetails.Forward : entry.Forward,
+                Backward = normalized.Details is { } backwardDetails ? backwardDetails.Backward : entry.Backward,
+                Intercept = normalized.Details is { } interceptDetails ? interceptDetails.Intercept : entry.Intercept,
+                LabelNumberFormatCode = normalized.Details?.LabelFormat is { } format ? format.Code : entry.LabelNumberFormatCode,
+                LabelNumberFormatSourceLinked = normalized.Details?.LabelFormat is { } linked ? linked.SourceLinked : entry.LabelNumberFormatSourceLinked
             };
             entries[index] = raw with { RawXml = ChartTrendlineXmlEditor.Update(raw.RawXml, updated) };
         }
@@ -364,7 +379,7 @@ public static class ChartTrendlinePlanner
             ShowTrendlineRSquared: normalized.ShowRSquared,
             TrendlineColor: normalized.Color,
             TrendlineThickness: normalized.Thickness,
-            TrendlineDashStyle: normalized.DashStyle);
+            TrendlineDashStyle: normalized.DashStyle) { TrendlineDetails = normalized.Details };
     }
 
     private static bool IsKnownType(ChartTrendlineType type)

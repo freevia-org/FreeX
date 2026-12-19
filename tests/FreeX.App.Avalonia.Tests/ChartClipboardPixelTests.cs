@@ -482,14 +482,15 @@ public sealed class ChartClipboardPixelTests
             await CopyAsync(window, chart);
             using var withKeys = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
 
-            static int FooterPixels(SKBitmap bitmap, SKColor color) =>
-                Enumerable.Range(bitmap.Height * 2 / 3, bitmap.Height - bitmap.Height * 2 / 3).Sum(y =>
+            // The table header can start above the bottom third of a compact chart.
+            static int LowerChartPixels(SKBitmap bitmap, SKColor color) =>
+                Enumerable.Range(bitmap.Height / 2, bitmap.Height - bitmap.Height / 2).Sum(y =>
                     Enumerable.Range(0, bitmap.Width).Count(x => bitmap.GetPixel(x, y) == color));
 
-            FooterPixels(withKeys, new SKColor(17, 90, 150)).Should()
-                .BeGreaterThan(FooterPixels(withoutKeys, new SKColor(17, 90, 150)) + 15);
-            FooterPixels(withKeys, new SKColor(210, 40, 100)).Should()
-                .BeGreaterThan(FooterPixels(withoutKeys, new SKColor(210, 40, 100)) + 15);
+            LowerChartPixels(withKeys, new SKColor(17, 90, 150)).Should()
+                .BeGreaterThan(LowerChartPixels(withoutKeys, new SKColor(17, 90, 150)) + 15);
+            LowerChartPixels(withKeys, new SKColor(210, 40, 100)).Should()
+                .BeGreaterThan(LowerChartPixels(withoutKeys, new SKColor(210, 40, 100)) + 15);
         });
 
     [Theory]

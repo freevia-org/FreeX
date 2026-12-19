@@ -18572,6 +18572,14 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        // Content-control hit testing also places the caret, so arm a selected-text drag first.
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && TryArmCellTextDrag(point, e.Pointer))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryActivateContentControl(point))
         {
             e.Handled = true;
@@ -18867,6 +18875,13 @@ public sealed partial class DocumentView : Control
         // still just a click-in-progress (no model change, no live selection change — the original
         // selection stays exactly as it was); past it, show the move/copy cursor and defer the actual
         // text move to OnPointerReleased once the drop point is known.
+        if (_cellTextDrag is not null)
+        {
+            UpdateCellTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            e.Handled = true;
+            return;
+        }
+
         if (_bodyDragPending || _bodyDragActive)
         {
             UpdateBodyTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
@@ -18953,6 +18968,7 @@ public sealed partial class DocumentView : Control
         _nestedDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
+        CancelCellTextDrag();
         if (_bodyDragPending || _bodyDragActive)
         {
             // AV-DRAGMOVE: a platform/window teardown can revoke capture without a matching
@@ -19005,6 +19021,12 @@ public sealed partial class DocumentView : Control
             _hfSelectionDragActive = false;
             _hfSelectionDragPointer?.Capture(null);
             _hfSelectionDragPointer = null;
+            e.Handled = true;
+            return;
+        }
+        if (_cellTextDrag is not null)
+        {
+            CommitCellTextDrag(e.GetPosition(this), (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
             e.Handled = true;
             return;
         }
@@ -22719,6 +22741,7 @@ public sealed partial class DocumentView : Control
             {
                 SpaceBeforePt = Math.Max(0, pt),
                 SpaceBeforeIsSet = true,
+                BeforeAutoSpacing = false,
             });
     }
 
@@ -22735,6 +22758,7 @@ public sealed partial class DocumentView : Control
             {
                 SpaceAfterPt = Math.Max(0, pt),
                 SpaceAfterIsSet = true,
+                AfterAutoSpacing = false,
             });
     }
 

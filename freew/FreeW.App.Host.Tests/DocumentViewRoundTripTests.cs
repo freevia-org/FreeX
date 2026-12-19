@@ -20,6 +20,33 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class DocumentViewRoundTripTests
 {
+    [StaFact]
+    public void ParagraphSpacingEdits_ReplaceAutomaticSpacingAndMarkBothAxesExplicit()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("Text")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                BeforeAutoSpacing = true, AfterAutoSpacing = true,
+                SpaceBeforeIsSet = true, SpaceAfterIsSet = true
+            }
+        });
+        var view = new DocumentView();
+        view.LoadModel(document);
+        view.Selection.Select(view.Document.ContentStart, view.Document.ContentEnd);
+        view.FormatSelectedParagraphSpaceBefore(0);
+        view.FormatSelectedParagraphSpaceAfter(0);
+        var formatting = ((Paragraph)view.Model.Blocks[0]).Formatting;
+        Assert.True(formatting.SpaceBeforeIsSet);
+        Assert.True(formatting.SpaceAfterIsSet);
+        Assert.False(formatting.BeforeAutoSpacing);
+        Assert.False(formatting.AfterAutoSpacing);
+        Assert.Equal(0, formatting.SpaceBeforePt);
+        Assert.Equal(0, formatting.SpaceAfterPt);
+    }
+
     // Load the model into a fresh DocumentView, commit straight back, and return the recovered model.
     private static TextDocument RoundTrip(TextDocument document)
     {

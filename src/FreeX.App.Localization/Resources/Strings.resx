@@ -523,6 +523,13 @@
     <value>Series Line Color</value>
   </data>
   <!-- Chart: Trendline dialog -->
+  <data name="ChartTrendline_NameLabel" xml:space="preserve"><value>Trendline name</value></data>
+  <data name="ChartTrendline_ForwardLabel" xml:space="preserve"><value>Forecast forward</value></data>
+  <data name="ChartTrendline_BackwardLabel" xml:space="preserve"><value>Forecast backward</value></data>
+  <data name="ChartTrendline_InterceptLabel" xml:space="preserve"><value>Set intercept</value></data>
+  <data name="ChartTrendline_LabelNumberFormat" xml:space="preserve"><value>Label number format (blank for default)</value></data>
+  <data name="ChartDataLabels_CustomNumberFormat" xml:space="preserve"><value>Custom number format</value></data>
+  <data name="ChartTrendline_InvalidDetailsMessage" xml:space="preserve"><value>Enter nonnegative forecast periods and a finite intercept, or leave the fields blank for automatic settings.</value></data>
   <data name="ChartTrendline_Title" xml:space="preserve">
     <value>Format Trendline</value>
   </data>
@@ -545,6 +552,9 @@
     <value>Display R-squared value</value>
   </data>
   <!-- Chart: Error Bars dialog -->
+  <data name="ChartErrorBars_AxisLabel" xml:space="preserve">
+    <value>Error bar axis</value>
+  </data>
   <data name="ChartErrorBars_Title" xml:space="preserve">
     <value>Format Error Bars</value>
   </data>

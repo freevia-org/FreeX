@@ -603,7 +603,8 @@ public sealed class ChartModel
     /// beyond the first one on a series (the second set on the SAME series) is preserved here
     /// verbatim, keyed by the 0-based series index it belongs to, so it survives an open/save
     /// round-trip instead of being silently dropped. The first set on every series is modeled per
-    /// series by <see cref="SeriesErrorBars"/>; FreeX cannot yet render or edit these extra sets.
+    /// series by <see cref="SeriesErrorBars"/>. Preserved entries are rendered and can be edited
+    /// through the axis-specific error-bar editor.
     /// </summary>
     public List<ChartSeriesRawXmlEntry> AdditionalSeriesErrorBarsXml { get; set; } = [];
 
@@ -626,7 +627,7 @@ public sealed class ChartModel
     /// </summary>
     public List<ChartSeriesTrendline> SeriesTrendlines { get; set; } = [];
 
-    /// <summary>Per-series error bars; the error-bar counterpart of <see cref="SeriesTrendlines"/>.</summary>
+    /// <summary>Per-series error bars, with separate entries for X and Y when both axes are used.</summary>
     public List<ChartSeriesErrorBars> SeriesErrorBars { get; set; } = [];
 
     /// <summary>

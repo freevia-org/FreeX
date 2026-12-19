@@ -220,7 +220,7 @@ public sealed partial class NativeJsonAdapter
             .ToList();
         chart.SeriesErrorBars = chart.SeriesErrorBars
             .Where(entry => entry.SeriesIndex >= 0 && entry.SeriesIndex < seriesCount)
-            .GroupBy(entry => entry.SeriesIndex)
+            .GroupBy(entry => (entry.SeriesIndex, entry.AxisDirection))
             .Select(group => group.Last())
             .OrderBy(entry => entry.SeriesIndex)
             .ToList();
