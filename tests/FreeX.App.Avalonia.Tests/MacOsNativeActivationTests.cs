@@ -1,6 +1,8 @@
 using System.Threading;
 using Avalonia.Controls;
+using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using FreeX.Core.Model;
 
@@ -53,6 +55,36 @@ public sealed class MacOsNativeActivationTests
         Value(windows.Single(view => view.Session.CurrentFilePath == first)).Should().Be(new TextValue("first workbook"));
         Value(windows.Single(view => view.Session.CurrentFilePath == second)).Should().Be(new TextValue("second workbook"));
         windows[0].Session.Workbook.Should().NotBeSameAs(windows[1].Session.Workbook);
+    });
+
+    [Fact]
+    public Task MultipleDroppedWorkbooks_PreserveExistingDocumentAndOpenIndependentWindows() => Run(async root =>
+    {
+        var existing = new MainWindow([]);
+        existing.Show();
+        var originalSheet = existing.Session.ActiveSheet;
+        var address = new CellAddress(originalSheet.Id, 1, 1);
+        existing.Session.CommitCellText("existing edit").Success.Should().BeTrue();
+        existing.Session.IsDirty.Should().BeTrue();
+        var first = WriteWorkbook(root, "drop-first.csv", "first workbook");
+        var second = WriteWorkbook(root, "drop-second.csv", "second workbook");
+
+        var transfer = new DataTransfer();
+        transfer.Add(DataTransferItem.CreateFile((IStorageFile)await StorageItem(existing, first)));
+        transfer.Add(DataTransferItem.CreateFile((IStorageFile)await StorageItem(existing, second)));
+        var drop = new DragEventArgs(DragDrop.DropEvent, transfer, existing, new Point(10, 10), KeyModifiers.None);
+
+        await existing.HandleWorkbookDropAsync(drop);
+        drop.Handled.Should().BeTrue();
+        drop.DragEffects.Should().Be(DragDropEffects.Copy);
+
+        var windows = MainWindow.WindowRegistryForTest.Windows;
+        windows.Should().HaveCount(3);
+        existing.Session.ActiveSheet.GetValue(address).Should().Be(new TextValue("existing edit"));
+        windows.Where(window => window != existing).Select(window => window.Session.CurrentFilePath)
+            .Should().BeEquivalentTo([first, second]);
+        Value(windows.Single(window => window.Session.CurrentFilePath == first)).Should().Be(new TextValue("first workbook"));
+        Value(windows.Single(window => window.Session.CurrentFilePath == second)).Should().Be(new TextValue("second workbook"));
     });
 
     [Fact]

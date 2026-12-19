@@ -588,13 +588,13 @@ public static class TimelineLayoutBuilder
                 var current = new DateOnly(rangeStart.Year, rangeStart.Month, 1);
                 while (current < rangeEnd)
                 {
-                    var periodEnd = current.AddMonths(1);
+                    var periodEnd = AddTimelineMonthsClamped(current, 1);
                     // midpoint of the visible part of this month
                     var midDay = (current.DayNumber + Math.Min(periodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add((current.ToString("MMM", System.Globalization.CultureInfo.InvariantCulture).ToUpperInvariant(), centerX));
-                    current = current.AddMonths(1);
+                    current = AddTimelineMonthsClamped(current, 1);
                 }
                 break;
 
@@ -603,12 +603,12 @@ public static class TimelineLayoutBuilder
                 var yearCurrent = new DateOnly(rangeStart.Year, 1, 1);
                 while (yearCurrent < rangeEnd)
                 {
-                    var yearPeriodEnd = yearCurrent.AddYears(1);
+                    var yearPeriodEnd = AddTimelineMonthsClamped(yearCurrent, 12);
                     var midDay = (yearCurrent.DayNumber + Math.Min(yearPeriodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add((yearCurrent.Year.ToString(System.Globalization.CultureInfo.InvariantCulture), centerX));
-                    yearCurrent = yearCurrent.AddYears(1);
+                    yearCurrent = AddTimelineMonthsClamped(yearCurrent, 12);
                 }
                 break;
 
@@ -619,12 +619,12 @@ public static class TimelineLayoutBuilder
                 while (qCurrent < rangeEnd)
                 {
                     var qNum = ((qCurrent.Month - 1) / 3) + 1;
-                    var qPeriodEnd = qCurrent.AddMonths(3);
+                    var qPeriodEnd = AddTimelineMonthsClamped(qCurrent, 3);
                     var midDay = (qCurrent.DayNumber + Math.Min(qPeriodEnd.DayNumber, rangeEnd.DayNumber)) / 2.0;
                     var midRatio = Math.Clamp((midDay - rangeStart.DayNumber) / totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + midRatio * layout.TrackRect.Width;
                     result.Add(($"Q{qNum}", centerX));
-                    qCurrent = qCurrent.AddMonths(3);
+                    qCurrent = AddTimelineMonthsClamped(qCurrent, 3);
                 }
                 break;
 
@@ -637,6 +637,8 @@ public static class TimelineLayoutBuilder
                     var ratio = Math.Clamp((dayCurrent.DayNumber - rangeStart.DayNumber) / (double)totalDays, 0, 1);
                     var centerX = layout.TrackRect.Left + ratio * layout.TrackRect.Width;
                     result.Add((dayCurrent.Day.ToString(System.Globalization.CultureInfo.InvariantCulture), centerX));
+                    if (rangeEnd.DayNumber - dayCurrent.DayNumber < dayStep)
+                        break;
                     dayCurrent = dayCurrent.AddDays(dayStep);
                 }
                 break;
@@ -668,7 +670,7 @@ public static class TimelineLayoutBuilder
         // Loop while the year period has at least one day before rangeEnd (exclusive).
         while (yearStart < rangeEnd)
         {
-            var yearEnd = yearStart.AddYears(1);
+            var yearEnd = AddTimelineMonthsClamped(yearStart, 12);
             // Clamp to the visible range
             var clampedStart = yearStart < rangeStart ? rangeStart : yearStart;
             var clampedEnd = yearEnd > rangeEnd ? rangeEnd : yearEnd;
@@ -678,11 +680,14 @@ public static class TimelineLayoutBuilder
             var spanWidth = (rightRatio - leftRatio) * layout.TrackRect.Width;
             if (spanWidth > 0)
                 result.Add((yearStart.Year, startX, spanWidth));
-            yearStart = yearStart.AddYears(1);
+            yearStart = AddTimelineMonthsClamped(yearStart, 12);
         }
 
         return result;
     }
+
+    private static DateOnly AddTimelineMonthsClamped(DateOnly date, int months) =>
+        date.Year == 9999 && date.Month + months > 12 ? DateOnly.MaxValue : date.AddMonths(months);
 
     private static (double Left, double Width) ComputeSelectionRatios(
         DateOnly? rangeStart,
