@@ -17,6 +17,8 @@ namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private IReadOnlyList<string> _insertFunctionMostRecentlyUsed = InsertFunctionCatalogPlanner.DefaultMostRecentlyUsed;
+
     private void SelectFormulaAuditCells(bool selectDependents, bool includeTransitive)
     {
         if (SheetGrid.SelectedRange is not { } range)
@@ -69,13 +71,14 @@ public partial class MainWindow
 
     private void InsertFunctionBtn_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new InsertFunctionDialog();
+        var dlg = new InsertFunctionDialog(_insertFunctionMostRecentlyUsed);
         if (ShowOwnedDialog(dlg) != true || dlg.SelectedFunction is not { } function) return;
         if (SheetGrid.SelectedRange is null) return;
         InsertFormulaFunction(function);
     }
 
-    private void FormulaRecentlyUsedBtn_Click(object sender, RoutedEventArgs e) => InsertFunctionBtn_Click(sender, e);
+    private void FormulaRecentlyUsedBtn_Click(object sender, RoutedEventArgs e) =>
+        OpenFormulaFunctionMenu(sender, _insertFunctionMostRecentlyUsed);
 
     private void DefineNameBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -734,6 +737,8 @@ public partial class MainWindow
             return;
 
         BeginFormulaBarFormulaEdit("=" + argumentsDialog.ResultFormula);
+        _insertFunctionMostRecentlyUsed = InsertFunctionCatalogPlanner.UpdateMostRecentlyUsed(
+            _insertFunctionMostRecentlyUsed, function.Name);
     }
 
     private void ApplyFunctionArgumentRangeSelection(

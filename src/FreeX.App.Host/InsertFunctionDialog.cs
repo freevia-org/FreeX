@@ -18,17 +18,19 @@ public sealed class InsertFunctionDialog : Window
     private readonly TextBlock _descText;
     private readonly TextBlock _syntaxText;
     private readonly IReadOnlyList<InsertFunctionCatalogEntry> _catalog;
+    private readonly IReadOnlyList<string> _mostRecentlyUsed;
 
     private const string MostRecentlyUsedCategory = InsertFunctionCatalogPlanner.MostRecentlyUsedCategory;
     private const string AllCategory = InsertFunctionCatalogPlanner.AllCategory;
 
-    public InsertFunctionDialog()
+    public InsertFunctionDialog(IReadOnlyList<string>? mostRecentlyUsed = null)
     {
         Title = UiText.Get("InsertFunction_InsertFunction");
         Width = 560; Height = 460;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.CanResize;
         _catalog = BuildCatalog();
+        _mostRecentlyUsed = (mostRecentlyUsed ?? InsertFunctionCatalogPlanner.DefaultMostRecentlyUsed).ToArray();
 
         var outer = new DockPanel { Margin = new Thickness(12) };
 
@@ -141,8 +143,9 @@ public sealed class InsertFunctionDialog : Window
     public static IReadOnlyList<InsertFunctionCatalogEntry> FilterCatalog(
         IReadOnlyList<InsertFunctionCatalogEntry> catalog,
         string? category,
-        string? searchText) =>
-        InsertFunctionCatalogPlanner.FilterCatalog(catalog, category, searchText);
+        string? searchText,
+        IReadOnlyList<string>? mostRecentlyUsed = null) =>
+        InsertFunctionCatalogPlanner.FilterCatalog(catalog, category, searchText, mostRecentlyUsed);
 
     public static IReadOnlyList<string> BuildCategoryChoices(IReadOnlyList<InsertFunctionCatalogEntry> catalog) =>
         [MostRecentlyUsedCategory, AllCategory, .. catalog.Select(entry => entry.Category).Distinct().OrderBy(category => category)];
@@ -156,7 +159,7 @@ public sealed class InsertFunctionDialog : Window
     private void RefreshList()
     {
         _listBox.Items.Clear();
-        foreach (var entry in FilterCatalog(_catalog, _categoryBox.SelectedItem?.ToString(), _searchBox.Text))
+        foreach (var entry in FilterCatalog(_catalog, _categoryBox.SelectedItem?.ToString(), _searchBox.Text, _mostRecentlyUsed))
             _listBox.Items.Add(entry);
         if (_listBox.Items.Count > 0) _listBox.SelectedIndex = 0;
     }

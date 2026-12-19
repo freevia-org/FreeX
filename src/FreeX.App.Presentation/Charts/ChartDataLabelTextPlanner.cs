@@ -247,6 +247,11 @@ public static class ChartDataLabelTextPlanner
         return false;
     }
 
+    public static string FormatAxisValue(ChartDataLabelNumberFormat format, double value, string? formatCode) =>
+        string.IsNullOrWhiteSpace(formatCode)
+            ? FormatAxisValue(format, value)
+            : NumberFormatter.Format(new NumberValue(value), formatCode);
+
     public static string FormatAxisValue(ChartDataLabelNumberFormat format, double value) =>
         format switch
         {
