@@ -12,6 +12,67 @@ public sealed class NestedTableEditingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Split_nested_table_preserves_rows_neighbors_and_caret(bool deep)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(3, 2);
+            inner.Rows[0].Cells[0] = new TableCell("first");
+            inner.Rows[1].Cells[0] = new TableCell("target");
+            inner.Rows[2].Cells[0] = new TableCell("last");
+            inner.ColumnWidthsPt.AddRange([80, 90]);
+            var rows = inner.Rows.ToArray();
+            var before = Table.Create(1, 1);
+            var after = Table.Create(1, 1);
+            var container = new TableCell("before text");
+            container.Paragraphs.Add(new Paragraph("after text"));
+            container.NestedTables.AddRange([before, inner, after]);
+            container.NestedTableParagraphOffsets.AddRange([1, 1, 1]);
+            var root = Table.Create(1, 1);
+            root.Rows[0].Cells[0] = container;
+            if (deep)
+            {
+                var middleCell = new TableCell("outer");
+                middleCell.NestedTables.Add(root);
+                root = Table.Create(1, 1);
+                root.Rows[0].Cells[0] = middleCell;
+            }
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(root);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 1).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SplitTable();
+            container.NestedTables.Should().HaveCount(4);
+            container.NestedTables[0].Should().BeSameAs(before);
+            container.NestedTables[1].Rows.Should().Equal(rows[0]);
+            container.NestedTables[2].Rows.Should().Equal(rows[1], rows[2]);
+            container.NestedTables[2].ColumnWidthsPt.Should().Equal(80, 90);
+            container.NestedTables[3].Should().BeSameAs(after);
+            container.NestedTableParagraphOffsets.Should().Equal(1, 1, 2, 2);
+            container.Paragraphs.Select(p => p.PlainText).Should().Equal("before text", "", "after text");
+            view.InsertText("X");
+            rows[1].Cells[0].PlainText.Should().Be("tXarget");
+            view.Undo();
+            view.Undo();
+            container.NestedTables.Should().Equal(before, inner, after);
+            container.NestedTableParagraphOffsets.Should().Equal(1, 1, 1);
+            inner.Rows.Should().Equal(rows);
+            view.Redo();
+            container.NestedTables[2].Rows.Should().Equal(rows[1], rows[2]);
+            view.Undo();
+            view.InsertText("Y");
+            rows[1].Cells[0].PlainText.Should().Be("taYrget");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Convert_nested_table_to_text_preserves_neighbor_tables_and_undo(bool deep)
     {
         var ran = await HeadlessUiThread.Run(() =>

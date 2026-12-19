@@ -174,7 +174,9 @@ public static class ChartFormatPanePlanner
                 AddSecondaryAxisRows(rows, chart);
                 break;
             case ChartElementKind.DataLabels:
-                if (IsValidLabelSeries(chart, element.SeriesIndex))
+                if (IsValidDataPoint(chart, element))
+                    AddPointDataLabelRows(rows, chart, element);
+                else if (IsValidLabelSeries(chart, element.SeriesIndex))
                     AddSeriesDataLabelRows(rows, chart, element.SeriesIndex);
                 else
                     AddDataLabelRows(rows, chart);
@@ -231,6 +233,8 @@ public static class ChartFormatPanePlanner
 
         if (element.Kind == ChartElementKind.DataPoint)
             return IsValidDataPoint(chart, element) ? PlanPointDataLabel(chart, element, rowId, value) : null;
+        if (element.Kind == ChartElementKind.DataLabels && IsValidDataPoint(chart, element))
+            return PlanPointDataLabel(chart, element, rowId, value);
         if (element.Kind == ChartElementKind.DataLabels && IsValidLabelSeries(chart, element.SeriesIndex))
             return PlanSeriesDataLabel(chart, element.SeriesIndex, rowId, value);
 

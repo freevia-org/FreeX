@@ -18,16 +18,23 @@ internal static class ChartManualLayoutApplier
         {
             var box = layout.DataLabels[i];
             var format = formats.LastOrDefault(f => f.SeriesIndex == box.SeriesIndex && f.PointIndex == box.PointIndex);
-            if (format?.Layout is null ||
-                !ChartManualLayoutGeometry.TryResolveOrigin(format.Layout, w, h,
-                    new LayoutPoint(box.Bounds.Left, box.Bounds.Top), out var origin))
-            {
+            if (format?.Layout is not { } manual)
                 continue;
-            }
 
-            // Resolve each coordinate independently. Excel can mix edge and factor modes.
+            // OOXML can specify each coordinate and mode independently. Missing coordinates
+            // retain the automatic position on that axis.
+            static double Resolve(double? value, string? mode, double extent, double automatic) =>
+                value is { } fraction && double.IsFinite(fraction)
+                    ? (string.Equals(mode, ChartManualLayoutGeometry.EdgeMode, StringComparison.OrdinalIgnoreCase)
+                        ? fraction * extent : automatic + fraction * extent)
+                    : automatic;
+
             var target = ChartManualLayoutGeometry.ClampInside(
-                new LayoutRect(origin.X, origin.Y, box.Bounds.Width, box.Bounds.Height), w, h);
+                new LayoutRect(
+                    Resolve(manual.X, manual.XMode, w, box.Bounds.Left),
+                    Resolve(manual.Y, manual.YMode, h, box.Bounds.Top),
+                    box.Bounds.Width, box.Bounds.Height),
+                w, h);
             var dx = target.Left - box.Bounds.Left;
             var dy = target.Top - box.Bounds.Top;
             moved ??= layout.DataLabels.ToList();

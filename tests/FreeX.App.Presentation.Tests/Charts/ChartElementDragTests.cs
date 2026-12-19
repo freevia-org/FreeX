@@ -273,6 +273,34 @@ public sealed class ChartElementDragTests
     }
 
     [Theory]
+    [InlineData("edge", "factor", 0.25, 0.02)]
+    [InlineData("factor", "edge", 0.02, 0.25)]
+    [InlineData("edge", "factor", null, 0.02)]
+    [InlineData("factor", "edge", 0.02, null)]
+    public void Data_label_layout_resolves_each_coordinate_independently(string xMode, string yMode, double? x, double? y)
+    {
+        var (_, automatic, _) = Build(configure: c => c.ShowDataLabels = true);
+        var original = automatic.DataLabels.Single(l => l.SeriesIndex == 0 && l.PointIndex == 1).Bounds;
+        var (_, positioned, _) = Build(configure: c =>
+        {
+            c.ShowDataLabels = true;
+            c.PointDataLabelFormats = [new ChartPointDataLabelFormat(0, 1)
+            {
+                Layout = new ChartManualLayoutModel { XMode = xMode, YMode = yMode, X = x, Y = y }
+            }];
+        });
+        var actual = positioned.DataLabels.Single(l => l.SeriesIndex == 0 && l.PointIndex == 1).Bounds;
+        var expected = ChartManualLayoutGeometry.ClampInside(new LayoutRect(
+            x is { } xx ? (xMode == "edge" ? xx * W : original.Left + xx * W) : original.Left,
+            y is { } yy ? (yMode == "edge" ? yy * H : original.Top + yy * H) : original.Top,
+            original.Width, original.Height), W, H);
+        actual.Left.Should().BeApproximately(expected.Left, 1e-6);
+        actual.Top.Should().BeApproximately(expected.Top, 1e-6);
+        positioned.DataLabels.Single(l => l.SeriesIndex == 0 && l.PointIndex == 0).Bounds
+            .Should().Be(automatic.DataLabels.Single(l => l.SeriesIndex == 0 && l.PointIndex == 0).Bounds);
+    }
+
+    [Theory]
     [InlineData("edge", "factor")]
     [InlineData("factor", "edge")]
     public void Redragging_a_mixed_mode_data_label_preserves_both_modes(string xMode, string yMode)

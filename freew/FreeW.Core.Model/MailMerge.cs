@@ -1130,7 +1130,7 @@ public sealed class MergeData
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(rows);
 
-        Header = header.Select(h => (h ?? string.Empty).Trim()).ToList();
+        Header = Array.AsReadOnly(header.Select(h => (h ?? string.Empty).Trim()).ToArray());
         var lastColumnIndexByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var uniqueHeaderNames = new List<string>(Header.Count);
         var duplicateHeaderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1147,7 +1147,7 @@ public sealed class MergeData
             duplicateHeaderNames.Add(name);
         }
 
-        DuplicateHeaderNames = uniqueHeaderNames.Where(duplicateHeaderNames.Contains).ToList();
+        DuplicateHeaderNames = Array.AsReadOnly(uniqueHeaderNames.Where(duplicateHeaderNames.Contains).ToArray());
         foreach (var cells in rows)
         {
             ArgumentNullException.ThrowIfNull(cells);
@@ -1161,8 +1161,9 @@ public sealed class MergeData
                 var index = lastColumnIndexByName[name];
                 row[name] = index < cells.Count ? cells[index] ?? string.Empty : string.Empty;
             }
-            _rows.Add(row);
+            _rows.Add(new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(row));
         }
+        Rows = _rows.AsReadOnly();
     }
 
     /// <summary>The field names, in header order (trimmed).</summary>
@@ -1180,7 +1181,7 @@ public sealed class MergeData
     public IReadOnlyList<string> DuplicateHeaderNames { get; }
 
     /// <summary>The records, each a case-insensitive map from field name to value.</summary>
-    public IReadOnlyList<IReadOnlyDictionary<string, string>> Rows => _rows;
+    public IReadOnlyList<IReadOnlyDictionary<string, string>> Rows { get; }
 
     /// <summary>The number of records (rows) in the data source.</summary>
     public int Count => _rows.Count;
@@ -1542,7 +1543,8 @@ public static class MailMerge
     /// </summary>
     public static MailMergeEmailDeliveryPlan CreateEmailDeliveryPlan(
         MergeData data,
-        MailMergeEmailDeliveryIntent intent)
+        MailMergeEmailDeliveryIntent intent,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(intent);
@@ -1584,7 +1586,8 @@ public static class MailMerge
         if (normalizedIntent.Subject.Length == 0)
             warnings.Add("Subject line is blank.");
 
-        var recordIndexes = ResolveEmailRecordIndexes(data, normalizedIntent, warnings);
+        cancellationToken.ThrowIfCancellationRequested();
+        var recordIndexes = ResolveEmailRecordIndexes(data, normalizedIntent, warnings, cancellationToken);
         if (recordIndexes.Count == 0)
             errors.Add("No recipient records are selected for the e-mail merge.");
 
@@ -1593,6 +1596,7 @@ public static class MailMerge
         {
             foreach (var index in recordIndexes)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var row = data.Rows[index];
                 var address = row.TryGetValue(recipientField, out var value) ? value : string.Empty;
                 if (string.IsNullOrWhiteSpace(address))
@@ -2060,6 +2064,42 @@ public static class MailMerge
         state.SkipRecordRequested = false;
         state.CancelRequested = false;
 
+        return CloneDocument(template,
+            block => CloneBlockWithRules(template, block, row, state, recordIndex),
+            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex));
+    }
+
+    /// <summary>Copies a merge template without evaluating fields, for use by a background merge.</summary>
+    public static TextDocument SnapshotTemplate(TextDocument template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        Block CloneBlock(Block block) => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve);
+        HeaderFooter? CloneHeader(HeaderFooter? source)
+        {
+            if (source is null) return null;
+            var clone = new HeaderFooter();
+            foreach (var paragraph in source.Paragraphs)
+                clone.Paragraphs.Add((Paragraph)CloneBlock(paragraph));
+            return clone;
+        }
+        var snapshot = CloneDocument(template, CloneBlock, CloneHeader);
+        foreach (var (id, style) in template.Styles)
+            snapshot.Styles[id] = new DocumentStyle(style);
+        var comments = snapshot.Comments.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content);
+        var options = TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables;
+        foreach (var run in TextDocumentStoryTraversal.EnumerateParagraphs(snapshot, comments, options).SelectMany(p => p.Runs))
+        {
+            run.Image = run.Image?.CloneWithIndependentBytes();
+            run.PreservedDrawingPreview = run.PreservedDrawingPreview?.CloneWithIndependentBytes();
+        }
+        return snapshot;
+    }
+
+    private static TextDocument CloneDocument(TextDocument template, Func<Block, Block> cloneBlock,
+        Func<HeaderFooter?, HeaderFooter?> cloneHeader)
+    {
+
         var doc = new TextDocument
         {
             DefaultRun = template.DefaultRun,
@@ -2091,14 +2131,13 @@ public static class MailMerge
             doc.Styles[id] = style;
 
         doc.CompatibilityFlags.AddRange(template.CompatibilityFlags);
-        CopyDocumentState(template, doc, block => CloneBlockWithRules(template, block, row, state, recordIndex));
+        CopyDocumentState(template, doc, cloneBlock);
         doc.Preserved.CopyFrom(template.Preserved);
         CopyPageSettings(template.Page, doc.Page);
-        CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters,
-            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex));
+        CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters, cloneHeader);
 
         foreach (var block in template.Blocks)
-            doc.Blocks.Add(CloneBlockWithRules(template, block, row, state, recordIndex));
+            doc.Blocks.Add(cloneBlock(block));
 
         return doc;
     }
@@ -2250,7 +2289,8 @@ public static class MailMerge
     private static IReadOnlyList<int> ResolveEmailRecordIndexes(
         MergeData data,
         MailMergeEmailDeliveryIntent intent,
-        List<string> warnings)
+        List<string> warnings,
+        CancellationToken cancellationToken)
     {
         if (data.Count == 0)
             return [];
@@ -2259,7 +2299,7 @@ public static class MailMerge
         {
             MailMergeEmailRecordScope.AllRecords => Enumerable.Range(0, data.Count).ToArray(),
             MailMergeEmailRecordScope.CurrentRecord => [Math.Clamp(intent.CurrentRecordIndex, 0, data.Count - 1)],
-            MailMergeEmailRecordScope.SelectedRecords => ResolveSelectedEmailRecordIndexes(data, intent, warnings),
+            MailMergeEmailRecordScope.SelectedRecords => ResolveSelectedEmailRecordIndexes(data, intent, warnings, cancellationToken),
             _ => []
         };
     }
@@ -2267,7 +2307,8 @@ public static class MailMerge
     private static IReadOnlyList<int> ResolveSelectedEmailRecordIndexes(
         MergeData data,
         MailMergeEmailDeliveryIntent intent,
-        List<string> warnings)
+        List<string> warnings,
+        CancellationToken cancellationToken)
     {
         var selected = intent.SelectedRecordIndexes ?? [];
         var valid = new List<int>();
@@ -2275,6 +2316,7 @@ public static class MailMerge
 
         foreach (var index in selected)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (index < 0 || index >= data.Count)
             {
                 warnings.Add($"Selected record index {index} is outside the recipient list.");

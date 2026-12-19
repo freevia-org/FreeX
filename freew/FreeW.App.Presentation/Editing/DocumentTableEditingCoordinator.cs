@@ -103,6 +103,13 @@ public sealed class DocumentTableEditingCoordinator
         return command.ResultAddress;
     }
 
+    public TableParagraphAddress? SplitNestedTable(int block, TableParagraphAddress address)
+    {
+        var command = new SplitNestedTableCommand(block, address);
+        _session.Commands.Execute(command);
+        return command.ResultAddress;
+    }
+
     public void SplitNestedCell(int block, TableParagraphAddress address, int rows, int columns)
     {
         if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))

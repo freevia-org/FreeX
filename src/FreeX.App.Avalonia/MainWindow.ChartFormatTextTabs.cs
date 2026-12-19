@@ -134,6 +134,11 @@ public sealed partial class MainWindow
                 GetSelectedChartElement(labelChart) is { Kind: ChartElementKind.DataLabels, SeriesIndex: >= 0 } labels &&
                 ChartQuickCommandPlanner.IsSeriesIndexInRange(labelChart, labels.SeriesIndex))
             {
+                if (labels.PointIndex >= 0)
+                    return ChartCommandWorkflowPlanner.PlanDataLabelForPoint(
+                        _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                        ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, labels.SeriesIndex,
+                        labels.PointIndex, _session.Workbook.Theme);
                 return ChartCommandWorkflowPlanner.PlanDataLabelsForSeries(
                     _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                     ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, labels.SeriesIndex, _session.Workbook.Theme);

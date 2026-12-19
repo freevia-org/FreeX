@@ -205,7 +205,11 @@ public sealed partial class FindReplaceDialog : Window
 
     private void FindBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Enter) FindNext();
+        // Enter runs Find Next once: marking it handled keeps the default Find Next button from
+        // running a second search and skipping a match.
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        e.Handled = true;
+        FindNext();
     }
 
     private void FindBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -238,7 +242,13 @@ public sealed partial class FindReplaceDialog : Window
         var options = CreateFindOptions();
         var matchCase = MatchCaseBox.IsChecked == true;
         var matchEntireCell = MatchEntireBox.IsChecked == true;
+        var focused = System.Windows.Input.Keyboard.FocusedElement as IInputElement;
         var result = _workflow.FindNext(search, options, matchCase, matchEntireCell);
+        // Selecting the found cell can move focus to the main window; like Excel, the dialog
+        // keeps it, so Esc still closes the dialog.
+        if (!IsActive) Activate();
+        if (focused is not null && !ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, focused))
+            System.Windows.Input.Keyboard.Focus(focused);
         HideFindAllResults();
         _currentIndex = result.SelectedIndex;
         if (!result.Success)
