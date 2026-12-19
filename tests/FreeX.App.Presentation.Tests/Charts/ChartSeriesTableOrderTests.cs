@@ -61,6 +61,28 @@ public sealed class ChartSeriesTableOrderTests
     }
 
     [Fact]
+    public void CachedCategoryTable_UsesAuthoredAxisFormatWhenSourceTextIsUnavailable()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line, FirstRowIsHeader = false, FirstColIsCategories = false,
+            YAxisNumberFormatCode = "0.000",
+            DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+            DataTable = new ChartDataTableModel(),
+            EmbeddedSeriesData = [new(0, "North", ["A"], [1.25])]
+        };
+        static bool Missing(uint row, uint col, out double value, out string text)
+        {
+            value = 0;
+            text = string.Empty;
+            return false;
+        }
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Missing, new Measurer())!;
+        Assert.Equal(new[] { "A", "1.250" }, request.DataTableRows![1]);
+    }
+
+    [Fact]
     public void BubbleTable_KeepsSizeColumnsWithTheirSeries()
     {
         var chart = new ChartModel
