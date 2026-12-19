@@ -16,10 +16,18 @@ public static class ChartDataTableLegendKeyPlanner
         if (chart.DataTable?.ShowLegendKeys == true &&
             chart.Type is ChartType.Scatter or ChartType.Bubble && rows.Count > 0)
         {
-            var seriesIndex = 0;
-            for (var column = 0; column < rows[0].Count && seriesIndex < request.Series.Count; column++)
-                if (rows[0][column].StartsWith("* ", StringComparison.Ordinal))
-                    keys[column] = request.Series[seriesIndex++].SeriesIndex;
+            // Column positions follow the XY table schema. Series names can themselves
+            // begin with "* ", so text prefixes cannot identify the key columns reliably.
+            var sharedX = ChartXYDataTablePlanner.HasSharedX(request.Series);
+            var column = sharedX ? 1 : 0;
+            foreach (var series in request.Series)
+            {
+                if (!sharedX)
+                    column++;
+                if (column < rows[0].Count)
+                    keys[column] = series.SeriesIndex;
+                column += chart.Type == ChartType.Bubble ? 2 : 1;
+            }
             return keys;
         }
 

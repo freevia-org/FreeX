@@ -75,12 +75,11 @@ public sealed class R107_PlainPasteCarriesConditionalFormatsTests
 
     /// <summary>
     /// Tiled counterpart: a plain Ctrl+V of a single cell into a larger selected destination
-    /// tiles the value across the whole destination (as it already did), and now must also paste
-    /// the conditional-format rule once, anchored at the destination's start -- mirroring the
-    /// already-correct AllMergingConditionalFormats tiled behavior (R25-clipboard-paste-remaining-2).
+    /// tiles the value across the whole destination and, like Excel, carries the conditional-format
+    /// rule to every tile (TiledPasteRulesTests covers the multi-cell and transpose cases).
     /// </summary>
     [Fact]
-    public void PlainPaste_Tiled_CarriesConditionalFormatOnceAtDestinationStart()
+    public void PlainPaste_Tiled_CarriesConditionalFormatToEveryTile()
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
@@ -113,9 +112,11 @@ public sealed class R107_PlainPasteCarriesConditionalFormatsTests
         sheet.GetValue(new CellAddress(sheet.Id, 2, 2)).Should().Be(new NumberValue(42));
         sheet.GetValue(new CellAddress(sheet.Id, 3, 2)).Should().Be(new NumberValue(42));
 
-        sheet.ConditionalFormats.Should().HaveCount(2);
-        var pastedRule = sheet.ConditionalFormats.Single(rule => rule.Id != sourceRule.Id);
-        pastedRule.AppliesTo.Should().Be(new GridRange(destinationStart, destinationStart));
+        var pastedRules = sheet.ConditionalFormats.Where(rule => rule.Id != sourceRule.Id).ToList();
+        pastedRules.Should().NotBeEmpty();
+        pastedRules.Should().OnlyContain(rule => rule.Value1 == "10" && rule.AllRanges.All(destinationRange.Contains));
+        foreach (var address in destinationRange.AllCells())
+            pastedRules.Should().Contain(rule => rule.Contains(address));
 
         command.Revert(ctx);
 

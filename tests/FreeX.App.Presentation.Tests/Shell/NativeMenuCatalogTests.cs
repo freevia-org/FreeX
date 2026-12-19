@@ -354,7 +354,7 @@ public sealed class NativeMenuCatalogTests
 
         NativeMenuCatalog.GetMenuItem(NativeMenuItemId.FlashFill).Gesture
             .Should()
-            .Be(new NativeMenuGesturePlan(NativeMenuGestureKey.E, FreeKeyModifiers.Meta));
+            .Be(new NativeMenuGesturePlan(NativeMenuGestureKey.E, FreeKeyModifiers.Control));
 
         NativeMenuCatalog.GetMenuItem(NativeMenuItemId.PageSetup).Should().Be(
             new NativeMenuItemPlan(

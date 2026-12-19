@@ -30,6 +30,29 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task CellStylePreview_CreatesIndependentTextDecorations(bool underline) => Run(async f =>
+    {
+        var style = new CellStyle { Underline = underline, Strikethrough = !underline };
+        var create = typeof(ShippingMainWindow).GetMethod("CreateCellStyleTile", BindingFlags.Static | BindingFlags.NonPublic)!;
+        TextDecorationCollection Decorations()
+        {
+            var tile = (Button)create.Invoke(null, ["Preview", style, WorkbookTheme.Office])!;
+            var preview = (Grid)tile.Content!;
+            return preview.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().First().TextDecorations!;
+        }
+
+        var first = Decorations();
+        var second = Decorations();
+        first.Should().NotBeSameAs(second);
+        first.Single().Should().NotBeSameAs(second.Single());
+        first.Single().Location.Should().Be(underline ? TextDecorationLocation.Underline : TextDecorationLocation.Strikethrough);
+        second.Single().Location.Should().Be(underline ? TextDecorationLocation.Underline : TextDecorationLocation.Strikethrough);
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task CellStylePreview_UsesWorksheetBorderPatternsAndDiagonals() => Run(async f =>
     {

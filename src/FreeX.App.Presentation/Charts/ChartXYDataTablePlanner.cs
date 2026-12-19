@@ -11,7 +11,9 @@ public static class ChartXYDataTablePlanner
             return [];
 
         var bubble = chart.Type == ChartType.Bubble;
-        var sharedX = series.Skip(1).All(item => SameX(series[0].XValues, item.XValues));
+        // Equal coordinates can still have different source number formats. Keep separate
+        // columns when the displayed values differ so each series retains its source text.
+        var sharedX = HasSharedX(series);
         var headers = new List<string>();
         if (sharedX)
             headers.Add("X");
@@ -48,15 +50,37 @@ public static class ChartXYDataTablePlanner
         string X(ChartSeriesData item, int point)
         {
             if (item.XValues is not { } xs || point >= xs.Count)
-                return string.Empty;
+                return point < item.Values.Count
+                    ? ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, point, chart.XAxisNumberFormatCode)
+                    : string.Empty;
             if (item.XDisplayValues is { } display && point < display.Count)
                 return display[point];
             return ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xs[point], chart.XAxisNumberFormatCode);
         }
     }
 
-    private static bool SameX(IReadOnlyList<double>? left, IReadOnlyList<double>? right) =>
-        ReferenceEquals(left, right) || left is not null && right is not null && left.SequenceEqual(right);
+    public static bool HasSharedX(IReadOnlyList<ChartSeriesData> series) =>
+        series.Count > 0 && series.Skip(1).All(item => SameX(series[0], item));
+
+    private static bool SameX(ChartSeriesData left, ChartSeriesData right)
+    {
+        if (ReferenceEquals(left.XValues, right.XValues) &&
+            ReferenceEquals(left.XDisplayValues, right.XDisplayValues))
+            return true;
+        if (left.XValues is null || right.XValues is null || !left.XValues.SequenceEqual(right.XValues))
+            return false;
+        if (left.XDisplayValues is null && right.XDisplayValues is null)
+            return true;
+
+        // Missing display entries use the same numeric formatting for both series. A
+        // display entry on only one side may differ from that fallback, so retain both columns.
+        return Enumerable.Range(0, left.XValues.Count).All(point =>
+        {
+            var leftText = left.XDisplayValues is { } l && point < l.Count ? l[point] : null;
+            var rightText = right.XDisplayValues is { } r && point < r.Count ? r[point] : null;
+            return string.Equals(leftText, rightText, StringComparison.Ordinal);
+        });
+    }
 
     private static string Value(IReadOnlyList<double?>? values, IReadOnlyList<string>? display, int point,
         ChartDataLabelNumberFormat format, string? formatCode)

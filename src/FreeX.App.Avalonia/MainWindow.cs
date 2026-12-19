@@ -6292,7 +6292,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     drawingObject.CropLeft,
                     drawingObject.CropTop,
                     drawingObject.CropRight,
-                    drawingObject.CropBottom))
+                    drawingObject.CropBottom),
+                drawingObject.RotationDegrees, drawingObject.FlipHorizontal, drawingObject.FlipVertical)
             : selected
                 ? CreateDrawingObjectSelectionAdorner(width, height, drawingObject.RotationDegrees)
                 : null;
@@ -6469,7 +6470,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => "Drawing object"
         };
 
-    private static Control CreateDrawingObjectVisual(
+    internal static Control CreateDrawingObjectVisual(
         DrawingObjectRenderPlan renderPlan,
         double width,
         double height,
@@ -11104,8 +11105,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private bool TryHandleFormulaEditorModeOrReferenceCycle(TextBox editor, KeyEventArgs args)
     {
-        var key = FormulaBarAvaloniaInputAdapter.ToFormulaEditorKey(args.Key);
-        var modifiers = FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers);
+        var macCycle = FormulaBarAvaloniaInputAdapter.IsMacReferenceCycleShortcut(
+            args.Key, args.KeyModifiers, OperatingSystem.IsMacOS());
+        var key = macCycle ? FormulaEditorKey.F4 : FormulaBarAvaloniaInputAdapter.ToFormulaEditorKey(args.Key);
+        var modifiers = macCycle ? FreeKeyModifiers.None : FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers);
 
         if (args.Key == Key.F2 && args.KeyModifiers == KeyModifiers.None)
         {
@@ -29809,6 +29812,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             UpdateKeyLockToggleState(e.Key);
             RefreshKeyLockIndicators();
+        }
+
+        // In point mode Cmd+T cycles the reference like F4. Outside formula editing,
+        // Cmd+T retains its Create Table behavior. Another workbook can own the point edit.
+        if (FormulaBarAvaloniaInputAdapter.IsMacReferenceCycleShortcut(e.Key, e.KeyModifiers, OperatingSystem.IsMacOS()) &&
+            !IsTextEditingEventSource(e) &&
+            (HasActiveFormulaPointMode || TryRouteFormulaPointModeKey(Key.F4)))
+        {
+            if (HasActiveFormulaPointMode)
+                CycleOwnedFormulaPointModeReference();
+            e.Handled = true;
+            return;
         }
 
         if (e.KeyModifiers == KeyModifiers.None &&

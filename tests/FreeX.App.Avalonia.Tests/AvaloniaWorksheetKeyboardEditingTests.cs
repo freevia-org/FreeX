@@ -258,6 +258,70 @@ public sealed class AvaloniaWorksheetKeyboardEditingTests
     }
 
     [Fact]
+    public async Task MacCmdT_CyclesReferencesInFormulaBarAndInlineEditor()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindowWithCleanSheet(out var sheet);
+            try
+            {
+                var cell = new CellAddress(sheet.Id, 2, 2);
+                window.Session.SelectCell(cell);
+                window.BeginFormulaEditForTest(cell, "=A1");
+                window.SetFormulaBoxSelectionForTest(3, 0);
+                var formulaBar = Press(Key.T, KeyModifiers.Meta);
+                window.RaiseFormulaBoxKeyDownForTest(formulaBar);
+                formulaBar.Handled.Should().BeTrue();
+                window.FormulaBoxTextForTest.Should().Be("=$A$1");
+                window.RaiseFormulaBoxKeyDownForTest(Press(Key.Escape));
+
+                window.BeginInlineCellEditForTest(cell, "=A1", 3);
+                var inline = Press(Key.T, KeyModifiers.Meta);
+                window.RaiseInlineCellEditorKeyDownForTest(inline);
+                inline.Handled.Should().BeTrue();
+                window.InlineCellEditorTextForTest.Should().Be("=$A$1");
+                window.FormulaBoxTextForTest.Should().Be("=$A$1");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MacCmdT_CyclesReferenceFromWorksheetPointMode()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateWindowWithCleanSheet(out var sheet);
+            try
+            {
+                var cell = new CellAddress(sheet.Id, 2, 2);
+                window.Session.SelectCell(cell);
+                window.BeginFormulaEditForTest(cell, "=");
+                window.RaiseFormulaBoxKeyDownForTest(Press(Key.Right));
+                window.FormulaPointModeForTest.Should().BeTrue();
+                window.FormulaBoxTextForTest.Should().Be("=C2");
+                var cycle = Press(Key.T, KeyModifiers.Meta);
+                await window.RaiseKeyDownForTest(cycle);
+                cycle.Handled.Should().BeTrue();
+                window.FormulaBoxTextForTest.Should().Be("=$C$2");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task InlineEditor_PointModeKeyboardNavigationAndF4_MatchFormulaBar()
     {
         await Session.Dispatch(() =>

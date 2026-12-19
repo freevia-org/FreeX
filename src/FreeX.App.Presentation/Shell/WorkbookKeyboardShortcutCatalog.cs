@@ -354,9 +354,9 @@ public static class WorkbookKeyboardShortcutCatalog
             new WorkbookShortcutChord(WorkbookShortcutKey.R, FreeKeyModifiers.Meta)),
         new(
             WorkbookShortcutRoute.FlashFill,
+            // Cmd+E centers cells in Excel for Mac and is handled by the Mac shell.
             new WorkbookShortcutChord(WorkbookShortcutKey.E, FreeKeyModifiers.Control),
-            // Excel for Mac: Cmd+E.
-            new WorkbookShortcutChord(WorkbookShortcutKey.E, FreeKeyModifiers.Meta)),
+            new WorkbookShortcutChord(WorkbookShortcutKey.E, FreeKeyModifiers.Control)),
         new(
             WorkbookShortcutRoute.ToggleShowFormulas,
             new WorkbookShortcutChord(WorkbookShortcutKey.Oem3, FreeKeyModifiers.Control),

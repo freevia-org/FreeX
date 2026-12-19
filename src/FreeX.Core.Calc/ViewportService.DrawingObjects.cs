@@ -155,7 +155,14 @@ public sealed partial class ViewportService
             return;
         }
 
-        bounds.Add(new DrawingObjectBounds(
+        bounds.Add(CreateShapeDrawingBounds(shape, theme, left, top, width, height));
+    }
+
+    /// <summary>Projects the authored object for both worksheet and clipboard rendering.</summary>
+    public static DrawingObjectBounds CreateShapeDrawingBounds(
+        DrawingShapeModel shape, WorkbookTheme theme, double left, double top, double width, double height)
+    {
+        return new DrawingObjectBounds(
             SelectionPaneObjectKind.Shape,
             shape.Id,
             GetObjectDisplayName("Shape", shape.Name),
@@ -193,7 +200,7 @@ public sealed partial class ViewportService
             ShapeTextOutlineColor: shape.ResolveShapeTextOutlineColor(theme),
             ShapeTextOutlineWidthPoints: shape.ShapeTextOutlineWidthPoints,
             ShapeTextHasNoFill: shape.ShapeTextHasNoFill,
-            ShapeTextGradientAngle: shape.ShapeTextGradientAngle) { WordArtWarpPreset = shape.WarpPreset, WordArtWarpAdjustValues = shape.WarpAdjustValues, ShapeTextInsets = shape.ShapeTextInsets, ShapeTextDocument = shape.ShapeTextDocument });
+            ShapeTextGradientAngle: shape.ShapeTextGradientAngle) { ShapeHasNoFill = !shape.HasFill, WordArtWarpPreset = shape.WarpPreset, WordArtWarpAdjustValues = shape.WarpAdjustValues, ShapeTextInsets = shape.ShapeTextInsets, ShapeTextDocument = shape.ShapeTextDocument };
     }
 
     // Projects the authored shape effect preset into the render plan using the same parameter
@@ -306,7 +313,14 @@ public sealed partial class ViewportService
             return;
         }
 
-        bounds.Add(new DrawingObjectBounds(
+        bounds.Add(CreateTextBoxDrawingBounds(textBox, theme, left, top, width, height));
+    }
+
+    /// <summary>Projects the authored object for both worksheet and clipboard rendering.</summary>
+    public static DrawingObjectBounds CreateTextBoxDrawingBounds(
+        TextBoxModel textBox, WorkbookTheme theme, double left, double top, double width, double height)
+    {
+        return new DrawingObjectBounds(
             SelectionPaneObjectKind.TextBox,
             textBox.Id,
             GetObjectDisplayName("Text Box", textBox.Name),
@@ -326,7 +340,7 @@ public sealed partial class ViewportService
             TextBoxStyle = new DrawingTextBoxStyle(textBox.TextFontFamily, textBox.TextFontSizePoints,
                 textBox.TextBold, textBox.TextItalic, textBox.ResolveTextColor(theme),
                 textBox.TextHAlign, textBox.TextVAnchor) { TextDocument = textBox.GetTextDocument() }
-        });
+        };
     }
 
     private sealed class DrawingAnchorProjection(

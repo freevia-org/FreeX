@@ -9,7 +9,8 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
     private readonly uint _destinationStartCol;
     private readonly uint? _destinationColCount;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
-    private Dictionary<uint, double>? _previousWidths;
+    private readonly IReadOnlyList<GridRange>? _destinationAreas;
+    private Dictionary<uint, double?>? _previousWidths;
 
     public string Label => "Paste Column Widths";
 
@@ -20,28 +21,19 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
         _destinationStartCol = destinationStartCol;
     }
 
-    // R36-commands-paste-special-4-3: when the caller knows the full destination column
-    // selection (not just its start column), this overload lets the paste tile the copied
-    // column widths across every whole repeat of the source range's columns that fits the
-    // selection -- mirroring how PasteCommandFactory.CreateInternalPasteCommand tiles
-    // Values/Formulas/Formats/All onto a destination selection that is a whole multiple of the
-    // copied range, instead of only ever filling the source range's own column footprint
-    // anchored at the selection's start column.
-    //
-    // R78-commands-paste-special-5-1: `sourceAreas`, when supplied with more than one area,
-    // records every individually Ctrl+clicked area of a multi-area source selection (mirroring
-    // InternalClipboard.SourceAreas in MainWindow.ClipboardCommands.cs). `sourceRange` remains
-    // only the BOUNDING BOX of those areas, so without this, every column in the gap between
-    // disjoint areas (never part of the selection) was silently clobbered too.
-    public PasteColumnWidthsCommand(
-        SheetId sheetId,
-        GridRange sourceRange,
-        uint destinationStartCol,
-        uint destinationColCount,
-        IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteColumnWidthsCommand(SheetId sheetId, GridRange sourceRange, uint destinationStartCol,
+        uint destinationColCount, IReadOnlyList<GridRange>? sourceAreas = null)
         : this(sheetId, sourceRange, destinationStartCol)
     {
         _destinationColCount = destinationColCount;
+        _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
+    }
+
+    public PasteColumnWidthsCommand(SheetId sheetId, GridRange sourceRange,
+        IReadOnlyList<GridRange> destinationAreas, IReadOnlyList<GridRange>? sourceAreas = null)
+        : this(sheetId, sourceRange, 0)
+    {
+        _destinationAreas = destinationAreas;
         _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
     }
 
@@ -49,107 +41,68 @@ public sealed class PasteColumnWidthsCommand : IWorkbookCommand
     {
         if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet)
             return new CommandOutcome(false, "Source range must be on one sheet.");
+        if (_destinationAreas is { } areas && areas.Any(area => area.Start.Sheet != _sheetId || area.End.Sheet != _sheetId))
+            return new CommandOutcome(false, "Destination areas must be on the target sheet.");
 
         var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
         var targetSheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(targetSheet, SheetProtectionPermission.FormatColumns) is { } protectedOutcome)
             return protectedOutcome;
 
-        var pasteColCount = _sourceRange.ColCount;
-        var targetColCount = GetTargetColCount();
-        var destinationEndCol = _destinationStartCol + targetColCount - 1;
-        _previousWidths = CaptureDestinationWidths(targetSheet);
-
-        for (uint tileOffset = 0; tileOffset + pasteColCount <= targetColCount; tileOffset += pasteColCount)
+        var mappings = EnumerateMappings().ToArray();
+        _previousWidths = mappings.Select(mapping => mapping.Destination).Distinct()
+            .ToDictionary(col => col, col => targetSheet.ColumnWidths.TryGetValue(col, out var width) ? (double?)width : null);
+        // Snapshot source widths before writing, including when a destination overlaps the source.
+        var sourceWidths = mappings.Select(mapping => mapping.Source).Distinct()
+            .ToDictionary(col => col, col => sourceSheet.ColumnWidths.TryGetValue(col, out var width) ? (double?)width : null);
+        foreach (var (sourceCol, destinationCol) in mappings)
         {
-            for (uint offset = 0; offset < pasteColCount; offset++)
-            {
-                var sourceCol = _sourceRange.Start.Col + offset;
-                // R78-commands-paste-special-5-1: a multi-area (Ctrl+click) source's _sourceRange
-                // is only the BOUNDING BOX of the actually-selected areas -- a column that falls in
-                // the gap between disjoint areas was never part of the copy, so its destination
-                // column must be left completely untouched rather than clobbered to the gap
-                // column's (usually default/absent) width.
-                if (_sourceAreas is { } areas && !areas.Any(area => sourceCol >= area.Start.Col && sourceCol <= area.End.Col))
-                    continue;
-                var destinationCol = _destinationStartCol + tileOffset + offset;
-                if (sourceSheet.ColumnWidths.TryGetValue(sourceCol, out var width))
-                    targetSheet.ColumnWidths[destinationCol] = width;
-                else
-                    targetSheet.ColumnWidths.Remove(destinationCol);
-            }
+            if (sourceWidths[sourceCol] is { } width)
+                targetSheet.ColumnWidths[destinationCol] = width;
+            else
+                targetSheet.ColumnWidths.Remove(destinationCol);
         }
 
         return new CommandOutcome(true, IsNoOp: NothingChanged(targetSheet));
     }
 
-    /// <summary>
-    /// r260: the destination columns' widths, over exactly the range this command writes. Shared by
-    /// the capture in Apply and the comparison in <see cref="NothingChanged"/> so the two cannot
-    /// describe different ranges.
-    /// </summary>
-    private Dictionary<uint, double> CaptureDestinationWidths(Sheet sheet)
-    {
-        var widths = new Dictionary<uint, double>();
-        var destinationEndCol = _destinationStartCol + GetTargetColCount() - 1;
-        for (var col = _destinationStartCol; col <= destinationEndCol; col++)
-        {
-            if (sheet.ColumnWidths.TryGetValue(col, out var width))
-                widths[col] = width;
-        }
-        return widths;
-    }
-
-    /// <summary>
-    /// r260: pasting column widths onto columns that already have them writes what is already
-    /// there -- pasting a copied block back over itself, or onto a column range formatted the same
-    /// way. Without this the command still pushed an undo entry, and UndoRedoStack.Push clears the
-    /// redo stack, destroying a real edit the user could have redone.
-    ///
-    /// <para>r221 grouped this with PasteDataValidation as needing "a before/after snapshot
-    /// comparison, which is a change to how they work rather than a guard bolted on", because
-    /// neither accumulates the affected list its eleven siblings do. That is true of the
-    /// did-we-write-anything test, and this command turns out already to hold the BEFORE half:
-    /// <c>_previousWidths</c> is exactly what Revert restores, so comparing it against the same
-    /// range afterwards is the whole decision.</para>
-    /// </summary>
     private bool NothingChanged(Sheet sheet)
     {
-        if (_previousWidths is null)
-            return true;
+        return _previousWidths is null || _previousWidths.All(pair =>
+            (sheet.ColumnWidths.TryGetValue(pair.Key, out var width) ? (double?)width : null) == pair.Value);
+    }
 
-        var current = CaptureDestinationWidths(sheet);
-        if (current.Count != _previousWidths.Count)
-            return false;
-
-        foreach (var (col, width) in _previousWidths)
+    private IEnumerable<(uint Source, uint Destination)> EnumerateMappings()
+    {
+        var targets = _destinationAreas is { } areas
+            ? areas.Select(area => (Start: area.Start.Col, Count: area.ColCount))
+            : new[] { (Start: _destinationStartCol, Count: Math.Max(_destinationColCount ?? 0, _sourceRange.ColCount)) };
+        foreach (var (start, count) in targets)
         {
-            if (!current.TryGetValue(col, out var currentWidth) || currentWidth != width)
-                return false;
+            var sourceCount = _sourceRange.ColCount;
+            for (uint tile = 0; tile + sourceCount <= Math.Max(count, sourceCount); tile += sourceCount)
+            for (uint offset = 0; offset < sourceCount; offset++)
+            {
+                var source = _sourceRange.Start.Col + offset;
+                // Leave gaps between copied source areas untouched.
+                if (_sourceAreas is { } sourceAreas && !sourceAreas.Any(area => source >= area.Start.Col && source <= area.End.Col))
+                    continue;
+                yield return (source, start + tile + offset);
+            }
         }
-
-        return true;
     }
 
     public void Revert(ICommandContext ctx)
     {
         if (_previousWidths is null)
             return;
-
         var sheet = ctx.GetSheet(_sheetId);
-        var destinationEndCol = _destinationStartCol + GetTargetColCount() - 1;
-        for (var col = _destinationStartCol; col <= destinationEndCol; col++)
-            sheet.ColumnWidths.Remove(col);
         foreach (var (col, width) in _previousWidths)
-            sheet.ColumnWidths[col] = width;
+        {
+            if (width is { } value)
+                sheet.ColumnWidths[col] = value;
+            else
+                sheet.ColumnWidths.Remove(col);
+        }
     }
-
-    // A destination column selection no wider than the copied source range pastes exactly one
-    // (unclipped) copy of the source's own column footprint, anchored at the selection's start
-    // column -- matching the original always-single-copy behavior when no destination selection
-    // is known at all.
-    private uint GetTargetColCount() =>
-        _destinationColCount is { } destinationColCount && destinationColCount > _sourceRange.ColCount
-            ? destinationColCount
-            : _sourceRange.ColCount;
 }

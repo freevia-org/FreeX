@@ -1893,9 +1893,9 @@ public static partial class WorkbookPdfContentBuilder
 
         var dataTableRows = chart.DataTable is null || request.Series.Count == 0
             ? null
-            : request.DataTableRows is { Count: > 0 }
-                ? request.DataTableRows
-                : BuildPdfChartDataTableRows(chart, request);
+            : request.DataTableRows ?? ChartDataTableRowsPlanner.Build(chart, request.Series, request.Categories);
+        if (dataTableRows is { Count: 0 })
+            dataTableRows = null;
         var dataTableHeight = 0d;
         var dataTableFontSize = 9d;
         if (dataTableRows is not null)
@@ -3081,116 +3081,6 @@ public static partial class WorkbookPdfContentBuilder
         while (fitted.Length > 0 && textMeasurer.Measure(fitted + ellipsis, null, fontSize, false, false).Width > availableWidth)
             fitted = fitted[..^1];
         return fitted + ellipsis;
-    }
-
-    private static IReadOnlyList<IReadOnlyList<string>> BuildPdfChartDataTableRows(
-        ChartModel chart,
-        ChartLayoutRequest request)
-    {
-        var rows = new List<IReadOnlyList<string>>();
-        var table = chart.DataTable;
-        if (table is null)
-            return rows;
-
-        if (chart.Type == ChartType.Stock && request.Series[0] is { } stock)
-        {
-            var dimensions = new List<(string Name, IReadOnlyList<double?>? Values)>();
-            if (stock.VolumeValues is not null)
-                dimensions.Add((string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, stock.VolumeValues));
-            if (stock.OpenValues is not null)
-                dimensions.Add(("Open", stock.OpenValues));
-            dimensions.Add(("High", stock.HighValues));
-            dimensions.Add(("Low", stock.LowValues));
-            dimensions.Add(("Close", stock.Values));
-            if (chart.FirstRowIsHeader)
-            {
-                var headers = new List<string> { string.Empty };
-                headers.AddRange(dimensions.Select((dimension, index) =>
-                {
-                    var stockDimensionIndex = index - (stock.VolumeValues is null ? 0 : 1);
-                    var name = stockDimensionIndex >= 0 && stock.StockLegendNames is { } names && stockDimensionIndex < names.Count && !string.IsNullOrWhiteSpace(names[stockDimensionIndex])
-                        ? names[stockDimensionIndex]
-                        : dimension.Name;
-                    return table.ShowLegendKeys == true ? $"* {name}" : name;
-                }));
-                rows.Add(headers);
-            }
-
-            var pointCount = Math.Max(request.Categories.Count, dimensions.Max(dimension => dimension.Values?.Count ?? 0));
-            for (var point = 0; point < pointCount; point++)
-            {
-                var parts = new List<string> { ChartDataLabelTextPlanner.GetCategory(request.Categories, point) };
-                foreach (var dimension in dimensions)
-                    parts.Add(dimension.Values is { } values && point < values.Count && values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.Type == ChartType.Bubble)
-        {
-            if (chart.FirstRowIsHeader)
-            {
-                var headers = new List<string> { "X" };
-                foreach (var (series, index) in request.Series.Select((series, index) => (series, index)))
-                {
-                    var name = string.IsNullOrWhiteSpace(series.Name) ? $"Series {index + 1}" : series.Name.Trim();
-                    headers.Add(table.ShowLegendKeys == true ? $"* {name}" : name);
-                    headers.Add($"{name} Size");
-                }
-                rows.Add(headers);
-            }
-
-            var bubblePointCount = request.Series.Max(series => Math.Max(
-                series.Values.Count,
-                Math.Max(series.XValues?.Count ?? 0, series.SizeValues?.Count ?? 0)));
-            for (var point = 0; point < bubblePointCount; point++)
-            {
-                var x = request.Series[0].XValues is { } xValues && point < xValues.Count
-                    ? ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xValues[point])
-                    : string.Empty;
-                var parts = new List<string> { x };
-                foreach (var series in request.Series)
-                {
-                    parts.Add(point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-                    parts.Add(series.SizeValues is { } sizes && point < sizes.Count && sizes[point] is { } size
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, size)
-                        : string.Empty);
-                }
-                rows.Add(parts);
-            }
-
-            return rows;
-        }
-
-        if (chart.FirstRowIsHeader)
-        {
-            var headers = new List<string> { string.Empty };
-            headers.AddRange(request.Series
-                .Select((series, index) => string.IsNullOrWhiteSpace(series.Name) ? $"Series {index + 1}" : series.Name.Trim())
-                .Select(name => table.ShowLegendKeys == true ? $"* {name}" : name));
-            rows.Add(headers);
-        }
-
-        var pointCountGeneric = Math.Max(request.Categories.Count, request.Series.Max(series => series.Values.Count));
-        for (var point = 0; point < pointCountGeneric; point++)
-        {
-            var parts = new List<string> { ChartDataLabelTextPlanner.GetCategory(request.Categories, point) };
-            foreach (var series in request.Series)
-                parts.Add(series.DisplayValues is { } displayValues && point < displayValues.Count
-                    ? displayValues[point]
-                    : point < series.Values.Count && series.Values[point] is { } value
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, value)
-                        : string.Empty);
-            rows.Add(parts);
-        }
-
-        return rows;
     }
 
     // Surface charts (3-D surface, wireframe, contour): band-coloured pieces, walls and gridlines in

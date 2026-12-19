@@ -18,6 +18,15 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class MacOsKeyboardMouseModifierParityTests
 {
+    [Theory]
+    [InlineData(true, Key.T, KeyModifiers.Meta, true)]
+    [InlineData(false, Key.T, KeyModifiers.Meta, false)]
+    [InlineData(true, Key.T, KeyModifiers.Control, false)]
+    [InlineData(true, Key.T, KeyModifiers.Meta | KeyModifiers.Shift, false)]
+    [InlineData(true, Key.F4, KeyModifiers.None, false)]
+    public void MacReferenceCycleShortcut_RequiresExactCommandT(bool isMacOS, Key key, KeyModifiers modifiers, bool expected) =>
+        FormulaBarAvaloniaInputAdapter.IsMacReferenceCycleShortcut(key, modifiers, isMacOS).Should().Be(expected);
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 

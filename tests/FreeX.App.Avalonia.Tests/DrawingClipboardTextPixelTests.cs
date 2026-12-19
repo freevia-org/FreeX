@@ -66,8 +66,46 @@ public sealed class DrawingClipboardTextPixelTests
             clipboard.Current!.Image.Should().NotBeNull();
             using var bitmap = SKBitmap.Decode(clipboard.Current.Image!.PngBytes);
             bitmap.Should().NotBeNull();
-            bitmap!.GetPixel(3, 3).Should().Be(new SKColor(17, 90, 150));
+            bitmap!.GetPixel(3, 3).Should().Be(new SKColor(17, 90, 150,
+                kind == SelectionPaneObjectKind.TextBox ? (byte)242 : (byte)255));
         });
+
+    [Fact]
+    public Task CopyEllipse_PreservesShapeGeometry() => ChartClipboardPixelTests.Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var anchor = new CellAddress(sheet.Id, 2, 2);
+        var shape = new DrawingShapeModel
+        {
+            Anchor = anchor, Width = 88, Height = 88, Kind = DrawingShapeKind.Ellipse,
+            HasFill = true, OutlineHasNoFill = true, FillColor = new CellColor(17, 90, 150)
+        };
+        sheet.DrawingShapes.Add(shape);
+        window.SelectDrawingObjectForTest(SelectionPaneObjectKind.Shape, shape.Id, anchor);
+        await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+        using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+        bitmap.GetPixel(2, 2).Alpha.Should().Be(0);
+        bitmap.GetPixel(44, 44).Should().Be(new SKColor(17, 90, 150));
+    });
+
+    [Fact]
+    public Task CopyRotatedTextBox_ExpandsOutputBounds() => ChartClipboardPixelTests.Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var anchor = new CellAddress(sheet.Id, 2, 2);
+        var textBox = new TextBoxModel
+        {
+            Anchor = anchor, Width = 100, Height = 40, Text = "Rotated",
+            RotationDegrees = 90, HasFill = false, OutlineHasNoFill = true
+        };
+        sheet.TextBoxes.Add(textBox);
+        window.SelectDrawingObjectForTest(SelectionPaneObjectKind.TextBox, textBox.Id, anchor);
+        await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+        using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+        bitmap.Width.Should().Be(40);
+        bitmap.Height.Should().Be(100);
+        bitmap.Pixels.Should().Contain(pixel => pixel.Alpha > 0);
+    });
 
     private static void SelectDrawing(MainWindow window, SelectionPaneObjectKind kind, string text, bool transparent = true)
     {

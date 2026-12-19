@@ -225,6 +225,29 @@ public sealed class EditingReferenceParityTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task NotesPane_FilterCommitsPendingEditsAndFollowsActivatedNote() =>
+        Session.Dispatch(() =>
+        {
+            var view = ViewWith(new Paragraph("body"));
+            view.Document.Footnotes[1] = new Footnote(1, "foot");
+            view.Document.Endnotes[1] = new Endnote(1, "end");
+            var notes = new NotesPane(view);
+            view.DocumentChanged += notes.Refresh;
+            notes.ShowAndSelect(true, 1);
+            notes.SubEditorForTest.SetSelectionRangePublic(0, 0, 0, 4);
+            notes.SubEditorForTest.InsertText("edited foot");
+            notes.SetFilterForTest(2);
+            view.Document.Footnotes[1].PlainText.Should().Be("edited foot");
+            notes.ItemCountForTest.Should().Be(1);
+            notes.FilterIndexForTest.Should().Be(2);
+            notes.ShowAndSelect(true, 1);
+            notes.FilterIndexForTest.Should().Be(1);
+            notes.SubEditorForTest.Document.Blocks.OfType<Paragraph>().First().PlainText.Should().Be("edited foot");
+            view.Undo();
+            view.Document.Footnotes[1].PlainText.Should().Be("foot");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task NotesPane_SelectionCloseAndReentrantRefresh_KeepEditsOnTheOriginalNote() =>
         Session.Dispatch(() =>
         {
