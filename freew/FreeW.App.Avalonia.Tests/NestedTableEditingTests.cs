@@ -8,6 +8,88 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Select_all_and_format_nested_paragraphs_without_crossing_embedded_table()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("first");
+            cell.Paragraphs.Add(new Paragraph("second"));
+            cell.Paragraphs.Add(new Paragraph("third"));
+            cell.NestedTables.Add(Table.Create(1, 1));
+            cell.NestedTableParagraphOffsets.Add(2);
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "first" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SelectAllText();
+            view.SelectedText.Should().Be("first\nsecond");
+            view.ToggleBold();
+            cell.Paragraphs.Take(2).SelectMany(p => p.Runs).Should().OnlyContain(run => run.Formatting.Bold);
+            cell.Paragraphs[2].Runs.Should().OnlyContain(run => !run.Formatting.Bold);
+            view.Undo();
+            cell.Paragraphs.SelectMany(p => p.Runs).Should().OnlyContain(run => !run.Formatting.Bold);
+            view.TryDeleteSelection().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("", "third");
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Undo();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("first", "second", "third");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Selection_spans_nested_paragraphs_and_replaces_as_one_undo(bool backward, bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abc");
+            cell.Paragraphs.Add(new Paragraph("middle"));
+            cell.Paragraphs.Add(new Paragraph("def"));
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => backward
+                ? stop.Text == "def" && stop.Offset == 1 : stop.Text == "abc" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            for (var i = 0; i < 10; i++) view.SimulateKeyForTest(backward ? Key.Left : Key.Right, shift: true);
+            view.SelectedText.Should().Be("c\nmiddle\nd");
+            view.GetSelectionRichSnapshot().Ranges.Should().HaveCount(3);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.PastePlainText("X").Should().BeTrue();
+            if (tracked) view.AcceptAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abXef");
+            if (tracked) view.Undo();
+            view.Undo();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("abc", "middle", "def");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -302,8 +384,8 @@ public sealed class NestedTableEditingTests
             view.SimulateKeyForTest(Key.Up);
             view.NestedCaretOffsetForTest.Should().Be(5);
             view.SimulateKeyForTest(Key.Down, shift: true);
-            view.NestedCaretOffsetForTest.Should().Be(5);
-            view.SelectedText.Should().BeEmpty();
+            view.NestedCaretOffsetForTest.Should().Be(1);
+            view.SelectedText.Should().Be("f\nx");
         });
         ran.Should().BeTrue();
     }

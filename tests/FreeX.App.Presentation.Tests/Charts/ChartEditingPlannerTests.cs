@@ -29,6 +29,34 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void ComboSeriesForSeries_PreservesOtherLineOverlaysAndBaseSeries()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("D4", sheet.Id)),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            UseComboLineForSecondarySeries = true, ComboLineSeriesIndexes = [2]
+        };
+        var added = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        added.UseComboLineForSecondarySeries.Should().BeTrue();
+        added.ComboLineSeriesIndexes.Should().Equal(1, 2);
+        chart.ComboLineSeriesIndexes = [1, 2];
+        var removed = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        removed.ComboLineSeriesIndexes.Should().Equal(2);
+        chart.ComboLineSeriesIndexes = [1];
+        var last = ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 1);
+        last.UseComboLineForSecondarySeries.Should().BeFalse();
+        last.ComboLineSeriesIndexes.Should().BeEmpty();
+        Action baseSeries = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 0);
+        Action outside = () => ChartQuickCommandPlanner.PlanComboSeriesForSeries(chart, 3);
+        baseSeries.Should().Throw<ArgumentOutOfRangeException>();
+        outside.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void SecondaryAxisForSeries_PreservesOtherAssignmentsAndClearsTheLastAxis()
     {
         var workbook = new Workbook("test");
