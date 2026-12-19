@@ -326,6 +326,31 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FormatComboPoint_UsesOverlayMarkerControls(bool scatter) => Run(async f =>
+    {
+        if (scatter)
+            f.Chart.ComboScatterSeriesIndexes = [1];
+        else
+        {
+            f.Chart.UseComboLineForSecondarySeries = true;
+            f.Chart.ComboLineSeriesIndexes = [1];
+        }
+        var method = typeof(ShippingMainWindow).GetMethod("OpenChartElementFormatDialogAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        var style = Find<ComboBox>(dialog, "ChartPointMarkerStyle");
+        style.IsEffectivelyVisible.Should().BeTrue();
+        style.SelectedItem = ChartMarkerStyle.Diamond;
+        Click(dialog, "ChartPointFormatOkButton");
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Chart.PointMarkerFormats.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 2 && p.MarkerStyle == ChartMarkerStyle.Diamond);
+    }, ChartType.Column);
+
+    [Theory]
     [InlineData(ChartType.Line)]
     [InlineData(ChartType.Column)]
     public Task FormatDataPoint_ChangesOnlyRequestedPoint_AndSupportsUndoAndSave(ChartType type) => Run(async f =>

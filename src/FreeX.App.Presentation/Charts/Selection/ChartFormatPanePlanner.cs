@@ -572,7 +572,7 @@ public static class ChartFormatPanePlanner
             ChartFormatRowKind.Choice,
             input.DashStyle?.ToString() ?? string.Empty,
             DashChoices));
-        if (ChartTypeSupport.SupportsSeriesMarkers(chart.Type))
+        if (ChartRenderPolicyPlanner.SupportsSeriesMarkers(chart, element.SeriesIndex))
         {
             rows.Add(new ChartFormatPaneRow(
                 RowSeriesMarkerStyle,
