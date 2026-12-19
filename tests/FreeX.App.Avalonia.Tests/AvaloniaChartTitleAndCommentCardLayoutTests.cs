@@ -226,6 +226,39 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task ManuallySizedTitle_FitsAndCentersTextInTheAuthoredBox()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, Title = "Regional revenue by quarter", ChartTitleFontSize = 24,
+                ShowLegend = false,
+                TitleLayout = new ChartManualLayoutModel
+                {
+                    XMode = "edge", YMode = "edge", X = .2, Y = .3,
+                    Width = .3, Height = .2
+                }
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1", "Q2"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "Revenue", Values = [1, 2] }],
+                PlotArea = new PlotRect(0, 40, 400, 200), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 400, 300);
+            var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == chart.Title);
+            Canvas.GetLeft(title).Should().BeApproximately(80, .1);
+            Canvas.GetTop(title).Should().BeApproximately(90, .1);
+            title.Width.Should().BeApproximately(120, .1);
+            title.Height.Should().BeApproximately(60, .1);
+            title.FontSize.Should().BeLessThan(24);
+            title.Padding.Top.Should().BeGreaterThan(0);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LongChartTitle_isReducedToFitTheNarrowChartFrame()
     {
         await Session.Dispatch(() =>
