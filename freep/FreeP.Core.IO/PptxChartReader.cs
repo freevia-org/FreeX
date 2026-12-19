@@ -1895,6 +1895,8 @@ internal static class PptxChartReader
 
     private static void ReadAxis(XElement axEl, ChartAxis axis, PresentationColorScheme scheme)
     {
+        axis.AxisId = ParseNullableInt(axEl.Element(C + "axId")?.Attribute("val")?.Value);
+        axis.AxisPosition = axEl.Element(C + "axPos")?.Attribute("val")?.Value;
         axis.Delete = OoxmlBooleanLexical.IsTrue(axEl.Element(C + "delete")?.Attribute("val")?.Value);
         axis.HasMajorGridlines = axEl.Element(C + "majorGridlines") is not null;
         axis.HasMinorGridlines = axEl.Element(C + "minorGridlines") is not null;

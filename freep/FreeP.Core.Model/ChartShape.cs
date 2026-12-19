@@ -594,6 +594,12 @@ public sealed class ChartSeries
 /// <summary>Configuration for one chart axis (category or value).</summary>
 public sealed class ChartAxis
 {
+    /// <summary>Source axis identity, when read from OOXML.</summary>
+    public int? AxisId { get; set; }
+
+    /// <summary>Authored axis side (b, t, l, or r).</summary>
+    public string? AxisPosition { get; set; }
+
     /// <summary>Axis title text. Null if no title is set.</summary>
     public string? Title { get; set; }
 

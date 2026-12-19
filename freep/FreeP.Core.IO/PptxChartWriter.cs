@@ -1505,6 +1505,33 @@ internal static class PptxChartWriter
 
         var additionalGroups = new List<XElement>();
         var xyAxes = new List<XElement>();
+        var sourceAxisIds = new Dictionary<int, int>();
+        var emittedAxisIds = new HashSet<int> { PrimaryCatAxId, PrimaryValAxId };
+        if (hasSecondary)
+        {
+            emittedAxisIds.Add(SecondaryCatAxId);
+            emittedAxisIds.Add(SecondaryValAxId);
+        }
+        RegisterAxis(chart.CategoryAxis, PrimaryCatAxId);
+        RegisterAxis(chart.ValueAxis, PrimaryValAxId);
+        if (hasSecondary)
+            RegisterAxis(chart.SecondaryValueAxis!, SecondaryValAxId);
+        int nextAxisId = 6;
+
+        void RegisterAxis(ChartAxis axis, int id)
+        {
+            if (axis.AxisId is int sourceId)
+                sourceAxisIds.TryAdd(sourceId, id);
+        }
+
+        int GetAxisId(ChartAxis axis)
+        {
+            if (axis.AxisId is int sourceId && sourceAxisIds.TryGetValue(sourceId, out int id))
+                return id;
+            int allocated = nextAxisId++;
+            RegisterAxis(axis, allocated);
+            return allocated;
+        }
         if (ownedGroups)
         {
             for (int groupIndex = 0; groupIndex < chart.AdditionalPlotGroups.Count; groupIndex++)
@@ -1524,8 +1551,10 @@ internal static class PptxChartWriter
                     BarOverlapPercent = chart.BarOverlapPercent
                 };
                 bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
-                int xAxisId = scatterLike ? 6 + groupIndex * 2 : secondary ? SecondaryCatAxId : PrimaryCatAxId;
-                int yAxisId = scatterLike ? xAxisId + 1 : secondary ? SecondaryValAxId : PrimaryValAxId;
+                var xAxis = group.XAxis ?? chart.CategoryAxis;
+                var yAxis = group.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+                int xAxisId = scatterLike ? GetAxisId(xAxis) : secondary ? SecondaryCatAxId : PrimaryCatAxId;
+                int yAxisId = scatterLike ? GetAxisId(yAxis) : secondary ? SecondaryValAxId : PrimaryValAxId;
                 var elements = members.Select(s => scatterLike
                     ? BuildScatterSeriesEl(chart, s, chart.Series.IndexOf(s), group.ChartType)
                     : BuildSeriesEl(chart, s, chart.Series.IndexOf(s), SeriesSchemaFor(group.ChartType))).ToList();
@@ -1537,13 +1566,10 @@ internal static class PptxChartWriter
                 additionalGroups.Add(groupElement);
                 if (scatterLike)
                 {
-                    var xAxis = group.XAxis ?? chart.CategoryAxis;
-                    var yAxis = group.YAxis ?? (members.Any(s => s.OnSecondaryAxis)
-                        ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
-                    xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId,
-                        axPos: members.Any(s => s.OnSecondaryAxis) ? "t" : "b"));
-                    xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId,
-                        axPos: members.Any(s => s.OnSecondaryAxis) ? "r" : "l"));
+                    if (emittedAxisIds.Add(xAxisId))
+                        xyAxes.Add(BuildValAxEl(xAxis, xAxisId, yAxisId, axPos: secondary ? "t" : "b"));
+                    if (emittedAxisIds.Add(yAxisId))
+                        xyAxes.Add(BuildValAxEl(yAxis, yAxisId, xAxisId, axPos: secondary ? "r" : "l"));
                 }
             }
         }
@@ -2945,7 +2971,8 @@ internal static class PptxChartWriter
             scalingEl,
             new XElement(C + "delete",
                 new XAttribute("val", axis.Delete ? "1" : "0")),
-            new XElement(C + "axPos", new XAttribute("val", axPos)),
+            new XElement(C + "axPos", new XAttribute("val",
+                axis.AxisPosition is "b" or "t" or "l" or "r" ? axis.AxisPosition : axPos)),
             axis.HasMajorGridlines
                 ? new XElement(C + "majorGridlines")
                 : null,

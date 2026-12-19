@@ -5,6 +5,70 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderCommandPlannerTests
 {
+    [Fact]
+    public void SharedXyAxes_AreEmittedOnceAndUseCombinedRanges()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        chart.Categories.Add("A");
+        var column = new ChartSeries();
+        column.Values.Add(1);
+        chart.Series.Add(column);
+        for (int i = 1; i <= 2; i++)
+        {
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i * 5);
+            series.Values.Add(i * 10);
+            chart.Series.Add(series);
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+            {
+                ChartType = ChartType.Scatter,
+                XAxis = new ChartAxis { AxisId = 101, Min = 0, MajorUnit = 5, AxisPosition = "t" },
+                YAxis = new ChartAxis { AxisId = 102, Min = 0, MajorUnit = 10, AxisPosition = "r" }
+            });
+        }
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ComboXyAxes.Should().HaveCount(1);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("20");
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("10");
+    }
+
+    [Theory]
+    [InlineData(ChartTickLabelPosition.Low, ChartTickMark.In)]
+    [InlineData(ChartTickLabelPosition.High, ChartTickMark.Out)]
+    [InlineData(ChartTickLabelPosition.NextTo, ChartTickMark.Cross)]
+    [InlineData(ChartTickLabelPosition.Low, ChartTickMark.None)]
+    public void XyAxes_RespectPositionAndTickDirection(ChartTickLabelPosition labelPosition, ChartTickMark mark)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.Add(5);
+        series.Values.Add(5);
+        chart.Series.Add(series);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter,
+            XAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, AxisPosition = "t", TickLabelPosition = labelPosition, MajorTickMark = mark },
+            YAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, AxisPosition = "r", TickLabelPosition = labelPosition, MajorTickMark = mark }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var axes = scene.ComboXyAxes.Single();
+        bool high = labelPosition != ChartTickLabelPosition.Low;
+        (axes.Labels[0].Bounds.Y < plot.Y).Should().Be(high);
+        (axes.Labels[3].Bounds.X > plot.Right).Should().Be(high);
+        if (mark == ChartTickMark.None)
+        {
+            axes.Ticks.Should().BeEmpty();
+            return;
+        }
+        var xTick = axes.Ticks[0];
+        var yTick = axes.Ticks[3];
+        (xTick.Start.Y < plot.Y).Should().Be(mark != ChartTickMark.In);
+        (xTick.End.Y > plot.Y).Should().Be(mark != ChartTickMark.Out);
+        (yTick.Start.X < plot.Right).Should().Be(mark != ChartTickMark.Out);
+        (yTick.End.X > plot.Right).Should().Be(mark != ChartTickMark.In);
+    }
+
     [Theory]
     [InlineData(ChartType.Scatter)]
     [InlineData(ChartType.Bubble)]

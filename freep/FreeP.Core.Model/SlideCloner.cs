@@ -533,6 +533,8 @@ public static class SlideCloner
 
     private static ChartAxis CloneChartAxis(ChartAxis a) => new()
     {
+        AxisId            = a.AxisId,
+        AxisPosition      = a.AxisPosition,
         Title             = a.Title,
         TitleStyle        = CloneChartTextStyle(a.TitleStyle),
         NumberFormatCode  = a.NumberFormatCode,

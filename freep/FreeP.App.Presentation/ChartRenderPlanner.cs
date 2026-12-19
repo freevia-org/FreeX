@@ -9928,6 +9928,15 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartComboXyAxisPlan>();
         var plans = new List<ChartComboXyAxisPlan>();
         var seen = new HashSet<(int Group, ChartType Type, bool Secondary)>();
+        var seenAxisIds = new HashSet<int>();
+        var seenAxes = new HashSet<ChartAxis>();
+        if (chart.CategoryAxis.AxisId is int primaryX)
+            seenAxisIds.Add(primaryX);
+        if (chart.ValueAxis.AxisId is int primaryY)
+            seenAxisIds.Add(primaryY);
+        if (chart.SecondaryValueAxis?.AxisId is int secondaryY &&
+            chart.Series.Any(s => s.OnSecondaryAxis && s.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble)))
+            seenAxisIds.Add(secondaryY);
         foreach (var series in chart.Series)
         {
             if (series.OverrideChartType is not { } type || type is not (ChartType.Scatter or ChartType.Bubble) ||
@@ -9940,15 +9949,32 @@ public static partial class ChartRenderPlanner
             var ticks = new List<ChartGridLinePlan>();
             var labels = new List<ChartTextPlan>();
             int offset = plans.Count;
-            bool high = series.OnSecondaryAxis;
-            if (!xAxis.Delete)
-                AddTicks(xScale, xAxis, horizontal: true, high);
-            if (!yAxis.Delete)
-                AddTicks(yScale, yAxis, horizontal: false, high);
-            plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
+            if (TakeAxis(xAxis))
+                AddTicks(xScale, xAxis, horizontal: true, series.OnSecondaryAxis);
+            if (TakeAxis(yAxis))
+                AddTicks(yScale, yAxis, horizontal: false, series.OnSecondaryAxis);
+            if (ticks.Count > 0 || labels.Count > 0)
+                plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
+
+            bool TakeAxis(ChartAxis axis) => !axis.Delete &&
+                (axis.AxisId is int id ? seenAxisIds.Add(id) : seenAxes.Add(axis));
 
             void AddTicks(XyScale scale, ChartAxis axis, bool horizontal, bool highSide)
             {
+                highSide = axis.AxisPosition switch
+                {
+                    "t" when horizontal => true,
+                    "b" when horizontal => false,
+                    "r" when !horizontal => true,
+                    "l" when !horizontal => false,
+                    _ => highSide
+                };
+                bool labelHigh = axis.TickLabelPosition switch
+                {
+                    ChartTickLabelPosition.Low => false,
+                    ChartTickLabelPosition.High => true,
+                    _ => highSide
+                };
                 double steps = ResolveFiniteAxisStepCount(scale.Min, scale.Max, scale.Unit);
                 if (!(steps > 0) || !double.IsFinite(steps))
                     return;
@@ -9961,18 +9987,19 @@ public static partial class ChartRenderPlanner
                     double y = MapCartesianFractionToY(fraction, plot, scale.Reverse);
                     double edge = horizontal ? (highSide ? plot.Y : plot.Bottom) : (highSide ? plot.Right : plot.X);
                     double direction = highSide ? (horizontal ? -1 : 1) : (horizontal ? 1 : -1);
-                    if (axis.MajorTickMark != ChartTickMark.None)
-                        ticks.Add(horizontal
-                            ? new ChartGridLinePlan(new(x, edge), new(x, edge + direction * AxisMajorTickLength))
-                            : new ChartGridLinePlan(new(edge, y), new(edge + direction * AxisMajorTickLength, y)));
+                    var tick = BuildAxisTickLine(horizontal ? x : y, edge, AxisMajorTickLength,
+                        axis.MajorTickMark, isHorizontal: !horizontal, outwardDirection: direction);
+                    if (tick is { } line)
+                        ticks.Add(line);
                     if (axis.TickLabelPosition == ChartTickLabelPosition.None)
                         continue;
                     string text = FormatAxisLabelValue(value, axis.NumberFormatCode);
+                    double labelEdge = horizontal ? (labelHigh ? plot.Y : plot.Bottom) : (labelHigh ? plot.Right : plot.X);
                     var bounds = horizontal
-                        ? new ChartPlanRect(x - 20, highSide ? edge - 16 - offset * 14 : edge + 2 + offset * 14, 40, 12)
-                        : new ChartPlanRect(highSide ? edge + 3 + offset * 38 : edge - 41 - offset * 38, y - 6, 36, 12);
+                        ? new ChartPlanRect(x - 20, labelHigh ? labelEdge - 16 - offset * 14 : labelEdge + 2 + offset * 14, 40, 12)
+                        : new ChartPlanRect(labelHigh ? labelEdge + 3 + offset * 38 : labelEdge - 41 - offset * 38, y - 6, 36, 12);
                     labels.Add(new ChartTextPlan(text, bounds, false, 6.5,
-                        horizontal ? ChartPlanTextAlignment.Center : highSide ? ChartPlanTextAlignment.Left : ChartPlanTextAlignment.Right,
+                        horizontal ? ChartPlanTextAlignment.Center : labelHigh ? ChartPlanTextAlignment.Left : ChartPlanTextAlignment.Right,
                         BuildAxisLabelFormatPlan(axis)));
                 }
             }
@@ -9991,10 +10018,24 @@ public static partial class ChartRenderPlanner
         var xAxis = group?.XAxis ?? chart.CategoryAxis;
         var yAxis = group?.YAxis ?? (series.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
         double xMin = 0, xMax = 0, yMin = 0, yMax = 0;
-        foreach (var member in ComboXyMembers(chart, series, type))
+        foreach (var member in chart.Series)
         {
-            AccumulateValues(member.Values, ref yMin, ref yMax);
-            if (type == ChartType.Scatter)
+            if (member.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble) ||
+                member.OverrideChartType is not { } memberType)
+                continue;
+            var memberGroup = AdditionalGroup(chart, member);
+            var memberX = memberGroup?.XAxis ?? chart.CategoryAxis;
+            var memberY = memberGroup?.YAxis ?? (member.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+            bool sameGroup = series.PlotGroupIndex > 0
+                ? member.PlotGroupIndex == series.PlotGroupIndex
+                : member.PlotGroupIndex == series.PlotGroupIndex && memberType == type && member.OnSecondaryAxis == series.OnSecondaryAxis;
+            bool sharedX = sameGroup || (xAxis.AxisId is int xId && memberX.AxisId == xId);
+            bool sharedY = sameGroup || (yAxis.AxisId is int yId && memberY.AxisId == yId);
+            if (sharedY)
+                AccumulateValues(member.Values, ref yMin, ref yMax);
+            if (!sharedX)
+                continue;
+            if (memberType == ChartType.Scatter)
                 AccumulateValues(member.XValues, ref xMin, ref xMax);
             else
                 for (int i = 0; i < member.Values.Count; i++)
