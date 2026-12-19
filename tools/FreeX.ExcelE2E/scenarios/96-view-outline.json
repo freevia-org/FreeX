@@ -1,0 +1,9 @@
+[
+ {"name":"view-split-keytip","area":"View","seedPreset":"table","steps":[{"select":"C4"},{"keyTips":"W S"},{"wait":800},{"select":"F1"}]},
+ {"name":"view-page-break-preview-keytip","area":"View","seedPreset":"table","steps":[{"keyTips":"W I"},{"wait":1200},{"select":"F1"}]},
+ {"name":"view-page-layout-keytip","area":"View","seedPreset":"table","steps":[{"keyTips":"W P"},{"wait":1200},{"select":"F1"}]},
+ {"name":"page-reset-breaks-keytip","area":"Page Layout","seedPreset":"table","steps":[{"select":"A3"},{"keyTips":"P B I"},{"wait":600},{"keyTips":"P B A"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-group-columns-keytip","area":"Data/Outline","seedPreset":"table","steps":[{"select":"B1:C1"},{"keys":"^ "},{"keyTips":"A G G"},{"wait":800},{"select":"F1"}]},
+ {"name":"data-clear-outline-keytip","area":"Data/Outline","seedPreset":"table","steps":[{"select":"A2:A3"},{"keys":"+ "},{"keyTips":"A G G"},{"wait":600},{"select":"A1"},{"keyTips":"A U C"},{"wait":800},{"select":"F1"}]},
+ {"name":"home-cell-style-first-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"A1:D1"},{"keyTips":"H J"},{"wait":900,"shot":"gallery"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]}
+]

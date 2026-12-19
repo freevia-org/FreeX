@@ -27,7 +27,8 @@ public static class HomeNumberFormatDropdownPlanner
         new("m/d/yyyy", "Short Date", "m/d/yyyy"),
         new("[$-F800]", "Long Date", "[$-F800]"),
         new("h:mm AM/PM", "Time", "h:mm AM/PM"),
-        new("0%", "Percentage", "0%"),
+        // Excel's Number Format list applies two decimals for Percentage (the % button applies 0%).
+        new("0%", "Percentage", "0.00%"),
         new("# ?/?", "Fraction", "# ?/?"),
         new("0.00E+00", "Scientific", "0.00E+00"),
         new("@", "Text", "@"),

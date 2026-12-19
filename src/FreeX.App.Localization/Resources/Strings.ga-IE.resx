@@ -7356,7 +7356,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Socruithe</value>
+    <value>Socruithe</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7564,11 +7564,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Glan</value>
+    <value>Glan</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>Roghnaigh Ó _Cill...</value>
+    <value>Roghnaigh Ó Cill...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

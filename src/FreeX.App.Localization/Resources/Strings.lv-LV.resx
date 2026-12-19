@@ -7366,7 +7366,7 @@ Vai nosūtīt avāriju pārskatus šim testētāja būvējumam?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Iestatījumi</value>
+    <value>Iestatījumi</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Vai nosūtīt avāriju pārskatus šim testētāja būvējumam?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Notīrīt</value>
+    <value>Notīrīt</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Izvēlēties no šūnas...</value>
+    <value>Izvēlēties no šūnas...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

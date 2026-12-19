@@ -15125,10 +15125,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var sheetName = _session.ActiveSheet.Name;
-        var confirmation = ShowSynchronousPrompt(
-            FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
-        if (confirmation != UserMessageResult.Yes)
-            return;
+        // Excel deletes an empty sheet without asking.
+        if (DeleteSheetPromptPlanner.NeedsConfirmation(workbook.Sheets.Where(sheet => selectedSheetIds.Contains(sheet.Id))))
+        {
+            var confirmation = ShowSynchronousPrompt(
+                FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
+            if (confirmation != UserMessageResult.Yes)
+                return;
+        }
 
         ClearSelectedDrawingObject();
         var result = _session.DeleteActiveSheet();
@@ -32094,6 +32098,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     _statusText.Foreground = Brush(67, 113, 83);
                     ApplyFileOperationProgress(update.Percent);
                 });
+
+            // Excel recalculates a Manual-mode workbook before saving ("Recalculate workbook before
+            // saving", on by default), so the file never carries stale formula results.
+            if (_session.Workbook.CalculationMode == WorkbookCalculationMode.Manual &&
+                _session.Workbook.HasPendingManualRecalculation)
+            {
+                _session.RecalculateWorkbook();
+            }
 
             // R120-corewriter-persist-saving-window-view-1: reconcile THIS view's own per-window
             // view state (zoom/view-mode/gridlines/headings/show-formulas/freeze/split) onto the

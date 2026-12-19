@@ -1436,6 +1436,11 @@ public partial class MainWindow
             // the shared Sheet cell dictionaries, and a keystroke landing there could tear them
             // structurally mid-enumeration.  Extend the same input gate to every OTHER window
             // viewing this document via the registry (R115-app-host-save-race).
+            // Excel recalculates a Manual-mode workbook before saving ("Recalculate workbook before
+            // saving", on by default), so the file never carries stale formula results.
+            if (_workbook.CalculationMode == WorkbookCalculationMode.Manual && _workbook.HasPendingManualRecalculation)
+                ExecuteCalculationAction(CalculationCommandAction.CalculateNow);
+
             AdjustSaveGate(acquire: true);
             _windowRegistry?.BroadcastSaveInProgress(this, inProgress: true);
             _operationProgressFileName = System.IO.Path.GetFileName(target.Path);

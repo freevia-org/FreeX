@@ -49,6 +49,8 @@ internal static class ExcelAutoFitLineMetrics
             "CALIBRI" => Calibri,
             "ARIAL" => Arial,
             "APTOS" => Aptos,
+            // Aptos Narrow (the Office default cell font) shares Aptos's vertical metrics.
+            "APTOS NARROW" => Aptos,
             _ => null
         };
         if (heights is null)
