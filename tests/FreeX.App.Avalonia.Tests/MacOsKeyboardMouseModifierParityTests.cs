@@ -35,6 +35,17 @@ public sealed class MacOsKeyboardMouseModifierParityTests
         FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(modifiers, metaIsCommand).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(true, Key.D8, KeyModifiers.Meta | KeyModifiers.Shift, true)]
+    [InlineData(true, Key.Multiply, KeyModifiers.Meta | KeyModifiers.Shift, true)]
+    [InlineData(false, Key.D8, KeyModifiers.Meta | KeyModifiers.Shift, false)]
+    [InlineData(true, Key.D8, KeyModifiers.Control | KeyModifiers.Shift, false)]
+    [InlineData(true, Key.D8, KeyModifiers.Meta, false)]
+    [InlineData(true, Key.D8, KeyModifiers.Meta | KeyModifiers.Shift | KeyModifiers.Alt, false)]
+    public void MacVisibleCellsShortcutMatchesOnlyCommandShiftAsterisk(
+        bool isMac, Key key, KeyModifiers modifiers, bool expected) =>
+        MainWindow.IsMacSelectVisibleCellsOnlyShortcut(isMac, key, modifiers).Should().Be(expected);
+
     [Fact]
     public void MacReplaceAndDefineNameShortcutsUseTheirExcelCommands()
     {
