@@ -3902,22 +3902,24 @@ public static partial class DocxWriter
         if (f.Rtl)
             pPr.Add(new XElement(W + "bidi"));
         // w:spacing carries before/after AND line spacing — CT_PPrBase order: after bidi, before ind.
-        // Line spacing is emitted only when it differs from the model default (a multiple of 1.15), so
-        // paragraphs with inherited/default spacing stay byte-unchanged.
-        var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
+        // Explicit defaults must override a style just as non-default values do.
+        var hasLineSpacing = f.LineSpacingIsSet || f.LineRule != LineSpacingRule.Multiple
             || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
-        if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
+        // Older model-created formatting may have values without presence flags. Once any
+        // spacing presence flag is set, do not materialize the other inherited axes.
+        var ownsSpacing = f.SpaceBeforeIsSet || f.SpaceAfterIsSet || f.LineSpacingIsSet;
+        var hasBefore = f.SpaceBeforeIsSet || (!ownsSpacing && f.SpaceBeforePt > 0);
+        var hasAfter = f.SpaceAfterIsSet || (!ownsSpacing && f.SpaceAfterPt > 0);
+        if (hasBefore || hasAfter || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
         {
             var spacingEl = new XElement(W + "spacing");
-            var hasNumericSpacing = !f.BeforeAutoSpacing && f.SpaceBeforePt > 0
-                || !f.AfterAutoSpacing && f.SpaceAfterPt > 0;
             if (f.BeforeAutoSpacing)
                 spacingEl.Add(new XAttribute(W + "beforeAutospacing", "1"));
-            else if (hasNumericSpacing)
+            else if (hasBefore)
                 spacingEl.Add(new XAttribute(W + "before", PointsToDxa(f.SpaceBeforePt)));
             if (f.AfterAutoSpacing)
                 spacingEl.Add(new XAttribute(W + "afterAutospacing", "1"));
-            else if (hasNumericSpacing)
+            else if (hasAfter)
                 spacingEl.Add(new XAttribute(W + "after", PointsToDxa(f.SpaceAfterPt)));
             if (hasLineSpacing)
             {
