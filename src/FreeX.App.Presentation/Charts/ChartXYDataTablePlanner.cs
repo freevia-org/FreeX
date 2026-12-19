@@ -37,9 +37,9 @@ public static class ChartXYDataTablePlanner
             {
                 if (!sharedX)
                     row.Add(X(item, point));
-                row.Add(Value(item.Values, item.DisplayValues, point, chart.DataLabelNumberFormat));
+                row.Add(Value(item.Values, item.DisplayValues, point, chart.DataLabelNumberFormat, chart.DataLabelNumberFormatCode));
                 if (bubble)
-                    row.Add(Value(item.SizeValues, item.SizeDisplayValues, point, chart.DataLabelNumberFormat));
+                    row.Add(Value(item.SizeValues, item.SizeDisplayValues, point, chart.DataLabelNumberFormat, chart.DataLabelNumberFormatCode));
             }
             rows.Add(row);
         }
@@ -51,7 +51,7 @@ public static class ChartXYDataTablePlanner
                 return string.Empty;
             if (item.XDisplayValues is { } display && point < display.Count)
                 return display[point];
-            return ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xs[point]);
+            return ChartDataLabelTextPlanner.FormatAxisValue(chart.XAxisNumberFormat, xs[point], chart.XAxisNumberFormatCode);
         }
     }
 
@@ -59,11 +59,11 @@ public static class ChartXYDataTablePlanner
         ReferenceEquals(left, right) || left is not null && right is not null && left.SequenceEqual(right);
 
     private static string Value(IReadOnlyList<double?>? values, IReadOnlyList<string>? display, int point,
-        ChartDataLabelNumberFormat format)
+        ChartDataLabelNumberFormat format, string? formatCode)
     {
         if (values is null || point >= values.Count || values[point] is not { } value)
             return string.Empty;
         return display is not null && point < display.Count
-            ? display[point] : ChartDataLabelTextPlanner.FormatAxisValue(format, value);
+            ? display[point] : ChartDataLabelTextPlanner.FormatAxisValue(format, value, formatCode);
     }
 }
