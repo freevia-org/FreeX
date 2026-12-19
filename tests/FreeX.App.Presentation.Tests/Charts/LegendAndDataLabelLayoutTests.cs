@@ -190,6 +190,54 @@ public sealed class LegendAndDataLabelLayoutTests
         layout.Legend.Bounds.Right.Should().BeLessThanOrEqualTo(chartWidth);
     }
 
+    [Theory]
+    [InlineData(45)]
+    [InlineData(-45)]
+    [InlineData(90)]
+    public void Rotated_outside_column_labels_clear_the_bar_end(double angle)
+    {
+        ChartLayout Build(double rotation)
+        {
+            var chart = Chart(ChartType.Column, c =>
+            {
+                c.ShowDataLabels = true;
+                c.ShowDataLabelCategoryName = true;
+                c.DataLabelPosition = ChartDataLabelPosition.OutsideEnd;
+                c.DataLabelAngle = rotation;
+            });
+            return ChartLayoutEngine.Layout(Request(chart, ["Long category label"], [Series(0, "S", 10)]));
+        }
+
+        var normal = Build(0).DataLabels.Single();
+        var rotated = Build(angle).DataLabels.Single();
+        var radians = angle * Math.PI / 180;
+        var projectedHeight = Math.Abs(Math.Sin(radians)) * rotated.Bounds.Width +
+                              Math.Abs(Math.Cos(radians)) * rotated.Bounds.Height;
+        var originalBarGap = normal.Bounds.Height / 2;
+        (rotated.Anchor.Y + projectedHeight / 2).Should()
+            .BeApproximately(normal.Anchor.Y + originalBarGap, 1e-6);
+    }
+
+    [Fact]
+    public void Rotated_pie_outside_labels_keep_their_projected_edge_clear_of_the_leader()
+    {
+        var chart = Chart(ChartType.Pie, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelCategoryName = true;
+            c.DataLabelPosition = ChartDataLabelPosition.OutsideEnd;
+            c.DataLabelAngle = 90;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["North region", "South region"],
+            [Series(0, "Share", 30, 70)]));
+        foreach (var label in layout.DataLabels)
+        {
+            var end = label.LeaderLinePoints!.Last();
+            var projectedHalfWidth = label.Bounds.Height / 2;
+            Math.Abs(label.Anchor.X - end.X).Should().BeApproximately(4 + projectedHalfWidth, 1e-6);
+        }
+    }
+
     [Fact]
     public void Pie_outside_labels_have_radial_and_horizontal_leader_segments()
     {
