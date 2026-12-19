@@ -1,3 +1,4 @@
+using FreeX.Core.IO;
 using System.Globalization;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
@@ -2842,52 +2843,53 @@ public static class ChartLayoutEngine
         {
             if (include is not null && !include(series))
                 continue;
-            if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
-                continue;
-
-            if (scatter && (errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X) != useX)
-                continue;
-            if (!scatter && useX)
-                continue;
-
-            // Same blank handling as the Attach*ErrorBars builders so amounts index the same point list.
-            var values = new List<double>(series.Values.Count);
-            var pointIndexes = new List<int>(series.Values.Count);
-            for (var i = 0; i < series.Values.Count; i++)
+            foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, scatter))
             {
-                if (scatter)
-                {
-                    if (series.Values[i] is not { } y || double.IsNaN(y))
-                        continue;
-                    values.Add(useX ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i) : y);
-                    pointIndexes.Add(i);
-                }
-                else if (series.Values[i] is { } actual && !double.IsNaN(actual))
-                {
-                    values.Add(actual);
-                    pointIndexes.Add(i);
-                }
-                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
-                {
-                    values.Add(0);
-                    pointIndexes.Add(i);
-                }
-            }
 
-            if (values.Count == 0)
-                continue;
+                if (scatter && (errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X) != useX)
+                    continue;
+                if (!scatter && useX)
+                    continue;
 
-            var array = values.ToArray();
-            var customPlus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarPlusRangeCacheXml, preserveIndexes: true);
-            var customMinus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarMinusRangeCacheXml, preserveIndexes: true) ?? customPlus;
-            for (var i = 0; i < array.Length; i++)
-            {
-                var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(errorChart, array, i, customPlus, customMinus, pointIndexes[i]);
-                var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(errorChart, array, i);
-                if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
-                    max = Math.Max(max, center + amounts.Plus);
-                if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
-                    min = Math.Min(min, center - amounts.Minus);
+                // Same blank handling as the Attach*ErrorBars builders so amounts index the same point list.
+                var values = new List<double>(series.Values.Count);
+                var pointIndexes = new List<int>(series.Values.Count);
+                for (var i = 0; i < series.Values.Count; i++)
+                {
+                    if (scatter)
+                    {
+                        if (series.Values[i] is not { } y || double.IsNaN(y))
+                            continue;
+                        values.Add(useX ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i) : y);
+                        pointIndexes.Add(i);
+                    }
+                    else if (series.Values[i] is { } actual && !double.IsNaN(actual))
+                    {
+                        values.Add(actual);
+                        pointIndexes.Add(i);
+                    }
+                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                    {
+                        values.Add(0);
+                        pointIndexes.Add(i);
+                    }
+                }
+
+                if (values.Count == 0)
+                    continue;
+
+                var array = values.ToArray();
+                var customPlus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarPlusRangeCacheXml, preserveIndexes: true);
+                var customMinus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarMinusRangeCacheXml, preserveIndexes: true) ?? customPlus;
+                for (var i = 0; i < array.Length; i++)
+                {
+                    var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(errorChart, array, i, customPlus, customMinus, pointIndexes[i]);
+                    var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(errorChart, array, i);
+                    if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
+                        max = Math.Max(max, center + amounts.Plus);
+                    if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
+                        min = Math.Min(min, center - amounts.Minus);
+                }
             }
         }
     }
@@ -2912,32 +2914,32 @@ public static class ChartLayoutEngine
         {
             if (include is not null && !include(series))
                 continue;
-            if (PlanSeriesTrendline(request, series, scatter, swapAxes, categoryPositions) is not { } plan)
-                continue;
-
-            foreach (var point in plan.Points)
+            foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(request.Chart, series.SeriesIndex))
             {
-                var value = scatter
-                    ? (useX ? point.X : point.Y)
-                    : (swapAxes ? point.X : point.Y);
-                if (!double.IsFinite(value))
+                if (PlanSeriesTrendline(trendChart, series, scatter, swapAxes, categoryPositions) is not { } plan)
                     continue;
-                min = Math.Min(min, value);
-                max = Math.Max(max, value);
+
+                foreach (var point in plan.Points)
+                {
+                    var value = scatter
+                        ? (useX ? point.X : point.Y)
+                        : (swapAxes ? point.X : point.Y);
+                    if (!double.IsFinite(value))
+                        continue;
+                    min = Math.Min(min, value);
+                    max = Math.Max(max, value);
+                }
             }
         }
     }
 
     private static TrendlineProjectionPlan? PlanSeriesTrendline(
-        ChartLayoutRequest request,
+        ChartModel trendChart,
         ChartSeriesData series,
         bool scatter,
         bool swapAxes,
         double[]? categoryPositions)
     {
-        if (request.Chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart)
-            return null;
-
         // Excel numbers plain (non-date) categories 1, 2, 3, ... when it fits a trendline; scatter and
         // date axes keep their real X (see TrendlineProjectionPlanner.Plan).
         var sourcePoints = new List<TrendPoint>(series.Values.Count);
@@ -2967,17 +2969,14 @@ public static class ChartLayoutEngine
         var slots = 0;
         foreach (var series in request.Series)
         {
-            if (chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart ||
-                !trendChart.ShowLinearTrendline ||
-                trendChart.TrendlineType == ChartTrendlineType.MovingAverage ||
-                trendChart.TrendlineForward is not { } forward ||
-                !(forward > 0))
+            foreach (var trendChart in ChartTrendlineRenderPlanner.Resolve(chart, series.SeriesIndex))
             {
-                continue;
+                if (trendChart.TrendlineType == ChartTrendlineType.MovingAverage ||
+                    trendChart.TrendlineForward is not { } forward || !(forward > 0) || !double.IsFinite(forward))
+                    continue;
+                var extra = (int)Math.Ceiling((betweenTicks ? forward - 0.5 : forward) - 1e-9);
+                slots = Math.Max(slots, extra);
             }
-
-            var extra = (int)Math.Ceiling((betweenTicks ? forward - 0.5 : forward) - 1e-9);
-            slots = Math.Max(slots, extra);
         }
 
         return slots;
@@ -3224,6 +3223,15 @@ public static class ChartLayoutEngine
     // Computes the trendline overlay for every plotted series that carries one (Excel stores trendlines
     // per series: ChartSeriesAdornmentExtensions.ResolveTrendline) and attaches each to its own series'
     // layout.
+    private static void SetTrendlines(List<SeriesLayout> layouts, int index, List<TrendlineLayout> trends)
+    {
+        layouts[index] = layouts[index] with
+        {
+            Trendline = trends.FirstOrDefault(),
+            AdditionalTrendlines = trends.Skip(1).ToList(),
+        };
+    }
+
     private static void AttachTrendline(
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
@@ -3234,40 +3242,23 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         LayoutRect? clip = null)
     {
-        var chart = request.Chart;
         for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
         {
             var series = request.Series[s];
-            if (chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart)
-                continue;
-
-            // R131-render-chart-date-category-axis: the trendline regression's X is the same
-            // date-proportional position the plotted points use when this is a date category axis,
-            // so the fitted line stays consistent with the actual (unevenly spaced) plotted geometry
-            // instead of the plain index (see PlanSeriesTrendline).
-            var plan = PlanSeriesTrendline(request, series, scatter: false, swapAxes: false, categoryPositions);
-            if (plan is null)
-                continue;
-
-            var onSecondary = useSecondary && ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex) && secondaryScale is not null;
+            var onSecondary = useSecondary && ChartRenderPolicyPlanner.UsesSecondaryAxis(request.Chart, series.SeriesIndex) && secondaryScale is not null;
             var yScale = onSecondary ? secondaryScale! : primaryScale;
-            var pixelPoints = new List<LayoutPoint>(plan.Points.Count);
-            foreach (var point in plan.Points)
-                pixelPoints.Add(new LayoutPoint(xToPixel(point.X), yScale.Transform(point.Y)));
-
-            seriesLayouts[s] = seriesLayouts[s] with
+            LayoutPoint Map(TrendPoint point) => new(xToPixel(point.X), yScale.Transform(point.Y));
+            var trends = new List<TrendlineLayout>();
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
-                Trendline = BuildTrendlineLayout(plan, pixelPoints,
-                    point => new LayoutPoint(xToPixel(point.X), yScale.Transform(point.Y)), trendChart, clip),
-            };
+                var plan = PlanSeriesTrendline(trendChart, series, scatter: false, swapAxes: false, categoryPositions);
+                if (plan is not null)
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
+            }
+            SetTrendlines(seriesLayouts, s, trends);
         }
     }
 
-    // Trendline overlay for horizontal Bar/StackedBar/PercentStackedBar/ThreeDBar charts: the category
-    // axis is vertical (Y) and the value axis is horizontal (X) — the mirror image of the
-    // column/line/area layout. Source points are (category index, value) exactly as in
-    // <see cref="AttachTrendline"/>, but pixel mapping swaps which scale drives which screen axis
-    // (mirroring the source renderer's swapTrendlineAxes: true for ChartType.Bar).
     private static void AttachBarTrendline(
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
@@ -3277,33 +3268,22 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         AxisScale? secondaryScale = null)
     {
-        var chart = request.Chart;
         for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
         {
             var series = request.Series[s];
-            if (chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart)
-                continue;
-
-            var plan = PlanSeriesTrendline(request, series, scatter: false, swapAxes: true, categoryPositions);
-            if (plan is null)
-                continue;
-
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? valueScale : valueScale;
-            // The portable plan projects bar points to (value, category) display-axis order.
-            var pixelPoints = new List<LayoutPoint>(plan.Points.Count);
-            foreach (var point in plan.Points)
-                pixelPoints.Add(new LayoutPoint(seriesScale.Transform(point.X), categoryScale.Transform(point.Y)));
-
-            seriesLayouts[s] = seriesLayouts[s] with
+            LayoutPoint Map(TrendPoint point) => new(seriesScale.Transform(point.X), categoryScale.Transform(point.Y));
+            var trends = new List<TrendlineLayout>();
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
-                Trendline = BuildTrendlineLayout(plan, pixelPoints,
-                    point => new LayoutPoint(seriesScale.Transform(point.X), categoryScale.Transform(point.Y)), trendChart, clip),
-            };
+                var plan = PlanSeriesTrendline(trendChart, series, scatter: false, swapAxes: true, categoryPositions);
+                if (plan is not null)
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
+            }
+            SetTrendlines(seriesLayouts, s, trends);
         }
     }
 
-    // Trendline overlay for scatter/bubble: x comes from the explicit x value, mapped through the
-    // value-axis x scale rather than the category-index scale.
     private static void AttachScatterTrendline(
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
@@ -3312,14 +3292,11 @@ public static class ChartLayoutEngine
         LayoutRect? clip = null,
         AxisScale? secondaryScale = null)
     {
-        var chart = request.Chart;
         for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
         {
             var series = request.Series[s];
-            if (chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart)
-                continue;
-
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
+            LayoutPoint Map(TrendPoint point) => new(xScale.Transform(point.X), seriesScale.Transform(point.Y));
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
             for (var i = 0; i < series.Values.Count; i++)
             {
@@ -3329,19 +3306,14 @@ public static class ChartLayoutEngine
                 sourcePoints.Add(new TrendPoint(x, y));
             }
 
-            var plan = TrendlineProjectionPlanner.Plan(trendChart, sourcePoints, seriesName: SeriesDisplayName(series));
-            if (plan is null)
-                continue;
-
-            var pixelPoints = new List<LayoutPoint>(plan.Points.Count);
-            foreach (var point in plan.Points)
-                pixelPoints.Add(new LayoutPoint(xScale.Transform(point.X), seriesScale.Transform(point.Y)));
-
-            seriesLayouts[s] = seriesLayouts[s] with
+            var trends = new List<TrendlineLayout>();
+            foreach (var (trendIndex, trendChart) in ChartTrendlineRenderPlanner.ResolveIndexed(request.Chart, series.SeriesIndex))
             {
-                Trendline = BuildTrendlineLayout(plan, pixelPoints,
-                    point => new LayoutPoint(xScale.Transform(point.X), seriesScale.Transform(point.Y)), trendChart, clip),
-            };
+                var plan = TrendlineProjectionPlanner.Plan(trendChart, sourcePoints, seriesName: SeriesDisplayName(series));
+                if (plan is not null)
+                    trends.Add(BuildTrendlineLayout(plan, plan.Points.Select(Map).ToList(), Map, trendChart, clip, trendIndex));
+            }
+            SetTrendlines(seriesLayouts, s, trends);
         }
     }
 
@@ -3354,7 +3326,8 @@ public static class ChartLayoutEngine
         IReadOnlyList<LayoutPoint> pixelPoints,
         Func<TrendPoint, LayoutPoint> toPixel,
         ChartModel style,
-        LayoutRect? clip = null)
+        LayoutRect? clip = null,
+        int trendlineIndex = 0)
     {
         // A forecast (Forward/Backward) can run past the axes; Excel only draws what is inside the
         // plot area, so the line must stop at the plot edge instead of running under the legend.
@@ -3368,6 +3341,7 @@ public static class ChartLayoutEngine
         return new TrendlineLayout
         {
             Fit = ToFitKind(plan.Type),
+            TrendlineIndex = trendlineIndex,
             Label = plan.Title,
             Points = pixelPoints,
             AnnotationLines = plan.AnnotationLines,
@@ -3618,28 +3592,55 @@ public static class ChartLayoutEngine
         for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
         {
             var series = request.Series[s];
-            if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
-                continue;
-
-            var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
-            var isHorizontal = errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X;
-            var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
-            for (var i = 0; i < series.Values.Count; i++)
+            var layouts = new List<ErrorBarLayout>();
+            foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, true))
             {
-                if (series.Values[i] is not { } y || double.IsNaN(y))
-                    continue;
-                var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
-                // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
-                // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'
-                // `values[i] = isHorizontal ? points[i].X : points[i].Y`.
-                anchors.Add((i, isHorizontal ? x : y, isHorizontal ? y : x, pixel));
-            }
 
-            var perpendicularScale = isHorizontal ? seriesScale : xScale;
-            var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : seriesScale, perpendicularScale.Transform);
-            if (whiskers is not null)
-                seriesLayouts[s] = seriesLayouts[s] with { ErrorBars = whiskers };
+                var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
+                var isHorizontal = errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X;
+                var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
+                for (var i = 0; i < series.Values.Count; i++)
+                {
+                    if (series.Values[i] is not { } y || double.IsNaN(y))
+                        continue;
+                    var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
+                    var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
+                    // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
+                    // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'
+                    // `values[i] = isHorizontal ? points[i].X : points[i].Y`.
+                    anchors.Add((i, isHorizontal ? x : y, isHorizontal ? y : x, pixel));
+                }
+
+                var perpendicularScale = isHorizontal ? seriesScale : xScale;
+                var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : seriesScale, perpendicularScale.Transform);
+                if (whiskers is not null)
+                    layouts.Add(whiskers);
+            }
+            if (layouts.Count > 0)
+                seriesLayouts[s] = seriesLayouts[s] with { ErrorBars = layouts[0], AdditionalErrorBars = layouts.Skip(1).ToArray() };
+        }
+    }
+
+    private static IEnumerable<ChartModel> ResolveErrorBarDirections(ChartModel chart, int seriesIndex, bool includeAdditional)
+    {
+        if (chart.ResolveErrorBars(seriesIndex) is not { } primary)
+            yield break;
+        yield return primary;
+        if (!includeAdditional) yield break;
+
+        // Rendering projections can contain multiple typed entries for a series.
+        foreach (var entry in chart.SeriesErrorBars.Where(entry => entry.SeriesIndex == seriesIndex).Skip(1))
+        {
+            var projection = chart.ShallowClone();
+            entry.ApplyTo(projection);
+            yield return projection;
+        }
+        foreach (var raw in chart.AdditionalSeriesErrorBarsXml.Where(entry => entry.SeriesIndex == seriesIndex))
+        {
+            if (ChartErrorBarXmlReader.Read(raw.RawXml, seriesIndex) is not { } entry) continue;
+            var projection = chart.ShallowClone();
+            entry.ApplyTo(projection);
+            yield return projection;
         }
     }
 

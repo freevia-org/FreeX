@@ -130,6 +130,15 @@ public static class ChartElementCommandPlanner
                     ? ChartElementDeletePlan.None
                     : Layout(new ChartLayoutOptions { SecondaryAxisTitle = string.Empty });
             case ChartElementKind.Trendline:
+                if (element.SeriesIndex >= 0 && element.TrendlineIndex > 0)
+                {
+                    var input = ChartTrendlinePlanner.ReadAdditional(chart, element.SeriesIndex, element.TrendlineIndex);
+                    return input is { } value && ChartTrendlinePlanner.PlanAdditional(chart, element.SeriesIndex,
+                        element.TrendlineIndex, value with { ShowTrendline = false }) is { } remove
+                        ? Layout(remove) : ChartElementDeletePlan.None;
+                }
+                if (element.SeriesIndex >= 0 && ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, element.SeriesIndex) is { } promote)
+                    return Layout(promote);
                 // Excel trendlines belong to one series: Delete removes only the selected series' trendline.
                 return element.SeriesIndex >= 0
                     ? chart.HasTrendline(element.SeriesIndex)

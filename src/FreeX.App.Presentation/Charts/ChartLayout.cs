@@ -219,6 +219,9 @@ public readonly record struct RadarSpoke(int CategoryIndex, double AngleDegrees,
 public sealed class TrendlineLayout
 {
     public required TrendlineFitKind Fit { get; init; }
+
+    /// <summary>Zero identifies the primary trendline and subsequent values identify preserved trendlines.</summary>
+    public int TrendlineIndex { get; init; }
     public required IReadOnlyList<LayoutPoint> Points { get; init; }
 
     /// <summary>The legend text Excel shows for this trendline, e.g. "Linear (Sales)".</summary>
@@ -323,6 +326,9 @@ public sealed record SeriesLayout
     /// </summary>
     public TrendlineLayout? Trendline { get; init; }
 
+    /// <summary>Additional trendlines on the same series.</summary>
+    public IReadOnlyList<TrendlineLayout> AdditionalTrendlines { get; init; } = [];
+
     /// <summary>
     /// The error-bar whisker overlay for this series, when the chart has
     /// <see cref="ChartModel.ShowErrorBars"/> enabled and the chart type supports it (see
@@ -330,6 +336,9 @@ public sealed record SeriesLayout
     /// have no error bars.
     /// </summary>
     public ErrorBarLayout? ErrorBars { get; init; }
+
+    /// <summary>Additional error-bar directions on the same series.</summary>
+    public IReadOnlyList<ErrorBarLayout> AdditionalErrorBars { get; init; } = [];
 
     /// <summary>
     /// True when this series is plotted against the chart's secondary value axis (combo charts).

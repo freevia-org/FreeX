@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.Text;
+using FreeX.App.Presentation.Rendering;
 using FreeX.Core.Calc;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
@@ -88,7 +89,8 @@ public static class PrintedCellTextLayoutPlanner
         bool isMerged,
         bool isEffectivelyRightToLeft,
         Func<bool, double, double> extendOverEmptyCells,
-        ITextMeasurer measurer)
+        ITextMeasurer measurer,
+        bool applyCellScript = true)
     {
         ArgumentNullException.ThrowIfNull(style);
         ArgumentNullException.ThrowIfNull(workbook);
@@ -101,7 +103,12 @@ public static class PrintedCellTextLayoutPlanner
         var w = cell.Width;
         var h = cell.Height;
         var inset = unitsPerPoint * textScale;
-        var fontSize = font.FontSize;
+        var script = applyCellScript
+            ? style.Superscript ? CellTextBaselineKind.Superscript
+                : style.Subscript ? CellTextBaselineKind.Subscript : CellTextBaselineKind.Baseline
+            : CellTextBaselineKind.Baseline;
+        var scriptFactor = script == CellTextBaselineKind.Baseline ? 1 : CellTextMaterializationPlanner.ScriptFontSizeFactor;
+        var fontSize = font.FontSize * scriptFactor;
         var isNumeric = rawValue is NumberValue or DateTimeValue;
         var align = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
             CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style.HorizontalAlignment, rawValue),
@@ -181,7 +188,14 @@ public static class PrintedCellTextLayoutPlanner
         var textLeft = double.PositiveInfinity;
         var textRight = double.NegativeInfinity;
 
-        var lineHeight = fontSize * LineHeightRatio;
+        var baseFontSize = fontSize / scriptFactor;
+        var scriptShift = script switch
+        {
+            CellTextBaselineKind.Superscript => -baseFontSize * CellTextMaterializationPlanner.SuperscriptBaselineRatio,
+            CellTextBaselineKind.Subscript => baseFontSize * CellTextMaterializationPlanner.SubscriptBaselineRatio,
+            _ => 0
+        };
+        var lineHeight = baseFontSize * LineHeightRatio;
         var blockHeight = lines.Count * lineHeight;
         var lineGap = PrintedCellVerticalSpacing.Gap(style.VerticalAlignment, h, blockHeight, lines.Count, inset);
         var bottom = top + h;
@@ -190,14 +204,14 @@ public static class PrintedCellTextLayoutPlanner
         {
             case VerticalAlignment.Top:
             case VerticalAlignment.Justify:
-                firstBaseline = top + (1.0 * inset) + (fontSize * AscentRatio);
+                firstBaseline = top + (1.0 * inset) + (baseFontSize * AscentRatio);
                 break;
             case VerticalAlignment.Distributed when lines.Count > 1:
-                firstBaseline = top + inset + fontSize * AscentRatio;
+                firstBaseline = top + inset + baseFontSize * AscentRatio;
                 break;
             case VerticalAlignment.Distributed:
             case VerticalAlignment.Center:
-                firstBaseline = top + (h / 2) - (blockHeight / 2) + (fontSize * AscentRatio);
+                firstBaseline = top + (h / 2) - (blockHeight / 2) + (baseFontSize * AscentRatio);
                 break;
             default:
                 // Bottom (Excel's default): the last line's baseline sits just above the cell's
@@ -233,7 +247,7 @@ public static class PrintedCellTextLayoutPlanner
                 // An icon-set glyph with ShowValue reserves a left gutter so text doesn't overlap it.
                 _ => x + pad + indent + iconGutter
             };
-            var baseline = firstBaseline + (index * (lineHeight + lineGap));
+            var baseline = firstBaseline + (index * (lineHeight + lineGap)) + scriptShift;
             textLeft = Math.Min(textLeft, lineX);
             textRight = Math.Max(textRight, lineX + lineWidth);
             if ((double.IsFinite(clipLeft) && lineX < clipLeft - tolerance) ||
@@ -311,7 +325,7 @@ public static class PrintedCellTextLayoutPlanner
                         (maxWidth - width) / 2,
                     _ => 0
                 });
-                var baseline = origin.Y + fontSize * AscentRatio + index * lineHeight;
+                var baseline = origin.Y + baseFontSize * AscentRatio + index * lineHeight + scriptShift;
                 placed.Add(new(line, lineX, baseline, width));
                 AddDecorations(decorations, lineX, baseline, width, fontSize, unitsPerPoint, font);
             }

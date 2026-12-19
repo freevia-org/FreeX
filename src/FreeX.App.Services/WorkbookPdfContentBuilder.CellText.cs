@@ -85,7 +85,9 @@ public static partial class WorkbookPdfContentBuilder
             isMerged,
             isEffectivelyRightToLeft,
             (toRight, edge) => pageGrid.ExtendOverEmptyCells(cell.Row, cell.Column, toRight, edge),
-            measurer);
+            measurer,
+            applyCellScript: !sheet.RichTextRuns.TryGetValue(contentAddress, out var printRuns) ||
+                printRuns.Count == 0 || string.Concat(printRuns.Select(run => run.Text)) != cell.DisplayText);
         if (layout is null)
             return null;
 
@@ -127,7 +129,7 @@ public static partial class WorkbookPdfContentBuilder
                 forced = PresentationRgb.FromCellColor(resolved);
             }
             var rich = PrintedRichCellTextPlanner.Plan(cell.DisplayText, runs, layout, style,
-                isEffectivelyRightToLeft, forced, measurer, textBounds, textScale, 0, cfStyle);
+                isEffectivelyRightToLeft, forced, measurer, textBounds, textScale, 0, cfStyle, fontSize);
             if (rich is not null)
             {
                 var richOps = new List<PdfDrawOp>();

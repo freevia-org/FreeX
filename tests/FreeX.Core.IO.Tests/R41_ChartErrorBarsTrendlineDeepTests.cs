@@ -212,6 +212,27 @@ public sealed class R41_ChartErrorBarsTrendlineDeepTests
     }
 
     [Fact]
+    public void PromotedTrendlinePreservesUnknownXmlAndWritesEditedFields()
+    {
+        const string xml = """
+            <trendline xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <name>Promoted</name><trendlineType val="linear"/>
+              <extLst><ext uri="test"><custom xmlns="urn:test">keep</custom></ext></extLst>
+            </trendline>
+            """;
+        var workbook = CreateThreeSeriesColumnWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.ShowLinearTrendline = true;
+        var promoted = ChartTrendlineXmlReader.Read(xml, 0)! with { PreservedXml = xml, ShowEquation = true };
+        chart.SeriesTrendlines = [promoted];
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        var trend = LoadChartXml(saved).Descendants(ChartNs + "trendline").Single();
+        trend.Descendants(XName.Get("custom", "urn:test")).Single().Value.Should().Be("keep");
+        trend.Element(ChartNs + "dispEq")!.Attribute("val")!.Value.Should().Be("1");
+        ReloadSingleChart(saved).ShowTrendlineEquation.Should().BeTrue();
+    }
+
+    [Fact]
     public void Trendline_OnlyOnFirstSeries_StillRoundTripsWithNoPassthroughEntries()
     {
         // Already-working sibling: a chart with only ONE series' trendline (the common case) must

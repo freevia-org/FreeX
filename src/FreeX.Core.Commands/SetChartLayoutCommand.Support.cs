@@ -368,6 +368,7 @@ public sealed partial class SetChartLayoutCommand
         chart.DataLabelLeaderLineDashStyle = snapshot.DataLabelLeaderLineDashStyle ?? ChartLineDashStyle.Solid;
         chart.ShowLinearTrendline = snapshot.ShowLinearTrendline ?? false;
         chart.SeriesTrendlines = snapshot.SeriesTrendlines?.ToList() ?? [];
+        chart.AdditionalSeriesTrendlinesXml = snapshot.AdditionalSeriesTrendlinesXml?.ToList() ?? [];
         chart.SeriesErrorBars = snapshot.SeriesErrorBars?.ToList() ?? [];
         chart.TrendlineType = snapshot.TrendlineType ?? ChartTrendlineType.Linear;
         chart.TrendlinePeriod = snapshot.TrendlinePeriod ?? 2;

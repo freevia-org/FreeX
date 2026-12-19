@@ -958,10 +958,17 @@ public sealed partial class MainWindow
 
     // ---- Trendline (real, SetChartLayoutCommand via ChartTrendlinePlanner) ----------------------------
 
-    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
+    private Task ShowChartTrendlineDialog()
+    {
+        if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart &&
+            ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId) is { } chart &&
+            GetSelectedChartElement(chart) is { Kind: ChartElementKind.Trendline } element)
+            return ShowChartTrendlineDialog(element.SeriesIndex, element.TrendlineIndex);
+        return ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
+    }
 
     /// <param name="seriesIndex">The series whose trendline the dialog edits (Excel trendlines are per series); null edits the chart-wide trendline.</param>
-    private async Task ShowChartTrendlineDialog(int? seriesIndex)
+    private async Task ShowChartTrendlineDialog(int? seriesIndex, int trendlineIndex = 0)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -975,15 +982,28 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = ChartTrendlinePlanner.Read(chart, seriesIndex);
-        var result = await ShowChartTrendlineDialogAsync(current);
+        var current = trendlineIndex > 0 && seriesIndex is { } index
+            ? ChartTrendlinePlanner.ReadAdditional(chart, index, trendlineIndex)
+            : ChartTrendlinePlanner.Read(chart, seriesIndex);
+        if (current is null)
+            return;
+        var result = await ShowChartTrendlineDialogAsync(current.Value);
         if (result is not { } edited)
             return;
 
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartTrendlinePlanner.Plan(edited, seriesIndex));
+        if (seriesIndex is { } target && trendlineIndex > 0)
+        {
+            if (ChartTrendlinePlanner.PlanAdditional(chart, target, trendlineIndex, edited) is { } options)
+                ApplyChartLayout(command, chart, options);
+        }
+        else if (!edited.ShowTrendline && seriesIndex is { } primary &&
+            ChartTrendlinePlanner.PlanRemovePrimaryWithAdditional(chart, primary) is { } promotion)
+            ApplyChartLayout(command, chart, promotion);
+        else
+            ApplyChartLayout(command, chart, ChartTrendlinePlanner.Plan(edited, seriesIndex));
     }
 
     private async Task<ChartTrendlineInput?> ShowChartTrendlineDialogAsync(ChartTrendlineInput current)

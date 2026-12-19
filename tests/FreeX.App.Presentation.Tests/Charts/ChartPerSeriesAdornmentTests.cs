@@ -49,6 +49,33 @@ public sealed class ChartPerSeriesAdornmentTests
         trendline.Style!.TrendlineThickness.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Bar)]
+    [InlineData(ChartType.Scatter)]
+    public void AdditionalImportedTrendlinesAreLaidOutAndListedWithoutChangingTheChart(ChartType type)
+    {
+        const string extra = """<c:trendline xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:name>Forecast</c:name><c:trendlineType val="linear"/><c:forward val="3"/><c:dispEq val="1"/><c:spPr><a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="50800"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></c:spPr></c:trendline>""";
+        var chart = Chart(type, c =>
+        {
+            c.ShowLegend = true;
+            c.ShowLinearTrendline = true;
+            c.SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Name = "Primary" }];
+            c.AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0, extra)];
+        });
+        var request = Request(chart, ["A", "B", "C", "D"],
+            [ScatterSeries(0, "S", [1, 2, 3, 4], 1, 3, 4, 8)], Inset);
+        var layout = ChartLayoutEngine.Layout(request);
+        var additional = layout.Series.Single().AdditionalTrendlines.Should().ContainSingle().Which;
+        additional.Style!.TrendlineName.Should().Be("Forecast");
+        additional.Style.TrendlineThickness.Should().Be(4);
+        additional.AnnotationLines.Should().NotBeEmpty();
+        layout.Legend.Entries.Where(e => e.IsTrendline).Select(e => e.Label)
+            .Should().Equal("Primary", "Forecast");
+        chart.SeriesTrendlines.Should().ContainSingle();
+        chart.AdditionalSeriesTrendlinesXml.Single().RawXml.Should().Be(extra);
+    }
+
     [Fact]
     public void Trendline_chartWideFlag_stillMeansEverySeries()
     {

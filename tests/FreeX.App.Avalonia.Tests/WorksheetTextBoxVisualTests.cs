@@ -62,7 +62,7 @@ public sealed class WorksheetTextBoxVisualTests
             };
             var method = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow).GetMethod(
                 "CreateDrawingTextBoxVisual", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var grid = (Grid)method.Invoke(null, [bounds, 160d, 80d, 1d])!;
+            var grid = (Grid)method.Invoke(null, [bounds, 160d, 80d, WorkbookTheme.Office, 1d])!;
             var frame = grid.Children.OfType<Border>().First();
             var textFrame = grid.Children.OfType<Border>().Last();
             var text = (TextBlock)textFrame.Child!;
