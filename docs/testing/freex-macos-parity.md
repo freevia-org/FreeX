@@ -652,3 +652,7 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Clear All requests passwords for editable protected ranges when the sheet permits formatting and no protected validation or comment operation blocks the edit. Clear Formats and Clear All preserve cell protection flags on protected sheets. Focused session checks passed 35/35, including canceled passwords and undo. Native interaction remains open. No WPF tests ran.
 
 - 2026-12-19: Embedded non-image files on macOS retain the labeled icon preview in the package, including the filename. The original file remains extractable. The Skia preview check passed 1/1 and picker workflow checks passed 43/43. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Right-to-left worksheet print preview and PDF position columns, headings, merged cells and anchored objects in the worksheet direction. Focused presentation checks passed 53/53 and PDF checks 9/9. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: RTL merged-cell print borders now use the physical left and right edges of each perimeter cell. PDF also limits conditional borders to the merge perimeter. Focused presentation checks passed 54/54 and PDF checks 30/30. Native comparison remains open. No WPF tests ran.
