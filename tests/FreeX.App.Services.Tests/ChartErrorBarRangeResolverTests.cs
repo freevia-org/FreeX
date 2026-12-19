@@ -157,6 +157,41 @@ public sealed class ChartErrorBarRangeResolverTests
     }
 
     [Fact]
+    public void PdfDrawsAdditionalImportedTrendlines()
+    {
+        var workbook = new Workbook("Trendlines");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        for (uint row = 1; row <= 4; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row * 10));
+        }
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Line, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = true, Width = 300, Height = 150,
+            ShowLegend = true, ShowLinearTrendline = true,
+            SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Color = new CellColor(210, 20, 40) }],
+            AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0,
+                """
+                <trendline xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <trendlineType val="linear"/>
+                  <spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                    <a:ln><a:solidFill><a:srgbClr val="1432D2"/></a:solidFill></a:ln>
+                  </spPr>
+                </trendline>
+                """)]
+        });
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+        var paths = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook,
+            PortablePdfExportPlanner.CreatePlan(print, workbook)).Pages.Single().Ops).OfType<PdfPath>().ToArray();
+        Assert.Contains(paths, path => path.StrokeColor == new PdfColor(210, 20, 40));
+        Assert.Contains(paths, path => path.StrokeColor == new PdfColor(20, 50, 210));
+    }
+
+    [Fact]
     public void UnqualifiedRangesUseTheChartHostSheet()
     {
         var workbook = new Workbook("Host");

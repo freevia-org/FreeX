@@ -323,6 +323,9 @@ public sealed record SeriesLayout
     /// </summary>
     public TrendlineLayout? Trendline { get; init; }
 
+    /// <summary>Additional trendlines on the same series.</summary>
+    public IReadOnlyList<TrendlineLayout> AdditionalTrendlines { get; init; } = [];
+
     /// <summary>
     /// The error-bar whisker overlay for this series, when the chart has
     /// <see cref="ChartModel.ShowErrorBars"/> enabled and the chart type supports it (see

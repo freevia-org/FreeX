@@ -52,7 +52,7 @@ internal static class XlsxChartTrendlineErrorBarReader
         }
     }
 
-    private static void ReadTrendlineInto(XElement trendline, ChartModel chart)
+    internal static void ReadTrendlineInto(XElement trendline, ChartModel chart)
     {
         chart.TrendlineName = trendline.Element(ChartNs + "name")?.Value;
         chart.TrendlineType = FromXlsxTrendlineType(trendline.Element(ChartNs + "trendlineType")?.Attribute("val")?.Value);

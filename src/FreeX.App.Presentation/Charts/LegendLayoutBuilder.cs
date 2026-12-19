@@ -396,12 +396,13 @@ internal static class LegendLayoutBuilder
         {
             foreach (var series in request.Series)
             {
-                if (chart.ResolveTrendline(series.SeriesIndex) is not { } trend || CountPlottedValues(series) < 2)
+                if (CountPlottedValues(series) < 2)
                     continue;
-                entries.Add((
-                    series.SeriesIndex,
-                    TrendlineAnnotationFormatter.GetLegendName(trend, series.Name ?? $"Series {series.SeriesIndex + 1}"),
-                    trend));
+                foreach (var trend in ChartTrendlineRenderPlanner.Resolve(chart, series.SeriesIndex))
+                    entries.Add((
+                        series.SeriesIndex,
+                        TrendlineAnnotationFormatter.GetLegendName(trend, series.Name ?? $"Series {series.SeriesIndex + 1}"),
+                        trend));
             }
         }
 
