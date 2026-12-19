@@ -2,6 +2,7 @@ using FluentAssertions;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Model;
+using FreeX.Core.Commands;
 
 namespace FreeX.App.Presentation.Tests.Charts;
 
@@ -20,6 +21,32 @@ public sealed class ChartTitleOverlayTests
         PlotArea = new PlotRect(28, 28, 344, 244), TextMeasurer = new Measurer(),
         ChartWidth = 400, ChartHeight = 300, ReserveLegendGutter = reserve
     };
+
+    private sealed class Context(Workbook workbook) : ICommandContext
+    {
+        public Workbook Workbook { get; } = workbook;
+        public Sheet GetSheet(SheetId id) => Workbook.GetSheet(id)!;
+    }
+
+    [Fact]
+    public void OverlaySettingIsUndoableAndUnrelatedEditsPreserveIt()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel { Type = ChartType.Column, Title = "Revenue" };
+        sheet.Charts.Add(chart);
+        var context = new Context(workbook);
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions { TitleOverlay = true });
+        command.Apply(context).Success.Should().BeTrue();
+        chart.TitleOverlay.Should().BeTrue();
+        var edit = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions { Title = "Updated" });
+        edit.Apply(context).Success.Should().BeTrue();
+        chart.TitleOverlay.Should().BeTrue();
+        edit.Revert(context);
+        command.Revert(context);
+        chart.TitleOverlay.Should().BeFalse();
+        chart.Title.Should().Be("Revenue");
+    }
 
     [Fact]
     public void AutomaticTitleReservesSpaceOnlyWhenOverlayIsDisabled()

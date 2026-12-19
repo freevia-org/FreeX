@@ -256,6 +256,9 @@ public sealed record ChartLayoutOptions(
     public ChartAxisPositionSettings? YAxisPosition { get; init; }
     public ChartAxisPositionSettings? SecondaryAxisPosition { get; init; }
 
+    /// <summary>Whether the chart title may overlap the plot; null leaves it unchanged.</summary>
+    public bool? TitleOverlay { get; init; }
+
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
 
@@ -577,6 +580,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisNumberFormatSourceLinked = chart.XAxisNumberFormatSourceLinked,
             YAxisNumberFormatSourceLinked = chart.YAxisNumberFormatSourceLinked,
             SecondaryAxisNumberFormatSourceLinked = chart.SecondaryAxisNumberFormatSourceLinked,
+            TitleOverlay = chart.TitleOverlay,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,
             PlotAreaLayout = chart.PlotAreaLayout,
