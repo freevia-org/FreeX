@@ -86,6 +86,56 @@ public sealed class DocumentViewCellTextDragTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Tracked_cell_copy_marks_only_the_insertion(bool copy, bool toBody)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 2);
+            var source = table.Rows[0].Cells[0];
+            source.Paragraphs[0].Runs.Clear();
+            source.Paragraphs[0].Runs.Add(new Run("ABC") { Formatting = RunFormatting.Default with { Bold = true } });
+            var body = new Paragraph("target");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            document.Blocks.Add(body);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            var press = CellPoint(view, 0, 1);
+            Point drop;
+            if (toBody)
+            {
+                view.MoveCaretToBlockForTest(1, 6);
+                var rect = view.CaretRectForTest!.Value;
+                drop = new Point(rect.X, rect.Y + rect.Height / 2);
+            }
+            else drop = CellPoint(view, 1, 0, true);
+            view.ToggleTrackChanges();
+            view.SetCellTextSelectionForTest(0, 0, 0, 0, 0, 0, 0, 0, 2);
+            view.TryArmCellTextDragForTest(press).Should().BeTrue();
+            view.UpdateCellTextDragForTest(drop, copy);
+            view.CommitCellTextDragForTest(drop, copy);
+            source.PlainText.Should().Be("ABC");
+            source.Paragraphs[0].Runs.Should().OnlyContain(r => r.Revision == RevisionKind.None);
+            var target = toBody ? document.Blocks.OfType<Paragraph>().Single() : table.Rows[0].Cells[1].Paragraphs[0];
+            if (copy)
+                target.Runs.Should().Contain(r => r.Text == "AB" && r.Revision == RevisionKind.Inserted && r.Formatting.Bold);
+            else
+                target.Runs.Should().OnlyContain(r => r.Revision == RevisionKind.None);
+            if (copy) view.Undo();
+            source.PlainText.Should().Be("ABC");
+            table.Rows[0].Cells[1].PlainText.Should().BeEmpty();
+            document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("target");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Multi_paragraph_cell_text_can_be_dragged_to_body(bool copy)
