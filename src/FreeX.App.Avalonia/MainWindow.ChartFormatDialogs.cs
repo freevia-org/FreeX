@@ -114,6 +114,11 @@ public sealed partial class MainWindow
         var numberFormatCombo = CreateChartComboBox(260, numberFormatChoices);
         ApplyDescriptorAutomation(numberFormatCombo, ChartDataLabelsDialogFieldId.NumberFormat);
         numberFormatCombo.SelectedItem = state.NumberFormat ?? ChartDataLabelNumberFormat.General;
+        var initialNumberFormat = numberFormatCombo.SelectedItem;
+        var customNumberFormat = CreateChartTextBox(state.NumberFormatCode ?? "", 260);
+        AutomationProperties.SetAutomationId(customNumberFormat, "ChartDataLabelsCustomNumberFormatBox");
+        AutomationProperties.SetName(customNumberFormat, UiText.Get("ChartDataLabels_CustomNumberFormat"));
+        numberFormatCombo.SelectionChanged += (_, _) => customNumberFormat.Text = "";
 
         var showCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.ShowDataLabels, state.ShowDataLabels);
         var valueCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.Value, state.ShowValue);
@@ -191,6 +196,10 @@ public sealed partial class MainWindow
                 return;
             }
 
+            var customCode = string.IsNullOrWhiteSpace(customNumberFormat.Text) ? null : customNumberFormat.Text.Trim();
+            if (customCode != state.NumberFormatCode ||
+                (!Equals(initialNumberFormat, numberFormatCombo.SelectedItem) && state.NumberFormatCode is not null))
+                input = input with { FormatEdit = new ChartDataLabelFormatEdit(customCode) };
             dialog.Close((ChartDataLabelsInput?)input);
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartDataLabelsInput?)null);
@@ -211,6 +220,8 @@ public sealed partial class MainWindow
                 separatorCombo,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.NumberFormat),
                 numberFormatCombo,
+                new TextBlock { Text = UiText.Get("ChartDataLabels_CustomNumberFormat"), FontSize = 12 },
+                customNumberFormat,
                 calloutsCheck,
             },
         });
