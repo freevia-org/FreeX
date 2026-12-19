@@ -2258,8 +2258,11 @@ public sealed partial class MainWindow
             }
             else if (shape.RichText is { } rich)
             {
+                var defaultColor = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.DefaultTextColor(
+                    shape.Appearance.Paint.HasFill ? shape.Appearance.Paint.Fill : null);
                 textVisual = CreateResolvedShapeRichTextOverlay(rich, shape.DefaultTextFamily ?? shape.TextFont.FontFamily,
-                    shape.TextWrap, 11 * (96.0 / 72.0) * shape.TextScale, Brushes.Black, shape.TextScale,
+                    shape.TextWrap, 11 * (96.0 / 72.0) * shape.TextScale,
+                    shape.BlackAndWhite ? Brushes.Black : Brush(defaultColor), shape.TextScale,
                     new Thickness(0), shape.TextVerticalAlignment switch
                     {
                         DrawingShapeTextVAnchor.Middle => global::Avalonia.Layout.VerticalAlignment.Center,
