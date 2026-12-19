@@ -4624,7 +4624,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 
@@ -4681,7 +4682,8 @@ public sealed partial class WorkbookSession : IDisposable
                     sheetId,
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
-                    transpose)));
+                    transpose,
+                    internalClipboard.SourceAreas)));
         if (!result.Success)
             return result;
 
