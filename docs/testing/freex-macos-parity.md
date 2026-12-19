@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: On macOS, the default Avalonia test project passed 4,052/4,052 at `0df7a6af2c`. The separately routed Avalonia capture projects passed 245/245 across Batches 2–8, including Skia pixel checks and dialog keyboard lifecycles. The default project excludes those routed checks. These results cover the repository's automated checks. Native Windows comparison and remaining feature walkthroughs are still open. No WPF tests ran.
+
 - 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
 
 - 2026-12-19: The Selection Pane accepts Command+Up/Down for object reordering on macOS and retains Control+Up/Down. Focused Avalonia keyboard and source checks passed 8/8. Native shortcut interaction remains open. No WPF tests ran.
