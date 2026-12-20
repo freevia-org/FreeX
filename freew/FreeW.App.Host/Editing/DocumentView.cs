@@ -9961,6 +9961,7 @@ public sealed partial class DocumentView : RichTextBox
         public ParagraphFormatting? AuthoredSpacing { get; init; }
         public ParagraphFormatting? MirrorIndentFormatting { get; init; }
         public int? MirrorIndentPhysicalPage { get; init; }
+        public bool SwapMirrorIndentValues { get; init; }
 
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
@@ -9992,7 +9993,8 @@ public sealed partial class DocumentView : RichTextBox
             switch (block)
             {
                 case WpfParagraph paragraph when paragraph.Tag is ParagraphTag { MirrorIndentFormatting: { } formatting } tag:
-                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage);
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage,
+                        swapMirrorIndents: tag.SwapMirrorIndentValues);
                     var margin = paragraph.Margin;
                     paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint), margin.Top,
                         Math.Max(0, edges.RightPt * PxPerPoint), margin.Bottom);
@@ -12824,6 +12826,10 @@ public sealed partial class DocumentView : RichTextBox
         string? preservedNumberingMarkerFont = null)
     {
         var paraFmt = Resolve(paragraph, document);
+        var mirrorFormatting = paraFmt.MirrorIndents == true ? paraFmt : null;
+        var swapMirrorValues = !inTableCell && mirrorFormatting is not null && document.DoNotFlipMirrorIndents == true;
+        if (swapMirrorValues)
+            paraFmt = paraFmt with { IndentLeftPt = paraFmt.IndentRightPt, IndentRightPt = paraFmt.IndentLeftPt };
         // Inside a table cell, paragraphs that don't set their own spacing follow the table style rather than
         // the document default. Word's built-in TableNormal style (the base of every table style) uses 0pt
         // before/after and single line spacing, so its cells render compact — FreeW otherwise applied the
@@ -13064,7 +13070,8 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             AuthoredSpacing = paragraph.Formatting,
-            MirrorIndentFormatting = paraFmt.MirrorIndents == true ? paraFmt : null,
+            MirrorIndentFormatting = mirrorFormatting,
+            SwapMirrorIndentValues = swapMirrorValues,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
         };
@@ -20956,11 +20963,11 @@ public sealed partial class DocumentView : RichTextBox
             // projection, not the authored value, before interpreting a margin as an edit.
             // The continuous flow has no physical page and uses logical edges (even parity).
             var page = tag.MirrorIndentPhysicalPage ?? 2;
-            var edges = ParagraphIndentPlanner.Resolve(projected, page);
+            var edges = ParagraphIndentPlanner.Resolve(projected, page, swapMirrorIndents: tag.SwapMirrorIndentValues);
             var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint)) > 0.000001;
             var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint)) > 0.000001;
             var authored = tag.AuthoredSpacing ?? projected;
-            var swap = page % 2 == 1;
+            var swap = (page % 2 == 1) ^ tag.SwapMirrorIndentValues;
             var logicalLeftChanged = swap ? rightChanged : leftChanged;
             var logicalRightChanged = swap ? leftChanged : rightChanged;
             result = result with

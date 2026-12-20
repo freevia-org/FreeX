@@ -229,7 +229,7 @@ public sealed class PrintPreviewPictureInstructionTests
             {
                 Shapes = [shape with
                 {
-                    RichText = null, BlackAndWhite = false,
+                    RichText = null, BlackAndWhite = false, WordArtParagraphDirections = [true, false],
                     WordArt = new PageWordArtTextStyle(new CellColor(20, 40, 60), new CellColor(100, 120, 140),
                         new CellColor(1, 2, 3), 1, false)
                 }]
@@ -239,6 +239,25 @@ public sealed class PrintPreviewPictureInstructionTests
                 .Invoke(null, [wordArtCanvas, PrintPreviewInstructionBuilder.Build(wordArtLayout).Instructions, null]);
             var wordArtFrame = wordArtCanvas.Children.OfType<Canvas>().Single().Children.OfType<Border>().Single();
             wordArtFrame.Child!.GetType().Name.Should().Be("WordArtOutlineControl");
+            var directions = wordArtFrame.Child.GetType().GetProperty("ParagraphDirections",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wordArtFrame.Child);
+            ((IReadOnlyList<bool>)directions!).Should().Equal(true, false);
+            var unoutlined = wordArtLayout with
+            {
+                Shapes = [wordArtLayout.Shapes.Single() with
+                {
+                    Text = "שלום\nHello",
+                    WordArt = wordArtLayout.Shapes.Single().WordArt! with { OutlineColor = null }
+                }]
+            };
+            var plainCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [plainCanvas, PrintPreviewInstructionBuilder.Build(unoutlined).Instructions, null]);
+            var paragraphs = (StackPanel)plainCanvas.Children.OfType<Canvas>().Single()
+                .Children.OfType<Border>().Single().Child!;
+            var blocks = paragraphs.Children.OfType<TextBlock>().ToArray();
+            blocks[0].FlowDirection.Should().Be(global::Avalonia.Media.FlowDirection.RightToLeft);
+            blocks[1].FlowDirection.Should().Be(global::Avalonia.Media.FlowDirection.LeftToRight);
             return true;
         }, CancellationToken.None);
     }

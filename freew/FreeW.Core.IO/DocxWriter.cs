@@ -521,7 +521,7 @@ public static partial class DocxWriter
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is { } chart)
+                if (run.Chart is { } chart && !ChartSourceFingerprint.CanPreserve(chart, document.Preserved.Parts))
                     Add(chart);
                 if (run.DrawingGroup is { } group)
                     foreach (var groupedChart in EnumerateDrawingGroupChildren(group).OfType<Chart>())
@@ -1621,7 +1621,7 @@ public static partial class DocxWriter
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is not null)
+                if (run.Chart is not null && !ChartSourceFingerprint.CanPreserve(run.Chart, preservedParts))
                     chartsByRun[run] = charts[nextChart++];
                 if (run.EmbeddedObject is not null)
                     embeddedByRun[run] = embeddedObjects[nextEmbedded++];
@@ -4407,7 +4407,7 @@ public static partial class DocxWriter
         }
         if (rPr is not null)
             r.Add(rPr);
-        if (run.PreservedDrawing is { } preservedDrawing)
+        if ((run.PreservedDrawing ?? (drawings.Charts.ContainsKey(run) ? null : ChartSourceFingerprint.OriginalDrawing(run.Chart))) is { } preservedDrawing)
             r.Add(BuildPreservedDrawing(preservedDrawing, drawings.PreservedDrawingRelIds));
         else if (run.DrawingGroup is not null)
             r.Add(BuildDrawingGroupDrawing(run.DrawingGroup, drawings, hyperlinks, preservedNumbering, restartOverrides));

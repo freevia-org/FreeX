@@ -2025,6 +2025,103 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false, false, "שלום")]
+    [InlineData(true, false, "שלום")]
+    [InlineData(false, true, "שלום")]
+    [InlineData(true, true, "שלום")]
+    [InlineData(false, false, "سلام")]
+    [InlineData(true, false, "سلام")]
+    [InlineData(false, true, "سلام")]
+    [InlineData(true, true, "سلام")]
+    public Task DistributedWorksheetTextPaintsMixedRunsInVisualOrder(bool rtl, bool sheetRtl, string strongRtl) => Session.Dispatch(() =>
+    {
+        if (!OperatingSystem.IsMacOS()) return true;
+        const int width = 400, height = 60;
+        var source = new TextBlock
+        {
+            FontFamily = new FontFamily("Arial"), FontSize = 30,
+            FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        void Add(string text, IBrush color) => source.Inlines!.Add(new global::Avalonia.Controls.Documents.Run(text)
+            { Foreground = color });
+        Add("abc", Brushes.Red);
+        Add(" ", Brushes.Black);
+        Add(strongRtl, Brushes.Blue);
+        Add(" ", Brushes.Black);
+        Add("123", Brushes.Green);
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.DistributedCellText")!;
+        var create = type.GetMethod("Create", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)!;
+        var control = (Control)create.Invoke(null, [source, (double)width, (double)height, true, null])!;
+        var parent = new Border
+        {
+            Width = width, Height = height, Child = control,
+            FlowDirection = sheetRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
+        parent.Measure(new Size(width, height));
+        parent.Arrange(new Rect(0, 0, width, height));
+        using var rendered = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+        rendered.Render(parent);
+        using var stream = new MemoryStream();
+        rendered.Save(stream);
+        using var bitmap = SKBitmap.Decode(stream.ToArray())!;
+        double Center(Func<SKColor, bool> matches)
+        {
+            long sum = 0, count = 0;
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+                if (matches(bitmap.GetPixel(x, y))) { sum += x; count++; }
+            count.Should().BeGreaterThan(20);
+            return sum / (double)count;
+        }
+        var latin = Center(c => c.Alpha > 100 && c.Red > 180 && c.Green < 80 && c.Blue < 80);
+        var hebrew = Center(c => c.Alpha > 100 && c.Blue > 180 && c.Red < 80 && c.Green < 80);
+        var digits = Center(c => c.Alpha > 100 && c.Green > 70 && c.Red < 80 && c.Blue < 80);
+        if (rtl) { digits.Should().BeLessThan(hebrew); hebrew.Should().BeLessThan(latin); }
+        else { latin.Should().BeLessThan(digits); digits.Should().BeLessThan(hebrew); }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task OutlinedWordArtUsesAuthoredParagraphDirections() => Session.Dispatch(() =>
+    {
+        const int width = 320, height = 120;
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.WordArtOutlineControl")!;
+        var control = (Control)Activator.CreateInstance(type, "שלום Hello 123\nABC سلام 123", 32d,
+            new FontFamily("Arial"), FontWeight.Normal, FontStyle.Normal, TextAlignment.Left,
+            global::Avalonia.Layout.VerticalAlignment.Top, true, false, Brushes.Black, new Pen(Brushes.Black, 1))!;
+        var directions = type.GetProperty("ParagraphDirections", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!;
+        byte[] Capture(bool rtl)
+        {
+            directions.SetValue(control, new[] { rtl, false });
+            control.Width = width;
+            control.Height = height;
+            control.Measure(new Size(width, height));
+            control.Arrange(new Rect(0, 0, width, height));
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(control);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            return stream.ToArray();
+        }
+        using var rtl = SKBitmap.Decode(Capture(true))!;
+        using var ltr = SKBitmap.Decode(Capture(false))!;
+        var changed = 0;
+        var unchangedSecondLine = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var same = rtl.GetPixel(x, y).Equals(ltr.GetPixel(x, y));
+            if (y < 40 && !same) changed++;
+            if (y >= 45 && y < 80 && same && rtl.GetPixel(x, y).Alpha > 100) unchangedSecondLine++;
+        }
+        changed.Should().BeGreaterThan(100);
+        unchangedSecondLine.Should().BeGreaterThan(100);
+        return true;
+    }, CancellationToken.None);
+
     private sealed class ShapedLineReference(string text, FontFamily font, bool rightToLeft) : Control
     {
         public override void Render(DrawingContext context)

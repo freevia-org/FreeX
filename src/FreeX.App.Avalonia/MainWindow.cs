@@ -6883,6 +6883,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var decorations = d.ShapeTextUnderline
             ? CreateTextDecorations(TextDecorationLocation.Underline)
             : null;
+        IReadOnlyList<bool> directions = !d.IsWordArt ? [] : wordArtParagraphDirections ??
+            (d.ShapeTextDocument is { } directionDocument
+                ? ShapeTextStyleResolver.WordArtLineDirections(directionDocument, theme) : []);
 
         var fillBlock = new TextBlock
         {
@@ -6915,8 +6918,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal, d.ShapeTextUnderline,
                 d.ShapeTextHasNoFill ? null : textBrush, outline, d.WordArtWarpAdjustValues)
             {
-                ParagraphDirections = wordArtParagraphDirections ?? (d.ShapeTextDocument is { } wordArtDocument
-                    ? ShapeTextStyleResolver.WordArtLineDirections(wordArtDocument, theme) : []),
+                ParagraphDirections = directions,
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
@@ -6935,9 +6937,33 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 hAlign, vAlign, d.ShapeTextWrap, d.ShapeTextUnderline,
                 d.ShapeTextHasNoFill ? null : textBrush, new Pen(Brush(outlineColor), outlineWidthDip))
             {
+                ParagraphDirections = directions,
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
+        }
+
+        if (d.IsWordArt && directions.Count > 0 && !d.ShapeTextHasNoFill)
+        {
+            var lines = (d.ShapeText ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var stack = new StackPanel
+            {
+                Margin = fillBlock.Margin, VerticalAlignment = vAlign, IsHitTestVisible = false
+            };
+            for (var index = 0; index < lines.Length; index++)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = lines[index], FontSize = fontSizeDip, FontFamily = fillBlock.FontFamily,
+                    FontWeight = fillBlock.FontWeight, FontStyle = fillBlock.FontStyle,
+                    TextDecorations = decorations, Foreground = textBrush, TextAlignment = hAlign,
+                    TextWrapping = fillBlock.TextWrapping, TextTrimming = fillBlock.TextTrimming,
+                    FlowDirection = index < directions.Count && directions[index]
+                        ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+                    IsHitTestVisible = false
+                });
+            }
+            return stack;
         }
 
         return d.IsWordArt && d.ShapeTextHasNoFill

@@ -1335,7 +1335,8 @@ internal static class PaginationEngine
                     var formatting = DocumentParagraphFormattingResolver.Resolve(document, modelParagraph);
                     if (formatting.MirrorIndents != true)
                         continue;
-                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPageOffset + localPage + 1);
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPageOffset + localPage + 1,
+                        swapMirrorIndents: document.DoNotFlipMirrorIndents == true);
                     foreach (var paragraph in EnumerateRenderedBodyParagraphs([entry.Block]))
                     {
                         var margin = paragraph.Margin;

@@ -796,3 +796,23 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Unwarped WordArt PDF text now uses directional glyph shaping and visual run order when the font backend supports it. Text outlines and fills remain attached to the shaped text. Focused PDF drawing checks passed 77/77. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
+
+- 2026-12-20: Charts with independently referenced series now honor each source range’s hidden rows and columns. Shared hidden positions are removed, individual hidden points become gaps, and point formatting follows the remaining positions. Show Data in Hidden Rows and Columns restores all values. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Stock charts retain price data when an independently referenced volume or open column is hidden. Hidden optional dimensions are omitted from the legend and data table. Hiding a required price dimension removes the stock series. Show Data in Hidden Rows and Columns restores all dimensions. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Outlined and unwarped WordArt honor authored paragraph reading direction in the worksheet and print preview. Each explicit line retains its own direction. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Justified and distributed rich worksheet text preserves bidirectional visual order in print preview and PDF. Expanded spaces follow visual runs while selection retains logical offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Plain justified and distributed worksheet text also uses bidirectional visual runs in print preview and PDF on macOS. Expanded spaces retain their visual positions and logical selection offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Distributed worksheet cells arrange mixed Hebrew, Arabic and Latin text in visual run order on macOS, with extra spacing and rich formatting retained. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating Quick Analysis sparklines replaces the sparkline at each destination. Undo restores the previous groups and formatting, and redo restores the replacement. No WPF tests ran.
+
+- 2026-12-20: PDF line sparklines use the shared marker color rules, including tolerance for nearly equal high and low values. Focused PDF sparkline checks passed 25/25. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Black-and-white sheet printing renders sparkline lines, markers, bars and axes in black in preview and PDF. Focused preview and PDF checks passed 15/15 and 8/8. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: AutoFilter value, color and icon sorts request protected-range passwords for the sortable data body. Headers and table totals are excluded. Repeating a sort checks the new selection. Focused service checks passed 53/53. Native dialog interaction remains open. No WPF tests ran.

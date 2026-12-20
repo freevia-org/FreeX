@@ -352,6 +352,10 @@ public sealed record ChartQuickLayout(
 /// </summary>
 public sealed class Chart
 {
+    /// <summary>Original package drawing retained for an unchanged imported chart.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChartSource? Source { get; set; }
+
     /// <summary>The chart kind (column/bar/line/pie).</summary>
     public ChartKind Kind { get; set; } = ChartKind.Column;
 
@@ -483,6 +487,7 @@ public sealed class Chart
     {
         var clone = new Chart
         {
+            Source = Source is { } source ? source with { Drawing = source.Drawing.Duplicate() } : null,
             Kind = Kind,
             Grouping = Grouping,
             RadarFilled = RadarFilled,
@@ -509,3 +514,6 @@ public sealed class Chart
         return clone;
     }
 }
+
+/// <summary>Original drawing and the model fingerprint at import time.</summary>
+public sealed record ChartSource(PreservedDrawing Drawing, string Fingerprint);

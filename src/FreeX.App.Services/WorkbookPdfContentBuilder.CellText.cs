@@ -111,10 +111,13 @@ public static partial class WorkbookPdfContentBuilder
                 ops.Add(new PdfLine(stroke.X1, -stroke.Y, stroke.X2, -stroke.Y, color, stroke.Thickness));
         }
 
-        if (sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
+        var hasRichRuns = sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns);
+        var runs = hasRichRuns
+            ? CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true)
+            : PrintedRichCellTextPlanner.CreateExpandedPlainRuns(cell.DisplayText, style, isEffectivelyRightToLeft, measurer, workbook.Theme);
+        if (runs is not null)
         {
-            var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-            var forceColor = sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
+            var forceColor = !hasRichRuns || sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
                 cell.NumberFormatColorHex is { Length: > 0 };
             PresentationRgb? forced = null;
             if (forceColor)
