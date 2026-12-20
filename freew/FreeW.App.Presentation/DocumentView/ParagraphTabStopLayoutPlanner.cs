@@ -34,12 +34,17 @@ public static class ParagraphTabStopLayoutPlanner
         while (index < text.Length && !char.IsDigit(text[index]))
             index++;
 
+        if (index == text.Length)
+            return -1;
+
         var separator = index > 0 && text[index - 1] is '.' or ',' ? index - 1 : -1;
         while (index < text.Length)
         {
             if (char.IsDigit(text[index]))
                 index++;
-            else if (text[index] is '.' or ',' && index + 1 < text.Length && char.IsDigit(text[index + 1]))
+            else if (text[index] is '.' or ',' &&
+                     ((index + 1 == text.Length && separator < 0) ||
+                      (index + 1 < text.Length && char.IsDigit(text[index + 1]))))
                 separator = index++;
             else
                 break;
