@@ -2199,6 +2199,20 @@ public static partial class WorkbookPdfContentBuilder
                 AddChartTrendlineOps(workbook, chartBlock.Bounds, additional, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         }
 
+        // Draw the up/down bars above the plotted series, using the same geometry as the screen.
+        foreach (var bar in chartLayout.DeviationBars)
+        {
+            var rect = bar.Rect;
+            var fill = (bar.IsRising ? chart.UpBarFillThemeColor : chart.DownBarFillThemeColor)
+                ?.Resolve(workbook.Theme) ?? bar.FillColor;
+            ops.Add(new PdfFillRect(
+                ToPdfX(chartBlock.Bounds.Left + rect.Left, scaleX),
+                ToPdfY(chartBlock.Bounds.Top + rect.Bottom, pageHeightPoints, scaleY),
+                rect.Width * scaleX,
+                rect.Height * scaleY,
+                ToPdfColor(fill)));
+        }
+
         // Keep whiskers above every series fill in stacked and overlapping charts.
         foreach (var series in chartLayout.Series)
         {
