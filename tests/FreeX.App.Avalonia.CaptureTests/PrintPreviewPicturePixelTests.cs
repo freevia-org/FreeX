@@ -1765,6 +1765,11 @@ public sealed class PrintPreviewPicturePixelTests
             pdfLabels.Count(label => label == "Sales").Should().BeGreaterThanOrEqualTo(2,
                 "the PDF should include the series name in the chart data table as well as the worksheet");
             pdfLabels.Count(label => label == "Costs").Should().BeGreaterThanOrEqualTo(2);
+            var tableTop = top + (bottom - top) * 70 / 100;
+            var tableInk = CountPixelMaskOverlap(previewBitmap, pdfBitmap, left, tableTop, right, bottom, IsNeutralInk);
+            Console.WriteLine($"Column data table preview/PDF neutral ink IoU={tableInk.IoU:F3}");
+            tableInk.Intersection.Should().BeGreaterThan(30,
+                "the chart footer should paint corresponding table lines and text in both outputs");
         }
         if (chartType == ChartType.Pie)
         {
