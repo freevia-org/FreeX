@@ -222,6 +222,42 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task CollapsedGroup_ExposesItsDialogLauncher() => RunOnUiThread(() =>
+    {
+        var definition = new RibbonDefinitionBuilder()
+            .Tab("layout", "Page Layout", "P", tab =>
+                tab.Group("pageSetup", "Page Setup", "PS", 100, group => group
+                    .DialogLauncher("pageSetup.open", "Page Setup", "Open Page Setup.", "PG")
+                    .Button("margins", "Margins")))
+            .Build();
+        var executed = 0;
+        var registry = new RibbonCommandRegistry();
+        registry.Register("pageSetup.open", new RecordingCommand(() => executed++));
+        registry.Register("margins", new NoOpCommand());
+        var content = AvaloniaRibbonRenderer.BuildTabContent(definition.FindTab("layout")!, registry);
+        var window = new Window { Width = 480, Height = 180, Content = content };
+        try
+        {
+            window.Show();
+            window.Measure(new Size(480, 180));
+            window.Arrange(new Rect(0, 0, 480, 180));
+            var host = FindAdaptivePanel(content).Children.OfType<Control>()
+                .Single(control => IsAdaptiveGroupHost(control) && GetHostGroup(control).Id == "pageSetup");
+            host.GetType().GetProperty("LayoutState")!.SetValue(host, RibbonAdaptiveGroupState.Collapsed);
+            var button = Assert.IsType<Button>(Assert.IsAssignableFrom<ContentControl>(host).Content);
+            var flyout = Assert.IsType<MenuFlyout>(button.Flyout);
+            var launcher = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, "pageSetup.open"));
+            Assert.True(launcher.IsEnabled);
+            launcher.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(1, executed);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task BuildTabContent_WideWidth_KeepsRibbonGroupsExpanded() => RunOnUiThread(() =>
     {
         var tab = BuildHomeTab();
