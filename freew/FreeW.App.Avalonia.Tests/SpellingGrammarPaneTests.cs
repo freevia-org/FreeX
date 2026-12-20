@@ -58,6 +58,29 @@ public sealed class SpellingGrammarPaneTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task Proofing_navigation_requests_scrolling_to_each_selected_issue()
+        => Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("teh"));
+            document.Blocks.Add(new Paragraph("teh"));
+            var editor = new DocumentView(new CustomDictionaryStore(null));
+            editor.LoadDocument(document);
+            editor.MoveCaretToBlockForTest(0, 0);
+            var scrollRequests = 0;
+            editor.ScrollToCaretRequested += () => scrollRequests++;
+            var session = new ProofingReviewSession(editor.CreateProofingReviewHost());
+
+            session.Start();
+            session.Current!.BlockIndex.Should().Be(0);
+            scrollRequests.Should().Be(1);
+            session.IgnoreOnce().Should().BeTrue();
+            session.Current!.BlockIndex.Should().Be(1);
+            scrollRequests.Should().Be(2);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task Change_all_rolls_back_earlier_replacements_when_a_locked_paragraph_declines_the_edit()
         => Session.Dispatch(() =>
         {
