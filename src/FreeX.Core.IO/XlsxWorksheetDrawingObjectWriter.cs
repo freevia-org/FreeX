@@ -135,7 +135,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     {
         var rewrittenNames = new HashSet<string>(StringComparer.Ordinal);
         var sourceLoadedNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.Name, picture => picture.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
+        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.Name, XlsxPictureSnapshotSourceState.IsPreserved, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.TextBoxes, IsSupportedTextBox, textBox => textBox.Name, textBox => textBox.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.DrawingShapes, IsSupportedShape, shape => shape.Name, shape => shape.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         rewrittenNames.ExceptWith(sourceLoadedNames);
@@ -1902,7 +1902,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     // with no raster is still "supported" — AddPictureAnchor reconstructs it as a vector <xdr:grpSp>
     // of per-cell shapes from Cells (see ToOneCellPictureSnapshotAnchor) rather than an <xdr:pic>.
     private static bool IsSupportedPicture(PictureModel picture) =>
-        !picture.IsSourceLoaded &&
+        !XlsxPictureSnapshotSourceState.IsPreserved(picture) &&
         double.IsFinite(picture.Width) &&
         double.IsFinite(picture.Height) &&
         picture.Width > 0 &&

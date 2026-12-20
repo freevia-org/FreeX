@@ -698,6 +698,10 @@ public sealed partial class XlsxFileAdapter
             }
         }
 
+        foreach (var sheet in workbook.Sheets)
+            foreach (var picture in sheet.Pictures)
+                XlsxPictureSnapshotSourceState.Capture(picture);
+
         packageStream.Position = 0;
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, XlsxSourcePackage.Capture(

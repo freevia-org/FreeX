@@ -96,6 +96,7 @@ public sealed class PictureModel
     public double CropRight { get; set; }
     public double CropBottom { get; set; }
     public bool IsSourceLoaded { get; set; }
+    internal PictureSnapshotSourceState? SourceXlsxSnapshotState { get; set; }
 
     /// <summary>
     /// R127-editas-shift-gate: mirrors <see cref="ChartModel.DrawingAnchorKind"/> -- captures the
@@ -183,3 +184,12 @@ public sealed record PictureCellSnapshot(
     public ConditionalFormatIcon? ConditionalIcon { get; init; }
     public ConditionalFormatDataBar? ConditionalDataBar { get; init; }
 }
+
+
+internal sealed record PictureSnapshotSourceState(
+    IReadOnlyList<PictureCellSnapshot> Cells,
+    uint RowCount,
+    uint ColumnCount,
+    bool IsLinked,
+    GridRange? LinkedRange,
+    string? LinkedSheetName);
