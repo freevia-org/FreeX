@@ -7410,6 +7410,7 @@ public sealed partial class DocumentView : Control
 
         var justifiedBoundariesByPage = new PageVerticalAlignmentPlanner.BodyFlowStart[pageCount][];
         var alignmentByPage = new PageVerticalAlignment[pageCount];
+        var sections = _sectionBodyBounds is not null ? _doc.Sections : null;
         for (var page = 0; page < pageCount; page++)
         {
             var pageTop = _surfacePlan.PageTopDip(page);
@@ -7419,7 +7420,7 @@ public sealed partial class DocumentView : Control
                 : 0;
             var section = _sectionBodyBounds is not null && _slotBodySections.TryGetValue(page, out var index)
                 ? Math.Clamp(index, 0, _sectionBodyBounds.Length - 1) : -1;
-            var alignment = section >= 0 ? _doc.Sections[section].Page.VerticalAlignment : _doc.Page.VerticalAlignment;
+            var alignment = section >= 0 ? sections![section].Page.VerticalAlignment : _doc.Page.VerticalAlignment;
             var top = section >= 0 ? _sectionBodyBounds![section].Top : _marginTopDip;
             var height = section >= 0 ? _sectionBodyBounds![section].Height : _surfacePlan.TextAreaHeightDip;
             alignmentByPage[page] = alignment;
