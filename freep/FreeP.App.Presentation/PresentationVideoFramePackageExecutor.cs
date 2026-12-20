@@ -119,6 +119,12 @@ public sealed record PresentationVideoFramePackageMaterializationResult(
 /// </summary>
 public static class PresentationVideoFramePackageExecutor
 {
+    /// <summary>
+    /// Maximum size of an in-memory encoder-input ZIP, including its manifest and ZIP headers.
+    /// Larger packages are rejected rather than allocating unbounded frame and archive buffers.
+    /// </summary>
+    public const int MaxPackageBytes = 128 * 1024 * 1024;
+
     public const string PackageContentType = "application/zip";
     public const string PackageExtension = ".zip";
     public const string EncoderInputPackageKind = "FreePVideoEncoderInputPackage";
@@ -176,7 +182,20 @@ public static class PresentationVideoFramePackageExecutor
         Func<byte[], byte[], double, byte[]>? renderFade = null,
         PresentationVideoTransitionComposer? renderTransition = null,
         CancellationToken cancellationToken = default)
+        => BuildPackageWithLimit(MaxPackageBytes, presentation, request, renderSlideToPng,
+            hostCapabilities, renderFade, renderTransition, cancellationToken);
+
+    internal static PresentationVideoFramePackage BuildPackageWithLimit(
+        int maxPackageBytes,
+        Presentation presentation,
+        PresentationVideoExportRequest? request,
+        PresentationSlideImageRenderer renderSlideToPng,
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPackageBytes);
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(renderSlideToPng);
 
@@ -190,7 +209,7 @@ public static class PresentationVideoFramePackageExecutor
         var frames = new List<PresentationVideoFramePackageFrame>(storyboard.Segments.Count);
         // The manifest needs rendered byte counts, but must precede frames in the archive.
         // Stage only the frame payloads, not the renderer's individual image arrays.
-        using var frameData = new MemoryStream();
+        using var frameData = new PackageSizeLimitedStream(maxPackageBytes);
         byte[]? previous = null;
         var transitions = storyboard.Segments.Select((segment, index) =>
         {
@@ -254,7 +273,7 @@ public static class PresentationVideoFramePackageExecutor
             previous = bytes;
         }
 
-        using var stream = new MemoryStream();
+        using var stream = new PackageSizeLimitedStream(maxPackageBytes);
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
@@ -269,6 +288,40 @@ public static class PresentationVideoFramePackageExecutor
             }
         }
         return new PresentationVideoFramePackage(plan, frames, stream.ToArray()) { TimelineDiagnostics = diagnostics };
+    }
+
+    private sealed class PackageSizeLimitedStream(int limit) : MemoryStream
+    {
+        private void CheckWrite(int count)
+        {
+            if (Position > limit - (long)count)
+                throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            CheckWrite(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            CheckWrite(buffer.Length);
+            base.Write(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            CheckWrite(1);
+            base.WriteByte(value);
+        }
+
+        public override void SetLength(long value)
+        {
+            if (value > limit)
+                throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+            base.SetLength(value);
+        }
     }
 
     public static PresentationVideoFramePackageArtifact BuildPackageWithDiagnostics(

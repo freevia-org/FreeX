@@ -143,4 +143,22 @@ public sealed class PresentationVideoFrameTimelineTests
         for (var i = 1; i < package.Frames.Count; i++)
             Assert.Equal(package.Frames[i - 1].StartTime + package.Frames[i - 1].Duration, package.Frames[i].StartTime);
     }
+
+    [Fact]
+    public void PackageLimitIncludesZipOverheadAndRejectsOversizedFramePayloads()
+    {
+        var deck = Presentation.CreateEmpty();
+        var request = new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false);
+        var image = new byte[1024 * 1024];
+        PresentationSlideImageRenderer render = (_, _, _, _) => image;
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck, request, render);
+        var exactSize = package.Bytes.Length;
+
+        var atLimit = PresentationVideoFramePackageExecutor.BuildPackageWithLimit(exactSize, deck, request, render);
+        Assert.Equal(package.Bytes, atLimit.Bytes);
+        Assert.Throws<InvalidOperationException>(() =>
+            PresentationVideoFramePackageExecutor.BuildPackageWithLimit(exactSize - 1, deck, request, render));
+        Assert.Throws<InvalidOperationException>(() =>
+            PresentationVideoFramePackageExecutor.BuildPackageWithLimit(image.Length - 1, deck, request, render));
+    }
 }
