@@ -1014,20 +1014,43 @@ public static class PageContentRenderModelBuilder
         Sheet sheet, IReadOnlyList<uint> indexes, int count, PrintGridMeasurement measurement, bool columns)
     {
         var spans = new List<ChartTitleSpan>(count);
+        if (count == 0)
+            return spans;
+
+        double SourceSize(uint first, uint length) => columns
+            ? ChartAnchorGeometry.SumColumnPixels(sheet, first, length)
+            : ChartAnchorGeometry.SumRowPixels(sheet, first, length);
+        double GridSize(uint index) => columns
+            ? ColumnWidthPixelMapper.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth))
+            : sheet.RowHeights.GetValueOrDefault(index, sheet.DefaultRowHeight);
+
+        var firstIndex = indexes[0];
+        var start = SourceSize(1, firstIndex - 1);
+        var gridStart = columns
+            ? ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, start)
+            : ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, start);
         for (var i = 0; i < count; i++)
         {
             var index = indexes[i];
-            var start = columns
-                ? ChartAnchorGeometry.SumColumnPixels(sheet, 1, index - 1)
-                : ChartAnchorGeometry.SumRowPixels(sheet, 1, index - 1);
-            var size = columns
-                ? ChartAnchorGeometry.SumColumnPixels(sheet, index, 1)
-                : ChartAnchorGeometry.SumRowPixels(sheet, index, 1);
-            var gridStart = columns
-                ? ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, start)
-                : ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, start);
+            var size = SourceSize(index, 1);
             spans.Add(new ChartTitleSpan(start, start + size, gridStart,
                 columns ? measurement.ColumnOffset(i) : measurement.RowOffset(i)));
+            if (i + 1 == count)
+                break;
+
+            // Advance through each source cell once, including any hidden or omitted indexes.
+            var nextIndex = indexes[i + 1];
+            var gap = nextIndex > index ? nextIndex - index - 1 : 0;
+            var gapSize = gap == 0 ? 0 : SourceSize(index + 1, gap);
+            double gapGridSize = 0;
+            for (var offset = 0u; offset < gap; offset++)
+            {
+                var skipped = index + 1 + offset;
+                if (columns ? !sheet.IsColEffectivelyHidden(skipped) : !sheet.IsRowEffectivelyHidden(skipped))
+                    gapGridSize += GridSize(skipped);
+            }
+            start += size + gapSize;
+            gridStart += (size > 0 ? GridSize(index) : 0) + gapGridSize;
         }
         return spans;
     }
