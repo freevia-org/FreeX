@@ -13588,17 +13588,17 @@ public sealed partial class DocumentView : Control
         DrawCommentAnchors(context);
         DrawSimpleMarkupChangeBars(context);
 
-        // Paragraph marks (¶) rendered faintly at the end-sentinel of each block when enabled.
+        // Formatting marks are overlays: they never participate in layout, selection or document text.
         if (_showParagraphMarks)
         {
-            var pilcrowFmt = new RunFormatting { FontSizePt = 8, ColorHex = "#999999" };
-            foreach (var pc in _placed)
+            var markFmt = new RunFormatting { FontSizePt = 8, ColorHex = "#999999" };
+            foreach (var (pc, glyph) in VisibleFormattingMarks())
             {
-                if (pc.Sentinel)
-                {
-                    var ft = Build("¶", pilcrowFmt);
-                    context.DrawText(ft, new Point(pc.X + 1, pc.Y + pc.LineHeight - ft.Height));
-                }
+                var ft = Build(glyph.ToString(), markFmt);
+                var x = glyph == FormattingMarks.SpaceDot
+                    ? pc.X + Math.Max(0, (pc.W - ft.Width) / 2)
+                    : pc.X + 1;
+                context.DrawText(ft, new Point(x, pc.Y + pc.LineHeight - ft.Height));
             }
         }
 
@@ -23431,8 +23431,33 @@ public sealed partial class DocumentView : Control
                 formatting => formatting with { IndentLeftPt = Math.Max(formatting.IndentLeftPt - 36, 0) });
     }
 
+    private IEnumerable<(PlacedChar Char, char Glyph)> VisibleFormattingMarks()
+    {
+        if (!_showParagraphMarks)
+            yield break;
+
+        var reviewPolicy = CurrentReviewDisplayPolicy;
+        foreach (var pc in _placed)
+        {
+            if (pc.Sentinel)
+            {
+                yield return (pc, FormattingMarks.Pilcrow);
+                continue;
+            }
+
+            if (pc.IsTextElementContinuation || IsTextHiddenInCurrentView(pc.Fmt)
+                || !reviewPolicy.RevisionDecision(pc.Revision).IsTextVisible)
+                continue;
+
+            if (pc.Ch == ' ')
+                yield return (pc, FormattingMarks.SpaceDot);
+            else if (pc.Ch == '\t')
+                yield return (pc, FormattingMarks.TabArrow);
+        }
+    }
+
     /// <summary>
-    /// Toggle display of paragraph marks (¶) and other formatting symbols.
+    /// Toggle display of paragraph marks and other formatting symbols.
     /// The marks are drawn as faint decorations that do not affect layout.
     /// </summary>
     public bool ShowParagraphMarks

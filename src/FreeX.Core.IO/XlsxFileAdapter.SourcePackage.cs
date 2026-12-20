@@ -83,7 +83,9 @@ public sealed partial class XlsxFileAdapter
             context,
             workbook,
             sourcePackage.SourceSheetIdsByLocalId ?? []);
-        XlsxStylesheetMetadataPreserver.Preserve(sourceArchive, generatedArchive);
+        // Cell gradients are written against the final worksheet style indexes after source
+        // preservation. Replacing shared placeholder fills here can also recolor ordinary cells.
+        XlsxStylesheetMetadataPreserver.Preserve(sourceArchive, generatedArchive, restoreGradientPlaceholders: false);
         if (sourceParts.HasPivotPackageParts)
             XlsxPivotXmlReferencePreserver.Preserve(context);
         if (sourceParts.HasStructuredTables)
