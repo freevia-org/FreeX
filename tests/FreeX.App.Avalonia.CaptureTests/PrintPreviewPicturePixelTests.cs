@@ -1979,9 +1979,12 @@ public sealed class PrintPreviewPicturePixelTests
     }
 
     [Theory]
-    [InlineData("AV office")]
-    [InlineData("سلام")]
-    public Task StraightWordArtRetainsWholeLineShaping(string text) => Session.Dispatch(() =>
+    [InlineData("AV office", false)]
+    [InlineData("سلام", true)]
+    [InlineData("abc שלום 123", false)]
+    [InlineData("ABC سلام 123", false)]
+    [InlineData("שלום Hello 123", true)]
+    public Task StraightWordArtRetainsWholeLineShaping(string text, bool rightToLeft) => Session.Dispatch(() =>
     {
         const int width = 320, height = 80;
         var font = new FontFamily("Arial");
@@ -1989,6 +1992,8 @@ public sealed class PrintPreviewPicturePixelTests
         var warped = (Control)Activator.CreateInstance(type, text, "textSlantUp", 40d, font,
             FontWeight.Normal, FontStyle.Normal, false, Brushes.Black, null,
             new[] { new DrawingShapeAdjustValue("adj", "val 0") })!;
+        type.GetProperty("ParagraphDirections", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(warped, new[] { rightToLeft });
         byte[] Capture(Control control)
         {
             control.Width = width;
@@ -2003,7 +2008,7 @@ public sealed class PrintPreviewPicturePixelTests
         }
 
         using var actual = SKBitmap.Decode(Capture(warped))!;
-        using var expected = SKBitmap.Decode(Capture(new ShapedLineReference(text, font)))!;
+        using var expected = SKBitmap.Decode(Capture(new ShapedLineReference(text, font, rightToLeft)))!;
         var intersection = 0;
         var union = 0;
         for (var y = 0; y < height; y++)
@@ -2020,12 +2025,12 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
-    private sealed class ShapedLineReference(string text, FontFamily font) : Control
+    private sealed class ShapedLineReference(string text, FontFamily font, bool rightToLeft) : Control
     {
         public override void Render(DrawingContext context)
         {
             var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, new Typeface(font), 40, Brushes.Black);
+                rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, new Typeface(font), 40, Brushes.Black);
             var geometry = formatted.BuildGeometry(new Point(0, 0));
             using (context.PushTransform(Matrix.CreateScale(
                        Bounds.Width / formatted.WidthIncludingTrailingWhitespace, Bounds.Height / formatted.Height)))

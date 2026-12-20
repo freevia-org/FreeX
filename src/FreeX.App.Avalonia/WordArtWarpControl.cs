@@ -13,6 +13,8 @@ internal sealed class WordArtWarpControl(
     string text, string preset, double fontSize, FontFamily fontFamily, FontWeight weight, FontStyle style, bool underline,
     IBrush? fill, IPen? outline, IReadOnlyList<DrawingShapeAdjustValue>? adjustments) : Control
 {
+    internal IReadOnlyList<bool> ParagraphDirections { get; init; } = [];
+
     internal static bool Supports(string? preset) => WordArtWarpPlanner.Supports(preset);
 
     public override void Render(DrawingContext context)
@@ -34,14 +36,16 @@ internal sealed class WordArtWarpControl(
         var amplitude = WordArtWarpPlanner.Amplitude(Bounds.Width, Bounds.Height);
         var envelope = WordArtWarpPlanner.IsEnvelope(preset);
         var size = Math.Max(1, envelope ? fontSize : Math.Min(fontSize, (Bounds.Height - 2 * amplitude) * 0.90));
+        var direction = lineIndex < ParagraphDirections.Count && ParagraphDirections[lineIndex]
+            ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         FormattedText Format(string value) => new(value, CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, typeface, size, fill ?? Brushes.Black);
+            direction, typeface, size, fill ?? Brushes.Black);
         var full = Format(lineText);
         var baseline = (Bounds.Height + full.Baseline - (full.Height - full.Baseline)) / 2;
         // Shape the complete line before warping. Splitting Unicode text elements
         // before shaping loses kerning, ligatures and joining forms.
         using var layout = new TextLayout(lineText, typeface, size, fill ?? Brushes.Black,
-            flowDirection: FlowDirection.LeftToRight);
+            flowDirection: direction);
         var glyphs = new List<(Geometry? Geometry, double Advance)>();
         foreach (var run in layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>())
         {

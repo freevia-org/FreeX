@@ -790,3 +790,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF drawing shapes and text boxes split styled text at host-resolved bidi boundaries, preserving visual order, font styles and underlines. Focused planner and PDF checks passed and the Avalonia build succeeded. Native visual comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Warped WordArt PDF export shapes mixed-direction text in visual run order before positioning glyph clusters. Paragraph direction is retained for explicit line breaks. Portable backends retain their existing fallback. Focused PDF regression checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Avalonia WordArt warping uses authored paragraph direction for worksheet and print preview text shaping. Straight-warp raster checks cover mixed Hebrew, Arabic and Latin text, including an RTL paragraph. Native comparison remains open. No WPF tests ran.

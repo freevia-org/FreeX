@@ -9,6 +9,22 @@ namespace FreeX.App.Presentation.Tests.DrawingUI;
 public sealed class ShapeTextStyleResolverTests
 {
     [Fact]
+    public void WordArtLineDirectionsRetainParagraphDefaultsAcrossBreaks()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new(DrawingShapeTextInlineKind.Run, "First"),
+                new(DrawingShapeTextInlineKind.Break),
+                new(DrawingShapeTextInlineKind.Run, "Second")
+            ], rightToLeft: true),
+            new DrawingShapeTextParagraph([new(DrawingShapeTextInlineKind.Run, "Third")], rightToLeft: false)
+        ], new DrawingShapeTextParagraphDefaults(RightToLeft: true));
+
+        ShapeTextStyleResolver.WordArtLineDirections(document, WorkbookTheme.Office)
+            .Should().Equal(true, true, false);
+    }
+
+    [Fact]
     public void VisualRunsSplitStylesAtBidiBoundariesAndRetainFormatting()
     {
         var measurer = new BidiMeasurer();
