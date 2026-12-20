@@ -11,6 +11,50 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewSectionStoryGeometryTests
 {
     [Theory]
+    [InlineData(PageBorderDisplay.FirstPage, true, false)]
+    [InlineData(PageBorderDisplay.NotFirstPage, false, true)]
+    public async Task Page_borders_use_section_settings_and_section_relative_visibility(
+        PageBorderDisplay display, bool secondPageBorder, bool thirdPageBorder)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.PageBorder = new PageBorder("#0000FF", 2)
+            {
+                Display = display,
+                ZOrder = PageBorderZOrder.Behind
+            };
+            var firstPage = new PageSettings
+            {
+                PageBorder = new PageBorder("#FF0000", 1) { Display = PageBorderDisplay.FirstPage }
+            };
+            doc.Blocks.Add(new Paragraph("First")
+            {
+                SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+            });
+            doc.Blocks.Add(new Paragraph("Second"));
+            doc.Blocks.Add(new Paragraph("Third")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            var borders = pages.Select(page => page.Ops.OfType<PdfStrokeRect>().ToArray()).ToArray();
+            borders[0].Should().ContainSingle().Which.Color.Should().Be(new PdfColor(255, 0, 0));
+            borders[1].Should().HaveCount(secondPageBorder ? 1 : 0);
+            borders[2].Should().HaveCount(thirdPageBorder ? 1 : 0);
+            foreach (var border in borders.Skip(1).SelectMany(items => items))
+                border.Color.Should().Be(new PdfColor(0, 0, 255));
+            var bluePage = secondPageBorder ? 1 : 2;
+            pages[bluePage].Ops[0].Should().BeOfType<PdfStrokeRect>();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(PageVerticalAlignment.Center, PageVerticalAlignment.Bottom)]
     [InlineData(PageVerticalAlignment.Bottom, PageVerticalAlignment.Top)]
     [InlineData(PageVerticalAlignment.Justified, PageVerticalAlignment.Center)]
