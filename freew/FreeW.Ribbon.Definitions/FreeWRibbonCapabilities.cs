@@ -60,8 +60,8 @@ public sealed record FreeWRibbonCapabilities
         AvaloniaOmittedSections,
         [
             "file", "home", "insert", "design", "layout", "references", "mailings", "review", "view", "help", "developer",
-            "table-design", "table-layout", "header-footer-design", "picture-format", "drawing-format",
-            "chart-design", "chart-format", "smartart-design", "equation",
+            "drawing-format", "picture-format", "chart-design", "chart-format", "smartart-design",
+            "table-design", "table-layout", "header-footer-design", "equation",
         ]);
 }
 
