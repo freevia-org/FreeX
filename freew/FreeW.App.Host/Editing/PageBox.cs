@@ -332,6 +332,9 @@ internal sealed class PageBox : Border
         var (pageWidth, _) = PageLayout.PageSizeDip(page);
         var (marginLeft, marginTop, marginRight, marginBottom) = PageLayout.MarginsDip(page);
         var (contentWidth, contentHeight) = PageLayout.ContentAreaDip(page);
+        var mirrorExpansion = page.ColumnCount <= 1
+            ? DocumentView.GetMirrorScreenExpansion(pageBlocks, marginLeft, marginRight)
+            : 0;
 
         // ── page-chrome border (the white page "sheet") ───────────────────────────────────────────
         Background = Brushes.White;
@@ -343,7 +346,7 @@ internal sealed class PageBox : Border
         // ── body RichTextBox ──────────────────────────────────────────────────────────────────────
         var bodyFlow = new FlowDocument { PagePadding = new Thickness(0) };
         if (contentWidth > 0)
-            bodyFlow.PageWidth = contentWidth;
+            bodyFlow.PageWidth = contentWidth + 2 * mirrorExpansion;
         // The document's default font, as the continuous editor's flow and the paginator's flows carry it:
         // text that inherits it (empty paragraphs, list markers, line heights) lays out as it is paginated.
         if (sourceModel is not null)
@@ -362,7 +365,7 @@ internal sealed class PageBox : Border
 
         // pageNumber is the physical ordinal, not the section's displayed PAGE field.
         // The panel has already cut spanning paragraphs into page-owned pieces.
-        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber, mirrorExpansion);
 
         DocumentView.ResolvePageSectionFields(pageBlocks, sectionOrdinal, sectionPageCount);
 
@@ -387,7 +390,7 @@ internal sealed class PageBox : Border
             AcceptsTab = true,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Padding = new Thickness(marginLeft, marginTop, marginRight, marginBottom),
+            Padding = new Thickness(marginLeft - mirrorExpansion, marginTop, marginRight - mirrorExpansion, marginBottom),
             VerticalContentAlignment = page.VerticalAlignment switch
             {
                 PageVerticalAlignment.Center => VerticalAlignment.Center,

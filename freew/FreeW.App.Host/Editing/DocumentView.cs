@@ -9989,6 +9989,7 @@ public sealed partial class DocumentView : RichTextBox
         public ParagraphFormatting? MirrorIndentFormatting { get; init; }
         public int? MirrorIndentPhysicalPage { get; init; }
         public bool SwapMirrorIndentValues { get; init; }
+        public double MirrorScreenExpansionDip { get; init; }
 
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
@@ -10010,9 +10011,24 @@ public sealed partial class DocumentView : RichTextBox
         public CollapsedParagraphLayout? CollapsedLayout { get; init; }
     }
 
+    // Expand only paragraph-only sheets: list and table ownership needs a separate projection.
+    internal static double GetMirrorScreenExpansion(IEnumerable<System.Windows.Documents.Block> blocks,
+        double marginLeft, double marginRight)
+    {
+        var paragraphs = blocks.OfType<WpfParagraph>().ToArray();
+        if (paragraphs.Length == 0 || paragraphs.Length != blocks.Count()
+            || paragraphs.Any(p => p.Tag is not ParagraphTag))
+            return 0;
+        var needed = paragraphs.Select(p => (p.Tag as ParagraphTag)?.MirrorIndentFormatting)
+            .OfType<ParagraphFormatting>()
+            .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * PxPerPoint)
+            .DefaultIfEmpty(0).Max();
+        return Math.Min(needed, Math.Max(0, Math.Min(marginLeft, marginRight)));
+    }
+
     /// <summary>Apply physical-page edges to detached editable fragments, never the source flow.</summary>
     internal static void ProjectMirrorIndentsForPhysicalPage(
-        IEnumerable<System.Windows.Documents.Block> blocks, int physicalPage)
+        IEnumerable<System.Windows.Documents.Block> blocks, int physicalPage, double expansionDip = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(physicalPage, 1);
         foreach (var block in blocks)
@@ -10023,9 +10039,15 @@ public sealed partial class DocumentView : RichTextBox
                     var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage,
                         swapMirrorIndents: tag.SwapMirrorIndentValues);
                     var margin = paragraph.Margin;
-                    paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint), margin.Top,
-                        Math.Max(0, edges.RightPt * PxPerPoint), margin.Bottom);
-                    paragraph.Tag = tag with { MirrorIndentPhysicalPage = physicalPage };
+                    paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint + expansionDip), margin.Top,
+                        Math.Max(0, edges.RightPt * PxPerPoint + expansionDip), margin.Bottom);
+                    paragraph.Tag = tag with { MirrorIndentPhysicalPage = physicalPage, MirrorScreenExpansionDip = expansionDip };
+                    break;
+                case WpfParagraph ordinaryParagraph when expansionDip > 0 && ordinaryParagraph.Tag is ParagraphTag ordinaryTag:
+                    var ordinaryMargin = ordinaryParagraph.Margin;
+                    ordinaryParagraph.Margin = new Thickness(ordinaryMargin.Left + expansionDip, ordinaryMargin.Top,
+                        ordinaryMargin.Right + expansionDip, ordinaryMargin.Bottom);
+                    ordinaryParagraph.Tag = ordinaryTag with { MirrorScreenExpansionDip = expansionDip };
                     break;
                 case WpfList list:
                     foreach (var item in list.ListItems)
@@ -21055,8 +21077,8 @@ public sealed partial class DocumentView : RichTextBox
                     lineHeight,
                     document,
                     (paragraph.Tag as ParagraphTag)?.MultipleLineBasisPx ?? double.NaN),
-            IndentLeftPt = paragraph.Margin.Left / PxPerPoint,
-            IndentRightPt = paragraph.Margin.Right / PxPerPoint,
+            IndentLeftPt = (paragraph.Margin.Left - (tag?.MirrorScreenExpansionDip ?? 0)) / PxPerPoint,
+            IndentRightPt = (paragraph.Margin.Right - (tag?.MirrorScreenExpansionDip ?? 0)) / PxPerPoint,
             FirstLineIndentPt = paragraph.TextIndent / PxPerPoint,
             // A border whose line style / per-edge flags were set in the dialog has no WPF Border slot, so it
             // is carried verbatim on the Tag and recovered here in preference to the WPF-derived border; an
@@ -21075,21 +21097,21 @@ public sealed partial class DocumentView : RichTextBox
         };
         if (tag is { MirrorIndentFormatting: { } projected })
         {
-            // Block.Margin cannot represent negative edges. Compare against the clamped
-            // projection, not the authored value, before interpreting a margin as an edit.
+            // Compare against the shifted projection before interpreting a margin as an edit.
             // The continuous flow has no physical page and uses logical edges (even parity).
             var page = tag.MirrorIndentPhysicalPage ?? 2;
             var edges = ParagraphIndentPlanner.Resolve(projected, page, swapMirrorIndents: tag.SwapMirrorIndentValues);
-            var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint)) > 0.000001;
-            var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint)) > 0.000001;
+            var expansion = tag.MirrorScreenExpansionDip;
+            var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint + expansion)) > 0.000001;
+            var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint + expansion)) > 0.000001;
             var authored = tag.AuthoredSpacing ?? projected;
             var swap = (page % 2 == 1) ^ tag.SwapMirrorIndentValues;
             var logicalLeftChanged = swap ? rightChanged : leftChanged;
             var logicalRightChanged = swap ? leftChanged : rightChanged;
             result = result with
             {
-                IndentLeftPt = logicalLeftChanged ? (swap ? paragraph.Margin.Right : paragraph.Margin.Left) / PxPerPoint : authored.IndentLeftPt,
-                IndentRightPt = logicalRightChanged ? (swap ? paragraph.Margin.Left : paragraph.Margin.Right) / PxPerPoint : authored.IndentRightPt,
+                IndentLeftPt = logicalLeftChanged ? ((swap ? paragraph.Margin.Right : paragraph.Margin.Left) - expansion) / PxPerPoint : authored.IndentLeftPt,
+                IndentRightPt = logicalRightChanged ? ((swap ? paragraph.Margin.Left : paragraph.Margin.Right) - expansion) / PxPerPoint : authored.IndentRightPt,
                 IndentLeftIsSet = logicalLeftChanged || authored.IndentLeftIsSet,
                 IndentRightIsSet = logicalRightChanged || authored.IndentRightIsSet
             };

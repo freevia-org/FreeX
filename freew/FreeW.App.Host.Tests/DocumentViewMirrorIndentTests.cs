@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows.Documents;
 using System.Windows;
 using Xunit;
+using Paragraph = FreeW.Core.Model.Paragraph;
 
 namespace FreeW.App.Host.Tests;
 
@@ -60,6 +61,48 @@ public sealed class DocumentViewMirrorIndentTests
         var result = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks)).Formatting;
         Assert.Equal(left, result.IndentLeftPt, 5);
         Assert.Equal(right, result.IndentRightPt, 5);
+    }
+
+    [StaTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PageBox_NegativeMirrorOutdentUsesMarginSpaceWithoutMovingOrdinaryParagraph(int page)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Mirrored")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = true, IndentLeftPt = -18, IndentRightPt = 30
+            }
+        });
+        doc.Blocks.Add(new Paragraph("Ordinary"));
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var blocks = view.Document.Blocks.ToList();
+        foreach (var block in blocks)
+            view.Document.Blocks.Remove(block);
+        var box = new PageBox(page, doc.Page, blocks, sourceModel: doc);
+        var paragraphs = box.Body.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().ToArray();
+        var (left, _, right, _) = PageLayout.MarginsDip(doc.Page);
+        var mirrored = paragraphs[0].Margin;
+        var ordinary = paragraphs[1].Margin;
+        Assert.Equal(left + (page == 1 ? 30 : -18) * 96.0 / 72.0, box.Body.Padding.Left + mirrored.Left, 5);
+        Assert.Equal(right + (page == 1 ? -18 : 30) * 96.0 / 72.0, box.Body.Padding.Right + mirrored.Right, 5);
+        Assert.Equal(left, box.Body.Padding.Left + ordinary.Left, 5);
+        Assert.Equal(right, box.Body.Padding.Right + ordinary.Right, 5);
+
+        // The shifted margins must not become authored indents on an edit round trip.
+        var readback = new DocumentView();
+        readback.LoadModel(doc);
+        var expansion = DocumentView.GetMirrorScreenExpansion(readback.Document.Blocks, left, right);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(readback.Document.Blocks, page, expansion);
+        readback.CommitToModel();
+        var result = (Paragraph)readback.Model.Blocks[0];
+        Assert.Equal(-18, result.Formatting.IndentLeftPt, 5);
+        Assert.Equal(30, result.Formatting.IndentRightPt, 5);
+        Assert.Equal(0, ((Paragraph)readback.Model.Blocks[1]).Formatting.IndentLeftPt, 5);
     }
 
     [StaFact]
