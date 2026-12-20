@@ -125,6 +125,8 @@ public sealed partial class MainWindow : Window
         _formulaTraceArrows.Clear();
         SetClipboardMarquee(null, isCut: false);
         _session = replacement;
+        // The replacement has its own file-sharing policy. Open applies it after this swap.
+        _workbookReadOnlySession.Reset();
         _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
         ConfigureSessionFormulaReferenceStyle();
         // Every session replacement (New, Open, recovery-snapshot load) starts a fresh document
