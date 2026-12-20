@@ -234,6 +234,12 @@ public interface IPdfTextClusterShaper
     IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size);
 }
 
+/// <summary>Shapes a run whose direction was resolved by a bidirectional paragraph layout.</summary>
+public interface IPdfDirectionalTextClusterShaper : IPdfTextClusterShaper
+{
+    IReadOnlyList<PdfTextCluster> ShapeDirectionalClusters(string text, string? family, PdfFontFace face, double size, bool rightToLeft);
+}
+
 /// <summary>
 /// Strokes a straight line between two points in PDF user space (origin bottom-left, y-up).
 /// </summary>

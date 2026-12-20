@@ -1506,6 +1506,12 @@ public static partial class WorkbookPdfContentBuilder
         if (clusters.Count == 0 || clusters.Any(cluster => cluster.Glyphs.Count == 0))
             return text;
 
+        return PositionPdfGlyphs(text, clusters, layoutFontSize, horizontalRatio);
+    }
+
+    private static PdfText PositionPdfGlyphs(PdfText text, IReadOnlyList<PdfTextCluster> clusters,
+        double layoutFontSize, double horizontalRatio)
+    {
         var glyphs = new List<PdfGlyphPlacement>();
         double cursor = 0;
         foreach (var cluster in clusters)

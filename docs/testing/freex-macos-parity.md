@@ -770,3 +770,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF worksheet cell lines containing only RTL letters use shaped glyphs when the font backend supports them. Mixed-direction text retains the existing fallback. Focused service checks cover RTL, Latin and mixed cell text. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Styled RTL-only worksheet cell runs retain logical source offsets and use visual positions in print preview and PDF. PDF uses shaped glyphs when available. Focused planner and PDF checks passed and the Avalonia build succeeded. Mixed-direction itemization and native comparison remain open. No WPF tests ran.
+
+- 2026-12-20: On macOS, plain worksheet PDF cell lines use ICU visual runs and directional font shaping for mixed RTL/LTR text. Other platforms and unavailable font backends retain the previous fallback. Focused PDF tests cover visual ordering and Arabic joining. Rich mixed-direction cells and drawing text remain open. No WPF tests ran.

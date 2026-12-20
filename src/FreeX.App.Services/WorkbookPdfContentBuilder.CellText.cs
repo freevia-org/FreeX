@@ -162,6 +162,8 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var line in layout.Lines)
         {
             var text = new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName);
+            if (TryAddBidiCellText(lineOps, text, isEffectivelyRightToLeft, measurer))
+                continue;
             lineOps.Add(TextDirection.IsRightToLeftOnly(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
         }
         foreach (var decoration in layout.Decorations)
@@ -172,6 +174,31 @@ public static partial class WorkbookPdfContentBuilder
         AppendTextOps(lineOps, layout.Rotation, layout.Clip);
         AddAccountingUnderline();
         return layout;
+    }
+
+    private static bool TryAddBidiCellText(List<PdfDrawOp> output, PdfText text, bool rightToLeft, ITextMeasurer measurer)
+    {
+        if (measurer is not IPdfDirectionalTextClusterShaper shaper || text.FontSize <= 0 ||
+            MacOsBidiLayout.TryGetVisualRuns(text.Text, rightToLeft) is not { Count: > 1 } runs)
+            return false;
+
+        // Finish shaping every run before emitting anything so an unavailable font backend
+        // leaves the original line intact.
+        var positioned = new List<PdfText>(runs.Count);
+        var x = text.X;
+        foreach (var run in runs)
+        {
+            var content = text.Text.Substring(run.Start, run.Length);
+            var clusters = shaper.ShapeDirectionalClusters(content, text.FontFamily, text.Face, text.FontSize, run.RightToLeft);
+            if (clusters.Count == 0 || clusters.Any(cluster => cluster.Glyphs.Count == 0))
+                return false;
+            var width = clusters.Sum(cluster => cluster.Width);
+            if (!double.IsFinite(width) || width < 0) return false;
+            positioned.Add(PositionPdfGlyphs(text with { X = x, Text = content }, clusters, text.FontSize, 1));
+            x += width;
+        }
+        output.AddRange(positioned);
+        return true;
     }
 
     /// <summary>

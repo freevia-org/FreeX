@@ -22,7 +22,7 @@ namespace FreeX.App.Avalonia.Pdf;
 /// that same independence instead of adding a new one.
 /// </para>
 /// </summary>
-public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IPdfTextClusterShaper, IDisposable
+public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IPdfDirectionalTextClusterShaper, IDisposable
 {
     private readonly Dictionary<(string Family, bool Bold, bool Italic), SKTypeface> _typefaceCache = new();
 
@@ -45,6 +45,13 @@ public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IPdfTextClusterShaper, 
         var bold = face is PdfFontFace.Bold or PdfFontFace.BoldItalic;
         var italic = face is PdfFontFace.Italic or PdfFontFace.BoldItalic;
         return SkiaTextClusterShaper.Shape(text, ResolveTypeface(family, bold, italic), size);
+    }
+
+    public IReadOnlyList<PdfTextCluster> ShapeDirectionalClusters(string text, string? family, PdfFontFace face, double size, bool rightToLeft)
+    {
+        var bold = face is PdfFontFace.Bold or PdfFontFace.BoldItalic;
+        var italic = face is PdfFontFace.Italic or PdfFontFace.BoldItalic;
+        return SkiaTextClusterShaper.ShapeDirectional(text, ResolveTypeface(family, bold, italic), size, rightToLeft);
     }
 
     // Uses the same resolver as SkiaPdfWriter's PdfTypefaceSet.For so the SAME typeface this measurer

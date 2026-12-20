@@ -22,7 +22,19 @@ public static class SkiaTextClusterShaper
         }
     }
 
-    private static IReadOnlyList<PdfTextCluster> ShapeCore(string text, SKTypeface typeface, double size)
+    public static IReadOnlyList<PdfTextCluster> ShapeDirectional(string text, SKTypeface typeface, double size, bool rightToLeft)
+    {
+        try
+        {
+            return ShapeCore(text, typeface, size, rightToLeft);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or NotSupportedException)
+        {
+            return [];
+        }
+    }
+
+    private static IReadOnlyList<PdfTextCluster> ShapeCore(string text, SKTypeface typeface, double size, bool? rightToLeft = null)
     {
         if (string.IsNullOrEmpty(text) || size <= 0 || !double.IsFinite(size))
             return [];
@@ -39,7 +51,7 @@ public static class SkiaTextClusterShaper
             else
                 ltr = true;
         }
-        if (rtl && ltr) return [];
+        if (rightToLeft is null && rtl && ltr) return [];
 
         using var stream = typeface.OpenStream(out var faceIndex);
         if (stream is null || !stream.HasLength || stream.Length <= 0) return [];
@@ -64,6 +76,8 @@ public static class SkiaTextClusterShaper
         using var buffer = new Buffer();
         buffer.AddUtf16(text);
         buffer.GuessSegmentProperties();
+        if (rightToLeft is { } direction)
+            buffer.Direction = direction ? HarfBuzzSharp.Direction.RightToLeft : HarfBuzzSharp.Direction.LeftToRight;
         font.Shape(buffer);
         var infos = buffer.GlyphInfos;
         var positions = buffer.GlyphPositions;
