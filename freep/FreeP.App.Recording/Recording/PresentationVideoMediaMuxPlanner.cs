@@ -228,19 +228,6 @@ public static class PresentationVideoMediaMuxPlanner
                 arguments.Add("-map");
                 arguments.Add("[aout]");
 
-                // The slide timeline (video) is authoritative for the exported duration, not
-                // narration. Pin the output length to the video track explicitly with "-t"
-                // instead of "-shortest": "-shortest" truncates to whichever stream is shorter,
-                // which silently chops the video whenever narration runs shorter than the
-                // slides (a common case). Narration shorter than the video simply trails off
-                // into silence for the remainder; narration longer than the video is trimmed at
-                // the video's end rather than extending playback past the last slide.
-                if (mediaPlan.VideoDuration > TimeSpan.Zero)
-                {
-                    arguments.Add("-t");
-                    arguments.Add(Seconds(mediaPlan.VideoDuration));
-                }
-
                 arguments.Add("-c:a");
                 arguments.Add("aac");
                 arguments.Add("-b:a");
@@ -269,6 +256,16 @@ public static class PresentationVideoMediaMuxPlanner
 
         arguments.Add("-c:v");
         arguments.Add(encoderName);
+        arguments.Add("-fps_mode");
+        arguments.Add("vfr");
+        arguments.Add("-enc_time_base");
+        arguments.Add("1:1000");
+        // The concat demuxer repeats the final image to establish its end timestamp.
+        if (mediaPlan.VideoDuration > TimeSpan.Zero)
+        {
+            arguments.Add("-t");
+            arguments.Add(Seconds(mediaPlan.VideoDuration));
+        }
         arguments.Add("-pix_fmt");
         arguments.Add("yuv420p");
         arguments.Add("-movflags");

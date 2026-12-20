@@ -367,7 +367,7 @@ public interface IPresentationFilePickerPort
 public interface IPresentationFileRenderPort
 {
     PresentationSlideImageRenderer RenderSlideToPng { get; }
-    Func<byte[], byte[], double, byte[]>? RenderVideoFade => null;
+    IPresentationVideoTransitionRenderer? CreateVideoTransitionRenderer(CancellationToken cancellationToken) => null;
     PresentationSlideImageRendererWithPrintMarkup? RenderSlideToPngWithPrintMarkup { get; }
     PresentationRasterPdfWriter WriteRasterPdf { get; }
     PresentationPdfContentWriter WriteVectorPdf { get; }
@@ -1124,15 +1124,20 @@ public sealed class PresentationFileCommandSession
         return LastVideoExportPlan;
     }
 
-    public PresentationVideoFramePackage BuildVideoFramePackage(PresentationVideoExportRequest? request = null)
+    public PresentationVideoFramePackage BuildVideoFramePackage(
+        PresentationVideoExportRequest? request = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var renderer = _videoPackageArtifactFactory is null
+            ? _render.CreateVideoTransitionRenderer(cancellationToken) : null;
         var artifact = _videoPackageArtifactFactory?.Invoke(request) ??
             PresentationVideoFramePackageExecutor.BuildPackageWithDiagnostics(
                 _getPresentation(),
                 request,
                 _render.RenderSlideToPng,
                 _video.Capabilities,
-                _render.RenderVideoFade);
+                renderTransition: renderer is null ? null : renderer.Render,
+                cancellationToken: cancellationToken);
 
         LastVideoFramePackage = artifact.Package;
         LastVideoFrameImageDiagnostics = artifact.ImageDiagnostics;
@@ -1226,7 +1231,7 @@ public sealed class PresentationFileCommandSession
     {
         try
         {
-            var package = BuildVideoFramePackage(request);
+            var package = BuildVideoFramePackage(request, cancellationToken);
             var native = await _video.ExportAsync(
                 package,
                 outputPath,

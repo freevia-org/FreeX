@@ -1,6 +1,7 @@
 using System.Text;
 using FreeP.App.Compositor;
 using FreeP.App.Recording;
+using FreeP.Core.Model;
 
 namespace FreeP.App.Recording.Tests;
 
@@ -13,6 +14,37 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
         new("FreeP.VideoExportOrchestratorTests-");
 
     public void Dispose() => _temporaryDirectory.Dispose();
+
+    [Fact]
+    public async Task ExportAsync_TransitionSamplesHaveDistinctWorkspaceFiles()
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides.Add(new Slide
+        {
+            Title = "Transition",
+            Transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = 250 }
+        });
+        var sample = 10;
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(
+            deck, new PresentationVideoExportRequest(SecondsPerSlide: 1, UseRecordedTimings: false),
+            (_, index, _, _) => [.. EvenTwoByTwoPng, (byte)index],
+            renderTransition: (_, _, _) => [.. EvenTwoByTwoPng, (byte)sample++]);
+        var backend = new DelegateBackend((workspace, _, _) =>
+        {
+            workspace.Frames.Select(frame => frame.Frame.SegmentIndex).Should().Equal(0, 1, 1, 1);
+            workspace.Frames.Select(frame => frame.Path).Distinct().Should().HaveCount(4);
+            workspace.Frames.Select(frame => File.ReadAllBytes(frame.Path)[^1])
+                .Should().Equal((byte)0, (byte)10, (byte)11, (byte)1);
+            var concat = File.ReadAllText(workspace.ConcatPath!);
+            foreach (var frame in workspace.Frames)
+                concat.Should().Contain(frame.Path.Replace("'", "'\\''"));
+            File.WriteAllBytes(workspace.FullOutputPath, ValidMp4Bytes());
+            return Task.FromResult(PresentationVideoExportBackendResult.Encoded("test"));
+        });
+        var result = await CreateOrchestrator(backend, buildConcatFile: true)
+            .ExportAsync(package, Path.Combine(_temporaryDirectory.Path, "timeline.mp4"));
+        result.Succeeded.Should().BeTrue(result.FailureReason);
+    }
 
     [Fact]
     public async Task ExportAsync_PreparesBackendWorkspaceAndCleansOwnedResources()

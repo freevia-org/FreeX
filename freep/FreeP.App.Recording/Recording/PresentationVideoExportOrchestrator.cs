@@ -256,7 +256,8 @@ public sealed class PresentationVideoExportOrchestrator
 
             var entry = archive.GetEntry(frame.FileName) ??
                 throw new InvalidDataException($"Video package is missing frame '{frame.FileName}'.");
-            var framePath = Path.Combine(temporaryDirectory, $"frame-{frame.SegmentIndex:D6}.png");
+            // Multiple transition samples can belong to the same storyboard segment.
+            var framePath = Path.Combine(temporaryDirectory, $"frame-{frames.Count:D6}.png");
             using (var input = entry.Open())
             using (var output = File.Create(framePath))
                 input.CopyTo(output);
@@ -268,6 +269,7 @@ public sealed class PresentationVideoExportOrchestrator
             if (concatLines is not null)
             {
                 concatLines.Add($"file '{EscapeConcatPath(framePath)}'");
+                concatLines.Add("option framerate 1000");
                 concatLines.Add(
                     $"duration {frame.Duration.TotalSeconds.ToString("0.######", CultureInfo.InvariantCulture)}");
             }
@@ -277,7 +279,10 @@ public sealed class PresentationVideoExportOrchestrator
         if (concatLines is not null)
         {
             if (frames.Count > 0)
+            {
                 concatLines.Add($"file '{EscapeConcatPath(frames[^1].Path)}'");
+                concatLines.Add("option framerate 1000");
+            }
             concatPath = Path.Combine(temporaryDirectory, "frames.txt");
             File.WriteAllLines(concatPath, concatLines, new UTF8Encoding(false));
         }

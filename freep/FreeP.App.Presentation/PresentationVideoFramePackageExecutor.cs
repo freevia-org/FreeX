@@ -68,7 +68,10 @@ public sealed record PresentationVideoFramePackageFrame(
 public sealed record PresentationVideoFramePackage(
     PresentationVideoFramePackagePlan Plan,
     IReadOnlyList<PresentationVideoFramePackageFrame> Frames,
-    byte[] Bytes);
+    byte[] Bytes)
+{
+    public IReadOnlyList<string> TimelineDiagnostics { get; init; } = [];
+}
 
 public sealed record PresentationVideoFramePackageArtifact(
     PresentationVideoFramePackage Package,
@@ -170,7 +173,9 @@ public static class PresentationVideoFramePackageExecutor
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
         PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
-        Func<byte[], byte[], double, byte[]>? renderFade = null)
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(renderSlideToPng);
@@ -186,10 +191,28 @@ public static class PresentationVideoFramePackageExecutor
         using var stream = new MemoryStream();
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         byte[]? previous = null;
-        var budget = PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage;
+        var transitions = storyboard.Segments.Select((segment, index) =>
+        {
+            if (index == 0 || segment.Duration <= TimeSpan.Zero) return null;
+            var transition = presentation.Slides[segment.SlideIndex].Transition;
+            if (renderTransition is null && (renderFade is null || transition?.Kind != TransitionKind.Fade || transition.FadeThroughBlack))
+                return null;
+            return transition;
+        }).ToArray();
+        var requested = storyboard.Segments.Select((segment, index) =>
+            transitions[index] is { } transition
+                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, PresentationVideoFrameTimeline.MaxTransitionSamplesPerSegment)
+                    .Count(sample => sample.TransitionProgress.HasValue)
+                : 0).ToArray();
+        var allocated = PresentationVideoFrameTimeline.AllocateBudget(requested, PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage);
+        var diagnostics = new List<string>();
+        for (var i = 0; i < requested.Length; i++)
+            if (allocated[i] < requested[i])
+                diagnostics.Add($"Slide {storyboard.Segments[i].SlideNumber}: video transition reduced from {requested[i]} to {allocated[i]} samples by the package budget.");
 
         for (var index = 0; index < storyboard.Segments.Count; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var segment = storyboard.Segments[index];
             var bytes = renderSlideToPng(
                 presentation,
@@ -199,15 +222,21 @@ public static class PresentationVideoFramePackageExecutor
             if (bytes.Length == 0)
                 throw new InvalidOperationException($"Video frame renderer returned no bytes for slide {segment.SlideNumber}.");
 
-            var transition = previous is null || renderFade is null
-                ? null : presentation.Slides[segment.SlideIndex].Transition;
+            var transition = transitions[index];
+            var playback = transition is not null && PresentationVideoFrameTimeline.Supports(transition.Kind)
+                ? SlideShowPlaybackPlanner.PlanTransition(presentation, presentation.Slides[segment.SlideIndex], transition)
+                : null;
             var samples = segment.Duration > TimeSpan.Zero
-                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, budget)
+                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, allocated[index])
                 : new[] { new PresentationVideoTimelineSample(TimeSpan.Zero, segment.Duration, null) };
             foreach (var sample in samples)
             {
-                var image = sample.FadeProgress is double progress
-                    ? renderFade!(previous!, bytes, progress)
+                cancellationToken.ThrowIfCancellationRequested();
+                var image = sample.TransitionProgress is double progress
+                    ? renderTransition is not null
+                        ? renderTransition(previous!, bytes, new(transition!.Kind, progress, playback!)
+                            { FadeThroughBlack = transition.FadeThroughBlack })
+                        : renderFade!(previous!, bytes, progress)
                     : bytes;
                 if (image.Length == 0)
                     throw new InvalidOperationException("Video timeline renderer returned an empty frame.");
@@ -215,13 +244,11 @@ public static class PresentationVideoFramePackageExecutor
                 var fileName =
                     $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(frameIndex + 1).ToString($"D{frameDigits}")}.png";
                 var frame = new PresentationVideoFramePackageFrame(
-                    frameIndex, segment.SlideIndex, segment.SlideNumber, segment.SlideTitle,
+                    index, segment.SlideIndex, segment.SlideNumber, segment.SlideTitle,
                     fileName, image.Length, storyboard.OutputWidthPx, storyboard.OutputHeightPx,
                     segment.StartTime + sample.Offset, sample.Duration, segment.TimingSource);
                 frames.Add(frame);
                 WriteBytesEntry(archive, fileName, image);
-                if (sample.FadeProgress.HasValue)
-                    budget--;
             }
             previous = bytes;
         }
@@ -229,7 +256,7 @@ public static class PresentationVideoFramePackageExecutor
         WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
         WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
         archive.Dispose();
-        return new PresentationVideoFramePackage(plan, frames, stream.ToArray());
+        return new PresentationVideoFramePackage(plan, frames, stream.ToArray()) { TimelineDiagnostics = diagnostics };
     }
 
     public static PresentationVideoFramePackageArtifact BuildPackageWithDiagnostics(
@@ -237,11 +264,14 @@ public static class PresentationVideoFramePackageExecutor
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
         PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
-        Func<byte[], byte[], double, byte[]>? renderFade = null)
+        Func<byte[], byte[], double, byte[]>? renderFade = null,
+        PresentationVideoTransitionComposer? renderTransition = null,
+        CancellationToken cancellationToken = default)
     {
         var imageDiagnostics = new List<string>();
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
-        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade);
+        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade, renderTransition, cancellationToken);
+        imageDiagnostics.AddRange(package.TimelineDiagnostics);
         return new PresentationVideoFramePackageArtifact(package, imageDiagnostics);
     }
 

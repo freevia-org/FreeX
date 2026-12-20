@@ -1,0 +1,79 @@
+using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using FreeP.App.Compositor;
+using FreeP.App.Host;
+using FreeP.Core.Model;
+using Xunit;
+
+namespace FreeP.App.Host.Tests;
+
+public sealed class VideoDirectionalTransitionRasterTests
+{
+    [Fact]
+    public void ThroughBlackReachesBlackAtMidpointAndHonorsCancellation()
+    {
+        var plan = SlideShowPlaybackPlanner.PlanTransition(new SlideTransition { Kind = TransitionKind.Fade });
+        var frame = new PresentationVideoTransitionFrame(TransitionKind.Fade, 0.5, plan) { FadeThroughBlack = true };
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, Pixel(renderer.Render(Solid(255, 0, 0), Solid(0, 0, 255), frame), 4, 4));
+        using var cancelled = new WpfVideoTransitionRenderer(new CancellationToken(true));
+        Assert.Throws<OperationCanceledException>(() => cancelled.Render([], [], frame));
+    }
+
+    [Theory]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Up)]
+    public void DirectionalFramesContainExpectedPixels(TransitionKind kind, TransitionDirection direction)
+    {
+        var outgoing = Solid(255, 0, 0);
+        var incoming = Solid(0, 0, 255);
+        var plan = SlideShowPlaybackPlanner.PlanTransition(new SlideTransition { Kind = kind, Direction = direction });
+        var frame = new PresentationVideoTransitionFrame(kind, 0, plan);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var mid = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        var (x, y) = direction switch
+        {
+            TransitionDirection.Right => (0, 4),
+            TransitionDirection.Left => (7, 4),
+            TransitionDirection.Down => (4, 0),
+            _ => (4, 7)
+        };
+        if (kind == TransitionKind.Wipe)
+            (x, y) = (7 - x, 7 - y);
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(mid, x, y));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(mid, 7 - x, 7 - y));
+    }
+
+    private static byte[] Solid(byte red, byte green, byte blue)
+    {
+        var pixels = new byte[8 * 8 * 4];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = blue;
+            pixels[i + 1] = green;
+            pixels[i + 2] = red;
+            pixels[i + 3] = 255;
+        }
+        var image = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, pixels, 32);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private static byte[] Pixel(byte[] png, int x, int y)
+    {
+        using var stream = new MemoryStream(png);
+        var image = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[8 * 8 * 4];
+        converted.CopyPixels(pixels, 32, 0);
+        return pixels.AsSpan((y * 8 + x) * 4, 4).ToArray();
+    }
+}

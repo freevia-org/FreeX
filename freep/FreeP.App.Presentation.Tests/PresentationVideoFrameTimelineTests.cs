@@ -1,11 +1,31 @@
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
+using FreeP.Core.IO;
 using Xunit;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationVideoFrameTimelineTests
 {
+    [Fact]
+    public void BudgetIsSharedAndReportsReducedTransitions()
+    {
+        Assert.Equal(new[] { 2, 1, 0, 1 }, PresentationVideoFrameTimeline.AllocateBudget([12, 12, 0, 2], 4));
+        Assert.Equal(new[] { 1, 1, 0 }, PresentationVideoFrameTimeline.AllocateBudget([12, 12, 12], 2));
+    }
+
+    [Fact]
+    public void FadeThroughBlackSurvivesRoundTripAndClone()
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides[0].Transition = new SlideTransition { Kind = TransitionKind.Fade, FadeThroughBlack = true };
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(deck, stream);
+        var reopened = PptxPackageReader.Read(new MemoryStream(stream.ToArray()));
+        Assert.True(reopened.Slides[0].Transition!.FadeThroughBlack);
+        Assert.True(SlideCloner.CloneSlide(reopened.Slides[0]).Transition!.FadeThroughBlack);
+    }
+
     [Fact]
     public void FadeSamplesPreserveDurationAndEndWithHold()
     {
@@ -15,8 +35,8 @@ public sealed class PresentationVideoFrameTimelineTests
         Assert.Equal(5, samples.Count);
         Assert.Equal(TimeSpan.FromSeconds(3).Ticks, samples.Sum(sample => sample.Duration.Ticks));
         Assert.Equal(TimeSpan.FromMilliseconds(500), samples[^1].Offset);
-        Assert.Null(samples[^1].FadeProgress);
-        Assert.True(samples[0].FadeProgress < samples[3].FadeProgress);
+        Assert.Null(samples[^1].TransitionProgress);
+        Assert.True(samples[0].TransitionProgress < samples[3].TransitionProgress);
     }
 
     [Fact]
@@ -26,12 +46,16 @@ public sealed class PresentationVideoFrameTimelineTests
         var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromMilliseconds(400), 2);
         Assert.Equal(2, samples.Count);
         Assert.Equal(TimeSpan.FromMilliseconds(400).Ticks, samples.Sum(sample => sample.Duration.Ticks));
-        Assert.All(samples, sample => Assert.NotNull(sample.FadeProgress));
-        Assert.Null(Assert.Single(PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(1), 0)).FadeProgress);
+        Assert.All(samples, sample => Assert.NotNull(sample.TransitionProgress));
+        Assert.Null(Assert.Single(PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(1), 0)).TransitionProgress);
     }
 
-    [Fact]
-    public void PackageHandsTimedClipsToEncoderInOrder()
+    [Theory]
+    [InlineData(TransitionKind.Fade)]
+    [InlineData(TransitionKind.Wipe)]
+    [InlineData(TransitionKind.Push)]
+    [InlineData(TransitionKind.Fly)]
+    public void PackageHandsTimedClipsToEncoderInOrder(TransitionKind kind)
     {
         var deck = Presentation.CreateEmpty();
         deck.Slides.Clear();
@@ -39,17 +63,18 @@ public sealed class PresentationVideoFrameTimelineTests
         deck.Slides.Add(new Slide
         {
             Title = "Second",
-            Transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = 250 }
+            Transition = new SlideTransition { Kind = kind, DurationMs = 250 }
         });
         var blends = 0;
         var package = PresentationVideoFramePackageExecutor.BuildPackage(
             deck, new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
             (_, index, _, _) => [(byte)(index + 1)],
-            renderFade: (from, to, progress) =>
+            renderTransition: (from, to, frame) =>
             {
                 Assert.Equal((byte)1, from[0]);
                 Assert.Equal((byte)2, to[0]);
-                Assert.InRange(progress, 0, 1);
+                Assert.Equal(kind, frame.Kind);
+                Assert.InRange(frame.Progress, 0, 1);
                 blends++;
                 return [3];
             });
