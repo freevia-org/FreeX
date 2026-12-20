@@ -643,7 +643,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 plan,
                 _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : _slideDipW,
                 _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : _slideDipH),
-            plan.CaptionSlideIndex);
+            plan.MediaEntry);
     }
 
     void ISlideShowDisplayRenderer.CancelVisualOperations() => CancelActiveTimers();
