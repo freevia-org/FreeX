@@ -100,10 +100,13 @@ internal static partial class XlsxChartXmlWriter
         if ((chart.ThreeDView ?? ToExcelNativeDefault3DView(chart.Type)) is not { } view)
             return null;
 
+        var rotationY = chart.Type == ChartType.ThreeDPie
+            ? chart.ThreeDView?.RotationY ?? (int)Math.Round(chart.FirstSliceAngle) % 360
+            : view.RotationY;
         var element = new XElement(chartNs + "view3D");
         AddOptionalIntElement(element, chartNs, "rotX", view.RotationX);
         AddOptionalIntElement(element, chartNs, "hPercent", view.HeightPercent);
-        AddOptionalIntElement(element, chartNs, "rotY", view.RotationY);
+        AddOptionalIntElement(element, chartNs, "rotY", rotationY);
         AddOptionalIntElement(element, chartNs, "depthPercent", view.DepthPercent);
         AddOptionalBoolElement(element, chartNs, "rAngAx", view.RightAngleAxes);
         AddOptionalIntElement(element, chartNs, "perspective", view.Perspective);

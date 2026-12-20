@@ -147,6 +147,20 @@ internal static class XlsxPivotFilterKindCodec
             PivotLabelFilterKind.NextYear or
             PivotLabelFilterKind.YearToDate;
 
+    internal static PivotTopBottomFilterUnit ReadTopBottomUnit(XElement filter) =>
+        filter.Attribute("type")?.Value.Trim().ToLowerInvariant() switch
+        {
+            "percent" => PivotTopBottomFilterUnit.Percent,
+            "sum" => PivotTopBottomFilterUnit.Sum,
+            _ => PivotTopBottomFilterUnit.Items
+        };
+
+    internal static double? ReadTopBottomValue(XElement filter, XNamespace workbookNs) =>
+        ReadTopBottomUnit(filter) == PivotTopBottomFilterUnit.Items ? null :
+        filter.Element(workbookNs + "autoFilter")?.Element(workbookNs + "filterColumn")?.Element(workbookNs + "top10") is { } top10
+            ? XlsxXmlAttributeReader.ReadDoubleAttribute(top10, "val")
+            : XlsxXmlAttributeReader.ReadDoubleAttribute(filter, "val");
+
     private static bool ReadTopFilterIsBottom(XElement filter, XNamespace workbookNs)
     {
         var top10 = filter.Element(workbookNs + "autoFilter")?

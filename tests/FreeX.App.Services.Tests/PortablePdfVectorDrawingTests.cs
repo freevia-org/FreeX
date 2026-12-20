@@ -492,6 +492,150 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_RightToLeftRichCellTextUsesShapedGlyphs()
+    {
+        var workbook = new Workbook { Name = "RtlRichCell.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("שלום עולם"));
+        sheet.RichTextRuns[address] = [
+            new("שלום ", true, null, null, null, "Arial", 12, null),
+            new("עולם", null, true, null, null, "Arial", 12, null)
+        ];
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch { PdfClipGroup clip => clip.Ops, PdfRotationGroup rotation => rotation.Ops, _ => null };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var texts = Texts(page.Ops).Where(t => t.Text is "שלום " or "עולם").ToArray();
+        texts.Should().HaveCount(2);
+        texts[0].X.Should().BeGreaterThan(texts[1].X);
+        texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_RightToLeftCellTextUsesShapedGlyphs()
+    {
+        var workbook = new Workbook { Name = "RtlCells.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("שלום"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Hello"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("שלום 123"));
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch
+                {
+                    PdfClipGroup clip => clip.Ops,
+                    PdfRotationGroup rotation => rotation.Ops,
+                    _ => null
+                };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var texts = Texts(page.Ops).ToArray();
+        texts.Single(t => t.Text == "שלום").Glyphs.Should().HaveCount(4);
+        texts.Single(t => t.Text == "Hello").Glyphs.Should().BeNull();
+        texts.Single(t => t.Text == "שלום 123").Glyphs.Should().BeNull();
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_RightToLeftShapeTextPositionsStyledRunsInVisualOrder()
+    {
+        var workbook = new Workbook { Name = "RtlShape.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new(sheet.Id, 3, 2), Width = 260, Height = 100, Kind = DrawingShapeKind.Rectangle,
+            ShapeTextDocument = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "שלום ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "עולם", style: new(Italic: true, Underline: "sng"))
+            ], rightToLeft: true)])
+        });
+        var texts = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+                textMeasurer: new TestClusterMeasurer())
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().HaveCount(2);
+        texts[0].Text.Should().Be("עולם");
+        texts[0].Face.Should().Be(PdfFontFace.Italic);
+        texts[1].Text.Should().Be("שלום ");
+        texts[1].Face.Should().Be(PdfFontFace.Bold);
+        texts[0].X.Should().BeLessThan(texts[1].X);
+        texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuildWithPageSetup_RightToLeftRichTextPositionsStyledRunsInVisualOrder(bool rightToLeftOnly)
+    {
+        var workbook = new Workbook { Name = "RtlTextBox.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "שלום ", style: new(Bold: true)),
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, rightToLeftOnly ? "עולם" : "world", style: new(Italic: true))
+        ], rightToLeft: true)]);
+        var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, Text = document.PlainText, RotationDegrees = 45 };
+        typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(box, document);
+        sheet.TextBoxes.Add(box);
+        var pdf = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer());
+        var texts = pdf.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>())
+            .SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().HaveCount(2);
+        if (rightToLeftOnly)
+        {
+            texts[0].Text.Should().Be("עולם");
+            texts[0].Face.Should().Be(PdfFontFace.Italic);
+            texts[1].Text.Should().Be("שלום ");
+            texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+        }
+        else
+        {
+            texts[0].Text.Should().Be("שלום ");
+            texts[1].Text.Should().Be("world");
+            texts.Should().OnlyContain(t => t.Glyphs == null);
+        }
+        texts[0].X.Should().BeLessThan(texts[1].X);
+    }
+
+    private sealed class TestClusterMeasurer : FreeX.App.Presentation.Text.ITextMeasurer, IPdfTextClusterShaper
+    {
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic)
+            => new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
+
+        public IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size)
+            => text.Reverse().Select(c => new PdfTextCluster(c.ToString(), size / 2,
+                [new PdfGlyphPlacement((ushort)c, 0, 0)])).ToArray();
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TextBoxPreservesFormattingAndRotation()
     {
         var workbook = new Workbook { Name = "TextBoxFormatting.xlsx" };

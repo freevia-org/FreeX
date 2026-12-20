@@ -143,6 +143,37 @@ public sealed class WorkbookPrintWorkflowTests
     }
 
     [Theory]
+    [InlineData(true, 2, 3, 2, 3)]
+    [InlineData(false, 2, 2, 3, 3)]
+    public void CreatePlan_PdfFallbackHonorsCopiesAndCollation(bool collate, int a, int b, int c, int d)
+    {
+        var workbook = PrintableWorkbook();
+        var sheet = workbook.Sheets[0];
+        sheet.RowPageBreaks.Add(2);
+        sheet.RowPageBreaks.Add(3);
+        sheet.PageFooter = new WorksheetHeaderFooter("", "Page &P of &N", "");
+        var plan = WorkbookPrintWorkflow.CreatePlan(
+            workbook, false,
+            new PrintJobRequest(WorkbookExportPrintScope.ActiveSheet, Copies: 2, Collate: collate,
+                PageRangeKind: PrintJobPageRangeKind.PageRange, FromPage: 2, ToPage: 3),
+            PrintExportHostCapabilities.AvaloniaPortable());
+
+        var pdf = plan.PortablePdfPlan!;
+        pdf.PageRequests.Select(page => page.SheetPageNumber).Should().Equal(a, b, c, d);
+        pdf.PageRequests.Select(page => page.ExportPageNumber).Should().Equal(1, 2, 3, 4);
+        pdf.PageRequests.Select(page => page.OriginalDocumentPagination!.Value.PageNumber)
+            .Should().Equal(a, b, c, d);
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, pdf);
+        document.Pages.Should().HaveCount(4);
+        document.Pages.Select(page => page.Ops.OfType<PdfText>().Select(text => text.Text)
+            .Single(text => text.StartsWith("Page ", StringComparison.Ordinal)))
+            .Should().Equal(new[] { a, b, c, d }.Select(number => $"Page {number} of 3"));
+        using var output = new MemoryStream();
+        PortablePdfDocumentExporter.Save(workbook, pdf, output);
+        output.Length.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 3)]
     public void CreatePlan_KeepsOnlyTheSelectedPagesInThePdfFallback(bool hasPrinter, int expectedPdfPages)

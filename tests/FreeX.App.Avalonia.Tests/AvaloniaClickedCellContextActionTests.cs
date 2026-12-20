@@ -169,8 +169,8 @@ public sealed class AvaloniaClickedCellContextActionTests
     [Fact]
     public Task LocalFolderHyperlink_OpensDirectoryEvenWithWorkbookSuffix() => Run(async window =>
     {
-        using var temporaryDirectory = new TestTemporaryDirectory("freex-linked-");
-        var path = Path.Combine(temporaryDirectory.Path, "linked.xlsx");
+        using var temp = new TestTemporaryDirectory("freex-linked-");
+        var path = Path.Combine(temp.Path, "linked.xlsx");
         Directory.CreateDirectory(path);
         var sheet = window.Session.ActiveSheet;
         var address = Address(sheet, 2, 2);

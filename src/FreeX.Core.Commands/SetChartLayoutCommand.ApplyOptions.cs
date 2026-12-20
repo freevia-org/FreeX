@@ -39,6 +39,39 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDLine or ChartType.ThreeDArea)
+        {
+            if (options.ThreeDDepthPercent is null && options.ThreeDRotationX is null && options.ThreeDRotationY is null)
+                return;
+            var barView = chart.ThreeDView ?? new Chart3DViewModel
+            {
+                RotationX = 15,
+                RotationY = 20,
+                RightAngleAxes = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar,
+            };
+            if (options.ThreeDDepthPercent is { } depth) barView.DepthPercent = Math.Clamp(depth, 20, 2000);
+            if (options.ThreeDRotationX is { } x) barView.RotationX = Math.Clamp(x, -90, 90);
+            if (options.ThreeDRotationY is { } y) barView.RotationY = Math.Clamp(y, 0, chart.Type == ChartType.ThreeDBar ? 44 : 360);
+            chart.ThreeDView = barView;
+            return;
+        }
+
+        if (chart.Type == ChartType.ThreeDPie)
+        {
+            if (options.ThreeDRotationX is null && options.ThreeDRotationY is null)
+                return;
+            var pieView = chart.ThreeDView ?? new Chart3DViewModel();
+            if (options.ThreeDRotationX is { } elevation)
+                pieView.RotationX = Math.Clamp(elevation, -90, 90);
+            if (options.ThreeDRotationY is { } rotation)
+            {
+                pieView.RotationY = Math.Clamp(rotation, 0, 360) % 360;
+                chart.FirstSliceAngle = pieView.RotationY.Value;
+            }
+            chart.ThreeDView = pieView;
+            return;
+        }
+
         if (chart.Type != ChartType.ThreeDSurface ||
             (options.ThreeDRotationX is null && options.ThreeDHeightPercent is null &&
              options.ThreeDRotationY is null && options.ThreeDDepthPercent is null &&
@@ -152,7 +185,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.DoughnutHoleSize is not null)
             chart.DoughnutHoleSize = ClampFinite(options.DoughnutHoleSize.Value, 0.1, 0.9);
         if (options.FirstSliceAngle is not null)
+        {
             chart.FirstSliceAngle = NormalizeAngle(options.FirstSliceAngle.Value);
+            if (chart.Type == ChartType.ThreeDPie)
+            {
+                var view = chart.ThreeDView ?? new Chart3DViewModel();
+                view.RotationY = (int)Math.Round(chart.FirstSliceAngle) % 360;
+                chart.ThreeDView = view;
+            }
+        }
         if (options.ExplodedSliceIndex is not null || options.ExplodedSliceDistance is not null)
         {
             var previousExplodedSliceIndex = chart.ExplodedSliceIndex;

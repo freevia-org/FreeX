@@ -2328,9 +2328,13 @@ public sealed partial class MainWindow : Window
         registry.Register(new RibbonCommandId("freew.merge-data"),
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.merge-edit-recipients"),
-            new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
+            new ActionRibbonCommand(() => RunUiTask(EditRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.select-recipients"),
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
+        registry.Register(new RibbonCommandId("freew.merge-type-new-list"),
+            new ActionRibbonCommand(() => RunUiTask(TypeNewRecipientsAsync)));
+        registry.Register(new RibbonCommandId("freew.merge-use-existing-list"),
+            new ActionRibbonCommand(() => RunUiTask(UseExistingRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.merge-field"),
             new ActionRibbonCommand(() => RunUiTask(InsertMergeFieldAsync)));
         registry.Register(new RibbonCommandId("freew.merge-match-fields"),
@@ -2467,6 +2471,64 @@ public sealed partial class MainWindow : Window
             return;
         var transition = _mailMerge.LoadRecipientsCsvWithTransition(csv);
         _status.Text = transition.Message;
+        _editor.Focus();
+    }
+
+    private async Task EditRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        var session = _mailMerge.CreateRecipientSelection();
+        if (session is null)
+        {
+            await FreeWInfoDialog.ShowAsync(this, MailMergeRecipientSourceText.EditListNoRecipients);
+            return;
+        }
+        if (await RecipientSelectionDialog.AskAsync(this, session) is { } indexes)
+        {
+            var transition = _mailMerge.ApplyRecipientSelection(indexes);
+            await FreeWInfoDialog.ShowAsync(this, transition.Message);
+        }
+        _editor.Focus();
+    }
+
+    private async Task UseExistingRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        using var file = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
+            StorageProvider,
+            AvaloniaFilePickerOpenRequest.FromFileTypes(
+                MailMergeRecipientSourceText.SelectTitle,
+                MailMergeRecipientSourcePlanner.OpenFilters.Select(filter =>
+                    new FilePickerFileType(filter.Label) { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() })));
+        if (file is null)
+            return;
+        var path = file.LocalPath;
+        if (path is null)
+        {
+            _status.Text = MailMergeRecipientSourcePlanner.DescribeFailure(new IOException());
+            return;
+        }
+        try
+        {
+            var session = RecipientSourceImportSession.Open(path);
+            if (await MailMergeDialogs.AskRecipientSourceAsync(this, session) is { } data)
+                _status.Text = _mailMerge.LoadRecipientsWithTransition(data).Message;
+        }
+        catch (Exception exception) when (exception is FreeW.Core.IO.RecipientSources.RecipientSourceException or IOException or UnauthorizedAccessException)
+        {
+            _status.Text = MailMergeRecipientSourcePlanner.DescribeFailure(exception);
+        }
+        _editor.Focus();
+    }
+
+    private async Task TypeNewRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        if (await RecipientListEditorDialog.AskAsync(this) is { } data)
+            _status.Text = _mailMerge.LoadRecipientsWithTransition(data).Message;
         _editor.Focus();
     }
 

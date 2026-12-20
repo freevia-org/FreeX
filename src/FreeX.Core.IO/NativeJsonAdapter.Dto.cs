@@ -1569,6 +1569,8 @@ public sealed partial class NativeJsonAdapter
         public int DataFieldIndex { get; set; }
         public PivotValueFilterKind Kind { get; set; } = PivotValueFilterKind.Top;
         public int Count { get; set; }
+        public PivotTopBottomFilterUnit TopBottomUnit { get; set; }
+        public double? TopBottomValue { get; set; }
         public double? ComparisonValue { get; set; }
         public double? ComparisonValue2 { get; set; }
         public int? SourceFieldIndex { get; set; }

@@ -12,6 +12,7 @@ public sealed record PrintedRichCellTextSpan(
 {
     public int SourceOffset { get; init; }
     public bool DoubleUnderline { get; init; }
+    public bool RightToLeft { get; init; }
 }
 
 public sealed record PrintedRichCellTextLayout(
@@ -279,8 +280,13 @@ public static class PrintedRichCellTextPlanner
             }
             else
                 linePieces.AddRange(Pieces(line.Start, line.Length));
+            // Keep spans in logical order for selection and search while positioning
+            // RTL-only styled pieces from the right edge of the line.
+            var rtl = extraSpace == 0 && TextDirection.IsRightToLeftOnly(displayText.Substring(line.Start, line.Length));
+            if (rtl) x += line.Width;
             foreach (var piece in linePieces)
             {
+                if (rtl) x -= piece.Width;
                 var shift = piece.Run.VertAlign switch
                 {
                     CellTextRunVertAlign.Superscript => -piece.Run.BaseFontSize * scale * 0.33,
@@ -291,10 +297,11 @@ public static class PrintedRichCellTextPlanner
                     piece.Run.Underline || conditionalStyle?.Underline == true, piece.Run.Strikethrough)
                 {
                     SourceOffset = sourceOffset,
-                    DoubleUnderline = piece.Run.DoubleUnderline
+                    DoubleUnderline = piece.Run.DoubleUnderline,
+                    RightToLeft = rtl
                 });
                 sourceOffset += piece.Text.Length;
-                x += piece.Width;
+                if (!rtl) x += piece.Width;
             }
         }
         return spans.Count == 0 ? null : new(spans, clip) { Rotation = rotation, SourceText = displayText };
