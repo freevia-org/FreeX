@@ -136,7 +136,9 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
         var edited = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var property in ScalarProperties())
         {
-            if (property.Name is nameof(PictureModel.IsSourceLoaded))
+            // Kind is inferred from the drawing representation. Changing it would turn this
+            // embedded-image fixture into a cell-range snapshot during the save.
+            if (property.Name is nameof(PictureModel.IsSourceLoaded) or nameof(PictureModel.Kind))
                 continue;
 
             if (DistinctValue(property, picture) is not { } value)
