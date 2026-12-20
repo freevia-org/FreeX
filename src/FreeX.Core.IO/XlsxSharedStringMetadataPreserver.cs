@@ -209,6 +209,12 @@ internal static class XlsxSharedStringMetadataPreserver
         Dictionary<string, List<(string Address, int NewSharedIndex)>> pendingWorksheetEdits,
         ref int nextNewTargetSiIndex)
     {
+        // The regenerated string contains the current modeled run formatting. Replaying the
+        // source XML would resurrect an accounting underline that the user changed (or remove
+        // one they added) when the plain text remains the same.
+        if (!AccountingUnderlinesMatch(sourceString, targetString, workbookNs))
+            return false;
+
         var sourceCells = sourceSiIndexByElement.TryGetValue(sourceString, out var sourceIndex) &&
             sourceCellsBySharedIndex.TryGetValue(sourceIndex, out var matchedSourceCells)
                 ? matchedSourceCells
@@ -263,6 +269,23 @@ internal static class XlsxSharedStringMetadataPreserver
         return true;
     }
 
+    private static bool AccountingUnderlinesMatch(XElement source, XElement target, XNamespace ns)
+    {
+        static (string Text, string Kind)[] Underlines(XElement value, XNamespace ns) =>
+            value.Elements(ns + "r")
+                .Select(run => (
+                    string.Concat(run.Elements(ns + "t").Select(t => t.Value)),
+                    (string?)run.Element(ns + "rPr")?.Element(ns + "u")?.Attribute("val") ?? "single"))
+                .ToArray();
+
+        var sourceRuns = Underlines(source, ns);
+        var targetRuns = Underlines(target, ns);
+        static bool IsAccounting(string kind) => kind is "singleAccounting" or "doubleAccounting";
+
+        return !sourceRuns.Any(run => IsAccounting(run.Kind)) &&
+               !targetRuns.Any(run => IsAccounting(run.Kind)) ||
+               sourceRuns.SequenceEqual(targetRuns);
+    }
     private static void ReplaceSharedString(XElement targetString, XElement sourceString, XNamespace workbookNs)
     {
         var replacement = new XElement(sourceString);
