@@ -70,7 +70,6 @@ public static partial class WorkbookPdfContentBuilder
     // heading gutter and indent above.
     private const double PixelToPointRatio = SheetPdfPageSetupResolver.PdfPointsPerInch / 96.0;
     private static readonly PdfColor CfIconOutlineColor = new(96, 96, 96);
-    private static readonly PdfColor SparklineDefaultPositiveColor = new(33, 115, 70);
     private static readonly CellColor SparklineDefaultSeriesCellColor = new(33, 115, 70);
     private static readonly CellColor SparklineDefaultAxisCellColor = new(0, 0, 0);
     private static readonly CellColor SparklineDefaultNegativeCellColor = new(192, 0, 0);
@@ -370,7 +369,7 @@ public static partial class WorkbookPdfContentBuilder
                     sparkline,
                     sparklineSeries,
                     sparklineDatePositions.GetValueOrDefault(sparkline.Id),
-                    x, y, w, h, axisScalePlan);
+                    x, y, w, h, axisScalePlan, sheet.PrintBlackAndWhite);
             }
 
             if (!string.IsNullOrEmpty(cell.DisplayText))
@@ -5868,8 +5867,11 @@ public static partial class WorkbookPdfContentBuilder
         double y,
         double w,
         double h,
-        SparklineAxisScalePlan axisScalePlan)
+        SparklineAxisScalePlan axisScalePlan,
+        bool blackAndWhite)
     {
+        PdfColor PrintColor(CellColor color) => blackAndWhite ? PdfColor.Black : ToPdfColor(color);
+
         var insetPt = 3.0 * PixelToPointRatio;
         var innerWidth = Math.Max(1.0, w - (2 * insetPt));
         var innerHeight = Math.Max(1.0, h - (2 * insetPt));
@@ -5878,15 +5880,15 @@ public static partial class WorkbookPdfContentBuilder
 
         var rect = new LayoutRect(0, 0, innerWidth, innerHeight);
         var axisScale = axisScalePlan.Resolve(sparkline);
-        var seriesColor = sparkline.SeriesColor is { } sc ? ToPdfColor(sc) : SparklineDefaultPositiveColor;
+        var seriesColor = PrintColor(sparkline.SeriesColor ?? SparklineDefaultSeriesCellColor);
         var sparklineOps = new List<PdfDrawOp>();
 
         if (sparkline.ShowAxis && SparklineAxisLinePlanner.ResolveY(
                 sparkline.Kind, values, rect, axisScale.Minimum, axisScale.Maximum) is { } axisY)
         {
             var axisColor = sparkline.AxisColor is { } authoredAxisColor
-                ? ToPdfColor(authoredAxisColor)
-                : ToPdfColor(SparklineDefaultAxisCellColor);
+                ? PrintColor(authoredAxisColor)
+                : PrintColor(SparklineDefaultAxisCellColor);
             var pdfAxisY = originTopPt - axisY;
             sparklineOps.Add(new PdfLine(
                 originLeftPt,
@@ -5938,7 +5940,7 @@ public static partial class WorkbookPdfContentBuilder
                     pdfY - radius,
                     radius * 2,
                     radius * 2,
-                    ToPdfColor(marker)));
+                    PrintColor(marker)));
             }
         }
         else
@@ -5967,7 +5969,7 @@ public static partial class WorkbookPdfContentBuilder
 
                 sparklineOps.Add(new PdfFillRect(
                     originLeftPt + bar.Rect.Left, originTopPt - bar.Rect.Bottom,
-                    bar.Rect.Width, bar.Rect.Height, ToPdfColor(colors[index])));
+                    bar.Rect.Width, bar.Rect.Height, PrintColor(colors[index])));
             }
         }
 
