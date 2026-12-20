@@ -16999,7 +16999,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     internal async Task OpenLocalFileHyperlinkAsync(
         HyperlinkNavigationPlan plan,
-        Func<string, Task<Free.Shared.AppServices.DesktopPathLaunchResult>>? launchFile = null)
+        Func<string, Free.Shared.AppServices.DesktopPathItemKind, Task<Free.Shared.AppServices.DesktopPathLaunchResult>>? launchPath = null)
     {
         if (string.IsNullOrWhiteSpace(plan.LocalPath))
         {
@@ -17007,25 +17007,33 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        // A directory can have a workbook-looking suffix, so check it before
+        // resolving the path against workbook file formats.
+        var isDirectory = Directory.Exists(plan.LocalPath);
+
         // PDF is an import format in FreeX. A hyperlink to a PDF should open the
         // document in its desktop viewer instead of importing its tables.
-        if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out _) &&
+        if (!isDirectory && _fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out _) &&
             target is not null && target.Adapter is not FreeX.Core.IO.PdfFileAdapter)
         {
             await OpenWorkbookPathAsync(target.Path);
             return;
         }
 
-        // Files outside the workbook formats are handed to the desktop shell.
-        // The shared launcher validates the path and checks that the file exists.
+        var kind = isDirectory
+            ? Free.Shared.AppServices.DesktopPathItemKind.Directory
+            : Free.Shared.AppServices.DesktopPathItemKind.File;
         Free.Shared.AppServices.DesktopPathLaunchResult result;
-        if (launchFile is not null)
-            result = await launchFile(plan.LocalPath);
+        if (launchPath is not null)
+            result = await launchPath(plan.LocalPath, kind);
         else
         {
             var launcher = TopLevel.GetTopLevel(this)?.Launcher;
-            result = await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(
-                plan.LocalPath, launcher is null ? null : item => launcher.LaunchUriAsync(item.LaunchUri));
+            Func<Free.Shared.AppServices.DesktopPathLaunchTarget, Task<bool>>? open =
+                launcher is null ? null : item => launcher.LaunchUriAsync(item.LaunchUri);
+            result = isDirectory
+                ? await Free.Shared.AppServices.DesktopPathLauncher.OpenDirectoryAsync(plan.LocalPath, open)
+                : await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(plan.LocalPath, open);
         }
         if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
             ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
