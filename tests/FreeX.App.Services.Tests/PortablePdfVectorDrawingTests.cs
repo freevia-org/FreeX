@@ -491,6 +491,34 @@ public sealed class PortablePdfVectorDrawingTests
         lines[0].X2.Should().Be(lines[1].X2);
     }
 
+    [Fact]
+    public void BuildWithPageSetup_RightToLeftShapeTextPositionsStyledRunsInVisualOrder()
+    {
+        var workbook = new Workbook { Name = "RtlShape.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new(sheet.Id, 3, 2), Width = 260, Height = 100, Kind = DrawingShapeKind.Rectangle,
+            ShapeTextDocument = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "שלום ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "עולם", style: new(Italic: true, Underline: "sng"))
+            ], rightToLeft: true)])
+        });
+        var texts = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+                textMeasurer: new TestClusterMeasurer())
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().HaveCount(2);
+        texts[0].Text.Should().Be("עולם");
+        texts[0].Face.Should().Be(PdfFontFace.Italic);
+        texts[1].Text.Should().Be("שלום ");
+        texts[1].Face.Should().Be(PdfFontFace.Bold);
+        texts[0].X.Should().BeLessThan(texts[1].X);
+        texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
