@@ -21,6 +21,50 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task BuildPdfContent_ClipsExactRowTextButNotAtLeastText() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(2, 1);
+            table.Rows[0].HeightPt = 8;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            table.Rows[0].Cells[0] = new TableCell("first\nsecond\nthird");
+            table.Rows[1].HeightPt = 8;
+            table.Rows[1].HeightRule = TableRowHeightRule.AtLeast;
+            table.Rows[1].Cells[0] = new TableCell("growing\nrow");
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var clips = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfClipGroup>().ToArray();
+            clips.Should().NotBeEmpty();
+            clips.Should().OnlyContain(clip => clip.Height <= 8);
+            clips.SelectMany(clip => clip.Ops).OfType<PdfText>().Should().NotBeEmpty();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_DiagonalWavePreservesOpacity() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Wave, "#123456", 1),
+                TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Single, "#ABCDEF", 1)
+            };
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var wave = ops.OfType<PdfOpacityGroup>().Single();
+            wave.Opacity.Should().Be(TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            wave.Ops.OfType<PdfLine>().Should().NotBeEmpty().And.OnlyContain(line => line.Color == new PdfColor(0x12, 0x34, 0x56));
+            ops.OfType<PdfLine>().Should().Contain(line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsBothDiagonalsAcrossMergedCell() =>
         Session.Dispatch(() =>
         {

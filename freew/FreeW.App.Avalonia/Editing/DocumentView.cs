@@ -3778,6 +3778,7 @@ public sealed partial class DocumentView : Control
         RunFormatting? runFmt = null;
         LinkInfo? runLink = null;
         var runPageIndex = -1;
+        (double Top, double Bottom)? runClip = null;
 
         void Flush()
         {
@@ -3791,6 +3792,7 @@ public sealed partial class DocumentView : Control
 
             while (pagesOps.Count <= runPageIndex)
                 pagesOps.Add(new List<Free.Shared.Pdf.PdfDrawOp>());
+            var firstRunOp = pagesOps[runPageIndex].Count;
 
             var sourceFontSizePt = runFmt.FontSizePt ?? DefaultFontSizePt;
             var fontSizePt = runFmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
@@ -3948,6 +3950,15 @@ public sealed partial class DocumentView : Control
                     link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
             }
 
+            if (runClip is { } clip && pagesOps[runPageIndex].Count > firstRunOp)
+            {
+                var children = pagesOps[runPageIndex].GetRange(firstRunOp, pagesOps[runPageIndex].Count - firstRunOp);
+                pagesOps[runPageIndex].RemoveRange(firstRunOp, children.Count);
+                var top = (runY + clip.Top - _surfacePlan.PageTopDip(runPageIndex)) / PxPerPoint;
+                var bottom = (runY + clip.Bottom - _surfacePlan.PageTopDip(runPageIndex)) / PxPerPoint;
+                pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfClipGroup(0, pageHeightPt - bottom,
+                    _doc.Page.WidthPt, Math.Max(0, bottom - top), children));
+            }
             runText.Clear();
             runFmt = null;
             runLink = null;
@@ -3992,6 +4003,7 @@ public sealed partial class DocumentView : Control
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
+                && Nullable.Equals(g.PaintClip, runClip)
                 && g.X >= runStartX; // left-to-right on the line
 
             if (!sameRun)
@@ -4003,6 +4015,7 @@ public sealed partial class DocumentView : Control
                 runLineHeight = 0;
                 runFmt = pdfFmt;
                 runLink = g.Link;
+                runClip = g.PaintClip;
                 runPageIndex = pageIndex;
             }
 
@@ -4248,6 +4261,7 @@ public sealed partial class DocumentView : Control
             foreach (var diagonal in cellBorderPlan.Diagonals)
             {
                 var color = ParseColor(diagonal.ColorHex);
+                var strokes = new List<Free.Shared.Pdf.PdfDrawOp>();
                 var width = Math.Max(0.1, diagonal.WidthDip / PxPerPoint);
                 foreach (var stroke in TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(
                              diagonal, sourceRect.Left, sourceRect.Top, sourceRect.Right, sourceRect.Bottom,
@@ -4258,9 +4272,13 @@ public sealed partial class DocumentView : Control
                     if (clipped is null) continue;
                     double X(double x) => (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
                     double Y(double y) => pageHeightPt - (y - pageTopDip) / PxPerPoint;
-                    ops.Add(new Free.Shared.Pdf.PdfLine(X(clipped.X1Dip), Y(clipped.Y1Dip),
+                    strokes.Add(new Free.Shared.Pdf.PdfLine(X(clipped.X1Dip), Y(clipped.Y1Dip),
                         X(clipped.X2Dip), Y(clipped.Y2Dip), color, width));
                 }
+                if (diagonal.StrokeOpacity < 1)
+                    ops.Add(new Free.Shared.Pdf.PdfOpacityGroup(diagonal.StrokeOpacity, strokes));
+                else
+                    ops.AddRange(strokes);
             }
         }
 
@@ -11428,6 +11446,7 @@ public sealed partial class DocumentView : Control
                 var contentTopY = rect.Top + topPad + vAlignOffset;
 
                 var ty = contentTopY;
+                var firstCellGlyph = _placed.Count;
                 var nestedTables = OrderedCellTables(cellModel);
                 var nestedIndex = 0;
                 var nestedWidth = Math.Max(10, cellWidth - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint);
@@ -11580,6 +11599,23 @@ public sealed partial class DocumentView : Control
                     var nested = nestedTables[nestedIndex++];
                     ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
                         paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
+                }
+                if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
+                {
+                    var clipTop = rect.Top + topPad;
+                    var clipBottom = Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint);
+                    for (var i = firstCellGlyph; i < _placed.Count; i++)
+                    {
+                        var glyph = _placed[i];
+                        var top = clipTop;
+                        var bottom = clipBottom;
+                        if (glyph.PaintClip is { } existing)
+                        {
+                            top = Math.Max(top, glyph.Y + existing.Top);
+                            bottom = Math.Max(top, Math.Min(bottom, glyph.Y + existing.Bottom));
+                        }
+                        _placed[i] = glyph with { PaintClip = (top - glyph.Y, bottom - glyph.Y) };
+                    }
                 }
             }
 
@@ -13416,6 +13452,9 @@ public sealed partial class DocumentView : Control
             var pc = _placed[placedIndex];
             if (pc.Sentinel || pc.IsTextElementContinuation)
                 continue;
+            using var paintClip = pc.PaintClip is { } clip
+                ? (IDisposable)context.PushClip(new Rect(0, pc.Y + clip.Top, Bounds.Width, Math.Max(0, clip.Bottom - clip.Top)))
+                : null;
             var revisionDecision = reviewPolicy.RevisionDecision(pc.Revision);
             if (!revisionDecision.IsTextVisible)
                 continue;
@@ -27725,7 +27764,15 @@ public sealed partial class DocumentView : Control
                 && RenderedPageIndexForPoint(point.X, point.Y)
                     != RenderedPageIndexForPoint(pc.X, pc.Y))
                 continue;
-            var dy = point.Y < pc.Y ? pc.Y - point.Y : point.Y > pc.Y + pc.LineHeight ? point.Y - (pc.Y + pc.LineHeight) : 0;
+            var hitTop = pc.Y;
+            var hitBottom = pc.Y + pc.LineHeight;
+            if (pc.PaintClip is { } clip)
+            {
+                hitTop = Math.Max(hitTop, pc.Y + clip.Top);
+                hitBottom = Math.Min(hitBottom, pc.Y + clip.Bottom);
+                if (hitBottom <= hitTop) continue;
+            }
+            var dy = point.Y < hitTop ? hitTop - point.Y : point.Y > hitBottom ? point.Y - hitBottom : 0;
             var dx = pc.IsBidiGlyph
                 ? Math.Max(0, Math.Max(pc.X - point.X, point.X - (pc.X + pc.W)))
                 : Math.Abs(point.X - pc.X);
@@ -29491,7 +29538,8 @@ public sealed partial class DocumentView : Control
         Equation? Equation = null,
         EquationVisualPlan? EquationPlan = null,
         int? FootnoteId = null,
-        int? EndnoteId = null)
+        int? EndnoteId = null,
+        (double Top, double Bottom)? PaintClip = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
