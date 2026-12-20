@@ -55,6 +55,80 @@ public sealed class DocumentViewTextInputMethodTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Header_composition_replaces_only_the_header_selection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("body");
+            view.Document.FinalSectionHeadersFooters.Header = new HeaderFooter("header text");
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            view.PlaceCaretInHeaderFooter(footer: false, offset: 2);
+            var client = RequestClient(view);
+            client.SupportsSurroundingText.Should().BeTrue();
+            client.SurroundingText.Should().Be("header text");
+            client.Selection = new TextSelection(2, 6);
+            client.Selection.Should().Be(new TextSelection(2, 6));
+            view.InsertText("X");
+            view.Document.FinalSectionHeadersFooters.Header!.PlainText.Should().Be("heX text");
+            view.Document.PlainText.Should().Contain("body");
+            view.Undo();
+            view.Document.FinalSectionHeadersFooters.Header!.PlainText.Should().Be("header text");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Nested_cell_composition_uses_the_nested_paragraph()
+    {
+        await Session.Dispatch(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = new TableCell("nested text");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(s => s.Text == "nested text" && s.Offset == 1).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            var client = RequestClient(view);
+            client.SurroundingText.Should().Be("nested text");
+            client.Selection = new TextSelection(1, 6);
+            view.InsertText("X");
+            inner.Rows[0].Cells[0].PlainText.Should().Be("nX text");
+            view.Undo();
+            inner.Rows[0].Cells[0].PlainText.Should().Be("nested text");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Text_box_composition_uses_the_active_run()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = NewView("body");
+            var shape = new Shape(ShapeKind.TextBox, 144, 108, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            shape.TextParagraphs.Add(new Paragraph("shape text"));
+            view.Document.Paragraphs.Single().Runs.Add(Run.FromShape(shape));
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectShapeTextRangeForTest(0, 1, 5).Should().BeTrue();
+            var client = RequestClient(view);
+            client.SurroundingText.Should().Be("shape text");
+            client.Selection.Should().Be(new TextSelection(1, 5));
+            client.Selection = new TextSelection(0, 5);
+            view.InsertText("X");
+            shape.TextParagraphs[0].PlainText.Should().Be("X text");
+        }, CancellationToken.None);
+    }
+
     private static DocumentView NewView(string text)
     {
         var document = TextDocument.CreateEmpty();
