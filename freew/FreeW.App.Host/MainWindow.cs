@@ -3650,13 +3650,21 @@ public sealed partial class MainWindow : Window
 
     private void Print() => PrintDocument(_editor, "FreeW Document");
 
-    private void WarnAboutMirrorColumnOverflow(TextDocument document)
+    private bool CanProceedWithMirrorPrint(DocumentView editor)
     {
-        if (PaginationEngine.HasOverlappingMirrorColumns(document))
+        if (PaginationEngine.GetUnsupportedMirrorPrintReason(editor) is { } reason)
+        {
+            DialogMessageHelper.ShowInfo(this,
+                reason + " Print and export were stopped to avoid incorrect page geometry. " +
+                "The document has not been changed.", "Print layout");
+            return false;
+        }
+        if (PaginationEngine.HasOverlappingMirrorColumns(editor.Model))
             DialogMessageHelper.ShowInfo(this,
                 "Some mirrored indents extend beyond the available column gaps or page margins. " +
                 "Print and export will continue, but the affected column edges may differ from Word.",
                 "Print layout");
+        return true;
     }
 
     private void PrintMailMergeDocument(TextDocument document)
@@ -3668,7 +3676,8 @@ public sealed partial class MainWindow : Window
 
     private void PrintDocument(DocumentView editor, string description)
     {
-        WarnAboutMirrorColumnOverflow(editor.Model);
+        if (!CanProceedWithMirrorPrint(editor))
+            return;
         // Compose the same physical sequence used by Print Preview before opening the dialog. This
         // gives the native range control exact bounds that include section parity blanks and note
         // continuation pages.
@@ -3710,7 +3719,8 @@ public sealed partial class MainWindow : Window
 
     private void OpenPrintPreview()
     {
-        WarnAboutMirrorColumnOverflow(_editor.Model);
+        if (!CanProceedWithMirrorPrint(_editor))
+            return;
         var preview = new PrintPreviewWindow(_editor, _file.DisplayName) { Owner = this };
         preview.Show();
     }
@@ -3724,7 +3734,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToPdf()
     {
-        WarnAboutMirrorColumnOverflow(_editor.Model);
+        if (!CanProceedWithMirrorPrint(_editor))
+            return;
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
@@ -3782,7 +3793,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToXps()
     {
-        WarnAboutMirrorColumnOverflow(_editor.Model);
+        if (!CanProceedWithMirrorPrint(_editor))
+            return;
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,

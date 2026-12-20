@@ -12,6 +12,47 @@ namespace FreeW.App.Host.Tests;
 public sealed class MirrorIndentPaginationTests
 {
     [StaFact]
+    public void ListMappingRequiresOneSourceParagraphPerRenderedItem()
+    {
+        var list = new System.Windows.Documents.List();
+        list.ListItems.Add(new ListItem(new System.Windows.Documents.Paragraph()));
+        list.ListItems.Add(new ListItem(new System.Windows.Documents.Paragraph()));
+        var model = new FreeW.Core.Model.Paragraph("item")
+        {
+            Formatting = new ParagraphFormatting { ListKind = ListKind.Number, MirrorIndents = true }
+        };
+        var blocks = new FreeW.Core.Model.Block[] { model, new FreeW.Core.Model.Paragraph("second")
+        {
+            Formatting = model.Formatting
+        } };
+        Assert.True(PaginationEngine.IsSafeMirrorListMapping([list], [0, 0], blocks));
+        Assert.False(PaginationEngine.IsSafeMirrorListMapping([list], [0], [model]));
+        Assert.False(PaginationEngine.IsSafeMirrorListMapping([list], [0, 1], blocks));
+    }
+
+    [StaFact]
+    public void MirroredListItemSpanningPagesCannotProducePrintPages()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(string.Join(" ", Enumerable.Repeat("long item", 4000)))
+        {
+            Formatting = new ParagraphFormatting
+            {
+                ListKind = ListKind.Number, MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12
+            }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var unsupported = Assert.Single(segments);
+        Assert.Contains("spans physical pages", unsupported.UnsupportedReason);
+        Assert.Throws<NotSupportedException>(() => unsupported.Paginator.GetPage(0));
+        Assert.NotNull(PaginationEngine.GetUnsupportedMirrorPrintReason(editor));
+    }
+
+    [StaFact]
     public void ConsecutiveNumberedItemsUseTheirPhysicalPagesMirrorEdges()
     {
         var doc = TextDocument.CreateEmpty();

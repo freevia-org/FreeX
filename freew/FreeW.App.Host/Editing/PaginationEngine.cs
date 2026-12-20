@@ -478,6 +478,9 @@ internal static class PaginationEngine
         }
         catch
         {
+            if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
+                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+                    "The mirrored print layout could not be established safely.");
             // If pagination fails, assign all blocks to page 0.
             return new int[modelBlocks.Count];
         }
@@ -491,8 +494,22 @@ internal static class PaginationEngine
         // early -- on the previous section's (empty) section-break paragraph, which then sits alone on
         // a blank page ahead of the BreakPageBefore that opens the real section.
         var renderedStart = MapModelBlocksToRenderedBlocks(editor.Model, scratchBlocks.Length);
+        if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model)
+            && (renderedStart is null || !IsSafeMirrorListMapping(scratchBlocks, renderedStart, modelBlocks)))
+            return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+                "The rendered list items cannot be matched reliably to their source paragraphs.");
         if (UsesPagewiseMirrorIndents(editor.Model) && renderedStart is not null)
-            (scratchBlocks, renderedStart) = ExpandPrintListItems(scratchBlocks, renderedStart);
+        {
+            try
+            {
+                (scratchBlocks, renderedStart) = ExpandPrintListItems(scratchBlocks, renderedStart);
+            }
+            catch when (segmentPaginations is not null)
+            {
+                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+                    "The rendered list items could not be prepared safely for mirrored printing.");
+            }
+        }
         IReadOnlyList<FreeW.Core.Model.Block> segmentBlocks = modelBlocks;
         var segmentAssignment = assignment;
         if (renderedStart is not null && !IsIdentityMap(renderedStart, scratchBlocks.Length))
@@ -564,8 +581,15 @@ internal static class PaginationEngine
                     segmentPaginations[i] = segmentPaginations[i] with { TextEffectPlans = effectPlans };
             }
         }
+        catch (UnsupportedMirrorPrintException ex) when (segmentPaginations is not null)
+        {
+            return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount, ex.Message);
+        }
         catch
         {
+            if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
+                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+                    "The mirrored print layout could not be established safely.");
             // If pagination fails, assign all blocks to page 0.
             segmentPaginations?.Clear();
             totalPageCount = 1;
@@ -573,6 +597,71 @@ internal static class PaginationEngine
         }
 
         return assignment;
+    }
+
+    internal static bool IsSafeMirrorListMapping(
+        IReadOnlyList<System.Windows.Documents.Block> blocks, IReadOnlyList<int> starts,
+        IReadOnlyList<FreeW.Core.Model.Block> modelBlocks)
+    {
+        if (starts.Count != modelBlocks.Count || starts.Any(start => start < 0 || start >= blocks.Count))
+            return false;
+        for (var index = 1; index < starts.Count; index++)
+            if (starts[index] < starts[index - 1])
+                return false;
+        var owners = starts.Select((start, index) => (start, index))
+            .GroupBy(entry => entry.start).ToDictionary(group => group.Key, group => group.Select(entry => entry.index).ToArray());
+        for (var index = 0; index < blocks.Count; index++)
+        {
+            owners.TryGetValue(index, out var mapped);
+            if (blocks[index] is System.Windows.Documents.List list)
+            {
+                if (mapped is null || mapped.Length != list.ListItems.Count
+                    || mapped.Any(owner => modelBlocks[owner] is not FreeW.Core.Model.Paragraph
+                        { Formatting.ListKind: not ListKind.None }))
+                    return false;
+            }
+            else if (mapped is { Length: > 1 })
+                return false;
+            else if (mapped is { Length: 1 }
+                && modelBlocks[mapped[0]] is FreeW.Core.Model.Paragraph { Formatting.ListKind: not ListKind.None } paragraph
+                && !(paragraph.Formatting.ListKind == ListKind.MultiLevel
+                    && string.Equals(paragraph.StyleId, "Heading1", StringComparison.OrdinalIgnoreCase)
+                    && blocks[index] is System.Windows.Documents.Paragraph))
+                return false;
+        }
+        return true;
+    }
+
+    private sealed class UnsupportedMirrorPrintException(string message) : Exception(message) { }
+
+    private sealed class UnsupportedMirrorPrintPaginator(string reason) : DocumentPaginator
+    {
+        public override bool IsPageCountValid => true;
+        public override int PageCount => 1;
+        public override Size PageSize { get; set; }
+        public override IDocumentPaginatorSource Source => throw new NotSupportedException(reason);
+        public override DocumentPage GetPage(int pageNumber) => throw new NotSupportedException(reason);
+    }
+
+    private static int[] UnsupportedMirrorPrint(TextDocument document, List<SegmentPagination> segments,
+        out int totalPageCount, string reason)
+    {
+        // The panel catches exceptions during layout. Carry a non-renderable segment instead so
+        // a caller cannot accidentally print its fallback page shards as a successful layout.
+        segments.Clear();
+        segments.Add(new SegmentPagination(0, 1, document.Page, new UnsupportedMirrorPrintPaginator(reason), 0, 0, 0)
+        { UnsupportedReason = reason });
+        totalPageCount = 1;
+        return new int[document.Blocks.Count];
+    }
+
+    internal static string? GetUnsupportedMirrorPrintReason(DocumentView editor)
+    {
+        if (!UsesPagewiseMirrorIndents(editor.Model))
+            return null;
+        var segments = new List<SegmentPagination>();
+        ComputeBlockPageAssignment(editor, out _, segments);
+        return segments.Select(segment => segment.UnsupportedReason).FirstOrDefault(reason => reason is not null);
     }
 
     // The renderer coalesces consecutive list paragraphs into one WPF List. The pagewise
@@ -733,6 +822,7 @@ internal static class PaginationEngine
     {
         /// <summary>Text-effect plans keyed by the effect brushes in this segment's runs (print path).</summary>
         public IReadOnlyDictionary<System.Windows.Media.Brush, FreeW.App.Presentation.DocumentView.RunTextEffectVisualPlan>? TextEffectPlans { get; init; }
+        public string? UnsupportedReason { get; init; }
     }
 
     /// <summary>
@@ -1340,6 +1430,13 @@ internal static class PaginationEngine
 
                 if (dynamicWork.GetPageNumber(block.ContentEnd) <= 0)
                     continue;
+
+                if (segmentPaginations is not null && block is System.Windows.Documents.List
+                    && modelBlocks[pending[index].ModelIndex] is FreeW.Core.Model.Paragraph listParagraph
+                    && DocumentParagraphFormattingResolver.Resolve(document, listParagraph).MirrorIndents == true)
+                    throw new UnsupportedMirrorPrintException(
+                        "A mirrored list item spans physical pages. Its continuation cannot yet be " +
+                        "remeasured safely without changing the list marker or indentation.");
 
                 take = index + 1; // straddles the boundary; stays whole unless it can be split
                 if (block is System.Windows.Documents.Paragraph paragraph
