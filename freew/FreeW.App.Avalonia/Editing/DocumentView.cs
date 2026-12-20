@@ -2264,33 +2264,32 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// One editable atom of a header/footer paragraph: a single literal character carrying its run
-    /// formatting, OR a whole atomic field run (kept intact across edits so view-only fields like the
-    /// page number are never split or corrupted). Literal atoms occupy one model offset each; a field
-    /// atom occupies <see cref="FieldRun"/>.Text.Length model offsets (its cached resolved text length).
+    /// formatting, OR a whole atomic run for a field or embedded object. Literal atoms occupy one
+    /// model offset each; an atomic run occupies its literal text length.
     /// </summary>
     private readonly record struct HfAtom(
         char Ch,
         RunFormatting Fmt,
-        Run? FieldRun,
+        Run? AtomicRun,
         // AV-CCEDIT: the content control this character belongs to, carried per-atom exactly as a body
         // Cell carries it, so a w:sdt in a header/footer survives the atom round-trip. Without it the
         // rebuild flattened the field into ordinary text on the first keystroke anywhere in the story.
         ModelContentControl? Control = null,
         LinkInfo? Link = null)
     {
-        public bool IsField => FieldRun is not null;
-        public int ModelLength => FieldRun?.Text.Length ?? 1;
+        public bool IsAtomic => AtomicRun is not null;
+        public int ModelLength => AtomicRun?.Text.Length ?? 1;
     }
 
-    /// <summary>Decomposes a header/footer paragraph into editable atoms (literal chars + atomic field runs).</summary>
+    /// <summary>Decomposes a header/footer paragraph into literal characters and atomic runs.</summary>
     private static List<HfAtom> HfAtoms(Paragraph para)
     {
         var atoms = new List<HfAtom>();
         foreach (var run in para.Runs)
         {
-            if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null)
+            if (HeaderFooterTextEditPlanner.IsAtomicRun(run))
             {
-                // Atomic field run — keep whole.
+                // Preserve the full payload, including objects with no literal text.
                 atoms.Add(new HfAtom('\0', run.Formatting, run));
             }
             else
@@ -2312,9 +2311,9 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < atoms.Count)
         {
-            if (atoms[i].IsField)
+            if (atoms[i].IsAtomic)
             {
-                para.Runs.Add(atoms[i].FieldRun!);
+                para.Runs.Add(atoms[i].AtomicRun!);
                 i++;
                 continue;
             }
@@ -2324,7 +2323,7 @@ public sealed partial class DocumentView : Control
             var control = atoms[i].Control;
             var start = i;
             while (i < atoms.Count
-                   && !atoms[i].IsField
+                   && !atoms[i].IsAtomic
                    && atoms[i].Fmt.Equals(fmt)
                    && SameContentControl(atoms[i].Control, control)
                    && atoms[i].Link == atoms[start].Link)
@@ -2360,7 +2359,7 @@ public sealed partial class DocumentView : Control
                 return (i, false);
             var next = pos + atoms[i].ModelLength;
             if (modelOffset < next)
-                return (i, atoms[i].IsField); // inside this atom; for a field this is "inside the field"
+                return (i, atoms[i].IsAtomic);
             pos = next;
         }
         return (atoms.Count, false);
@@ -2370,13 +2369,13 @@ public sealed partial class DocumentView : Control
     private static RunFormatting HfActiveFormatting(List<HfAtom> atoms, int modelOffset)
     {
         var (idx, _) = HfAtomIndexForOffset(atoms, modelOffset);
-        if (idx > 0 && idx - 1 < atoms.Count && !atoms[idx - 1].IsField)
+        if (idx > 0 && idx - 1 < atoms.Count && !atoms[idx - 1].IsAtomic)
             return atoms[idx - 1].Fmt;
-        if (idx < atoms.Count && !atoms[idx].IsField)
+        if (idx < atoms.Count && !atoms[idx].IsAtomic)
             return atoms[idx].Fmt;
         // Fall back to the first literal atom's formatting, else default.
-        var firstLiteral = atoms.FirstOrDefault(a => !a.IsField);
-        return atoms.Any(a => !a.IsField) ? firstLiteral.Fmt : RunFormatting.Default;
+        var firstLiteral = atoms.FirstOrDefault(a => !a.IsAtomic);
+        return atoms.Any(a => !a.IsAtomic) ? firstLiteral.Fmt : RunFormatting.Default;
     }
 
     /// <summary>
@@ -2386,9 +2385,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private static ModelContentControl? HfActiveContentControl(List<HfAtom> atoms, int atomIndex)
     {
-        if (atomIndex > 0 && atomIndex - 1 < atoms.Count && !atoms[atomIndex - 1].IsField)
+        if (atomIndex > 0 && atomIndex - 1 < atoms.Count && !atoms[atomIndex - 1].IsAtomic)
             return atoms[atomIndex - 1].Control;
-        if (atomIndex >= 0 && atomIndex < atoms.Count && !atoms[atomIndex].IsField)
+        if (atomIndex >= 0 && atomIndex < atoms.Count && !atoms[atomIndex].IsAtomic)
             return atoms[atomIndex].Control;
         return null;
     }
@@ -18763,14 +18762,14 @@ public sealed partial class DocumentView : Control
 
         var atoms = HfAtoms(paragraph);
         var (index, _) = HfAtomIndexForOffset(atoms, caret.Offset);
-        if (index < 0 || index >= atoms.Count || atoms[index].IsField || atoms[index].Control is not { } control)
+        if (index < 0 || index >= atoms.Count || atoms[index].IsAtomic || atoms[index].Control is not { } control)
             return false;
 
         var start = index;
-        while (start > 0 && !atoms[start - 1].IsField && SameContentControl(atoms[start - 1].Control, control))
+        while (start > 0 && !atoms[start - 1].IsAtomic && SameContentControl(atoms[start - 1].Control, control))
             start--;
         var end = index;
-        while (end + 1 < atoms.Count && !atoms[end + 1].IsField && SameContentControl(atoms[end + 1].Control, control))
+        while (end + 1 < atoms.Count && !atoms[end + 1].IsAtomic && SameContentControl(atoms[end + 1].Control, control))
             end++;
 
         var modelStart = 0;
