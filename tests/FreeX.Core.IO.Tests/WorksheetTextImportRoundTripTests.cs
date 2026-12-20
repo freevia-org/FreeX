@@ -15,7 +15,7 @@ public sealed class WorksheetTextImportRoundTripTests
         var workbook = new Workbook("Imports");
         var sheet = workbook.AddSheet("Data");
         var first = new WorksheetTextImportSource(3, 2, "/data/one.csv", "Comma", "Utf8",
-            null, false, '"', ".", ",", 4, 2);
+            null, false, '"', ".", ",", 4, 2) { LocalAccessId = Guid.NewGuid() };
         var second = first with { Row = 12, FilePath = "/data/two.csv", Delimiter = "Custom", CustomDelimiter = '|' };
         sheet.TextImportSources.AddRange([first, second]);
 
