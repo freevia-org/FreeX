@@ -3719,8 +3719,7 @@ public sealed class PageSettings
     /// <summary>
     /// The gap between adjacent columns in points (w:sectPr/w:cols w:space). Defaults to 36 points
     /// (half an inch), Word's default column spacing. Only meaningful when <see cref="ColumnCount"/> &gt; 1.
-    /// Ignored when <see cref="ColumnWidthsPt"/> carries explicit unequal columns (each column then
-    /// supplies its own trailing space).
+    /// For explicit unequal columns, used when <see cref="ColumnGapsPt"/> is not specified.
     /// </summary>
     public double ColumnSpacingPt { get; set; } = 36;
 
@@ -3737,9 +3736,12 @@ public sealed class PageSettings
     /// derived from <see cref="ColumnCount"/> and <see cref="ColumnSpacingPt"/>, so existing documents
     /// are unaffected. When non-null it holds exactly <see cref="ColumnCount"/> widths and the writer
     /// emits w:cols/@w:equalWidth="0" with one w:col (w:w + trailing w:space) per column. The trailing
-    /// space of all but the last column is <see cref="ColumnSpacingPt"/>.
+    /// space of all but the last column comes from <see cref="ColumnGapsPt"/> or <see cref="ColumnSpacingPt"/>.
     /// </summary>
     public IReadOnlyList<double>? ColumnWidthsPt { get; set; }
+
+    /// <summary>Optional trailing gaps for all but the last explicit column, in points.</summary>
+    public IReadOnlyList<double>? ColumnGapsPt { get; set; }
 
     /// <summary>
     /// Optional page border drawn around the whole page (w:sectPr/w:pgBorders), or null for none.
@@ -3922,6 +3924,7 @@ public sealed class PageSettings
         ColumnSpacingPt = ColumnSpacingPt,
         ColumnsLineBetween = ColumnsLineBetween,
         ColumnWidthsPt = ColumnWidthsPt is null ? null : new List<double>(ColumnWidthsPt),
+        ColumnGapsPt = ColumnGapsPt is null ? null : new List<double>(ColumnGapsPt),
         PageBorder = PageBorder,
         Watermark = Watermark,
         WatermarkOptions = CloneWatermarkOptions(WatermarkOptions),

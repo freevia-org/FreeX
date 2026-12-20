@@ -3550,6 +3550,7 @@ public static class FreeWVisualEvidencePlanner
         target.ColumnSpacingPt = copy.ColumnSpacingPt;
         target.ColumnsLineBetween = copy.ColumnsLineBetween;
         target.ColumnWidthsPt = copy.ColumnWidthsPt is null ? null : new List<double>(copy.ColumnWidthsPt);
+        target.ColumnGapsPt = copy.ColumnGapsPt is null ? null : new List<double>(copy.ColumnGapsPt);
         target.PageBorder = copy.PageBorder;
         target.Watermark = copy.Watermark;
         target.WatermarkOptions = PageSettings.CloneWatermarkOptions(copy.WatermarkOptions);

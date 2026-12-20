@@ -2037,7 +2037,8 @@ internal static class PaginationEngine
             && a.ColumnCount == b.ColumnCount
             && a.ColumnSpacingPt.Equals(b.ColumnSpacingPt)
             && a.ColumnsLineBetween == b.ColumnsLineBetween
-            && ColumnWidthsEqual(a.ColumnWidthsPt, b.ColumnWidthsPt);
+            && ColumnWidthsEqual(a.ColumnWidthsPt, b.ColumnWidthsPt)
+            && ColumnWidthsEqual(a.ColumnGapsPt, b.ColumnGapsPt);
     }
 
     private static bool ColumnWidthsEqual(IReadOnlyList<double>? a, IReadOnlyList<double>? b)

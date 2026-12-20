@@ -3359,6 +3359,7 @@ public static class MailMerge
         to.ColumnSpacingPt = from.ColumnSpacingPt;
         to.ColumnsLineBetween = from.ColumnsLineBetween;
         to.ColumnWidthsPt = from.ColumnWidthsPt is null ? null : new List<double>(from.ColumnWidthsPt);
+        to.ColumnGapsPt = from.ColumnGapsPt is null ? null : new List<double>(from.ColumnGapsPt);
         to.PageBorder = from.PageBorder;
         to.Watermark = from.Watermark;
         to.WatermarkOptions = PageSettings.CloneWatermarkOptions(from.WatermarkOptions);

@@ -51,8 +51,33 @@ public sealed record DocumentColumnLayoutPlan(
     double GapDip,
     bool LineBetween)
 {
-    public double LeftDip(double contentLeftDip, int columnIndex) =>
-        contentLeftDip + Math.Clamp(columnIndex, 0, Math.Max(0, Count - 1)) * (WidthDip + GapDip);
+    public IReadOnlyList<double>? WidthsDip { get; init; }
+    public IReadOnlyList<double>? GapsDip { get; init; }
+
+    public double WidthAt(int column) => WidthsDip?[Math.Clamp(column, 0, Count - 1)] ?? WidthDip;
+
+    public double GapAfter(int column) => GapsDip?[column] ?? GapDip;
+
+    public double LeftDip(double contentLeftDip, int columnIndex)
+    {
+        var index = Math.Clamp(columnIndex, 0, Count - 1);
+        if (WidthsDip is null && GapsDip is null)
+            return contentLeftDip + index * (WidthDip + GapDip);
+        for (var column = 0; column < index; column++)
+            contentLeftDip += WidthAt(column) + GapAfter(column);
+        return contentLeftDip;
+    }
+
+    public int ColumnAt(double x, double contentLeftDip)
+    {
+        for (var column = 0; column < Count - 1; column++)
+            if (x < RuleDip(contentLeftDip, column))
+                return column;
+        return Count - 1;
+    }
+
+    public double RuleDip(double contentLeftDip, int afterColumn) =>
+        LeftDip(contentLeftDip, afterColumn) + WidthAt(afterColumn) + GapAfter(afterColumn) / 2;
 }
 
 public sealed record DocumentGridlineSegment(double X1, double Y1, double X2, double Y2);
@@ -558,16 +583,31 @@ public static class DocumentViewLayoutPlanner
             return new DocumentColumnLayoutPlan(1, contentWidthDip, 0, false);
 
         var gapDip = Math.Max(0, PageLayout.PointsToDip(page.ColumnSpacingPt));
-        // Neither WPF's FlowDocument nor the hand-rolled Avalonia flow can render genuinely unequal
-        // column widths from one PageSettings.ColumnWidthsPt split, so both settle for a single
-        // representative width. Splitting the content area evenly (ignoring the individual widths)
-        // is that representative value: it is what non-unequal sections already compute below, and
-        // it is the only choice that guarantees exactly `columns` columns actually fit. Using the
-        // narrowest of the explicit widths instead (the previous approach) undersizes every column,
-        // so WPF's IsColumnWidthFlexible stretch -- which fits as many columns of at least the given
-        // width as the content area allows, not exactly `columns` of them -- can pack in an extra
-        // phantom column when the widest/narrowest ratio is large (e.g. FreeW's built-in 'Left'/
-        // 'Right' presets: a 108pt sidebar beside a 324pt body renders 3 columns instead of 2).
+        if (page.ColumnWidthsPt is { } widths && widths.Count == columns
+            && widths.All(width => double.IsFinite(width) && width > 0))
+        {
+            var gaps = page.ColumnGapsPt is { } authoredGaps && authoredGaps.Count == columns - 1
+                && authoredGaps.All(gap => double.IsFinite(gap) && gap >= 0)
+                ? authoredGaps.Select(PageLayout.PointsToDip).ToArray()
+                : Enumerable.Repeat(gapDip, columns - 1).ToArray();
+            var gapTotal = gaps.Sum();
+            var maxGaps = Math.Max(0, contentWidthDip - columns);
+            if (gapTotal > maxGaps && gapTotal > 0)
+            {
+                var scale = maxGaps / gapTotal;
+                gaps = gaps.Select(gap => gap * scale).ToArray();
+                gapTotal = gaps.Sum();
+            }
+            var widthTotal = Math.Max(columns, contentWidthDip - gapTotal);
+            var sum = widths.Sum();
+            return new DocumentColumnLayoutPlan(columns, widthTotal / columns, gapTotal / (columns - 1),
+                page.ColumnsLineBetween)
+            {
+                WidthsDip = widths.Select(width => width / sum * widthTotal).ToArray(),
+                GapsDip = gaps,
+            };
+        }
+
         var columnWidthDip = (contentWidthDip - (columns - 1) * gapDip) / columns;
 
         return new DocumentColumnLayoutPlan(
@@ -2230,7 +2270,9 @@ public static class DocumentViewLayoutPlanner
         double columnGapDip,
         double baseTextWidthDip,
         double wrapGapDip = DefaultWrapGapDip,
-        double minimumLineWidthDip = DefaultMinimumLineWidthDip)
+        double minimumLineWidthDip = DefaultMinimumLineWidthDip,
+        DocumentColumnLayoutPlan? columnPlan = null,
+        Func<double, int>? columnAtContentY = null)
     {
         ArgumentNullException.ThrowIfNull(zones);
         ArgumentNullException.ThrowIfNull(surface);
@@ -2265,7 +2307,8 @@ public static class DocumentViewLayoutPlanner
                 safeColumnCount,
                 safeColumnWidthDip,
                 safeColumnGapDip,
-                minimumWidthDip);
+                minimumWidthDip,
+                columnPlan);
             if (exclusionBottomDip is null)
                 break;
 
@@ -2285,8 +2328,12 @@ public static class DocumentViewLayoutPlanner
 
         var safeTextAreaHeightDip = Math.Max(1, surface.TextAreaHeightDip);
         var slot = Math.Max(0, (int)(plannedContentYDip / safeTextAreaHeightDip));
-        var columnIndex = safeColumnCount > 1 ? slot % safeColumnCount : 0;
-        var columnLeftDip = contentLeftDip + columnIndex * (safeColumnWidthDip + safeColumnGapDip);
+        var columnIndex = columnAtContentY?.Invoke(plannedContentYDip)
+            ?? (safeColumnCount > 1 ? slot % safeColumnCount : 0);
+        var columnLeftDip = columnPlan?.LeftDip(contentLeftDip, columnIndex)
+            ?? contentLeftDip + columnIndex * (safeColumnWidthDip + safeColumnGapDip);
+        if (columnPlan is not null)
+            safeColumnWidthDip = columnPlan.WidthAt(columnIndex);
         var plannedPageSpaceYDip = surface.ContentYToPageSpaceY(plannedContentYDip, safeColumnCount);
         var lateral = BuildSquareTightWrapExclusion(
             zoneList,
@@ -2331,7 +2378,8 @@ public static class DocumentViewLayoutPlanner
         int columnCount,
         double columnWidthDip,
         double columnGapDip,
-        double minimumSideWidthDip = DefaultMinimumLineWidthDip)
+        double minimumSideWidthDip = DefaultMinimumLineWidthDip,
+        DocumentColumnLayoutPlan? columnPlan = null)
     {
         ArgumentNullException.ThrowIfNull(zones);
 
@@ -2363,9 +2411,13 @@ public static class DocumentViewLayoutPlanner
                     safeColumnCount - 1);
             }
 
-            var columnLeftDip = contentLeftDip + columnIndex * columnStrideDip;
+            if (columnPlan is not null)
+                columnIndex = columnPlan.ColumnAt(rect.LeftDip, contentLeftDip);
+            var columnLeftDip = columnPlan?.LeftDip(contentLeftDip, columnIndex)
+                ?? contentLeftDip + columnIndex * columnStrideDip;
+            var width = columnPlan?.WidthAt(columnIndex) ?? safeColumnWidthDip;
             var freeLeftDip = rect.LeftDip - columnLeftDip;
-            var freeRightDip = columnLeftDip + safeColumnWidthDip - rect.RightDip;
+            var freeRightDip = columnLeftDip + width - rect.RightDip;
             if (freeLeftDip < minimumSideWidthDip && freeRightDip < minimumSideWidthDip)
                 maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, rect.BottomDip);
         }

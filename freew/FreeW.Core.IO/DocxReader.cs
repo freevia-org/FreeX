@@ -1467,6 +1467,9 @@ public static partial class DocxReader
                 var widths = colElements.Select(c => DxaToPoints(c.Attribute(W + "w")!.Value)).ToList();
                 page.ColumnCount = widths.Count;
                 page.ColumnWidthsPt = widths;
+                page.ColumnGapsPt = colElements.Take(widths.Count - 1)
+                    .Select(c => c.Attribute(W + "space") is { } gap
+                        ? DxaToPoints(gap.Value) : 0).ToList();
             }
         }
 
