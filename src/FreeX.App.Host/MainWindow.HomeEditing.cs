@@ -145,7 +145,8 @@ public partial class MainWindow
                             currentSheet,
                             // From one selected cell Excel runs the series out to the Stop value.
                             FillSeriesPlanner.ExtendSingleCellToStopValue(currentRange, dialog.Result),
-                            dialog.Result);
+                            dialog.Result,
+                            _workbook.Uses1904DateSystem);
                     var targetSheetIds = CurrentGroupedEditSheetIds();
                     return targetSheetIds.Count > 1
                         ? new GroupedEditCellsCommand(targetSheetIds, _currentSheetId, edits)
