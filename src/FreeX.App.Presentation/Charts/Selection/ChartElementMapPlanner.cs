@@ -624,6 +624,13 @@ public static class ChartElementMapPlanner
     {
         var shapes = new List<ChartHitShape>();
 
+        // The projected faces are painted outside the front geometry of 3-D series.
+        foreach (var face in ThreeDAreaProjection.Faces(series))
+            shapes.Add(new PolygonHitShape(face.Points));
+
+        foreach (var ribbon in ThreeDLineProjection.Ribbons(series))
+            shapes.Add(new PolygonHitShape(ribbon));
+
         foreach (var bar in series.Bars)
             shapes.Add(new RectHitShape(bar.Rect, 1));
 

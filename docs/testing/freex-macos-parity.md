@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Projected faces of 3-D area and line charts are selectable using the same geometry as the renderer. Focused shared selection checks passed 57/57 on macOS. No WPF tests ran.
+
 - 2026-12-20: Area chart selection follows each rendered finite run, preserving blank-cell gaps and stacked-band baselines. Focused shared selection checks pass on macOS. No WPF tests ran.
 
 - 2026-12-20: Avalonia chart legend labels are clipped to their allocated layout rectangles and use character ellipses when space is limited. The full label remains available in the text control. Focused Avalonia layout and Skia clipboard checks passed 35/35 and 39/39. Native comparison remains open. No WPF tests ran.
