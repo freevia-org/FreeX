@@ -71,7 +71,7 @@ public sealed partial class MainWindow : Window
     private readonly IScreenClipService _screenClipService;
     private readonly ScreenClipWorkflowCoordinator _screenClipWorkflow = new();
     private readonly IPlatformClipboard _platformClipboard;
-    private readonly DocumentView _editor = new();
+    private readonly DocumentView _editor = new() { SpellingProvider = LinuxSystemSpellingProvider.Default };
     private readonly QuickPartLibrary _quickParts = QuickPartLibrary.Load();
     private TextBlock _pageStatus = null!;
     private TextBlock _sectionStatus = null!;
@@ -1845,6 +1845,7 @@ public sealed partial class MainWindow : Window
 
         var splitEditor = new DocumentView
         {
+            SpellingProvider = _editor.SpellingProvider,
             ViewMode = _editor.ViewMode,
             ShowGridlines = _editor.ShowGridlines,
             ViewTableGridlines = _editor.ViewTableGridlines,
@@ -2283,6 +2284,7 @@ public sealed partial class MainWindow : Window
             ShowComments: rows => RunUiTask(() => ShowCommentsAsync(rows)),
             ToggleSpellcheck: ToggleSpellCheck,
             IsSpellcheckActive: () => _editor.SpellCheckEnabled,
+            OpenSpellingAndGrammar: StartSpellingAndGrammarCheck,
             AddToDictionary: AddCurrentWordToDictionary,
             OpenThesaurus: ToggleThesaurusPane,
             SetProofingLanguage: () => RunUiTask(OpenProofingLanguageDialogAsync),

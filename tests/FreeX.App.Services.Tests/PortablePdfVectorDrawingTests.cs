@@ -442,6 +442,28 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_WordUnderlineLeavesSpacesUnmarked()
+    {
+        var workbook = new Workbook { Name = "WordUnderline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "One Two", style: new(Underline: "words"))
+        ])]);
+        var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, RotationDegrees = 45, Text = document.PlainText };
+        typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(box, document);
+        sheet.TextBoxes.Add(box);
+        var lines = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>())
+            .SelectMany(c => c.Ops.OfType<PdfLine>()).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].X2.Should().BeLessThan(lines[1].X1);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TextBoxPreservesIndependentRichRuns()
     {
         var workbook = new Workbook { Name = "RichTextBox.xlsx" };
@@ -450,7 +472,7 @@ public sealed class PortablePdfVectorDrawingTests
         sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
         var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
             new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
-            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Underline: "dbl", Color: new(12, 34, 56)))
         ])]);
         var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, Text = document.PlainText, RotationDegrees = 45 };
         typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -461,6 +483,12 @@ public sealed class PortablePdfVectorDrawingTests
             .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
         texts.Should().Contain(t => t.Text.Trim() == "Bold" && t.Face == PdfFontFace.Bold);
         texts.Should().Contain(t => t.Text == "italic" && t.Face == PdfFontFace.Italic && t.Color == new PdfColor(12, 34, 56));
+        var lines = ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfLine>()).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Y1.Should().NotBe(lines[1].Y1);
+        lines[0].X1.Should().Be(lines[1].X1);
+        lines[0].X2.Should().Be(lines[1].X2);
     }
 
     [Fact]
@@ -489,6 +517,32 @@ public sealed class PortablePdfVectorDrawingTests
         text.FontFamily.Should().Be("Cambria");
         text.Color.Should().Be(new PdfColor(12, 34, 56));
         text.Face.Should().Be(PdfFontFace.BoldItalic);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_ThreeDBarFacetsFollowNegativeValues()
+    {
+        var workbook = new Workbook("ThreeD.xlsx");
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(-8));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.ThreeDBar, ShowLegend = false, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            Left = 24, Top = 24, Width = 260, Height = 180,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(91, 155, 213))]
+        });
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops;
+        var fronts = ops.OfType<PdfFillRect>().Where(rect => rect.Color == new PdfColor(91, 155, 213)).ToArray();
+        var sides = ops.OfType<PdfPath>().Where(path => path.FillColor == new PdfColor(60, 102, 140)).ToArray();
+        fronts.Should().HaveCount(3);
+        sides.Should().HaveCount(3);
+        var negative = fronts.OrderBy(rect => rect.X).First();
+        var points = sides.SelectMany(path => path.Contours).SelectMany(contour =>
+            contour.Segments.Select(segment => segment.End).Prepend(contour.Start));
+        points.Min(point => point.X).Should().BeLessThan(negative.X);
     }
 
     [Fact]

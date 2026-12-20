@@ -7,8 +7,21 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IProofingSpellingProvider? SpellingProvider { get; init; }
     private readonly HashSet<string> _proofingReviewIgnoredRules = new(StringComparer.Ordinal);
     private readonly HashSet<(string RuleId, string ParagraphText, int Offset)> _proofingReviewIgnoredOccurrences = [];
+    private GrammarCheckOptions _grammarOptions = GrammarCheckOptions.Default;
+
+    /// <summary>Controls individual grammar rules in review, context menus and visual indicators.</summary>
+    public GrammarCheckOptions GrammarOptions
+    {
+        get => _grammarOptions;
+        set
+        {
+            _grammarOptions = value ?? GrammarCheckOptions.Default;
+            InvalidateVisual();
+        }
+    }
 
     internal IProofingReviewHost CreateProofingReviewHost() => new ProofingReviewHost(this);
 
@@ -38,15 +51,15 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<ProofingReviewIssue> CollectProofingReviewIssues()
     {
-        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions)
+        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
             .Where(IsActiveProofingDiagnostic)
             .Select(ProofingReviewIssue.FromDiagnostic)
             .ToArray();
     }
 
     private GrammarCheckOptions EffectiveGrammarOptions => _proofingReviewIgnoredRules.Count == 0
-        ? GrammarCheckOptions.Default
-        : new GrammarCheckOptions(_proofingReviewIgnoredRules);
+        ? _grammarOptions
+        : new GrammarCheckOptions(_grammarOptions.DisabledRuleIds.Concat(_proofingReviewIgnoredRules));
 
     private bool IsActiveProofingDiagnostic(ProofingDiagnostic diagnostic)
     {

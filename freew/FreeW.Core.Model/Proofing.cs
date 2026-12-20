@@ -34,6 +34,14 @@ public sealed record ProofingDiagnostic(
 /// </summary>
 public sealed record ProofingSuggestion(string Replacement, int ParagraphOffset, int Length);
 
+/// <summary>Optional host dictionary. A null result means the language is unavailable.</summary>
+public interface IProofingSpellingProvider
+{
+    ProofingSpellingResult? Check(string word, string? languageTag);
+}
+
+public sealed record ProofingSpellingResult(bool IsCorrect, IReadOnlyList<string> Suggestions);
+
 public static class ProofingDiagnosticPlanner
 {
     private readonly record struct ProofingToken(
@@ -61,7 +69,8 @@ public static class ProofingDiagnosticPlanner
         TextDocument document,
         bool spellCheckEnabled,
         IEnumerable<string>? customDictionaryWords,
-        GrammarCheckOptions? grammarOptions)
+        GrammarCheckOptions? grammarOptions,
+        IProofingSpellingProvider? spellingProvider = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         grammarOptions ??= GrammarCheckOptions.Default;
@@ -89,7 +98,8 @@ public static class ProofingDiagnosticPlanner
                 paragraph,
                 document,
                 customWords,
-                grammarOptions);
+                grammarOptions,
+                spellingProvider);
         }
 
         return diagnostics;
@@ -110,8 +120,9 @@ public static class ProofingDiagnosticPlanner
         TextDocument document,
         bool spellCheckEnabled,
         IEnumerable<string>? customDictionaryWords = null,
-        GrammarCheckOptions? grammarOptions = null) =>
-        Build(document, spellCheckEnabled, customDictionaryWords, grammarOptions)
+        GrammarCheckOptions? grammarOptions = null,
+        IProofingSpellingProvider? spellingProvider = null) =>
+        Build(document, spellCheckEnabled, customDictionaryWords, grammarOptions, spellingProvider)
             .Where(diagnostic => diagnostic.Kind switch
             {
                 ProofingDiagnosticKind.Spelling => !document.HideSpellingErrors,
@@ -150,10 +161,13 @@ public static class ProofingDiagnosticPlanner
         Paragraph paragraph,
         TextDocument document,
         HashSet<string> customWords,
-        GrammarCheckOptions grammarOptions)
+        GrammarCheckOptions grammarOptions,
+        IProofingSpellingProvider? spellingProvider)
     {
         var text = paragraph.PlainText;
         var noProofOffsets = BuildNoProofOffsets(document, paragraph, text.Length);
+        var spellingLanguage = spellingProvider is null ? null
+            : ResolveStyleLanguage(document, paragraph.StyleId) ?? document.DefaultRun.LanguageTag;
         var firstDiagnostic = diagnostics.Count;
         var checkRepeatedWords = grammarOptions.IsEnabled(GrammarRuleIds.RepeatedWord);
         var i = 0;
@@ -187,22 +201,18 @@ public static class ProofingDiagnosticPlanner
                 continue;
             }
 
-            if (!token.IsEmailOrUrlLike
-                && !customWords.Contains(normalized)
-                && ProofingCorrectionCatalog.Entries.Any(entry =>
-                    string.Equals(entry.Misspelling, normalized, StringComparison.OrdinalIgnoreCase)))
+            if (!token.IsEmailOrUrlLike && !customWords.Contains(normalized))
             {
-                AddDiagnostic(
-                    diagnostics,
-                    blockIndex,
-                    paragraph,
-                    document.DefaultRun.LanguageTag,
-                    token,
-                    ProofingDiagnosticKind.Spelling,
-                    ruleId: null,
-                    ProofingCorrectionCatalog.SuggestionsFor(token.Word)
-                        .Select(suggestion => new ProofingSuggestion(suggestion, token.Start, token.Length))
-                        .ToArray());
+                var language = spellingProvider is null ? null : LocateRun(paragraph, token.Start, spellingLanguage).LanguageTag;
+                var result = spellingProvider?.Check(token.Word, language);
+                var fallback = result is null ? ProofingCorrectionCatalog.SuggestionsFor(token.Word) : null;
+                if (result is { IsCorrect: false } || fallback is { Count: > 0 })
+                {
+                    var suggestions = result?.Suggestions ?? fallback!;
+                    AddDiagnostic(diagnostics, blockIndex, paragraph, document.DefaultRun.LanguageTag, token,
+                        ProofingDiagnosticKind.Spelling, ruleId: null,
+                        suggestions.Select(suggestion => new ProofingSuggestion(suggestion, token.Start, token.Length)).ToArray());
+                }
             }
 
             if (checkRepeatedWords

@@ -1125,10 +1125,10 @@ public static class PrintChartTextOverlayPlanner
         var verticalScale = 1.0;
         if (chart.Type == ChartType.ThreeDPie)
         {
-            var projection = ThreeDPieProjection.Fit(plotRect);
+            var projection = ThreeDPieProjection.Fit(plotRect, chart.ThreeDView);
             center = projection.Center;
             radius = projection.Radius;
-            verticalScale = ThreeDPieProjection.VerticalScale;
+            verticalScale = projection.VerticalScale;
         }
         if (chart.Type == ChartType.Doughnut)
         {

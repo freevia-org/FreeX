@@ -22,3 +22,7 @@ freew                                      # ensure ~/.local/bin is on PATH
 - `share/metainfo/…metainfo.xml` — AppStream metadata.
 
 A desktop session with X11 or Wayland is required.
+
+For system spelling dictionaries on Debian/Ubuntu, install `libenchant-2-2` and
+the desired dictionary (for example `hunspell-en-us`). FreeW falls back to its
+small portable correction catalog when a system dictionary is unavailable.

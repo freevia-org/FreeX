@@ -130,6 +130,7 @@ description_long_1=""
 description_long_2=""
 mime_asset=""
 cache_mime=""
+package_recommends=""
 
 load_config() {
   local line key value
@@ -143,7 +144,7 @@ load_config() {
     [[ "$key" =~ ^[a-z][a-z0-9_]*$ ]] || die_config "invalid key: $key"
     [[ ! "$value" =~ [[:cntrl:]] ]] || die_config "control characters are not allowed in $key"
     case "$key" in
-      product_key|display_name|binary_name|launcher_name|library_dir|app_id|appimage_prefix|stage_prefix|package_name|maintainer|description|description_long_1|description_long_2|mime_asset|cache_mime)
+      product_key|display_name|binary_name|launcher_name|library_dir|app_id|appimage_prefix|stage_prefix|package_name|maintainer|description|description_long_1|description_long_2|mime_asset|cache_mime|package_recommends)
         printf -v "$key" '%s' "$value"
         ;;
       *)
@@ -169,6 +170,7 @@ validate_config() {
     die_config "mime_asset must be a single safe filename"
   fi
   [[ "$cache_mime" == "true" || "$cache_mime" == "false" ]] || die_config "cache_mime must be true or false"
+  [[ -z "$package_recommends" || "$package_recommends" =~ ^[a-z0-9][a-z0-9+.,\ -]*$ ]] || die_config "invalid package_recommends"
 }
 
 check_published() {
@@ -375,6 +377,7 @@ build_deb() {
     printf 'Maintainer: %s\n' "$maintainer"
     printf 'Installed-Size: %s\n' "$installed_size_kb"
     printf '%s\n' 'Depends: libc6, libstdc++6, libfontconfig1, libice6, libsm6'
+    [[ -z "$package_recommends" ]] || printf 'Recommends: %s\n' "$package_recommends"
     printf 'Description: %s\n' "$description"
     printf ' %s\n' "$description_long_1" "$description_long_2"
   } > "$pkg_root/DEBIAN/control"

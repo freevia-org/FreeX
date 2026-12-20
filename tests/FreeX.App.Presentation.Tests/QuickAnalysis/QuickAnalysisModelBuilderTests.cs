@@ -501,7 +501,10 @@ public sealed class QuickAnalysisModelBuilderTests
                 "format.top10percent", "format.bottom10", "format.bottom10percent",
                 "format.aboveaverage", "format.belowaverage", "format.duplicatevalues"
             ]);
-        formatting.Should().OnlyContain(item => item.Route.Kind == QuickAnalysisCommandKind.ConditionalFormat);
+        formatting.Where(item => item.Id != "format.clear").Should()
+            .OnlyContain(item => item.Route.Kind == QuickAnalysisCommandKind.ConditionalFormat);
+        formatting.Single(item => item.Id == "format.clear").Route.Kind
+            .Should().Be(QuickAnalysisCommandKind.ClearConditionalFormatting);
     }
 
     [Fact]

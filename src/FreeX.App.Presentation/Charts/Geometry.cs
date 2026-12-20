@@ -1,4 +1,5 @@
 using Free.Shared.Drawing;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Charts;
 
@@ -65,13 +66,18 @@ public readonly record struct LayoutArc(
 /// <summary>Projection shared by the 3-D pie face, labels and hit testing.</summary>
 public static class ThreeDPieProjection
 {
-    public const double VerticalScale = 0.65;
+    public const double DefaultRotationX = 30;
 
-    public static (LayoutPoint Center, double Radius, double Depth) Fit(LayoutRect plot)
+    public static (LayoutPoint Center, double Radius, double Depth, double VerticalScale) Fit(
+        LayoutRect plot, Chart3DViewModel? view = null)
     {
-        var radius = Math.Max(0, Math.Min(plot.Width / 2, plot.Height / (2 * VerticalScale + 0.22)));
-        var depth = radius * 0.22;
-        return (new LayoutPoint(plot.Center.X, plot.Center.Y - depth / 2), radius, depth);
+        // A horizontal disc viewed at the authored elevation projects to an ellipse.
+        var elevation = Math.Clamp(view?.RotationX ?? DefaultRotationX, -90, 90);
+        var verticalScale = Math.Abs(Math.Sin(elevation * Math.PI / 180));
+        const double depthRatio = 0.22;
+        var radius = Math.Max(0, Math.Min(plot.Width / 2, plot.Height / (2 * verticalScale + depthRatio)));
+        var depth = radius * depthRatio;
+        return (new LayoutPoint(plot.Center.X, plot.Center.Y - depth / 2), radius, depth, verticalScale);
     }
 }
 

@@ -241,7 +241,16 @@ public sealed partial class ViewportService : IViewportService
     /// formula-display setting, number format, conditional formatting, zero-display preference and
     /// other viewport display rules instead of rebuilding a partial DisplayCell in the host.
     /// </summary>
-    public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address, bool? showFormulasOverride = null)
+    public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address, bool? showFormulasOverride = null) =>
+        ResolveDisplayCellCore(workbook, address, showFormulasOverride, includeConditionalFormats: true);
+
+    /// <summary>Resolves the stored cell appearance for a read-only clear-format preview.</summary>
+    public DisplayCell? ResolveDisplayCellWithoutConditionalFormats(
+        Workbook workbook, CellAddress address, bool? showFormulasOverride = null) =>
+        ResolveDisplayCellCore(workbook, address, showFormulasOverride, includeConditionalFormats: false);
+
+    private DisplayCell? ResolveDisplayCellCore(
+        Workbook workbook, CellAddress address, bool? showFormulasOverride, bool includeConditionalFormats)
     {
         var sheet = workbook.GetSheet(address.Sheet);
         if (sheet is null || (sheet.GetCell(address) is null && sheet.GetValue(address) is BlankValue))
@@ -253,9 +262,9 @@ public sealed partial class ViewportService : IViewportService
         var styleCache = new ViewportStyleCache();
         var cells = new List<DisplayCell>(1);
         HashSet<(uint Row, uint Col)>? seen = null;
-        var hasConditionalStyles = HasConditionalStyleRules(cfContext);
-        var hasConditionalIcons = cfContext.IconRulesByPriority.Count != 0;
-        var hasConditionalDataBars = HasConditionalDataBarRules(cfContext);
+        var hasConditionalStyles = includeConditionalFormats && HasConditionalStyleRules(cfContext);
+        var hasConditionalIcons = includeConditionalFormats && cfContext.IconRulesByPriority.Count != 0;
+        var hasConditionalDataBars = includeConditionalFormats && HasConditionalDataBarRules(cfContext);
         var targetWidthCharacters = EstimateCharacterWidth(
             GetMergeAwareTargetWidthPixels(
                 sheet,
