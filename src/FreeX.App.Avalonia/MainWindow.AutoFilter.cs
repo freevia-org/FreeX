@@ -263,7 +263,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(criteriaBox, $"AutoFilterCriteriaBox_{headerCell.Row}_{headerCell.Col}");
         AutomationProperties.SetName(criteriaBox, UiText.Get("AutoFilter_CriteriaText"));
 
-        void RefreshChecklist()
+        void RefreshChecklist(string? restoreKey = null, bool restoreExpand = false)
         {
             var state = AutoFilterMenuPlanner.PlanChecklistState(allItems, searchBox.Text);
             visibleItems = state.VisibleItems.ToList();
@@ -317,6 +317,31 @@ public sealed partial class MainWindow
             addSelectionBox.IsEnabled = state.IsAddCurrentSelectionEnabled;
             if (state.ShouldClearAddCurrentSelection)
                 addSelectionBox.IsChecked = false;
+
+            if (restoreKey is not null)
+            {
+                // Rebuilding date groups replaces the focused control. Restore the same
+                // role after the new rows have been realized, including virtualized rows.
+                if (virtualChecklist?.ItemsSource is not null)
+                {
+                    var index = -1;
+                    for (var i = 0; i < checklistRows.Count; i++)
+                        if (checklistRows[i].Key == restoreKey)
+                        {
+                            index = i;
+                            break;
+                        }
+                    if (index >= 0)
+                        virtualChecklist.ScrollIntoView(index);
+                }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    var target = checklistPanel.GetVisualDescendants().OfType<Control>()
+                        .FirstOrDefault(control => Equals(control.Tag, restoreKey) &&
+                            (restoreExpand ? control.GetType() == typeof(Button) : control is CheckBox));
+                    target?.Focus();
+                }, DispatcherPriority.Loaded);
+            }
         }
 
         Control CreateChecklistRow(AutoFilterChecklistRow row)
@@ -352,7 +377,7 @@ public sealed partial class MainWindow
                         collapsedChecklistGroups.Remove(row.Key);
                         expandedChecklistGroups.Add(row.Key);
                     }
-                    RefreshChecklist();
+                    RefreshChecklist(expandButton.IsFocused ? row.Key : null, restoreExpand: true);
                 };
                 rowPanel.Children.Add(expandButton);
             }
@@ -384,7 +409,7 @@ public sealed partial class MainWindow
                         box.IsChecked == true);
                     allItems.Clear();
                     allItems.AddRange(updated);
-                    RefreshChecklist();
+                    RefreshChecklist(box.IsFocused ? row.Key : null);
                     return;
                 }
 
