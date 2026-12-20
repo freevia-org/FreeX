@@ -8,6 +8,40 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PageShapeLayoutPlannerTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_RepeatsShapesAnchoredInPrintTitles(bool uniformGrid)
+    {
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), AnchorOffsetX = 3, AnchorOffsetY = 4,
+            Width = 25, Height = 12
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office,
+            [1, 8, 9], [1, 5, 6], 10, 15, new PrintGridMeasurement(0, 0, 50, 20),
+            bodyRows: [8, 9], bodyColumns: [5, 6], uniformGrid: uniformGrid).Should().ContainSingle().Subject;
+        block.Bounds.Should().Be(new LayoutRect(13, 19, 25, 12));
+        block.BodyClip.Should().Be(new LayoutRect(10, 15, 50, 20));
+    }
+
+    [Fact]
+    public void Build_ClipsRepeatedTitleShapeToItsBandOnLaterPages()
+    {
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), AnchorOffsetX = 3, AnchorOffsetY = 4,
+            Width = 90, Height = 45, RotationDegrees = 15
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office,
+            [1, 8, 9], [1, 5, 6], 10, 15, new PrintGridMeasurement(0, 0, 50, 20),
+            bodyRows: [8, 9], bodyColumns: [5, 6], uniformGrid: true).Should().ContainSingle().Subject;
+        block.Bounds.Should().Be(new LayoutRect(13, 19, 90, 45));
+        block.BodyClip.Should().Be(new LayoutRect(10, 15, 50, 20));
+    }
+
+    [Theory]
     [InlineData(DrawingShapeEffectPreset.Shadow, 1.5, 2)]
     [InlineData(DrawingShapeEffectPreset.Glow, 0, 3)]
     [InlineData(DrawingShapeEffectPreset.SoftEdges, 0, 4)]
