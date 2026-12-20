@@ -5,9 +5,90 @@ public static class CircularArrowGeometry
 {
     private const double Turn = 21600000;
     private const double RadiansPerUnit = 2 * Math.PI / Turn;
+    private static readonly string[] AdjustmentNames = ["adj1", "adj2", "adj3", "adj4", "adj5"];
     private static readonly string[][] Formulas = CircularArrowGuides.Formulas.Split('\n',
         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+    private static readonly IReadOnlyDictionary<string, string[][]> HandleFormulas =
+        new Dictionary<string, string[][]>
+        {
+            ["adj1"] = SelectFormulas("xF", "yF"),
+            ["adj2"] = SelectFormulas("xA", "yA"),
+            ["adj4"] = SelectFormulas("xE", "yE"),
+            ["adj5"] = SelectFormulas("xB", "yB")
+        };
+    private static readonly IReadOnlyDictionary<string, double> Constants = Formulas
+        .SelectMany(f => f.Skip(2)).Distinct()
+        .Where(s => double.TryParse(s, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out _))
+        .ToDictionary(s => s, s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture));
+    private sealed record Instruction(int Destination, string Operation, int X, int Y, int Z);
+    private static readonly Dictionary<string, int> Slots = CreateSlots();
+    private static readonly Instruction[] Program = Formulas.Select(Compile).ToArray();
+    private static readonly IReadOnlyDictionary<string, Instruction[]> HandlePrograms =
+        HandleFormulas.ToDictionary(pair => pair.Key, pair => pair.Value.Select(Compile).ToArray());
+    private static readonly double[] InitialValues = CreateInitialValues();
+
+    private static Dictionary<string, int> CreateSlots()
+    {
+        var names = new[] { "w", "h", "ss", "wd2", "hd2", "hc", "vc", "cd2", "cd4",
+            "adj1", "adj2", "adj3", "adj4", "adj5" };
+        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var name in names.Concat(Constants.Keys).Concat(Formulas.Select(f => f[0])))
+            slots.TryAdd(name, slots.Count);
+        return slots;
+    }
+
+    private static Instruction Compile(string[] f) => new(Slots[f[0]], f[1], Slots[f[2]],
+        f.Length > 3 ? Slots[f[3]] : -1, f.Length > 4 ? Slots[f[4]] : -1);
+
+    private static double[] CreateInitialValues()
+    {
+        var values = new double[Slots.Count];
+        foreach (var pair in Constants) values[Slots[pair.Key]] = pair.Value;
+        values[Slots["cd2"]] = Turn / 2;
+        values[Slots["cd4"]] = Turn / 4;
+        values[Slots["adj1"]] = 12500;
+        values[Slots["adj2"]] = 1142319;
+        values[Slots["adj3"]] = 20457681;
+        values[Slots["adj4"]] = 10800000;
+        values[Slots["adj5"]] = 12500;
+        return values;
+    }
+
+    // Walk backwards so every dependency is included, preserving the preset's evaluation order.
+    private static string[][] SelectFormulas(params string[] outputs)
+    {
+        var needed = new HashSet<string>(outputs, StringComparer.Ordinal);
+        var selected = new List<string[]>();
+        for (var i = Formulas.Length - 1; i >= 0; i--)
+        {
+            var formula = Formulas[i];
+            if (!needed.Remove(formula[0]))
+                continue;
+            selected.Add(formula);
+            foreach (var operand in formula.Skip(2))
+                needed.Add(operand);
+        }
+        selected.Reverse();
+        return selected.ToArray();
+    }
+
+    private static LayoutPoint HandlePosition(LayoutRect bounds, IReadOnlyDictionary<string, double> values, string name)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || !HandleFormulas.ContainsKey(name))
+            throw new InvalidOperationException("Sequence contains no matching element");
+        var suffix = name switch
+        {
+            "adj1" => "F",
+            "adj2" => "A",
+            "adj4" => "E",
+            "adj5" => "B",
+            _ => throw new ArgumentOutOfRangeException(nameof(name))
+        };
+        var guides = EvaluateSlots(bounds, values, HandlePrograms[name]);
+        return new LayoutPoint(bounds.Left + guides[Slots["x" + suffix]], bounds.Top + guides[Slots["y" + suffix]]);
+    }
 
     public sealed record Handle(string Name, LayoutPoint Position, double Value, double Minimum, double Maximum);
 
@@ -37,7 +118,7 @@ public static class CircularArrowGeometry
         {
             values["adj1"] = radius;
             values["adj3"] = angle;
-            var p = GetHandles(bounds, values).First(h => h.Name == "adj1").Position;
+            var p = HandlePosition(bounds, values, "adj1");
             return (p.X - pointer.X) * (p.X - pointer.X) + (p.Y - pointer.Y) * (p.Y - pointer.Y);
         }
 
@@ -80,7 +161,7 @@ public static class CircularArrowGeometry
         double Error(double value)
         {
             values[handle.Name] = value;
-            var candidate = GetHandles(bounds, values).First(h => h.Name == handle.Name).Position;
+            var candidate = HandlePosition(bounds, values, handle.Name);
             var dx = candidate.X - pointer.X;
             var dy = candidate.Y - pointer.Y;
             return dx * dx + dy * dy;
@@ -178,29 +259,33 @@ public static class CircularArrowGeometry
 
     private static Dictionary<string, double> Evaluate(LayoutRect bounds, IReadOnlyDictionary<string, double>? adjustments)
     {
+        var values = EvaluateSlots(bounds, adjustments, Program);
+        return Slots.ToDictionary(pair => pair.Key, pair => values[pair.Value], StringComparer.Ordinal);
+    }
+
+    private static double[] EvaluateSlots(LayoutRect bounds, IReadOnlyDictionary<string, double>? adjustments,
+        Instruction[] instructions)
+    {
+        var g = (double[])InitialValues.Clone();
         var w = bounds.Width;
         var h = bounds.Height;
-        var g = new Dictionary<string, double>(StringComparer.Ordinal)
-        {
-            ["w"] = w, ["h"] = h, ["ss"] = Math.Min(w, h), ["wd2"] = w / 2,
-            ["hd2"] = h / 2, ["hc"] = w / 2, ["vc"] = h / 2, ["cd2"] = Turn / 2, ["cd4"] = Turn / 4,
-            ["adj1"] = 12500, ["adj2"] = 1142319, ["adj3"] = 20457681,
-            ["adj4"] = 10800000, ["adj5"] = 12500
-        };
+        g[Slots["w"]] = w;
+        g[Slots["h"]] = h;
+        g[Slots["ss"]] = Math.Min(w, h);
+        g[Slots["wd2"]] = g[Slots["hc"]] = w / 2;
+        g[Slots["hd2"]] = g[Slots["vc"]] = h / 2;
         if (adjustments is not null)
-            foreach (var name in new[] { "adj1", "adj2", "adj3", "adj4", "adj5" })
+            foreach (var name in AdjustmentNames)
                 if (adjustments.TryGetValue(name, out var value) && double.IsFinite(value))
-                    g[name] = value;
+                    g[Slots[name]] = value;
 
-        double Value(string token) => g.TryGetValue(token, out var value) ? value :
-            double.Parse(token, System.Globalization.CultureInfo.InvariantCulture);
         static double Divide(double a, double b) => b == 0 ? 0 : a / b;
-        foreach (var f in Formulas)
+        foreach (var f in instructions)
         {
-            var x = Value(f[2]);
-            var y = f.Length > 3 ? Value(f[3]) : 0;
-            var z = f.Length > 4 ? Value(f[4]) : 0;
-            var result = f[1] switch
+            var x = g[f.X];
+            var y = f.Y >= 0 ? g[f.Y] : 0;
+            var z = f.Z >= 0 ? g[f.Z] : 0;
+            var result = f.Operation switch
             {
                 "pin" => Math.Max(x, Math.Min(y, z)),
                 "*/" => Divide(x * y, z),
@@ -219,7 +304,7 @@ public static class CircularArrowGeometry
                 "abs" => Math.Abs(x),
                 _ => throw new InvalidOperationException("Unknown circularArrow guide operator.")
             };
-            g[f[0]] = double.IsFinite(result) ? result : 0;
+            g[f.Destination] = double.IsFinite(result) ? result : 0;
         }
         return g;
     }

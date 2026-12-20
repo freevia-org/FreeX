@@ -6,6 +6,81 @@ namespace FreeP.App.Host.Tests;
 public sealed class CircularArrowGeometryTests
 {
     [Theory]
+    [InlineData(320, 180, 15000, 18000000)]
+    [InlineData(100, 240, 25000, 1)]
+    [InlineData(200, 100, 0, 21599999)]
+    public void HeadInversionMatchesFullGuideSearch(double width, double height, double thickness, double angle)
+    {
+        var bounds = new LayoutRect(12, 24, width, height);
+        var values = new Dictionary<string, double>
+        {
+            ["adj1"] = 18000, ["adj2"] = 1800000, ["adj3"] = angle,
+            ["adj4"] = 5400000, ["adj5"] = thickness
+        };
+        var handle = CircularArrowGeometry.GetHandles(bounds, values).Single(h => h.Name == "adj1");
+        var pointer = new LayoutPoint(12 + width * 0.7, 24 + height * 0.1);
+        var actual = CircularArrowGeometry.FindHeadHandleValues(bounds, values, handle, pointer);
+        var candidate = new Dictionary<string, double>(values);
+        double radius = handle.Value, a = angle;
+        double Error()
+        {
+            candidate["adj1"] = radius;
+            candidate["adj3"] = a;
+            var p = CircularArrowGeometry.GetHandles(bounds, candidate).Single(h => h.Name == "adj1").Position;
+            var dx = p.X - pointer.X;
+            var dy = p.Y - pointer.Y;
+            return dx * dx + dy * dy;
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            radius = ReferenceSearch(radius, handle.Minimum, handle.Maximum, v => { radius = v; return Error(); });
+            a = ReferenceSearch(a, 1, 21600000 - 1, v => { a = v; return Error(); });
+        }
+        actual.Radius.Should().Be(radius);
+        actual.Angle.Should().Be(a);
+    }
+
+    private static double ReferenceSearch(double current, double min, double max, Func<double, double> error)
+    {
+        var step = (max - min) / 48;
+        var best = Math.Clamp(current, min, max);
+        var bestError = error(best);
+        for (var i = 0; i <= 48; i++)
+        {
+            var v = min + i * step;
+            var e = error(v);
+            if (e < bestError) (best, bestError) = (v, e);
+        }
+        var lo = Math.Max(min, best - step);
+        var hi = Math.Min(max, best + step);
+        for (var i = 0; i < 32; i++)
+        {
+            var a = lo + (hi - lo) / 3;
+            var b = hi - (hi - lo) / 3;
+            if (error(a) < error(b)) hi = b; else lo = a;
+        }
+        var refined = (lo + hi) / 2;
+        return error(refined) < bestError ? refined : best;
+    }
+
+    [Theory]
+    [InlineData("adj2")]
+    [InlineData("adj4")]
+    [InlineData("adj5")]
+    public void SingleHandleInversionReachesFullGuidePosition(string name)
+    {
+        var bounds = new LayoutRect(10, 20, 200, 100);
+        var values = new Dictionary<string, double>();
+        var handle = CircularArrowGeometry.GetHandles(bounds, values).Single(h => h.Name == name);
+        var target = new Dictionary<string, double> { [name] = handle.Minimum + (handle.Maximum - handle.Minimum) * 0.37 };
+        var pointer = CircularArrowGeometry.GetHandles(bounds, target).Single(h => h.Name == name).Position;
+        values[name] = CircularArrowGeometry.FindHandleValue(bounds, values, handle, pointer);
+        var result = CircularArrowGeometry.GetHandles(bounds, values).Single(h => h.Name == name).Position;
+        result.X.Should().BeApproximately(pointer.X, 0.001);
+        result.Y.Should().BeApproximately(pointer.Y, 0.001);
+    }
+
+    [Theory]
     [InlineData(100, 100, false, 6.25, 50, 87.5, 50, 92.005036, 37.767279)]
     [InlineData(200, 100, true, 100, 95, 149.355363, 21.504668, 133.589140, 7.906635)]
     [InlineData(80, 160, false, 5, 80, 70, 80, 74.672172, 69.758921)]
