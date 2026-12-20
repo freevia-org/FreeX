@@ -95,7 +95,8 @@ public sealed partial class MainWindow
             return;
 
         var sheet = _session.ActiveSheet;
-        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, route.ConditionalFormat);
+        var conditionalPreview = QuickAnalysisConditionalPreview.Create(
+            kind, sheet, range, route.ConditionalFormat, _session.Workbook.Uses1904DateSystem);
         var selectionLeft = columns.Min(metric => metric.LeftOffset) + rowHeaderWidth;
         var selectionTop = rows.Min(metric => metric.TopOffset) + columnHeaderHeight;
         var selectionRight = columns.Max(metric => metric.LeftOffset + metric.Width) + rowHeaderWidth;
