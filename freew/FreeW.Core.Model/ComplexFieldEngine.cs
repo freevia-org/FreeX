@@ -1434,12 +1434,65 @@ public static class ComplexFieldEngine
 
     internal static IReadOnlyList<string> FieldTokens(string instruction) => Tokenize(instruction).ToArray();
 
+    // Rewrite only source identifiers, retaining the original spacing and all other switch arguments.
+    internal static string RewriteCitationTags(string instruction, Func<string, string> rewrite)
+    {
+        var tokens = TokenizeWithSpans(instruction).ToArray();
+        var tags = new List<(string Value, int Start, int Length)>();
+        var expectTag = true;
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (!token.Value.StartsWith('\\'))
+            {
+                if (!expectTag)
+                    return instruction;
+                tags.Add(token);
+                expectTag = false;
+                continue;
+            }
+            if (token.Value.Length != 2)
+                return instruction;
+            var option = char.ToLowerInvariant(token.Value[1]);
+            if (option is 'n' or 't' or 'y')
+                continue;
+            if (option == 'm')
+            {
+                if (expectTag)
+                    return instruction;
+                expectTag = true;
+                continue;
+            }
+            if (option is not ('l' or 'f' or 's' or 'p' or 'v' or '*')
+                || i + 1 >= tokens.Length || tokens[i + 1].Value.StartsWith('\\'))
+                return instruction;
+            i++;
+        }
+        if (expectTag)
+            return instruction;
+
+        var replacements = tags.Select(tag => (Tag: tag, Value: rewrite(tag.Value))).ToArray();
+        var result = new System.Text.StringBuilder(instruction);
+        foreach (var (tag, value) in replacements.Reverse())
+        {
+            if (value == tag.Value)
+                continue;
+            var quoted = value.Any(char.IsWhiteSpace) || value.Contains('"', StringComparison.Ordinal);
+            var serialized = quoted ? "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : value;
+            result.Remove(tag.Start, tag.Length).Insert(tag.Start, serialized);
+        }
+        return result.ToString();
+    }
+
     // Splits a field instruction into whitespace-separated tokens, skipping the leading keyword, honouring
     // double-quoted spans (so a quoted argument with spaces stays one token) and splitting a "\x" switch
     // letter from a following value. The leading keyword is dropped so callers see only argument/switches.
-    private static IEnumerable<string> Tokenize(string instruction)
+    private static IEnumerable<string> Tokenize(string instruction) =>
+        TokenizeWithSpans(instruction).Select(token => token.Value);
+
+    private static IEnumerable<(string Value, int Start, int Length)> TokenizeWithSpans(string instruction)
     {
-        var text = instruction.Trim();
+        var text = instruction;
         var i = 0;
         var first = true;
         while (i < text.Length)
@@ -1449,6 +1502,7 @@ public static class ComplexFieldEngine
             if (i >= text.Length)
                 yield break;
 
+            var tokenStart = i;
             string token;
             if (text[i] == '"')
             {
@@ -1488,7 +1542,7 @@ public static class ComplexFieldEngine
                 first = false; // drop the leading keyword (REF/PAGEREF/SEQ/…)
                 continue;
             }
-            yield return token;
+            yield return (token, tokenStart, i - tokenStart);
         }
     }
 }
