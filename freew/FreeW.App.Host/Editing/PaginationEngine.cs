@@ -14,16 +14,15 @@ namespace FreeW.App.Host.Editing;
 internal static class PaginationEngine
 {
     // The pagewise compositor can reflow a single-column body without changing the editable flow.
-    // Section parity blanks and multiple columns require a separate physical-page mapping.
-    // WPF block margins cannot represent negative physical edges without a different projection.
     internal static bool UsesPagewiseMirrorIndents(TextDocument document)
     {
-        if (document.Sections.Count > 1 || document.Page.ColumnCount > 1)
-            return false;
         var mirrored = document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
             .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
             .Where(f => f.MirrorIndents == true).ToArray();
-        return mirrored.Length > 0 && mirrored.All(f => f.IndentLeftPt >= 0 && f.IndentRightPt >= 0);
+        // Negative edges can be projected by expanding the single-column page content box.
+        // Doing so for a multi-column page would change the column widths and gaps.
+        var hasColumns = document.Sections.Any(s => s.Page.ColumnCount > 1);
+        return mirrored.Length > 0 && (!hasColumns || mirrored.All(f => f.IndentLeftPt >= 0 && f.IndentRightPt >= 0));
     }
 
     /// <summary>
@@ -425,11 +424,24 @@ internal static class PaginationEngine
         try
         {
             var pageOffset = 0;
+            var physicalPageOffset = 0;
             foreach (var segment in segments)
             {
-                pageOffset += ComputeSegmentPageAssignment(
+                // Body-page indices omit the synthetic blank inserted before an odd/even
+                // section. Mirror geometry must instead use the physical sheet index.
+                if (segment.Start > 0 && segmentBlocks[segment.Start - 1] is FreeW.Core.Model.Paragraph
+                    { SectionBreak: { } precedingBreak })
+                {
+                    var candidate = physicalPageOffset + 1;
+                    if ((precedingBreak.BreakKind == SectionBreakKind.EvenPage && candidate % 2 != 0)
+                        || (precedingBreak.BreakKind == SectionBreakKind.OddPage && candidate % 2 == 0))
+                        physicalPageOffset++;
+                }
+                var segmentPages = ComputeSegmentPageAssignment(
                     flow, scratchBlocks, segmentBlocks, editor.Model, segment, pageOffset, segmentAssignment,
-                    segmentPaginations);
+                    segmentPaginations, physicalPageOffset);
+                pageOffset += segmentPages;
+                physicalPageOffset += segmentPages;
             }
 
             totalPageCount = Math.Max(1, pageOffset);
@@ -625,7 +637,8 @@ internal static class PaginationEngine
         PageSegment segment,
         int pageOffset,
         int[] assignment,
-        List<SegmentPagination>? segmentPaginations = null)
+        List<SegmentPagination>? segmentPaginations = null,
+        int physicalPageOffset = 0)
     {
         var end = Math.Min(segment.End, Math.Min(scratchBlocks.Length, modelBlocks.Count));
         if (segment.Start >= end)
@@ -726,12 +739,12 @@ internal static class PaginationEngine
 
         // A single-column section with footnotes is paginated one page at a time, each page reserving
         // only its own notes -- see PaginateWithPerPageFootnoteReserve.
-        if ((footnoteReserveDip > 0 || UsesPagewiseMirrorIndents(document)) && segment.Page.ColumnCount <= 1)
+        if ((footnoteReserveDip > 0 && segment.Page.ColumnCount <= 1) || UsesPagewiseMirrorIndents(document))
         {
             return PaginateWithPerPageFootnoteReserve(
                 sourceFlow, scratchBlocks, modelBlocks, document, segment, end,
                 new Size(pageWidth, pageHeight), new Thickness(left, top, right, bottom),
-                pageOffset, assignment, segmentPaginations, topInsetDip, bottomInsetDip);
+                pageOffset, assignment, segmentPaginations, topInsetDip, bottomInsetDip, physicalPageOffset);
         }
 
         var segmentFlow = new FlowDocument
@@ -825,12 +838,25 @@ internal static class PaginationEngine
         int[] assignment,
         List<SegmentPagination>? segmentPaginations,
         double topInsetDip,
-        double bottomInsetDip)
+        double bottomInsetDip,
+        int physicalPageOffset)
     {
         // The note plan already includes Word's separator line box, which is the only clearance Word keeps
         // between the last body line and the notes.
         const double footnoteFrameClearanceDip = 0.0;
         var (contentWidthDip, _) = PageLayout.ContentAreaDip(segment.Page);
+        // WPF block margins cannot be negative. Expand the page's content box into its margins
+        // and compensate every top-level block, preserving its original physical text edges.
+        var negativeEdgeDip = segment.Page.ColumnCount <= 1
+            ? modelBlocks.Skip(segment.Start).Take(end - segment.Start)
+                .OfType<FreeW.Core.Model.Paragraph>()
+                .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
+                .Where(f => f.MirrorIndents == true)
+                .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
+                .DefaultIfEmpty(0).Max()
+            : 0;
+        var leftExpansion = Math.Min(Math.Max(0, padding.Left), negativeEdgeDip);
+        var rightExpansion = Math.Min(Math.Max(0, padding.Right), negativeEdgeDip);
 
         FlowDocument NewFlow(double reserveDip)
         {
@@ -838,7 +864,8 @@ internal static class PaginationEngine
             {
                 PageWidth = pageSize.Width,
                 PageHeight = pageSize.Height,
-                PagePadding = new Thickness(padding.Left, padding.Top, padding.Right, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip),
+                PagePadding = new Thickness(padding.Left - leftExpansion, padding.Top,
+                    padding.Right - rightExpansion, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip),
                 FontFamily = sourceFlow.FontFamily,
                 FontSize = sourceFlow.FontSize
             };
@@ -890,6 +917,17 @@ internal static class PaginationEngine
 
             pending.Add((scratchBlocks[i], i, false));
             work.Blocks.Add(scratchBlocks[i]);
+        }
+
+        if (leftExpansion > 0 || rightExpansion > 0)
+        {
+            foreach (var entry in pending)
+            {
+                var margin = entry.Block.Margin;
+                entry.Block.Margin = new Thickness(
+                    (double.IsFinite(margin.Left) ? margin.Left : 0) + leftExpansion, margin.Top,
+                    (double.IsFinite(margin.Right) ? margin.Right : 0) + rightExpansion, margin.Bottom);
+            }
         }
 
         var workPaginator = ((IDocumentPaginatorSource)work).DocumentPaginator;
@@ -968,7 +1006,8 @@ internal static class PaginationEngine
         }
 
         void SetReserve(double reserveDip) =>
-            work.PagePadding = new Thickness(padding.Left, padding.Top, padding.Right, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip);
+            work.PagePadding = new Thickness(padding.Left - leftExpansion, padding.Top,
+                padding.Right - rightExpansion, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip);
 
         // The last of the first blockCount entries that carries its own footnote reference, or -1. Evaluated
         // under the reserve currently set (callers use none): the entry's last reference mark that sits on
@@ -1047,11 +1086,11 @@ internal static class PaginationEngine
                     var formatting = DocumentParagraphFormattingResolver.Resolve(document, modelParagraph);
                     if (formatting.MirrorIndents != true)
                         continue;
-                    var edges = ParagraphIndentPlanner.Resolve(formatting, pageOffset + localPage + 1);
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPageOffset + localPage + 1);
                     var margin = paragraph.Margin;
                     paragraph.Margin = new Thickness(
-                        Math.Max(0, edges.LeftPt * 96.0 / 72.0), margin.Top,
-                        Math.Max(0, edges.RightPt * 96.0 / 72.0), margin.Bottom);
+                        Math.Max(0, edges.LeftPt * 96.0 / 72.0 + leftExpansion), margin.Top,
+                        Math.Max(0, edges.RightPt * 96.0 / 72.0 + rightExpansion), margin.Bottom);
                 }
             }
             // Each pass starts a fresh page, so a page break before its first block is already honoured;
