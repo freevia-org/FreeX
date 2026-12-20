@@ -31,6 +31,41 @@ public sealed class FootnoteReferencePageOwnershipTests
     }
 
     [StaFact]
+    public void HostedNestedReference_UsesItsOuterPageAlongsideDirectReferences()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Footnotes[1] = new Footnote(1, "Direct note.");
+        doc.Footnotes[2] = new Footnote(2, "Nested note.");
+        var outer = Table.Create(2, 1);
+        outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(1));
+        outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("word", 900))));
+        var nested = Table.Create(1, 1);
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(2));
+        outer.Rows[1].Cells[0].NestedTables.Add(nested);
+        doc.Blocks.Add(outer);
+
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var flow = PrintLayout.BuildPaginatedDocument(editor);
+        var paginator = (System.Windows.Documents.DynamicDocumentPaginator)
+            ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        paginator.ComputePageCount();
+        var markers = DocumentView.CollectFootnoteMarkers(flow.Blocks, includeAutomationIdMarks: true);
+        markers.Select(marker => marker.FootnoteId).Should().BeEquivalentTo(new[] { 1, 2 });
+        markers.Single(marker => marker.FootnoteId == 1).Position.Parent
+            .Should().BeOfType<System.Windows.Documents.Run>();
+        markers.Single(marker => marker.FootnoteId == 2).Position.Parent
+            .Should().BeOfType<System.Windows.Documents.BlockUIContainer>();
+        var directPage = paginator.GetPageNumber(markers.Single(marker => marker.FootnoteId == 1).Position);
+        var nestedPage = paginator.GetPageNumber(markers.Single(marker => marker.FootnoteId == 2).Position);
+        nestedPage.Should().BeGreaterThan(directPage, "the nested host is in the later row");
+        var owners = PaginationEngine.ComputeFootnotePageOwnership(flow, paginator);
+        owners[directPage].Should().ContainSingle().Which.Should().Be(1);
+        owners[nestedPage].Should().ContainSingle().Which.Should().Be(2);
+    }
+
+    [StaFact]
     public void NoteOfAReferenceInTheSplitOffTail_BelongsToThePageShowingTheReference()
     {
         var doc = TextDocument.CreateEmpty();

@@ -73,7 +73,7 @@ internal static class PaginationEngine
         var pageCount = Math.Max(1, paginator.PageCount);
         try
         {
-            return DocumentView.CollectFootnoteMarkers(flow.Blocks)
+            return DocumentView.CollectFootnoteMarkers(flow.Blocks, includeAutomationIdMarks: true)
                 .Select(marker => (marker.FootnoteId, PageIndex: dynamicPaginator.GetPageNumber(marker.Position)))
                 .Where(marker => marker.PageIndex >= 0 && marker.PageIndex < pageCount)
                 .GroupBy(marker => marker.PageIndex)

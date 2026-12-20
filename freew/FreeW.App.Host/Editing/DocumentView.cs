@@ -11876,7 +11876,7 @@ public sealed partial class DocumentView : RichTextBox
                             cellContentHost.Height - contentStack.Margin.Top - contentStack.Margin.Bottom);
                         contentStack.ClipToBounds = true;
                     }
-                    wpfCell.Blocks.Add(new BlockUIContainer(cellContentHost));
+                    wpfCell.Blocks.Add(CreateCellContentContainer(cellContentHost, modelCell, !isRepeatedHeader));
                 }
                 else if (rowHeightPx is not null)
                 {
@@ -11908,7 +11908,7 @@ public sealed partial class DocumentView : RichTextBox
                             heightHost.Height - heightStack.Margin.Top - heightStack.Margin.Bottom);
                         heightStack.ClipToBounds = true;
                     }
-                    wpfCell.Blocks.Add(new BlockUIContainer(heightHost));
+                    wpfCell.Blocks.Add(CreateCellContentContainer(heightHost, modelCell, !isRepeatedHeader));
                 }
                 else if (modelCell.TextDirection != CellTextDirection.Horizontal)
                 {
@@ -11935,7 +11935,7 @@ public sealed partial class DocumentView : RichTextBox
                         };
                         stack.Children.Add(nested);
                     }
-                    wpfCell.Blocks.Add(new BlockUIContainer(stack));
+                    wpfCell.Blocks.Add(CreateCellContentContainer(stack, modelCell, !isRepeatedHeader));
                 }
                 else if (vAlign != TableCellVerticalAlignment.Top)
                 {
@@ -11968,7 +11968,7 @@ public sealed partial class DocumentView : RichTextBox
                         Height = new GridLength(1, GridUnitType.Star)
                     });
                     grid.Children.Add(contentStack);
-                    wpfCell.Blocks.Add(new BlockUIContainer(grid));
+                    wpfCell.Blocks.Add(CreateCellContentContainer(grid, modelCell, !isRepeatedHeader));
                 }
                 else if (isRepeatedHeader)
                 {
@@ -11999,7 +11999,7 @@ public sealed partial class DocumentView : RichTextBox
                 }
                 t_cellTextWidthDip = null;
                 if (modelCell.NestedTables.Count > 0)
-                    InsertNestedTableBlocks(wpfCell, modelCell, document);
+                    InsertNestedTableBlocks(wpfCell, modelCell, document, includeFootnotes: !isRepeatedHeader);
                 // Word draws "automatic" text colour white on a dark cell fill; only runs with no colour of
                 // their own take it (the overlay skips runs that already carry one).
                 if (styleTextColorHex is null && cellFillColor is { } fillColor
@@ -12050,7 +12050,7 @@ public sealed partial class DocumentView : RichTextBox
     /// the model copy stashed on the cell Tag stays authoritative on commit, and a nested table can no
     /// longer vanish from the page the way it did while it was carried on the Tag alone.
     /// </summary>
-    private static void InsertNestedTableBlocks(WpfTableCell wpfCell, ModelTableCell modelCell, TextDocument document)
+    private static void InsertNestedTableBlocks(WpfTableCell wpfCell, ModelTableCell modelCell, TextDocument document, bool includeFootnotes)
     {
         // Every level is a hosted editor inside the previous one; WPF measures them recursively, so a
         // pathologically deep nest (dozens of levels) would overflow the stack. Deeper levels stay
@@ -12060,7 +12060,7 @@ public sealed partial class DocumentView : RichTextBox
         t_nestedTableRenderDepth++;
         try
         {
-            InsertNestedTableBlocksCore(wpfCell, modelCell, document);
+            InsertNestedTableBlocksCore(wpfCell, modelCell, document, includeFootnotes);
         }
         finally
         {
@@ -12073,7 +12073,7 @@ public sealed partial class DocumentView : RichTextBox
     [ThreadStatic]
     private static int t_nestedTableRenderDepth;
 
-    private static void InsertNestedTableBlocksCore(WpfTableCell wpfCell, ModelTableCell modelCell, TextDocument document)
+    private static void InsertNestedTableBlocksCore(WpfTableCell wpfCell, ModelTableCell modelCell, TextDocument document, bool includeFootnotes)
     {
         var paragraphBlocks = wpfCell.Blocks.OfType<WpfParagraph>().ToList();
         var interleave = paragraphBlocks.Count == modelCell.Paragraphs.Count
@@ -12095,6 +12095,11 @@ public sealed partial class DocumentView : RichTextBox
                 Padding = new Thickness(0),
                 Background = System.Windows.Media.Brushes.Transparent
             });
+            // The nested editor has a separate FlowDocument. Its pointers cannot be used
+            // with the outer paginator; the whole hosted block occupies one outer position.
+            if (includeFootnotes)
+                StampHostedFootnotes(host, CollectFootnoteMarkers([nestedTable], includeAutomationIdMarks: true)
+                    .Select(marker => marker.FootnoteId).Distinct());
             var offset = index < modelCell.NestedTableParagraphOffsets.Count
                 ? Math.Clamp(modelCell.NestedTableParagraphOffsets[index], 0, paragraphBlocks.Count)
                 : 0;
@@ -12103,6 +12108,23 @@ public sealed partial class DocumentView : RichTextBox
             else
                 wpfCell.Blocks.Add(host);
         }
+    }
+
+    private static BlockUIContainer CreateCellContentContainer(UIElement content, ModelTableCell cell, bool includeFootnotes)
+    {
+        var host = new BlockUIContainer(content);
+        if (includeFootnotes)
+            StampHostedFootnotes(host, cell.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+                .Where(run => run.FootnoteId.HasValue).Select(run => run.FootnoteId!.Value).Distinct());
+        return host;
+    }
+
+    private static void StampHostedFootnotes(BlockUIContainer host, IEnumerable<int> ids)
+    {
+        var values = ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        if (values.Length > 0)
+            System.Windows.Automation.AutomationProperties.SetAutomationId(host,
+                HostedFootnotesAutomationIdPrefix + string.Join(",", values));
     }
 
     // Word suppresses the shared before/after spacing only for adjacent paragraphs in the same
@@ -15267,6 +15289,8 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal sealed record FootnoteMarkerPosition(int FootnoteId, TextPointer Position);
 
+    private const string HostedFootnotesAutomationIdPrefix = "freew-hosted-footnotes-";
+
     /// <summary>
     /// Returns the ordered footnote marker IDs and text positions inside the supplied blocks.
     /// </summary>
@@ -15302,12 +15326,24 @@ public sealed partial class DocumentView : RichTextBox
                     foreach (var itemBlock in item.Blocks)
                         CollectFootnoteMarkersFromBlock(itemBlock, markers, includeAutomationIdMarks);
                 break;
+            case System.Windows.Documents.Section section:
+                foreach (var child in section.Blocks)
+                    CollectFootnoteMarkersFromBlock(child, markers, includeAutomationIdMarks);
+                break;
             case System.Windows.Documents.Table table:
                 foreach (var rg in table.RowGroups)
                     foreach (var row in rg.Rows)
                         foreach (var cell in row.Cells)
                             foreach (var cellBlock in cell.Blocks)
                                 CollectFootnoteMarkersFromBlock(cellBlock, markers, includeAutomationIdMarks);
+                break;
+            case BlockUIContainer host:
+                var automationId = System.Windows.Automation.AutomationProperties.GetAutomationId(host);
+                if (automationId.StartsWith(HostedFootnotesAutomationIdPrefix, StringComparison.Ordinal))
+                    foreach (var value in automationId[HostedFootnotesAutomationIdPrefix.Length..].Split(','))
+                        if (int.TryParse(value, System.Globalization.NumberStyles.Integer,
+                                System.Globalization.CultureInfo.InvariantCulture, out var id))
+                            markers.Add(new FootnoteMarkerPosition(id, host.ContentStart));
                 break;
         }
     }
