@@ -4,6 +4,8 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    private static readonly NumberValue FlattenedBlankValue = new(0);
+
     private static ScalarValue VStack(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (!TryCollectStackArrays(args, out var arrays, out var error)) return error;
@@ -172,7 +174,8 @@ public static partial class BuiltInFunctions
     {
         if (ignoreBlanks && value is BlankValue) return;
         if (ignoreErrors && value is ErrorValue) return;
-        values.Add(value);
+        // Excel materializes retained empty cells as zero in TOCOL/TOROW results.
+        values.Add(value is BlankValue ? FlattenedBlankValue : value);
     }
 
     private static ScalarValue WrapRows(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
