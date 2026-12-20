@@ -11,6 +11,76 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewSectionStoryGeometryTests
 {
     [Theory]
+    [InlineData(PageVerticalAlignment.Center, PageVerticalAlignment.Bottom)]
+    [InlineData(PageVerticalAlignment.Bottom, PageVerticalAlignment.Top)]
+    [InlineData(PageVerticalAlignment.Justified, PageVerticalAlignment.Center)]
+    [InlineData(PageVerticalAlignment.Top, PageVerticalAlignment.Justified)]
+    public async Task Body_alignment_uses_the_owning_section(
+        PageVerticalAlignment firstAlignment, PageVerticalAlignment finalAlignment)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            double[] Positions(PageVerticalAlignment first, PageVerticalAlignment final)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.VerticalAlignment = final;
+                var firstPage = new PageSettings { VerticalAlignment = first };
+                doc.Blocks.Add(new Paragraph("FirstA"));
+                doc.Blocks.Add(new Paragraph("FirstB")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                doc.Blocks.Add(new Paragraph("FinalA"));
+                doc.Blocks.Add(new Paragraph("FinalB"));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                return pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                    .OrderBy(item => item.Text, StringComparer.Ordinal).Select(item => item.Y).ToArray();
+            }
+
+            var top = Positions(PageVerticalAlignment.Top, PageVerticalAlignment.Top);
+            var actual = Positions(firstAlignment, finalAlignment);
+            actual.Should().HaveCount(4);
+            void Check(int start, PageVerticalAlignment alignment)
+            {
+                var firstShift = top[start] - actual[start];
+                var secondShift = top[start + 1] - actual[start + 1];
+                if (alignment == PageVerticalAlignment.Top)
+                {
+                    firstShift.Should().BeApproximately(0, 0.1);
+                    secondShift.Should().BeApproximately(0, 0.1);
+                }
+                else if (alignment == PageVerticalAlignment.Justified)
+                {
+                    firstShift.Should().BeApproximately(0, 0.1);
+                    secondShift.Should().BeGreaterThan(100);
+                }
+                else
+                {
+                    firstShift.Should().BeGreaterThan(100);
+                    secondShift.Should().BeApproximately(firstShift, 0.1);
+                }
+            }
+            Check(0, finalAlignment);
+            Check(2, firstAlignment);
+            var center = firstAlignment == PageVerticalAlignment.Center || finalAlignment == PageVerticalAlignment.Center;
+            var bottom = firstAlignment == PageVerticalAlignment.Bottom || finalAlignment == PageVerticalAlignment.Bottom;
+            if (center && bottom)
+            {
+                var firstShift = top[0] - actual[0];
+                var secondShift = top[2] - actual[2];
+                (finalAlignment == PageVerticalAlignment.Bottom ? firstShift : secondShift)
+                    .Should().BeApproximately(2 * (finalAlignment == PageVerticalAlignment.Center ? firstShift : secondShift), 0.1);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(180, 160, 36, 48)]
     [InlineData(36, 48, 180, 160)]
     public async Task Body_paginates_with_each_sections_vertical_margins(
