@@ -33,7 +33,7 @@ public sealed class StartupDocumentAttachmentTests
                 {
                     // Recovery scans machine-wide snapshots on Opened; this test owns only
                     // the supplied document and must not depend on external recovery files.
-                    var window = new MainWindow([deckPath], loadRecentFilesStore: null,
+                    var window = new MainWindow([deckPath], loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
                         promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
                         suppressStartupRecoveryOffer: true);
                     try

@@ -117,7 +117,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     [Fact]
     public async Task MainWindow_canvas_interaction_layers_share_margined_origin()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var window = HeadlessMainWindow.Create();
             try

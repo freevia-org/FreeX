@@ -23,9 +23,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaMissingWpfRoutesExecuteRealCommandEffects()
     {
-        await Session.Dispatch(async () =>
+        await HeadlessUiThread.Dispatch(async () =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var originalSlideCount = window.Editor.Presentation.Slides.Count;
@@ -88,9 +88,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsActivateTabsAndEscapeDismisses()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 Press(window, Key.LeftAlt).Handled.Should().BeTrue();
@@ -123,9 +123,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaBackstageEscapeUsesWindowRouteAndRestoresSlideFocus()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -147,9 +147,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsContinueThroughGroupAndExecuteRibbonCommand()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var before = window.Editor.CurrentSlide!.Shapes.Count;
@@ -189,9 +189,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsEnterDropdownMenuAndExecuteNestedMenuCommand()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var shape = new SlideShape { Id = 703, Name = "Animation target" };
@@ -222,9 +222,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsDefersExactBlinkUntilLongerBlindsPrefixIsResolved()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             var shape = new SlideShape { Id = 704, Name = "Animation target" };
             try
             {
@@ -257,9 +257,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsExecutesUniqueExactAnimationLeaf()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             var shape = new SlideShape { Id = 705, Name = "Animation target" };
             try
             {
@@ -283,9 +283,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsCancelAndRejectUnmatchedDropdownMenuInput()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 Press(window, Key.LeftAlt);
@@ -318,9 +318,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsKeepsModeOnUnmatchedPlannerInputUntilEscape()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 Press(window, Key.LeftAlt);
@@ -343,9 +343,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsDoNotExecuteDisabledNestedMenuCommand()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             var disabled = new DisabledRibbonCommand();
             try
             {
@@ -375,9 +375,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsOpenComboBoxAndLeaveLeafCommandsUntouched()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 // Wide enough that the Home tab renders fully expanded: the combo below is only in
@@ -419,9 +419,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaAltKeyTipsOpenRenderedCollapsedGroupOverflowScope()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.MinWidth = 0;
@@ -485,13 +485,11 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task FreePInsertRibbon_CollapsesGroupsAtNarrowWidths()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([])
-            {
-                MinWidth = 0,
-                Height = 600,
-            };
+            var window = HeadlessMainWindow.Create();
+            window.MinWidth = 0;
+            window.Height = 600;
             try
             {
                 window.Show();
@@ -526,14 +524,12 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task FreePHomeRibbon_ReclaimsParagraphCommandsAtDesktopWidths()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([])
-            {
-                MinWidth = 0,
-                Width = 1280,
-                Height = 600,
-            };
+            var window = HeadlessMainWindow.Create();
+            window.MinWidth = 0;
+            window.Width = 1280;
+            window.Height = 600;
             try
             {
                 window.Show();
@@ -557,7 +553,7 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task RendererBackedNestedKeyTipTraversalOpensVisibleChildSubmenu()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var commandId = new RibbonCommandId("test.nested.menu.leaf");
             var menu = new RibbonMenu([
@@ -579,7 +575,7 @@ public sealed class KeyboardContextParityTests
                 Height = 200,
                 Content = ribbon,
             };
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             MenuFlyout? flyout = null;
             try
             {
@@ -611,7 +607,7 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task RendererBackedLargeSplitKeyTipLookupOpensDropdownFlyout()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var commandId = new RibbonCommandId("test.large-split");
             var menuCommandId = new RibbonCommandId("test.large-split.menu");
@@ -659,9 +655,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaMenusRenderSharedStateExecuteAndSupportKeyboardLifecycle()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Editor.InsertSlide();
@@ -707,15 +703,16 @@ public sealed class KeyboardContextParityTests
     public async Task SlidePaneFocusSurvivesDuplicateUndoRedoAndRoutesDeleteToSharedPlanner()
     {
         MainWindow? window = null;
-        await Session.Dispatch(() =>
-        {
-            window = new MainWindow([]);
-            window.Show();
-            window.Editor.InsertSlide();
-        }, CancellationToken.None);
-
         try
         {
+            // This test deliberately keeps the window alive across dispatches.
+            await Session.Dispatch(() =>
+            {
+                window = HeadlessMainWindow.Create();
+                window.Show();
+                window.Editor.InsertSlide();
+            }, CancellationToken.None);
+
             await Session.Dispatch(() =>
             {
                 window.Should().NotBeNull();
@@ -749,15 +746,11 @@ public sealed class KeyboardContextParityTests
         }
         finally
         {
-            await Session.Dispatch(() =>
+            await Session.Dispatch(async () =>
             {
-                try
-                {
-                    window?.Close();
-                }
-                catch
-                {
-                }
+                if (window is not null)
+                    await HeadlessMainWindow.CloseWindowAsync(window);
+                return true;
             }, CancellationToken.None);
         }
     }
@@ -765,9 +758,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaTableContextMenuMatchesWpfAndExecutesCellMutations()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var table = new SlideShape
@@ -826,9 +819,9 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task AvaloniaChartContextMenuUsesSharedWaterfallStateAndCommands()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var chart = window.Editor.InsertChart(ChartType.Waterfall);

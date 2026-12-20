@@ -1085,8 +1085,16 @@ public sealed class SlideShowWindowHeadlessTests
         var ran = await OnUiThread(() =>
         {
             var window = HeadlessMainWindow.Create();
-            var act = () => window.StartSlideShow(fromStart: true);
-            act.Should().NotThrow();
+            try
+            {
+                var act = () => window.StartSlideShow(fromStart: true);
+                act.Should().NotThrow();
+            }
+            finally
+            {
+                foreach (var slideShow in window.OwnedWindows.OfType<SlideShowWindow>().ToArray())
+                    slideShow.Close();
+            }
         });
 
         if (!ran) return;
