@@ -1621,7 +1621,7 @@ public static partial class DocxWriter
         foreach (var paragraph in EnumerateParagraphs(document))
             foreach (var run in paragraph.Runs)
             {
-                if (run.Chart is { } chart && !ChartSourceFingerprint.CanPreserve(chart, preservedParts))
+                if (run.Chart is not null && !ChartSourceFingerprint.CanPreserve(run.Chart, preservedParts))
                     chartsByRun[run] = charts[nextChart++];
                 if (run.EmbeddedObject is not null)
                     embeddedByRun[run] = embeddedObjects[nextEmbedded++];
