@@ -1,9 +1,14 @@
 using System.Threading;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.VisualTree;
+using Free.Shared.Ribbon;
 using FreeW.App.Avalonia;
+using FreeW.App.Avalonia.Ribbon;
 using FreeW.Core.Model;
+using FreeW.Ribbon.Definitions;
 
 namespace FreeW.App.Avalonia.Tests;
 
@@ -203,6 +208,59 @@ public sealed class FreeWKeyboardAndKeyTipParityTests
             }
             finally
             {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NarrowRibbonKeyTipsOpenTheRenderedCollapsedGroup()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var host = new Window { Width = 180, Height = 200 };
+            try
+            {
+                var ribbon = window.RibbonControlForTest!;
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph());
+                window.Editor.LoadDocument(document);
+                ((Border)ribbon.Parent!).Child = null;
+                host.Content = ribbon;
+                host.Show();
+                host.Measure(new Size(180, 200));
+                host.Arrange(new Rect(0, 0, 180, 200));
+                Press(window, Key.LeftAlt);
+                Press(window, Key.H);
+
+                var collapsed = ribbon.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.IsVisible && Equals(button.Tag, "collapsed:font"));
+                var groupId = ((string)collapsed.Tag!)["collapsed:".Length..];
+                var portable = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
+                var definition = FreeWAvaloniaKeyTipProjection.Apply(portable, FreeWRibbon.Build());
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var tip = definition.FindTab("home")!.Groups
+                    .Select(group => (group.Id, Tip: RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(group, used)))
+                    .Single(group => group.Id == groupId).Tip;
+                foreach (var character in tip)
+                {
+                    var key = Enum.Parse<Key>(char.IsDigit(character) ? $"D{character}" : character.ToString());
+                    Press(window, key).Handled.Should().BeTrue();
+                }
+
+                collapsed.Flyout!.IsOpen.Should().BeTrue();
+                Press(window, Key.D1).Handled.Should().BeTrue();
+                window.RibbonKeyTipsVisibleForTest.Should().BeFalse();
+                collapsed.Flyout.IsOpen.Should().BeFalse();
+                window.Editor.InsertText("Bold");
+                ((Paragraph)window.Editor.Document.Blocks[0]).Runs.Should()
+                    .Contain(run => run.Text == "Bold" && run.Formatting.Bold);
+            }
+            finally
+            {
+                host.Close();
                 window.Close();
             }
         }, CancellationToken.None);

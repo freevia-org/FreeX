@@ -752,3 +752,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 
 - 2026-12-20: Quick Analysis highlight previews use the applied preset’s cell fill, font color and bold formatting. Focused conditional-preview checks passed 20/20 and raster checks 26/26. Full repository preflight passed. Native comparison remains open. No WPF tests ran.
 - 2026-12-20: Print preview repeats shapes anchored in print-title rows and columns at their printed positions and clips them to the applicable bands. Page-layout checks passed 825/825 and Avalonia print-preview checks passed 95/95. Native comparison remains open. No WPF tests ran.
+- 2026-12-20: Printed charts anchored in repeated title rows or columns are positioned in the title band on later pages and clipped to the applicable band. Page-layout checks passed 827/827 and Avalonia print-preview checks passed 95/95. Native comparison remains open. No WPF tests ran.
+- 2026-12-20: Chart print-title span construction advances through source cells incrementally. Nonuniform and hidden rows and columns retain their printed chart positions. Page-layout checks passed 829/829. No WPF tests ran.
