@@ -53,7 +53,8 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
             await Task.Delay(150, cancellationToken);
 
             var overlay = new ScreenClipOverlay(bounds, scale);
-            var region = await overlay.ShowSelectionAsync();
+            var region = await overlay.ShowSelectionAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             if (region is not { } selected || selected.IsEmpty)
                 return null;
 
