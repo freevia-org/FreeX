@@ -1,9 +1,623 @@
 using FreeP.App.Compositor;
+using FreeP.Core.Model;
+using FreeP.Core.IO;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderCommandPlannerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SecondaryMarkedXy_NullYUsesWriterAxisBeforeAndAfterRoundTrip(bool hasNonXySecondary)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5 },
+            SecondaryValueAxis = new ChartAxis { Min = 100, Max = 200, MajorUnit = 50 }
+        };
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        xy.XValues.Add(1);
+        xy.Values.Add(hasNonXySecondary ? 150 : 5);
+        chart.Series.Add(xy);
+        if (hasNonXySecondary)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line });
+            var line = new ChartSeries { OverrideChartType = ChartType.Line, PlotGroupIndex = 2, OnSecondaryAxis = true };
+            line.Values.Add(150);
+            chart.Series.Add(line);
+        }
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+            point.Y.Should().BeApproximately(plot.Y + plot.Height / 2, 0.0001);
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
+    public void AxislessPrimary_DoesNotReserveXyAxisIds_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { AxisId = 41, Min = 0, Max = 10, MajorUnit = 5 },
+            ValueAxis = new ChartAxis { AxisId = 42, Min = 0, Max = 10, MajorUnit = 5 }
+        };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter, XAxis = chart.CategoryAxis, YAxis = chart.ValueAxis
+        });
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.Add(2);
+        series.Values.Add(7);
+        chart.Series.Add(series);
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            scene.ComboXyAxes.Single().Labels.Select(l => l.Text).Should().Equal("0", "5", "10", "0", "5", "10");
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.ColumnClustered)]
+    public void NullXyXAxis_UsesNumericFallbackRatherThanCategoryScale_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { Min = 100, Max = 200, ReverseOrder = true },
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5 }
+        };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.AddRange([2, 8]);
+        series.Values.AddRange([3, 7]);
+        chart.Series.Add(series);
+
+        double[] Fractions(ChartShape candidate)
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            return scene.ComboScatterSeries.Single().Points.Select(p => (p!.Value.X - plot.X) / plot.Width).ToArray();
+        }
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var fractions = Fractions(candidate);
+            fractions[0].Should().BeLessThan(fractions[1]);
+            fractions[0].Should().BeInRange(0, 1);
+            fractions[1].Should().BeInRange(0, 1);
+        }
+    }
+
+    private static ChartShape RoundTripChart(ChartShape chart)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        return PptxPackageReader.Read(stream).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+    }
+
+    [Fact]
+    public void SharedUnnumberedAxes_AccumulateAcrossGroups()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var x = new ChartAxis();
+        var y = new ChartAxis();
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i * 10);
+            series.Values.Add(i * 20);
+            chart.Series.Add(series);
+        }
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ComboXyAxes.Should().HaveCount(1);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("40");
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
+    public void AxislessPrimaryValues_DoNotExpandImplicitXyValueAxis_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var primary = new ChartSeries();
+        primary.Values.Add(1_000_000);
+        chart.Series.Add(primary);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        xy.XValues.AddRange([1, 2]);
+        xy.Values.AddRange([3, 8]);
+        chart.Series.Add(xy);
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var points = scene.ComboScatterSeries.Single().Points;
+            // The writer may materialize an independent numeric axis on reload.
+            // Either way the pie's million-scale values must not flatten the XY marks.
+            (points[0]!.Value.Y - points[1]!.Value.Y)
+                .Should().BeGreaterThan(scene.Frame.Plot.Height * 0.3);
+        }
+        ChartRenderPlanner.ComputePrimaryValueAxisRange(chart).max.Should().BeInRange(8, 100);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
+    public void PiePointLabels_InheritFlagsLayoutAndLeaderOverrides(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type, DataLabels = new ChartDataLabels
+            { ShowValue = true, ShowLeaderLines = true, Position = DataLabelPosition.OutsideEnd } };
+        var series = new ChartSeries();
+        series.Values.AddRange([1, 2]);
+        chart.Series.Add(series);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ShowCategoryName = true, ShowLeaderLines = false,
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        chart.Categories.AddRange(["A", "B"]);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var label = scene.DataLabels.Single(l => l.CategoryIndex == 0);
+        label.Text.Should().Contain("A").And.Contain("1");
+        label.Bounds.X.Should().BeApproximately(40, 0.001);
+        scene.DataLabelLeaderLines.Should().OnlyContain(line => line.StartPointIndex == 1);
+        scene.DataLabelLeaderLines.Should().NotBeEmpty();
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(c => c.Plan.Role == ChartTextRole.DataLabel).Select(c => c.Plan.Label.Text)
+                .Should().Contain(label.Text);
+    }
+
+    [Fact]
+    public void SharedXyAxes_AreEmittedOnceAndUseCombinedRanges()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        chart.Categories.Add("A");
+        var column = new ChartSeries();
+        column.Values.Add(1);
+        chart.Series.Add(column);
+        for (int i = 1; i <= 2; i++)
+        {
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i * 5);
+            series.Values.Add(i * 10);
+            chart.Series.Add(series);
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+            {
+                ChartType = ChartType.Scatter,
+                XAxis = new ChartAxis { AxisId = 101, Min = 0, MajorUnit = 5, AxisPosition = "t" },
+                YAxis = new ChartAxis { AxisId = 102, Min = 0, MajorUnit = 10, AxisPosition = "r" }
+            });
+        }
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ComboXyAxes.Should().HaveCount(1);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("20");
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("10");
+    }
+
+    [Theory]
+    [InlineData(ChartTickLabelPosition.Low, ChartTickMark.In)]
+    [InlineData(ChartTickLabelPosition.High, ChartTickMark.Out)]
+    [InlineData(ChartTickLabelPosition.NextTo, ChartTickMark.Cross)]
+    [InlineData(ChartTickLabelPosition.Low, ChartTickMark.None)]
+    public void XyAxes_RespectPositionAndTickDirection(ChartTickLabelPosition labelPosition, ChartTickMark mark)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.Add(5);
+        series.Values.Add(5);
+        chart.Series.Add(series);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter,
+            XAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, AxisPosition = "t", TickLabelPosition = labelPosition, MajorTickMark = mark },
+            YAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5, AxisPosition = "r", TickLabelPosition = labelPosition, MajorTickMark = mark }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var axes = scene.ComboXyAxes.Single();
+        bool high = labelPosition != ChartTickLabelPosition.Low;
+        (axes.Labels[0].Bounds.Y < plot.Y).Should().Be(high);
+        (axes.Labels[3].Bounds.X > plot.Right).Should().Be(high);
+        if (mark == ChartTickMark.None)
+        {
+            axes.Ticks.Should().BeEmpty();
+            return;
+        }
+        var xTick = axes.Ticks[0];
+        var yTick = axes.Ticks[3];
+        (xTick.Start.Y < plot.Y).Should().Be(mark != ChartTickMark.In);
+        (xTick.End.Y > plot.Y).Should().Be(mark != ChartTickMark.Out);
+        (yTick.Start.X < plot.Right).Should().Be(mark != ChartTickMark.Out);
+        (yTick.End.X > plot.Right).Should().Be(mark != ChartTickMark.In);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void PrimaryXyRangesAndBubbleSizes_IgnoreOtherPlotGroups(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var primary = new ChartSeries();
+        primary.XValues.AddRange([1, 4]);
+        primary.Values.AddRange([2, 5]);
+        primary.BubbleSizes.AddRange([10, 20]);
+        chart.Series.Add(primary);
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var xRange = ChartRenderPlanner.ComputeScatterAxisRange(chart, useX: true);
+        var yRange = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        var before = type == ChartType.Bubble
+            ? ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).Bubbles.Select(b => (b.Center, b.Radius)).ToArray()
+            : Array.Empty<(ChartPlanPoint, double)>();
+        var other = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1 };
+        other.XValues.Add(1000);
+        other.Values.Add(2000);
+        other.BubbleSizes.Add(10000);
+        chart.Series.Add(other);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type, XAxis = new ChartAxis(), YAxis = new ChartAxis()
+        });
+        ChartRenderPlanner.ComputeScatterAxisRange(chart, useX: true).Should().Be(xRange);
+        ChartRenderPlanner.ComputePrimaryValueAxisRange(chart).Should().Be(yRange);
+        if (type == ChartType.Bubble)
+            ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).Bubbles
+                .Select(b => (b.Center, b.Radius)).Should().Equal(before);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter, ChartType.Scatter)]
+    [InlineData(ChartType.Scatter, ChartType.Bubble)]
+    [InlineData(ChartType.Bubble, ChartType.Scatter)]
+    [InlineData(ChartType.Bubble, ChartType.Bubble)]
+    public void SharedPrimaryXyAxes_UseOneRangeForMarksAndTicks(ChartType primaryType, ChartType otherType)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = primaryType,
+            CategoryAxis = new ChartAxis { AxisId = 101 },
+            ValueAxis = new ChartAxis { AxisId = 102 }
+        };
+        var primary = new ChartSeries();
+        primary.XValues.Add(10);
+        primary.Values.Add(20);
+        primary.BubbleSizes.Add(1);
+        chart.Series.Add(primary);
+        var shared = new ChartSeries { OverrideChartType = otherType, PlotGroupIndex = 1 };
+        shared.XValues.Add(80);
+        shared.Values.Add(90);
+        shared.BubbleSizes.Add(1);
+        chart.Series.Add(shared);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = otherType, XAxis = new ChartAxis { AxisId = 101 }, YAxis = new ChartAxis { AxisId = 102 }
+        });
+        var independent = new ChartSeries { OverrideChartType = otherType, PlotGroupIndex = 2, OnSecondaryAxis = true };
+        independent.XValues.Add(1000);
+        independent.Values.Add(2000);
+        independent.BubbleSizes.Add(1);
+        chart.Series.Add(independent);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = otherType, XAxis = new ChartAxis { Min = 0, Max = 1000 },
+            YAxis = new ChartAxis { Min = 0, Max = 2000 }
+        });
+
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var (xmin, xmax, _) = ChartRenderPlanner.ComputeScatterAxisRange(chart, true);
+        var (ymin, ymax, _) = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        xmax.Should().BeInRange(80, 999);
+        ymax.Should().BeInRange(90, 1999);
+        var first = primaryType == ChartType.Scatter
+            ? scene.Scatter!.Value.Series.Single().Points[0]!.Value
+            : scene.Bubble!.Value.Bubbles.Single().Center;
+        var second = otherType == ChartType.Scatter
+            ? scene.ComboScatterSeries.Single(s => s.SeriesIndex == 1).Points[0]!.Value
+            : scene.ComboBubbles.Single(b => b.SeriesIndex == 1).Center;
+        first.X.Should().BeApproximately(plot.X + (10 - xmin) / (xmax - xmin) * plot.Width, 0.0001);
+        second.X.Should().BeApproximately(plot.X + (80 - xmin) / (xmax - xmin) * plot.Width, 0.0001);
+        first.Y.Should().BeApproximately(plot.Bottom - (20 - ymin) / (ymax - ymin) * plot.Height, 0.0001);
+        second.Y.Should().BeApproximately(plot.Bottom - (90 - ymin) / (ymax - ymin) * plot.Height, 0.0001);
+        scene.ComboXyAxes.Should().HaveCount(1); // Only the independent axes need additional ticks.
+    }
+
+    [Fact]
+    public void ComboXy_SharedValueAxisIncludesPrimaryNonXySeries()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var column = new ChartSeries();
+        column.Values.Add(80);
+        chart.Series.Add(column);
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        xy.XValues.Add(5);
+        xy.Values.Add(20);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var (_, max, _) = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+        point.Y.Should().BeApproximately(scene.Frame.Plot.Bottom - 20 / max * scene.Frame.Plot.Height, 0.0001);
+    }
+
+    [Fact]
+    public void IndependentXyGroups_UseTheirOwnReversedScalesAndTicks()
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            SecondaryValueAxis = new ChartAxis { Max = 9999 }
+        };
+        chart.Categories.Add("A");
+        var column = new ChartSeries();
+        column.Values.Add(3);
+        chart.Series.Add(column);
+        var scatter = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        scatter.XValues.Add(2);
+        scatter.Values.Add(5);
+        chart.Series.Add(scatter);
+        var bubble = new ChartSeries { OverrideChartType = ChartType.Bubble, PlotGroupIndex = 2, OnSecondaryAxis = true };
+        bubble.XValues.Add(200);
+        bubble.Values.Add(500);
+        bubble.BubbleSizes.Add(10);
+        chart.Series.Add(bubble);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter, ScatterStyle = ScatterStyle.Marker,
+            XAxis = new ChartAxis { Min = 0, Max = 10, ReverseOrder = true },
+            YAxis = new ChartAxis { Min = 0, Max = 20 }
+        });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Bubble,
+            XAxis = new ChartAxis { Min = 0, Max = 1000, NumberFormatCode = "General" },
+            YAxis = new ChartAxis { Min = 0, Max = 2000, NumberFormatCode = "General" }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+        point.X.Should().BeApproximately(plot.X + plot.Width * 0.8, 0.0001);
+        scene.ComboBubbles.Single().Center.X.Should().BeApproximately(plot.X + plot.Width * 0.2, 0.0001);
+        scene.ComboXyAxes.Should().HaveCount(2);
+        var firstTick = scene.ComboXyAxes[0].Labels[0];
+        firstTick.Text.Should().Be("0");
+        (firstTick.Bounds.X + firstTick.Bounds.Width / 2).Should().BeApproximately(plot.Right, 0.0001);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("20");
+        scene.ComboXyAxes[1].Labels.Select(t => t.Text).Should().Contain("2000");
+        (scene.SecondaryAxis.Labels?.Count ?? 0).Should().Be(0);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(c => c.Plan.Role == ChartTextRole.SecondaryAxisLabel)
+                .Select(c => c.Plan.Label.Text).Should().Contain("2000");
+    }
+
+    [Fact]
+    public void BubblePointLabels_UseScopedLayoutsInBothHostProfiles()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Bubble, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries();
+        series.XValues.Add(1);
+        series.Values.Add(3);
+        series.BubbleSizes.Add(5);
+        chart.Series.Add(series);
+        var second = new ChartSeries();
+        second.XValues.AddRange([null, 2]);
+        second.Values.AddRange([null, 4]);
+        second.BubbleSizes.AddRange([null, 6]);
+        chart.Series.Add(second);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        chart.PointDataLabels[1] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.3 }
+        };
+        series.PointStyles[0] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels
+            {
+                ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.7 }
+            }
+        };
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var labels = scene.Bubble!.Value.DataLabels;
+        labels.Select(label => label.Bounds.X).Should().Equal(280, 120);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+        {
+            var texts = ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(command => command.Plan.Role == ChartTextRole.DataLabel).Select(command => command.Plan).ToArray();
+            texts.Should().HaveCount(2);
+            texts.Select(text => text.Label.Bounds.X).Should().Equal(280, 120);
+        }
+    }
+
+    [Fact]
+    public void BubbleLabels_UseRadiusForAutomaticAndFactorPositions()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Bubble, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries();
+        series.XValues.AddRange([1, 2]);
+        series.Values.AddRange([3, 4]);
+        series.BubbleSizes.AddRange([1, 100]);
+        chart.Series.Add(series);
+        var bounds = new ChartPlanRect(0, 0, 400, 300);
+        var automatic = ChartRenderPlanner.BuildScenePlan(chart, bounds).Bubble!.Value;
+        var bubble = automatic.Bubbles[1];
+        var label = automatic.DataLabels[1];
+        label.Bounds.Bottom.Should().BeApproximately(bubble.Center.Y - bubble.Radius - 3, 0.0001);
+        series.PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels { ManualLayout = new ChartManualLayout { Y = 0.1 } }
+        };
+        var positioned = ChartRenderPlanner.BuildScenePlan(chart, bounds).Bubble!.Value.DataLabels[1];
+        positioned.Bounds.Y.Should().BeApproximately(label.Bounds.Y + 30, 0.0001);
+    }
+
+    [Fact]
+    public void SeriesLabelCollection_DoesNotInheritGroupPointOverrides()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries { DataLabels = new ChartDataLabels { ShowValue = true } };
+        series.Values.AddRange([10, 20]);
+        chart.Categories.AddRange(["A", "B"]);
+        chart.Series.Add(series);
+        chart.PointDataLabels[1] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.8 }
+        };
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+        var withGroup = ChartRenderPlanner.BuildDataLabelPlans(chart, plot);
+        chart.PointDataLabels.Clear();
+        withGroup.Should().Equal(ChartRenderPlanner.BuildDataLabelPlans(chart, plot));
+    }
+
+    [Fact]
+    public void ExplicitPointOnlySeriesLabels_DoNotInheritGroupDefaults()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Categories.AddRange(["A", "B"]);
+        var series = new ChartSeries { HasExplicitDataLabels = true };
+        series.Values.AddRange([10, 20]);
+        series.PointStyles[1] = new ChartPointStyle { DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Series.Add(series);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, new ChartPlanRect(0, 0, 200, 100));
+        labels.Select(label => label.CategoryIndex).Should().Equal(1);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void SecondaryXyLabels_UseXCoordinatesAndBubbleExtents(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([2, 4]);
+        chart.Series.Add(columns);
+        var xy = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1 };
+        xy.XValues.AddRange([1, 8]);
+        xy.Values.AddRange([3, 5]);
+        xy.BubbleSizes.AddRange([1, 100]);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = type, DataLabels = new ChartDataLabels { ShowValue = true } });
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(p => p.SeriesIndex == 1).ToArray();
+        labels.Should().HaveCount(2);
+        labels[1].Bounds.X.Should().BeGreaterThan(labels[0].Bounds.X);
+        if (type == ChartType.Bubble)
+            (labels[0].Bounds.Y - labels[1].Bounds.Y).Should().NotBe(0);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void SecondaryXyMarksAndLabels_ShareGeometryAndSecondaryMaximum(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            ShowDataLabelsOverMaximum = false,
+            ValueAxis = new ChartAxis { Max = 4 },
+            SecondaryValueAxis = new ChartAxis { Max = 10 }
+        };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([2, 4]);
+        chart.Series.Add(columns);
+        var xy = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        xy.XValues.AddRange([2, 8]);
+        xy.Values.AddRange([9, 15]);
+        xy.BubbleSizes.AddRange([25, 100]);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type, XAxis = new ChartAxis { Min = 0, Max = 10 },
+            YAxis = new ChartAxis { Min = 0, Max = 10 },
+            ScatterStyle = ScatterStyle.Marker, DataLabels = new ChartDataLabels { ShowValue = true }
+        });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var label = scene.DataLabels.Single();
+        label.CategoryIndex.Should().Be(0);
+        ChartPlanPoint center;
+        double radius = 0;
+        if (type == ChartType.Bubble)
+        {
+            scene.ComboBubbles.Should().HaveCount(2);
+            center = scene.ComboBubbles[0].Center;
+            radius = scene.ComboBubbles[0].Radius;
+        }
+        else
+        {
+            var scatter = scene.ComboScatterSeries.Single();
+            scatter.Markers.Should().HaveCount(2);
+            center = scatter.Points[0]!.Value;
+        }
+        (label.Bounds.X + label.Bounds.Width / 2).Should().BeApproximately(center.X, 0.0001);
+        label.Bounds.Bottom.Should().BeApproximately(center.Y - radius - 3, 0.0001);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+        {
+            var commands = ChartRenderCommandPlanner.Plan(scene, profile);
+            commands.OfType<ChartRenderCommand.Text>().Count(c => c.Plan.Role == ChartTextRole.DataLabel).Should().Be(1);
+            if (type == ChartType.Bubble)
+                commands.OfType<ChartRenderCommand.Bubble>().Should().HaveCount(2);
+            else
+                commands.OfType<ChartRenderCommand.Marker>().Should().HaveCount(2);
+        }
+    }
+
+    [Fact]
+    public void ComboLabels_ResolveOnlyTheirOwnPlotGroup()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([10, 20]);
+        var line = new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.Line };
+        line.Values.AddRange([15, 25]);
+        chart.Series.Add(columns);
+        chart.Series.Add(line);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        var group = new ChartPlotGroup { ChartType = ChartType.Line, DataLabels = new ChartDataLabels { ShowValue = true } };
+        group.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.7 }
+        };
+        chart.AdditionalPlotGroups.Add(group);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, new ChartPlanRect(0, 0, 200, 100));
+        labels.Single(p => p.SeriesIndex == 0 && p.CategoryIndex == 0).Bounds.X.Should().Be(20);
+        labels.Single(p => p.SeriesIndex == 1 && p.CategoryIndex == 0).Bounds.X.Should().Be(140);
+    }
+
     [Fact]
     public void Plan_AppliesOnlyTheMeasuredNativeProfileDifferences()
     {
