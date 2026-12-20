@@ -7886,6 +7886,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void RunBodyLayoutBlocks(double textWidth)
     {
+        void FinishParagraph(Paragraph paragraph)
+        {
+            if (paragraph.SectionBreak is { BreakKind: not SectionBreakKind.Continuous } sectionBreak)
+                AdvanceToNextPageBoundary(forceAdvance: true, sectionBreak.BreakKind);
+        }
+
         // The portable sequence planner owns per-level numbering, overrides, and continuation across
         // ordinary body paragraphs and interleaved bullets.
         var listMarkerSequence = new DocumentListMarkerSequencePlanner(
@@ -7937,6 +7943,7 @@ public sealed partial class DocumentView : Control
                         // Non-list paragraph: reset all counters (list run ended).
                         listMarkerSequence.Reset();
                         LayoutImageParagraphPaged(blockIndex, paragraph, textWidth);
+                        FinishParagraph(paragraph);
                         continue;
                     }
                     // Floating-only: fall through to normal paragraph layout below,
@@ -7949,6 +7956,7 @@ public sealed partial class DocumentView : Control
                     // Non-list paragraph: reset all counters (list run ended).
                     listMarkerSequence.Reset();
                     LayoutInlineObjectParagraphPaged(blockIndex, paragraph, textWidth);
+                    FinishParagraph(paragraph);
                     continue;
                 }
 
@@ -7982,8 +7990,7 @@ public sealed partial class DocumentView : Control
 
                 LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker);
 
-                if (paragraph.SectionBreak is { BreakKind: not SectionBreakKind.Continuous } sectionBreak)
-                    AdvanceToNextPageBoundary(forceAdvance: true, sectionBreak.BreakKind);
+                FinishParagraph(paragraph);
             }
             else if (block is Table table)
             {
