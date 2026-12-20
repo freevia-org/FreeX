@@ -1087,6 +1087,48 @@ public sealed class DocumentViewHeadlessTests
         pageCount.Should().Be(expectedPageCount);
     }
 
+    [Theory]
+    [InlineData(true, SectionBreakKind.NextPage, 2)]
+    [InlineData(false, SectionBreakKind.NextPage, 2)]
+    [InlineData(true, SectionBreakKind.OddPage, 3)]
+    [InlineData(false, SectionBreakKind.OddPage, 3)]
+    public async Task SectionBreakAfterInlineObject_AdvancesToTheRequiredPhysicalPage(
+        bool image, SectionBreakKind breakKind, int expectedPageCount)
+    {
+        var pageCount = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                SectionBreak = new Section(new PageSettings(), breakKind)
+            };
+            var run = new Run(string.Empty);
+            if (image)
+            {
+                var png = Convert.FromBase64String(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=");
+                run.Image = new InlineImage(png, 24, 24);
+            }
+            else
+            {
+                run.Shape = new Shape { WidthPt = 24, HeightPt = 24 };
+            }
+            paragraph.Runs.Add(run);
+            doc.Blocks.Add(paragraph);
+            doc.Blocks.Add(new Paragraph("Next section"));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 5000));
+            pageCount = view.PageCount;
+        });
+
+        if (ran)
+            pageCount.Should().Be(expectedPageCount);
+    }
+
     /// <summary>
     /// The scroll height of a multi-page document must be greater than two US-Letter pages tall
     /// (each page is ~1056px at 96dpi). This confirms that page rects are stacked vertically.
