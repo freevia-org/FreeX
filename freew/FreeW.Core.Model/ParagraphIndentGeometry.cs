@@ -9,11 +9,14 @@ public static class ParagraphIndentPlanner
     /// Resolve inside/outside indents on a one-based physical page. Word ignores mirrorIndents
     /// in table cells. Do not use a displayed page number, which can restart in a section.
     /// </summary>
-    public static ParagraphIndentGeometry Resolve(ParagraphFormatting formatting, int physicalPage, bool inTable = false)
+    public static ParagraphIndentGeometry Resolve(
+        ParagraphFormatting formatting, int physicalPage, bool inTable = false, bool swapMirrorIndents = false)
     {
         ArgumentNullException.ThrowIfNull(formatting);
         ArgumentOutOfRangeException.ThrowIfLessThan(physicalPage, 1);
-        var swap = formatting.MirrorIndents == true && !inTable && physicalPage % 2 == 1;
+        // The Word compatibility setting exchanges the authored inside/outside values
+        // before mapping them onto the physical page.
+        var swap = formatting.MirrorIndents == true && !inTable && ((physicalPage % 2 == 1) ^ swapMirrorIndents);
         return new ParagraphIndentGeometry(
             swap ? formatting.IndentRightPt : formatting.IndentLeftPt,
             swap ? formatting.IndentLeftPt : formatting.IndentRightPt,

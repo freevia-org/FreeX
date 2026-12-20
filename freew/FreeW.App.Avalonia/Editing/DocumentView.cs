@@ -10253,7 +10253,8 @@ public sealed partial class DocumentView : Control
             return PhysicalIndentPageForBodyPage(slot / Math.Max(1, _colCount));
         }
         double MirrorInsetDelta(double y) =>
-            (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y)).LeftPt - pf.IndentLeftPt) * PxPerPoint;
+            (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y),
+                swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true).LeftPt - pf.IndentLeftPt) * PxPerPoint;
         var anchorLeftInset = paraLeftInset + MirrorInsetDelta(anchorContentY);
         CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
@@ -10763,7 +10764,8 @@ public sealed partial class DocumentView : Control
         // can land on a different physical page. The total wrapping width is unchanged.
         lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
         var physicalPage = PhysicalIndentPageForBodyPage(lineSlot / Math.Max(1, _colCount));
-        var indentGeometry = ParagraphIndentPlanner.Resolve(pf, physicalPage);
+        var indentGeometry = ParagraphIndentPlanner.Resolve(pf, physicalPage,
+            swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true);
         leftInset += (indentGeometry.LeftPt - pf.IndentLeftPt) * PxPerPoint;
 
         // AV-TAB: detect whether this line contains any tab characters.

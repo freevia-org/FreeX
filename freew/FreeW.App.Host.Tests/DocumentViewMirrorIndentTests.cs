@@ -9,6 +9,59 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class DocumentViewMirrorIndentTests
 {
+    [StaTheory]
+    [InlineData(0, 36, 12)]
+    [InlineData(1, 12, 36)]
+    [InlineData(2, 36, 12)]
+    public void CompatibilityProjectionPreservesAuthoredEdgesOnEdit(int page, double left, double right)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = true;
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Body") { Formatting = new ParagraphFormatting
+        {
+            MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36,
+            IndentLeftIsSet = true, IndentRightIsSet = true
+        }});
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        if (page > 0)
+            DocumentView.ProjectMirrorIndentsForPhysicalPage(view.Document.Blocks, page);
+        var paragraph = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
+        Assert.Equal(left * 96 / 72, paragraph.Margin.Left, 5);
+        Assert.Equal(right * 96 / 72, paragraph.Margin.Right, 5);
+        paragraph.Inlines.Add(new System.Windows.Documents.Run(" edited"));
+        view.CommitToModel();
+        var result = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks)).Formatting;
+        Assert.True(result.MirrorIndents);
+        Assert.Equal(12, result.IndentLeftPt, 5);
+        Assert.Equal(36, result.IndentRightPt, 5);
+    }
+
+    [StaTheory]
+    [InlineData(1, 42, 36)]
+    [InlineData(2, 12, 42)]
+    public void CompatibilityProjectionMapsEditedPhysicalEdgeBackToAuthoredEdge(int page, double left, double right)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = true;
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Body") { Formatting = new ParagraphFormatting
+        {
+            MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36,
+            IndentLeftIsSet = true, IndentRightIsSet = true
+        }});
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(view.Document.Blocks, page);
+        var paragraph = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
+        paragraph.Margin = new Thickness(56, paragraph.Margin.Top, paragraph.Margin.Right, paragraph.Margin.Bottom);
+        view.CommitToModel();
+        var result = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks)).Formatting;
+        Assert.Equal(left, result.IndentLeftPt, 5);
+        Assert.Equal(right, result.IndentRightPt, 5);
+    }
+
     [StaFact]
     public void SplitParagraph_PageFragmentsKeepLogicalEdgesThroughEditUndoRedo()
     {
