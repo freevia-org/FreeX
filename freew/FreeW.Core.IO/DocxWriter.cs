@@ -3963,6 +3963,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         if (f.Alignment == TextAlignment.Left && f.AlignmentIsSet)
             pPr.Add(new XElement(W + "jc", new XAttribute(W + "val", "left")));
         if (f.Alignment != TextAlignment.Left)
@@ -10503,7 +10506,7 @@ public static partial class DocxWriter
         var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
             || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
         if (f.SpaceBeforePt <= 0 && f.SpaceAfterPt <= 0 && !f.BeforeAutoSpacing && !f.AfterAutoSpacing
-            && !f.ContextualSpacing.HasValue && !hasLineSpacing)
+            && !f.ContextualSpacing.HasValue && !f.MirrorIndents.HasValue && !hasLineSpacing)
             return null;
         var pPr = new XElement(W + "pPr");
         var hasSpacing = f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing;
@@ -10536,6 +10539,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         return pPr;
     }
 
@@ -10672,6 +10678,9 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.MirrorIndents is { } mirrorIndents)
+            pPr.Add(new XElement(W + "mirrorIndents",
+                mirrorIndents ? null : new XAttribute(W + "val", "0")));
         if (f.Alignment == TextAlignment.Left && f.AlignmentIsSet)
             pPr.Add(new XElement(W + "jc", new XAttribute(W + "val", "left")));
         if (f.Alignment != TextAlignment.Left)
