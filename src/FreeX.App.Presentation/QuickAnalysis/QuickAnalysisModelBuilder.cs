@@ -68,20 +68,21 @@ public static class QuickAnalysisModelBuilder
     }
 
     /// <summary>
-    /// Formatting applies only when the selection has numeric cells (data bars, color scales, icon sets,
-    /// greater-than and top-10 are number-driven). A text-only selection gets no Formatting group.
+    /// Offer numeric rules for numeric data and contextual rules for text and dates.
     /// </summary>
     private static IReadOnlyList<QuickAnalysisSuggestion> BuildFormatting(QuickAnalysisSelectionDescription selection)
     {
-        if (!selection.HasNumericColumn)
-            return [];
-
-        return QuickAnalysisCatalog.BuildSuggestions(
-            QuickAnalysisCommand.DataBar,
-            QuickAnalysisCommand.ColorScale,
-            QuickAnalysisCommand.IconSet,
-            QuickAnalysisCommand.GreaterThan,
-            QuickAnalysisCommand.Top10);
+        var commands = new List<QuickAnalysisCommand>();
+        if (selection.HasNumericColumn)
+            commands.AddRange([QuickAnalysisCommand.DataBar, QuickAnalysisCommand.ColorScale,
+                QuickAnalysisCommand.IconSet, QuickAnalysisCommand.GreaterThan, QuickAnalysisCommand.Top10]);
+        if (selection.HasTextColumn)
+            commands.Add(QuickAnalysisCommand.TextContains);
+        if (selection.HasDateColumn)
+            commands.Add(QuickAnalysisCommand.DateOccurring);
+        if (selection.HasDataRows && (selection.HasTextColumn || selection.HasDateColumn))
+            commands.Add(QuickAnalysisCommand.DuplicateValues);
+        return QuickAnalysisCatalog.BuildSuggestions(commands.ToArray());
     }
 
     /// <summary>
