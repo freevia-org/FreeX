@@ -46,6 +46,79 @@ public sealed class FootnoteReferencePageOwnershipTests
     }
 
     [StaFact]
+    public void RepeatedHeader_DoesNotClaimHostedOrNestedNotesAgain()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Page.WidthPt = 612;
+        doc.Page.HeightPt = 300;
+        doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+        doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+        doc.Blocks.Clear();
+        doc.Footnotes[1] = new Footnote(1, "Header note.");
+        doc.Footnotes[2] = new Footnote(2, "Nested header note.");
+        var table = Table.Create(17, 1);
+        table.Formatting = new TableFormatting { HeaderRow = true, RepeatHeaderRow = true };
+        table.Rows[0].HeightPt = 30;
+        table.Rows[0].HeightRule = TableRowHeightRule.AtLeast;
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(1));
+        var nested = Table.Create(1, 1);
+        nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(2));
+        table.Rows[0].Cells[0].NestedTables.Add(nested);
+        for (var i = 1; i < table.Rows.Count; i++)
+            table.Rows[i].Cells[0] = new TableCell($"Body row {i}");
+        doc.Blocks.Add(table);
+
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var flow = PrintLayout.BuildPaginatedDocument(editor);
+        flow.Blocks.OfType<System.Windows.Documents.Section>().Should().HaveCountGreaterThan(1,
+            "the table must have repeated header copies");
+        var markers = DocumentView.CollectFootnoteMarkers(flow.Blocks, includeAutomationIdMarks: true);
+        markers.Select(marker => marker.FootnoteId).Should().BeEquivalentTo(new[] { 1, 2 });
+        var paginator = (System.Windows.Documents.DynamicDocumentPaginator)
+            ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        paginator.ComputePageCount();
+        var owners = PaginationEngine.ComputeFootnotePageOwnership(flow, paginator);
+        owners.Values.SelectMany(ids => ids).Should().BeEquivalentTo(new[] { 1, 2 });
+    }
+
+    [StaFact]
+    public void MultipleHostedReferences_RetainEachIdentityAtTheHostPage()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        for (var id = 1; id <= 4; id++)
+            doc.Footnotes[id] = new Footnote(id, $"Note {id}.");
+        var outer = Table.Create(3, 1);
+        outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(1));
+        outer.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join(" ", Enumerable.Repeat("word", 900))));
+        var first = Table.Create(1, 1);
+        first.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(2));
+        first.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(3));
+        outer.Rows[1].Cells[0].NestedTables.Add(first);
+        var second = Table.Create(1, 1);
+        second.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(4));
+        outer.Rows[2].Cells[0].NestedTables.Add(second);
+        doc.Blocks.Add(outer);
+
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var flow = PrintLayout.BuildPaginatedDocument(editor);
+        var paginator = (System.Windows.Documents.DynamicDocumentPaginator)
+            ((System.Windows.Documents.IDocumentPaginatorSource)flow).DocumentPaginator;
+        paginator.ComputePageCount();
+        var markers = DocumentView.CollectFootnoteMarkers(flow.Blocks, includeAutomationIdMarks: true);
+        markers.Select(marker => marker.FootnoteId).Should().BeEquivalentTo(new[] { 1, 2, 3, 4 });
+        var byId = markers.ToDictionary(marker => marker.FootnoteId);
+        byId[2].Position.CompareTo(byId[3].Position).Should().Be(0, "both notes share one hosted table");
+        byId[2].Position.CompareTo(byId[4].Position).Should().BeNegative("the other table has its own host");
+        var owners = PaginationEngine.ComputeFootnotePageOwnership(flow, paginator);
+        owners[paginator.GetPageNumber(byId[2].Position)].Should().Contain(new[] { 2, 3 });
+        owners[paginator.GetPageNumber(byId[4].Position)].Should().Contain(4);
+        owners.Values.SelectMany(ids => ids).Should().BeEquivalentTo(new[] { 1, 2, 3, 4 });
+    }
+
+    [StaFact]
     public void NoteOfAReferenceInTheSplitOffTail_BelongsToThePageShowingTheReference()
     {
         var doc = TextDocument.CreateEmpty();
