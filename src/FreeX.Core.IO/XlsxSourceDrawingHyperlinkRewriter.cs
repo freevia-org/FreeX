@@ -118,8 +118,8 @@ internal static class XlsxSourceDrawingHyperlinkRewriter
         var result = new Dictionary<string, DrawingObjectHyperlink?>(StringComparer.Ordinal);
         foreach (var picture in sheet.Pictures)
         {
-            if (picture.IsSourceLoaded && IsUniqueName(picture.Name, nameCounts))
-                result[picture.Name!] = picture.Hyperlink;
+            if (XlsxPictureSnapshotSourceState.IsPreserved(picture) && IsUniqueName(picture.SourceXlsxName, nameCounts))
+                result[picture.SourceXlsxName!] = picture.Hyperlink;
         }
 
         foreach (var textBox in sheet.TextBoxes)
@@ -141,8 +141,9 @@ internal static class XlsxSourceDrawingHyperlinkRewriter
     {
         foreach (var picture in sheet.Pictures)
         {
-            if (!string.IsNullOrEmpty(picture.Name))
-                yield return picture.Name;
+            var name = XlsxPictureSnapshotSourceState.IsPreserved(picture) ? picture.SourceXlsxName : picture.Name;
+            if (!string.IsNullOrEmpty(name))
+                yield return name;
         }
 
         foreach (var textBox in sheet.TextBoxes)

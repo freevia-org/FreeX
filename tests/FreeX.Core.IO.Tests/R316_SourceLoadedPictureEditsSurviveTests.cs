@@ -131,6 +131,67 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
     }
 
     [Fact]
+    public void RenamingAPreservedPictureUpdatesOnlyItsOwnAnchor()
+    {
+        var authored = new Workbook("Book1");
+        var sheet = authored.AddSheet("Sheet1");
+        foreach (var name in new[] { "Original", "Sibling" })
+            sheet.Pictures.Add(new PictureModel { Name = name, ImageBytes = Png, ContentType = "image/png" });
+
+        var loaded = RoundTrip(authored);
+        var picture = loaded.Sheets[0].Pictures.Single(p => p.Name == "Original");
+        picture.IsSourceLoaded.Should().BeTrue();
+        picture.Name = "Renamed";
+        picture.Width = 321;
+        picture.Hyperlink = new DrawingObjectHyperlink("https://example.com/renamed", "External");
+
+        var pictures = RoundTrip(loaded).Sheets[0].Pictures;
+        pictures.Should().HaveCount(2);
+        pictures.Single(p => p.Name == "Renamed").Width.Should().BeApproximately(321, 0.01);
+        pictures.Single(p => p.Name == "Renamed").Hyperlink.Should().Be(picture.Hyperlink);
+        pictures.Should().ContainSingle(p => p.Name == "Sibling");
+        pictures.Should().NotContain(p => p.Name == "Original");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RenamingAnAmbiguousSourcePictureFailsWithoutDiscardingSiblings(bool preserveSource)
+    {
+        var authored = new Workbook("Book1");
+        var sheet = authored.AddSheet("Sheet1");
+        foreach (var name in new[] { "Duplicate", "Duplicate", "Sibling" })
+            sheet.Pictures.Add(new PictureModel { Name = name, ImageBytes = Png, ContentType = "image/png" });
+
+        var loaded = RoundTrip(authored);
+        var picture = loaded.Sheets[0].Pictures.First(p => p.Name == "Duplicate");
+        picture.Name = "Renamed";
+        picture.IsSourceLoaded = preserveSource;
+
+        Action save = () => RoundTrip(loaded);
+        save.Should().Throw<InvalidOperationException>().WithMessage("*ambiguous*");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RenamingToAnExistingPictureNameFailsWithoutDiscardingSiblings(bool preserveSource)
+    {
+        var authored = new Workbook("Book1");
+        var sheet = authored.AddSheet("Sheet1");
+        foreach (var name in new[] { "Original", "Sibling" })
+            sheet.Pictures.Add(new PictureModel { Name = name, ImageBytes = Png, ContentType = "image/png" });
+
+        var loaded = RoundTrip(authored);
+        var picture = loaded.Sheets[0].Pictures.Single(p => p.Name == "Original");
+        picture.Name = "Sibling";
+        picture.IsSourceLoaded = preserveSource;
+
+        Action save = () => RoundTrip(loaded);
+        save.Should().Throw<InvalidOperationException>().WithMessage("*ambiguous*");
+    }
+
+    [Fact]
     public void EveryScalarEditOnASourceLoadedPictureIsEitherKeptOrDeclaredLost()
     {
         var authored = new Workbook("Book1");

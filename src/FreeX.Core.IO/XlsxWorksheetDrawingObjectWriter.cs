@@ -135,6 +135,21 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     {
         var rewrittenNames = new HashSet<string>(StringComparer.Ordinal);
         var sourceLoadedNames = new HashSet<string>(StringComparer.Ordinal);
+        var sourceNames = sheet.Pictures.Select(p => p.SourceXlsxName)
+            .Concat(sheet.TextBoxes.Select(t => t.SourceXlsxName))
+            .Concat(sheet.DrawingShapes.Select(s => s.SourceXlsxName))
+            .Concat(sheet.Charts.Select(c => c.Name))
+            .Where(name => !string.IsNullOrEmpty(name)).GroupBy(name => name!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var picture in sheet.Pictures.Where(IsSupportedPicture))
+        {
+            if (picture.SourceXlsxName is not { } sourceName) continue;
+            if (sourceNames.GetValueOrDefault(sourceName) > 1 ||
+                sheet.Pictures.Any(p => !ReferenceEquals(p, picture) && p.Name == picture.Name) ||
+                sheet.TextBoxes.Any(t => t.Name == picture.Name) || sheet.DrawingShapes.Any(s => s.Name == picture.Name) ||
+                sheet.Charts.Any(c => c.Name == picture.Name))
+                throw new InvalidOperationException("Cannot safely rewrite a picture with an ambiguous name.");
+        }
         // The source anchor still has its original name after a picture is renamed.
         CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.SourceXlsxName ?? picture.Name, XlsxPictureSnapshotSourceState.IsPreserved, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.TextBoxes, IsSupportedTextBox, textBox => textBox.Name, textBox => textBox.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
