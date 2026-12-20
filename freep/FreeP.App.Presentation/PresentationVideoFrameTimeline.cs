@@ -11,6 +11,27 @@ public sealed record PresentationVideoTransitionFrame(
     TransitionKind Kind, double Progress, SlideShowTransitionPlaybackPlan Playback)
 {
     public bool FadeThroughBlack { get; init; }
+    public SlideShowPageCurlSingleVideoTransitionPlan? PageCurlSinglePlan { get; init; }
+    public SlideShowPageCurlDoubleVideoTransitionPlan? PageCurlDoublePlan { get; init; }
+
+    public static PresentationVideoTransitionFrame Create(SlideTransition transition, SlideShowTransitionPlaybackPlan playback) =>
+        new(transition.Kind, 0, playback)
+        {
+            FadeThroughBlack = transition.FadeThroughBlack,
+            PageCurlSinglePlan = transition.Kind == TransitionKind.PageCurlSingle
+                ? SlideShowPageCurlSingleVideoTransitionPlan.FromPlayback(playback) : null,
+            PageCurlDoublePlan = transition.Kind == TransitionKind.PageCurlDouble
+                ? SlideShowPageCurlDoubleVideoTransitionPlan.FromPlayback(playback) : null
+        };
+
+    public IReadOnlyList<SlideShowMaskPolygon> SampleOutgoingPage(double width, double height) => Kind switch
+    {
+        TransitionKind.PageCurlSingle => (PageCurlSinglePlan ?? throw new InvalidDataException("Missing PageCurlSingle plan."))
+            .Sample(Progress, width, height),
+        TransitionKind.PageCurlDouble => (PageCurlDoublePlan ?? throw new InvalidDataException("Missing PageCurlDouble plan."))
+            .Sample(Progress, width, height),
+        _ => throw new NotSupportedException($"Not a Page Curl transition: {Kind}.")
+    };
 }
 
 public delegate byte[] PresentationVideoTransitionComposer(
@@ -53,7 +74,9 @@ public static class PresentationVideoFrameTimeline
         {
             var start = transitionTicks * i / count;
             var end = transitionTicks * (i + 1) / count;
-            samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), (i + 0.5) / count));
+            var progress = transition!.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
+                ? i / (double)(count - 1) : (i + 0.5) / count;
+            samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), progress));
         }
 
         if (transitionTicks < duration.Ticks)
@@ -62,7 +85,8 @@ public static class PresentationVideoFrameTimeline
     }
 
     public static bool Supports(TransitionKind? kind) =>
-        kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly;
+        kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
+            or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>
     public static int[] AllocateBudget(IReadOnlyList<int> requested, int budget)

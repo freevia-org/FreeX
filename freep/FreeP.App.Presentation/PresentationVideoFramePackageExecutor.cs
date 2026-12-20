@@ -226,6 +226,7 @@ public static class PresentationVideoFramePackageExecutor
             var playback = transition is not null && PresentationVideoFrameTimeline.Supports(transition.Kind)
                 ? SlideShowPlaybackPlanner.PlanTransition(presentation, presentation.Slides[segment.SlideIndex], transition)
                 : null;
+            var transitionFrame = playback is not null ? PresentationVideoTransitionFrame.Create(transition!, playback) : null;
             var samples = segment.Duration > TimeSpan.Zero
                 ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, allocated[index])
                 : new[] { new PresentationVideoTimelineSample(TimeSpan.Zero, segment.Duration, null) };
@@ -234,8 +235,7 @@ public static class PresentationVideoFramePackageExecutor
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = sample.TransitionProgress is double progress
                     ? renderTransition is not null
-                        ? renderTransition(previous!, bytes, new(transition!.Kind, progress, playback!)
-                            { FadeThroughBlack = transition.FadeThroughBlack })
+                        ? renderTransition(previous!, bytes, transitionFrame! with { Progress = progress })
                         : renderFade!(previous!, bytes, progress)
                     : bytes;
                 if (image.Length == 0)
