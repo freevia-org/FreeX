@@ -491,6 +491,8 @@ internal static class PaginationEngine
         // early -- on the previous section's (empty) section-break paragraph, which then sits alone on
         // a blank page ahead of the BreakPageBefore that opens the real section.
         var renderedStart = MapModelBlocksToRenderedBlocks(editor.Model, scratchBlocks.Length);
+        if (UsesPagewiseMirrorIndents(editor.Model) && renderedStart is not null)
+            (scratchBlocks, renderedStart) = ExpandPrintListItems(scratchBlocks, renderedStart);
         IReadOnlyList<FreeW.Core.Model.Block> segmentBlocks = modelBlocks;
         var segmentAssignment = assignment;
         if (renderedStart is not null && !IsIdentityMap(renderedStart, scratchBlocks.Length))
@@ -571,6 +573,56 @@ internal static class PaginationEngine
         }
 
         return assignment;
+    }
+
+    // The renderer coalesces consecutive list paragraphs into one WPF List. The pagewise
+    // compositor needs a separate model owner for each item when a list crosses a sheet.
+    // This operates only on the detached print flow, never on the editor's visual tree.
+    private static (System.Windows.Documents.Block[] Blocks, int[] Starts) ExpandPrintListItems(
+        System.Windows.Documents.Block[] blocks, int[] starts)
+    {
+        var expanded = new List<System.Windows.Documents.Block>();
+        var updated = new int[starts.Length];
+        var owners = starts.Select((start, index) => (start, index))
+            .GroupBy(entry => entry.start)
+            .ToDictionary(group => group.Key, group => group.Select(entry => entry.index).ToArray());
+
+        for (var index = 0; index < blocks.Length; index++)
+        {
+            owners.TryGetValue(index, out var modelOwners);
+            if (blocks[index] is System.Windows.Documents.List list
+                && modelOwners is { Length: > 1 }
+                && list.ListItems.Count == modelOwners.Length)
+            {
+                var items = list.ListItems.Cast<System.Windows.Documents.ListItem>().ToArray();
+                for (var itemIndex = 0; itemIndex < items.Length; itemIndex++)
+                {
+                    var itemList = new System.Windows.Documents.List();
+                    var values = list.GetLocalValueEnumerator();
+                    while (values.MoveNext())
+                    {
+                        var value = values.Current;
+                        itemList.SetValue(value.Property, value.Value);
+                    }
+                    if (list.Tag is not null)
+                        itemList.Tag = list.Tag;
+                    itemList.StartIndex = list.StartIndex + itemIndex;
+                    itemList.BreakPageBefore = itemIndex == 0 && list.BreakPageBefore;
+                    list.ListItems.Remove(items[itemIndex]);
+                    itemList.ListItems.Add(items[itemIndex]);
+                    updated[modelOwners[itemIndex]] = expanded.Count;
+                    expanded.Add(itemList);
+                }
+            }
+            else
+            {
+                if (modelOwners is not null)
+                    foreach (var owner in modelOwners)
+                        updated[owner] = expanded.Count;
+                expanded.Add(blocks[index]);
+            }
+        }
+        return (expanded.ToArray(), updated);
     }
 
     /// <summary>
@@ -1184,17 +1236,20 @@ internal static class PaginationEngine
                 // overflow. The next pass remeasures the split remainder with the opposite edges.
                 foreach (var entry in pending)
                 {
-                    if (entry.Block is not System.Windows.Documents.Paragraph paragraph
-                        || modelBlocks[entry.ModelIndex] is not FreeW.Core.Model.Paragraph modelParagraph)
+                    if (modelBlocks[entry.ModelIndex] is not FreeW.Core.Model.Paragraph modelParagraph
+                        || entry.Block is System.Windows.Documents.List { ListItems.Count: > 1 })
                         continue;
                     var formatting = DocumentParagraphFormattingResolver.Resolve(document, modelParagraph);
                     if (formatting.MirrorIndents != true)
                         continue;
                     var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPageOffset + localPage + 1);
-                    var margin = paragraph.Margin;
-                    paragraph.Margin = new Thickness(
-                        Math.Max(0, edges.LeftPt * 96.0 / 72.0 + leftExpansion), margin.Top,
-                        Math.Max(0, edges.RightPt * 96.0 / 72.0 + rightExpansion), margin.Bottom);
+                    foreach (var paragraph in EnumerateRenderedBodyParagraphs([entry.Block]))
+                    {
+                        var margin = paragraph.Margin;
+                        paragraph.Margin = new Thickness(
+                            Math.Max(0, edges.LeftPt * 96.0 / 72.0 + leftExpansion), margin.Top,
+                            Math.Max(0, edges.RightPt * 96.0 / 72.0 + rightExpansion), margin.Bottom);
+                    }
                 }
             }
             // Each pass starts a fresh page, so a page break before its first block is already honoured;
