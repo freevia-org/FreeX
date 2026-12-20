@@ -63,6 +63,7 @@ public sealed partial class DocumentView
         _caret = new DocPosition(issue.BlockIndex, Math.Clamp(start + issue.Length, start, paragraph.PlainText.Length));
         InvalidateVisual();
         CaretMoved?.Invoke();
+        ScrollToCaretRequested?.Invoke();
     }
 
     private bool ApplyProofingReviewReplacements(IReadOnlyList<ProofingReviewReplacement> replacements)
