@@ -3650,6 +3650,15 @@ public sealed partial class MainWindow : Window
 
     private void Print() => PrintDocument(_editor, "FreeW Document");
 
+    private void WarnAboutMirrorColumnOverflow(TextDocument document)
+    {
+        if (PaginationEngine.HasOverlappingMirrorColumns(document))
+            DialogMessageHelper.ShowInfo(this,
+                "Some mirrored indents extend beyond the available column gaps or page margins. " +
+                "Print and export will continue, but the affected column edges may differ from Word.",
+                "Print layout");
+    }
+
     private void PrintMailMergeDocument(TextDocument document)
     {
         var printEditor = new DocumentView();
@@ -3659,6 +3668,7 @@ public sealed partial class MainWindow : Window
 
     private void PrintDocument(DocumentView editor, string description)
     {
+        WarnAboutMirrorColumnOverflow(editor.Model);
         // Compose the same physical sequence used by Print Preview before opening the dialog. This
         // gives the native range control exact bounds that include section parity blanks and note
         // continuation pages.
@@ -3700,6 +3710,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenPrintPreview()
     {
+        WarnAboutMirrorColumnOverflow(_editor.Model);
         var preview = new PrintPreviewWindow(_editor, _file.DisplayName) { Owner = this };
         preview.Show();
     }
@@ -3713,6 +3724,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToPdf()
     {
+        WarnAboutMirrorColumnOverflow(_editor.Model);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
@@ -3770,6 +3782,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToXps()
     {
+        WarnAboutMirrorColumnOverflow(_editor.Model);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,

@@ -1,5 +1,8 @@
 using System.Linq;
 using System.Windows.Documents;
+using System.Windows;
+using System.Windows.Media;
+using Free.Shared.Pdf.Wpf;
 using FreeW.App.Host;
 using FreeW.App.Host.Editing;
 using FreeW.Core.Model;
@@ -32,13 +35,42 @@ public sealed class MirrorIndentPaginationTests
         var modelParagraph = (FreeW.Core.Model.Paragraph)doc.Blocks[0];
         modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -600 };
         editor.LoadModel(doc);
-        segments.Clear();
-        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
-        var virtualFlow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
-        Assert.True(virtualFlow.PageWidth > doc.Page.WidthPt * 96.0 / 72.0);
-        var printed = segments[0].Paginator.GetPage(0);
-        Assert.Equal(doc.Page.WidthPt * 96.0 / 72.0, printed.Size.Width, 5);
+        Assert.True(PaginationEngine.HasOverlappingMirrorColumns(doc));
+        Assert.IsType<SectionAwareDocumentPaginator>(PrintLayout.BuildPaginator(editor));
         Assert.Equal(-600, modelParagraph.Formatting.IndentRightPt);
+    }
+
+    [StaFact]
+    public void SingleColumnOverflowProjectsGlyphsOntoPhysicalSheet()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(string.Join(" ", Enumerable.Repeat("visible text", 40)))
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = -100 }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var paginator = PrintLayout.BuildPaginator(editor);
+        var page = paginator.GetPage(0);
+        Assert.Equal(paginator.PageSize, page.Size);
+        Assert.False(PaginationEngine.HasOverlappingMirrorColumns(doc));
+        var overlays = WpfVisualTextOverlayExtractor.Extract(page.Visual, 1);
+        Assert.Contains(overlays, overlay => overlay.Text.Contains("visible"));
+    }
+
+    [StaFact]
+    public void PdfExtractionHonorsClipWithoutDroppingCrossingGlyphRuns()
+    {
+        var flow = new FlowDocument(new System.Windows.Documents.Paragraph(new Run("selectable")));
+        var paginator = ((IDocumentPaginatorSource)flow).DocumentPaginator;
+        paginator.PageSize = new Size(400, 400);
+        var page = paginator.GetPage(0);
+        var root = new ContainerVisual { Clip = new RectangleGeometry(new Rect(0, 0, 400, 400)) };
+        root.Children.Add(page.Visual);
+        Assert.NotEmpty(WpfVisualTextOverlayExtractor.Extract(root, 1));
+        root.Clip = new RectangleGeometry(new Rect(390, 390, 10, 10));
+        Assert.Empty(WpfVisualTextOverlayExtractor.Extract(root, 1));
     }
 
     [StaFact]

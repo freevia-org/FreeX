@@ -27,26 +27,34 @@ internal static class PaginationEngine
             .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
             .DefaultIfEmpty(0).Max();
 
-    /// <summary>
-    /// A virtual sheet gives each column room for its signed paragraph edges. Paint its
-    /// columns at the original physical origins, allowing overlap and clipping to the sheet.
-    /// The inner flow remains responsible for line breaking and pagination.
-    /// </summary>
-    private sealed class MirroredSheetPaginator(
-        DocumentPaginator inner, Size physicalSize, double leftPadding, double contentWidth,
-        int columns, double gap, double expansion) : DocumentPaginator
+    internal static bool HasOverlappingMirrorColumns(TextDocument document)
     {
-        private Size _physicalSize = physicalSize;
+        var expansion = MirrorExpansionDip(document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
+        // A single column can be projected from an expanded sheet. Multiple columns need
+        // ownership of crossing drawings, which the public paginator does not expose.
+        return document.Sections.Any(section =>
+        {
+            var (left, _, right, _) = PageLayout.MarginsDip(section.Page);
+            return section.Page.ColumnCount > 1 && (expansion > Math.Min(left, right)
+                || 2 * expansion > section.Page.ColumnSpacingPt * 96.0 / 72.0);
+        });
+    }
+
+    // A single native column has no ambiguous drawing ownership. Translate its expanded
+    // layout onto the physical sheet without rasterizing its glyphs or clipping at margins.
+    private sealed class ExpandedSheetPaginator(DocumentPaginator inner, Size physicalSize, double inset) : DocumentPaginator
+    {
         public override bool IsPageCountValid => inner.IsPageCountValid;
         public override int PageCount => inner.PageCount;
         public override IDocumentPaginatorSource Source => inner.Source;
         public override Size PageSize
         {
-            get => _physicalSize;
+            get => physicalSize;
             set
             {
-                _physicalSize = value;
-                inner.PageSize = new Size(value.Width + columns * 2 * expansion, value.Height);
+                physicalSize = value;
+                inner.PageSize = new Size(value.Width + 2 * inset, value.Height);
             }
         }
 
@@ -58,30 +66,56 @@ internal static class PaginationEngine
             if (page == DocumentPage.Missing || page.Visual is null)
                 return DocumentPage.Missing;
 
-            var columnWidth = (contentWidth - (columns - 1) * gap) / columns;
             var visual = new DrawingVisual();
             using (var dc = visual.RenderOpen())
             {
-                dc.PushClip(new RectangleGeometry(new Rect(new Point(), _physicalSize)));
-                for (var column = 0; column < columns; column++)
-                {
-                    var source = new Rect(leftPadding + column * (columnWidth + 2 * expansion + gap),
-                        0, columnWidth + 2 * expansion, _physicalSize.Height);
-                    var target = new Rect(leftPadding + column * (columnWidth + gap) - expansion,
-                        0, source.Width, source.Height);
-                    var brush = new VisualBrush(page.Visual)
-                    {
-                        AutoLayoutContent = false,
-                        ViewboxUnits = BrushMappingMode.Absolute,
-                        Viewbox = source,
-                        Stretch = Stretch.Fill
-                    };
-                    dc.DrawRectangle(brush, null, target);
-                }
+                dc.PushClip(new RectangleGeometry(new Rect(new Point(), physicalSize)));
+                dc.PushTransform(new TranslateTransform(-inset, 0));
+                DrawVisual(dc, page.Visual);
+                dc.Pop();
                 dc.Pop();
             }
-            var sheet = new Rect(new Point(), _physicalSize);
-            return new DocumentPage(visual, _physicalSize, sheet, sheet);
+            var sheet = new Rect(new Point(), physicalSize);
+            return new DocumentPage(visual, physicalSize, sheet, sheet);
+        }
+
+        private static void DrawVisual(DrawingContext dc, Visual visual)
+        {
+            var pushes = 0;
+            var offset = VisualTreeHelper.GetOffset(visual);
+            if (offset.X != 0 || offset.Y != 0)
+            {
+                dc.PushTransform(new TranslateTransform(offset.X, offset.Y));
+                pushes++;
+            }
+            if (VisualTreeHelper.GetTransform(visual) is { } transform)
+            {
+                dc.PushTransform(transform);
+                pushes++;
+            }
+            if (VisualTreeHelper.GetClip(visual) is { } clip)
+            {
+                dc.PushClip(clip);
+                pushes++;
+            }
+            var opacity = VisualTreeHelper.GetOpacity(visual);
+            if (opacity < 1)
+            {
+                dc.PushOpacity(opacity);
+                pushes++;
+            }
+            if (VisualTreeHelper.GetOpacityMask(visual) is { } mask)
+            {
+                dc.PushOpacityMask(mask);
+                pushes++;
+            }
+            if (VisualTreeHelper.GetDrawing(visual) is { } drawing)
+                dc.DrawDrawing(drawing);
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
+                if (VisualTreeHelper.GetChild(visual, i) is Visual child)
+                    DrawVisual(dc, child);
+            while (pushes-- > 0)
+                dc.Pop();
         }
     }
 
@@ -911,14 +945,12 @@ internal static class PaginationEngine
                 .OfType<FreeW.Core.Model.Paragraph>()
                 .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
         var columns = Math.Max(1, segment.Page.ColumnCount);
-        var gapDip = columns > 1 ? Math.Max(0, segment.Page.ColumnSpacingPt * 96.0 / 72.0) : 0;
-        var virtualSheet = negativeEdgeDip > Math.Min(padding.Left, padding.Right)
-            || (columns > 1 && 2 * negativeEdgeDip > gapDip);
-        var leftExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Left), negativeEdgeDip);
-        var rightExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Right), negativeEdgeDip);
-        var layoutSize = virtualSheet
-            ? new Size(pageSize.Width + columns * (leftExpansion + rightExpansion), pageSize.Height)
-            : pageSize;
+        var virtualSheet = columns == 1 && negativeEdgeDip > Math.Min(padding.Left, padding.Right);
+        var gapDip = Math.Max(0, segment.Page.ColumnSpacingPt * 96.0 / 72.0);
+        var availableExpansion = columns > 1 ? Math.Min(Math.Max(0, padding.Left), gapDip / 2) : negativeEdgeDip;
+        var leftExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Left), availableExpansion);
+        var rightExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Right), availableExpansion);
+        var layoutSize = virtualSheet ? new Size(pageSize.Width + 2 * negativeEdgeDip, pageSize.Height) : pageSize;
         var layoutLeft = virtualSheet ? padding.Left : padding.Left - leftExpansion;
         var layoutRight = virtualSheet ? padding.Right : padding.Right - rightExpansion;
 
@@ -939,8 +971,7 @@ internal static class PaginationEngine
                 // Grow each column by twice the edge expansion and reduce the gaps by the
                 // same amount. This preserves the original column origins and text widths.
                 flow.ColumnWidth += leftExpansion + rightExpansion;
-                if (!virtualSheet)
-                    flow.ColumnGap -= leftExpansion + rightExpansion;
+                flow.ColumnGap -= leftExpansion + rightExpansion;
                 flow.IsColumnWidthFlexible = false;
             }
             return flow;
@@ -1317,10 +1348,7 @@ internal static class PaginationEngine
                 pageOffset + localPage,
                 chunkPages,
                 segment.Page,
-                virtualSheet
-                    ? new MirroredSheetPaginator(chunkPaginator, pageSize, padding.Left, contentWidthDip,
-                        columns, gapDip, leftExpansion)
-                    : chunkPaginator,
+                virtualSheet ? new ExpandedSheetPaginator(chunkPaginator, pageSize, negativeEdgeDip) : chunkPaginator,
                 topInsetDip,
                 bottomInsetDip,
                 reserveDip,
@@ -1351,10 +1379,7 @@ internal static class PaginationEngine
                 pageOffset + localPage,
                 1,
                 segment.Page,
-                virtualSheet
-                    ? new MirroredSheetPaginator(continuationPaginator, pageSize, padding.Left, contentWidthDip,
-                        columns, gapDip, leftExpansion)
-                    : continuationPaginator,
+                virtualSheet ? new ExpandedSheetPaginator(continuationPaginator, pageSize, negativeEdgeDip) : continuationPaginator,
                 topInsetDip,
                 bottomInsetDip,
                 reserveDip,
