@@ -601,7 +601,10 @@ public static class ChartLayoutEngine
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
         var center = plot.ToRect().Center;
-        var outerRadius = Math.Max(0, Math.Min(plot.Width, plot.Height) / 2);
+        var projection = chart.Type == ChartType.ThreeDPie ? ThreeDPieProjection.Fit(plot.ToRect()) : default;
+        var outerRadius = chart.Type == ChartType.ThreeDPie ? projection.Radius : Math.Max(0, Math.Min(plot.Width, plot.Height) / 2);
+        if (chart.Type == ChartType.ThreeDPie)
+            center = projection.Center;
 
         // Excel's Doughnut chart draws every <c:ser> as its own concentric ring (series 0 innermost,
         // rising outward); a multi-series Pie/3D-Pie still shows only the first series as a single
@@ -658,9 +661,15 @@ public static class ChartLayoutEngine
                     var mid = angle + (sweep / 2);
                     var offset = ringOuterRadius * chart.ExplodedSliceDistance;
                     sliceCenter = PolarToPixel(center, mid, offset);
+                    if (chart.Type == ChartType.ThreeDPie)
+                        sliceCenter = sliceCenter with { Y = center.Y + (sliceCenter.Y - center.Y) * ThreeDPieProjection.VerticalScale };
                 }
 
-                var arc = new LayoutArc(sliceCenter, ringOuterRadius, ringInnerRadius, angle, sweep);
+                var arc = new LayoutArc(sliceCenter, ringOuterRadius, ringInnerRadius, angle, sweep)
+                {
+                    VerticalScale = chart.Type == ChartType.ThreeDPie ? ThreeDPieProjection.VerticalScale : 1,
+                    Depth = chart.Type == ChartType.ThreeDPie ? projection.Depth : 0
+                };
                 slices.Add(new SeriesSlice(index, value, fraction, label, arc));
 
                 var cellLabel = FindRangeDataLabel(chart, series.SeriesIndex, index);
@@ -819,7 +828,7 @@ public static class ChartLayoutEngine
 
         var radiusFraction = ChartRenderPolicyPlanner.ResolvePieLabelRadiusFraction(position);
         var labelRadius = arc.OuterRadius * radiusFraction;
-        var anchor = PolarToPixel(arc.Center, arc.MidAngleDegrees, labelRadius);
+        var anchor = arc.Project(arc.MidAngleDegrees, labelRadius);
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, seriesIndex, index);
         var size = request.TextMeasurer.Measure(text, null, fontSize, false, false);
         var bounds = CenteredRect(anchor, size);
@@ -842,8 +851,8 @@ public static class ChartLayoutEngine
         const double labelGap = 4;
         var radians = (arc.MidAngleDegrees - 90) * Math.PI / 180;
         var side = Math.Sign(Math.Cos(radians));
-        var tickStart = PolarToPixel(arc.Center, arc.MidAngleDegrees, arc.OuterRadius + tickDistance);
-        var radialEnd = PolarToPixel(arc.Center, arc.MidAngleDegrees, arc.OuterRadius + tickDistance + radialTickLength);
+        var tickStart = arc.Project(arc.MidAngleDegrees, arc.OuterRadius + tickDistance);
+        var radialEnd = arc.Project(arc.MidAngleDegrees, arc.OuterRadius + tickDistance + radialTickLength);
         var horizontalEnd = new LayoutPoint(radialEnd.X + (horizontalTickLength * side), radialEnd.Y);
         var labelPosition = new LayoutPoint(horizontalEnd.X + (labelGap * side), horizontalEnd.Y);
         var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(request.Chart, seriesIndex, index);

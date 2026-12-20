@@ -3955,6 +3955,25 @@ public static partial class WorkbookPdfContentBuilder
         var defaultStrokeThickness = chart.Type == ChartType.Sunburst ? 1.5 : 1;
         foreach (var slice in series.Slices)
         {
+            if (slice.Arc.Depth <= 0 || slice.Arc.OuterRadius <= 0)
+                continue;
+            var pointFormat = ChartStylePlanner.FindPointFillFormat(chart, series.SeriesIndex, slice.PointIndex);
+            var pointFill = pointFormat?.ResolveFillColor(workbook.Theme);
+            if (format?.NoFill == true && pointFill is null)
+                continue;
+            var fill = pointFill ?? seriesFill ??
+                ChartStylePlanner.GetPaletteColor(palette, slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
+            var opacity = pointFill is not null ? ResolvePointFillOpacity(pointFormat)
+                : seriesFill is null ? 1 : ResolveSeriesFillOpacity(chart, series.SeriesIndex);
+            var shade = new CellColor((byte)(fill.R * 0.66), (byte)(fill.G * 0.66), (byte)(fill.B * 0.66));
+            foreach (var (start, end) in slice.Arc.FrontEdges())
+            {
+                var wall = BuildPieWallContour(chartBounds, slice.Arc, start, end, scaleX, scaleY, pageHeightPoints);
+                AddSeriesFillOp(ops, new PdfPath([wall], ToPdfColor(shade), null, 0), opacity);
+            }
+        }
+        foreach (var slice in series.Slices)
+        {
             if (slice.Arc.SweepAngleDegrees <= 0 || slice.Arc.OuterRadius <= 0)
                 continue;
 
@@ -4522,15 +4541,28 @@ public static partial class WorkbookPdfContentBuilder
             ? Math.Clamp(value, 0, 1)
             : 1;
 
-    private static PdfPathPoint PolarSeriesPoint(
-        LayoutRect chartBounds, LayoutPoint center, double angleDegrees, double radius,
+    private static PdfPathPoint PieSeriesPoint(
+        LayoutRect chartBounds, LayoutArc arc, double angleDegrees, double radius,
+        double scaleX, double scaleY, double pageHeightPoints) =>
+        ToSeriesPathPoint(chartBounds, arc.Project(angleDegrees, radius), scaleX, scaleY, pageHeightPoints);
+
+    private static PdfPathContour BuildPieWallContour(
+        LayoutRect chartBounds, LayoutArc arc, double start, double end,
         double scaleX, double scaleY, double pageHeightPoints)
     {
-        // Mirrors ChartLayoutEngine's/AvaloniaChartRenderer's pie convention: angle is clockwise
-        // from 12 o'clock.
-        var radians = Math.PI / 180.0 * angleDegrees;
-        var local = new LayoutPoint(center.X + (radius * Math.Sin(radians)), center.Y - (radius * Math.Cos(radians)));
-        return ToSeriesPathPoint(chartBounds, local, scaleX, scaleY, pageHeightPoints);
+        var steps = Math.Max(1, (int)Math.Ceiling((end - start) / 4));
+        var first = arc.Project(start, arc.OuterRadius);
+        var segments = new List<PdfPathSegment>();
+        for (var i = 1; i <= steps; i++)
+            segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, start + (end - start) * i / steps,
+                arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
+        for (var i = steps; i >= 0; i--)
+        {
+            var point = arc.Project(start + (end - start) * i / steps, arc.OuterRadius);
+            segments.Add(PdfPathSegment.LineTo(ToSeriesPathPoint(chartBounds, point with { Y = point.Y + arc.Depth },
+                scaleX, scaleY, pageHeightPoints)));
+        }
+        return new PdfPathContour(ToSeriesPathPoint(chartBounds, first, scaleX, scaleY, pageHeightPoints), segments, Closed: true);
     }
 
     /// <summary>
@@ -4543,12 +4575,12 @@ public static partial class WorkbookPdfContentBuilder
         LayoutRect chartBounds, LayoutArc arc, double radius, double scaleX, double scaleY, double pageHeightPoints)
     {
         const int steps = 90;
-        var start = PolarSeriesPoint(chartBounds, arc.Center, arc.StartAngleDegrees, radius, scaleX, scaleY, pageHeightPoints);
+        var start = PieSeriesPoint(chartBounds, arc, arc.StartAngleDegrees, radius, scaleX, scaleY, pageHeightPoints);
         var segments = new List<PdfPathSegment>(steps - 1);
         for (var i = 1; i < steps; i++)
         {
             var angle = arc.StartAngleDegrees + 360.0 * i / steps;
-            segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, angle, radius, scaleX, scaleY, pageHeightPoints)));
+            segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, angle, radius, scaleX, scaleY, pageHeightPoints)));
         }
         return new PdfPathContour(start, segments, Closed: true);
     }
@@ -4563,28 +4595,28 @@ public static partial class WorkbookPdfContentBuilder
         if (arc.InnerRadius > 0)
         {
             // Doughnut: outer arc, then straight across to the inner arc, then back to the start.
-            var start = PolarSeriesPoint(chartBounds, arc.Center, arc.StartAngleDegrees, arc.OuterRadius, scaleX, scaleY, pageHeightPoints);
+            var start = PieSeriesPoint(chartBounds, arc, arc.StartAngleDegrees, arc.OuterRadius, scaleX, scaleY, pageHeightPoints);
             for (var i = 1; i <= steps; i++)
             {
                 var angle = arc.StartAngleDegrees + (arc.SweepAngleDegrees * i / steps);
-                segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, angle, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
+                segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, angle, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
             }
-            segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, arc.EndAngleDegrees, arc.InnerRadius, scaleX, scaleY, pageHeightPoints)));
+            segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, arc.EndAngleDegrees, arc.InnerRadius, scaleX, scaleY, pageHeightPoints)));
             for (var i = steps - 1; i >= 0; i--)
             {
                 var angle = arc.StartAngleDegrees + (arc.SweepAngleDegrees * i / steps);
-                segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, angle, arc.InnerRadius, scaleX, scaleY, pageHeightPoints)));
+                segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, angle, arc.InnerRadius, scaleX, scaleY, pageHeightPoints)));
             }
             return new PdfPathContour(start, segments, Closed: true);
         }
 
         // Pie wedge: center -> outer start -> arc -> back to center (closed).
         var wedgeStart = ToSeriesPathPoint(chartBounds, arc.Center, scaleX, scaleY, pageHeightPoints);
-        segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, arc.StartAngleDegrees, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
+        segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, arc.StartAngleDegrees, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
         for (var i = 1; i <= steps; i++)
         {
             var angle = arc.StartAngleDegrees + (arc.SweepAngleDegrees * i / steps);
-            segments.Add(PdfPathSegment.LineTo(PolarSeriesPoint(chartBounds, arc.Center, angle, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
+            segments.Add(PdfPathSegment.LineTo(PieSeriesPoint(chartBounds, arc, angle, arc.OuterRadius, scaleX, scaleY, pageHeightPoints)));
         }
         return new PdfPathContour(wedgeStart, segments, Closed: true);
     }
