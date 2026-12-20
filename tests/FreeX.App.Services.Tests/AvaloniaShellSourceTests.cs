@@ -1784,7 +1784,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;");
         source.Should().Contain("using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;");
         source.Should().Contain("DrawingShapeKind.Ellipse => CreateEllipseShapeVisual(fill, strokeBrush, strokeThickness, dashArray, w, h),");
-        source.Should().Contain("_ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h),");
+        source.Should().Contain("_ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h, drawingObject.AdjustValues),");
         source.Should().Contain("private static Control CreateDrawingShapeGeometryVisual(");
         source.Should().Contain("new AvaloniaRectangle");
         source.Should().Contain("private static Control CreateDrawingImageVisual(");
