@@ -7933,8 +7933,9 @@ public sealed partial class DocumentView : Control
                 if (sectionPage.ColumnCount <= 1 && !sectionPage.MirrorMargins
                     && !_doc.Page.MirrorMargins && Math.Abs(sectionPage.WidthPt - _doc.Page.WidthPt) < 0.01)
                 {
-                    var (left, _, _, _) = PageLayout.MarginsDip(sectionPage);
-                    var (width, _) = PageLayout.ContentAreaDip(sectionPage);
+                    var (left, _, right, _) = PageLayout.MarginsDip(sectionPage);
+                    var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+                        _pageWidth - left - right);
                     _contentLeft = _pageLeft + left;
                     _contentWidth = _colWidth = textWidth = Math.Max(1, width);
                 }
