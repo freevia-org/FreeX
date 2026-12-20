@@ -1,0 +1,69 @@
+# FreeW and Word parity: scope and verification plan
+
+Baseline: `origin/main` at `146914066296df15913f5f0a35bd5288702fd2e4` (2026-12-20).
+This is a source inventory, not a measured parity score or a claim of Word equivalence.
+The pending commits below are not ancestors of this baseline.
+
+## Ownership
+
+- `FreeW.Core.Model` owns document state and editing commands; `FreeW.Core.IO`
+  (`DocxReader`/`DocxWriter`) owns OOXML persistence. Preserve authored values separately
+  from display decisions.
+- `FreeW.App.Presentation/DocumentView` contains shared formatting, tab, border, note
+  and page-geometry planners. Put deterministic policy and tests here before adding
+  host-specific drawing or input handling.
+- WPF `FreeW.App.Host/Editing/DocumentView` owns editable FlowDocument rendering;
+  `PaginationEngine` and `SectionAwareDocumentPaginator` own physical print pages.
+  Avalonia `FreeW.App.Avalonia/Editing/DocumentView` owns its independent shaping,
+  hit-testing, drawing and PDF path. A shared plan alone does not establish host parity.
+
+## Remaining work on main
+
+| Area | Gap / boundary | Next verification |
+| --- | --- | --- |
+| Mirrored indents | No shared `MirrorIndents` model/planner or DOCX handling on this baseline. Page parity, split paragraphs, lists, sections and columns need coordinated layout, not a single initial margin. | Round-trip absent/on/off and style inheritance; compare odd/even physical sheets in both hosts and PDF. Check [Word compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) separately. |
+| Page layout | Shared `PageVerticalAlignmentPlanner` distinguishes translation from justified paragraph gaps; complex columns, notes and page boundaries require host-level evidence. `DocumentNoteRegionPlanner` estimates note height. | Compare page ownership and note continuations against Word on repeated headers, nested tables and mixed sections; test screen, preview and PDF separately. |
+| Drawings and fields | README documents literal chart caches without editable workbook, simplified SmartArt layout, approximate DrawingML effects and generated citation/bibliography text rather than live Word fields. | Prioritize preservation on reopen, then compare rendered objects and field refresh with Word; do not treat a round trip as visual fidelity. |
+| Scope exclusions | README excludes linked overflowing text boxes, ink, master/subdocuments, VBA, IRM, digital signatures, 3D and cloud services. | Keep excluded unless product scope changes; preserve source data where supported. |
+| Platform interaction | WPF and Avalonia have separate editing and rendering surfaces; dialog/source tests do not establish native accessibility, IME or print fidelity. | Exercise keyboard, selection, screen reader and clipboard on each OS; compare rendered pages with the same fonts and page settings. |
+
+## Pending work (not shipped)
+
+- `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
+  candidate spanning nested note ownership/activation, exact table-row clipping,
+  diagonal borders, decimal tabs and Unicode case handling. Its source includes
+  focused regression tests. The focused normal Release Avalonia run on exact
+  `f88ac99fd3ba45193daef1516e35866c74e183a0` passed 1/4, failed 3/4 (exit 1):
+  both zero-length variants expected page 0 but got 2; the split-paragraph case
+  found no rendered note. A fix is in progress, not verified. Recheck both
+  hosts, PDF links and DOCX round trips on the eventual merged SHA.
+  Local receipt `freew-nested-note-test-20261220/receipt.txt` SHA256:
+  `740B4AE9B54F25DB3503E8BC85B7B740A2963DF8782FF7F55C1A668425BA27C8`;
+  TRX SHA256 `413C3C2B1ADCC1EC85D89BAF209B8C1A8758D79469198012007D4324B638373F`.
+- `2c0a1eb871` (`codex/freew-mirror-print-guard-20261220`): mirror work based on
+  `9413c152` includes shared/IO and host changes, but is not on main. The latest
+  print guard uses ordinary flow with a warning for uncertain list mapping or
+  spanning items, not exact mirrored geometry. Overlapping columns and the
+  `doNotFlipMirrorIndents` compatibility setting still need design and reference
+  validation. Do not count this as complete Word parity.
+
+## Evidence and gate plan
+
+- `FreeW.Core.IO.Tests/FreeWFidelityCorpusRoundTripTests` checks coarse modeled
+  content, not pixel equivalence. Corpus downloads are optional; record the actual
+  fixture set and fonts for any comparison. `freew/README.md` documents format and
+  rendering limits.
+- The mirror branch's focused `WpfVisualTextOverlayClipTests` passed 2/2 on
+  `e712e544c8` (run-level clip bounds, not glyph-cluster precision). Later print
+  fallback changes are source-only and unbuilt. No tests were run for this report.
+- `gh run list --commit 146914066296df15913f5f0a35bd5288702fd2e4` returned no
+  runs at inspection; absence is not a green CI result. Run the canonical branch
+  gate and affected Linux gates on the final integrated SHA before promotion.
+- For visual claims, capture the same sanitized DOCX in Word and both FreeW hosts,
+  record Word/OS/font versions and compare page breaks, geometry and selectable PDF
+  text. Keep machine-specific captures and results outside tracked source. Record
+  failures and unsupported cases rather than converting test counts into a score.
+
+Reference behavior: Microsoft [section breaks](https://support.microsoft.com/en-us/word/insert-a-section-break),
+[Track Changes](https://support.microsoft.com/en-gb/word/training/track-changes-in-word?ad=gb&en-gb=1&ns=en-gb&ui=en-us)
+and [legal blackline](https://support.microsoft.com/en-gb/word/compare-document-differences-using-the-legal-blackline-option).

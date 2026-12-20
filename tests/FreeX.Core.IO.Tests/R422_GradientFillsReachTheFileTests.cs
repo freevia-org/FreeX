@@ -4,25 +4,7 @@ using Xunit;
 
 namespace FreeX.Core.IO.Tests;
 
-/// <summary>
-/// r422: where a gradient cell fill survives, and where it does not.
-///
-/// <para>The last complex member of <see cref="CellStyle"/> left unswept after r420 covered borders,
-/// solid fills and patterns. Measurement found an asymmetry worth recording rather than a bug worth
-/// fixing here: gradients round-trip through the native <c>.fxl</c> format and are DROPPED ENTIRELY
-/// by the .xlsx one.</para>
-///
-/// <para>That is real loss, not a theoretical gap. Gradients are a live feature everywhere else:
-/// <c>StyleDiff</c> carries one, so a formatting command can apply it; the cell renderer, the print
-/// page planner and the gridline planner all draw it. A user can set a gradient, see it on screen and
-/// in print, save to the primary format, and reopen to find it gone -- with nothing reported. Only
-/// the native format keeps it.</para>
-///
-/// <para>These tests pin BOTH halves. The xlsx case documents the limitation as it stands, so the
-/// suite tells the truth about the product; if someone implements gradient mapping, that test fails
-/// and forces this note and the ledger entry to be updated rather than leaving a stale claim behind.
-/// Implementing the mapping is a feature, not a review fix, so it is not attempted here.</para>
-/// </summary>
+/// <summary>Cell gradients retain their stops and geometry in native and XLSX files.</summary>
 public sealed class R422_GradientFillsReachTheFileTests
 {
     private static CellGradientFill ThreeStopGradient() => new()
@@ -101,20 +83,10 @@ public sealed class R422_GradientFillsReachTheFileTests
     }
 
     [Fact]
-    public void TheXlsxFormatCurrentlyDropsAGradient()
+    public void TheXlsxFormatKeepsAGradientWithItsStopsAndAngle()
     {
-        // Documents a KNOWN LIMITATION, deliberately. There is no gradient mapping in either
-        // direction for .xlsx -- only the native adapter handles CellStyle.GradientFill -- so a
-        // gradient set by a formatting command, rendered on screen and in print, is lost on save to
-        // the primary format with nothing reported.
-        //
-        // Asserted rather than left unwritten so the suite states the product's real behaviour. When
-        // gradient mapping is implemented this fails, which is the point: it forces the claim to be
-        // revisited instead of quietly going stale.
         RoundTrip(new XlsxFileAdapter(), WorkbookWithGradient(ThreeStopGradient())).GradientFill
-            .Should().BeNull(
-                "xlsx has no gradient mapping today; if this now survives, the limitation is fixed " +
-                "and this test and its round-422 ledger entry both need updating");
+            .Should().Be(ThreeStopGradient());
     }
 
     [Fact]

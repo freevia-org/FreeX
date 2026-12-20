@@ -6741,14 +6741,16 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Forces a full recalculation of all formulas (Formulas ▸ Calculate Now / F9) and refreshes the view.</summary>
     public void RecalculateWorkbook()
     {
-        _cellEditService.RecalculateAll(Workbook);
+        var report = _cellEditService.RecalculateAll(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
 
     public void RecalculateWorkbookExceptDataTables()
     {
-        _cellEditService.RecalculateAllExceptDataTables(Workbook);
+        var report = _cellEditService.RecalculateAllExceptDataTables(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6756,7 +6758,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Runs Calculate Now (F9) against the dirty dependency graph.</summary>
     public void RecalculateDirtyCells()
     {
-        _cellEditService.RecalculateDirty(Workbook);
+        var report = _cellEditService.RecalculateDirty(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6764,7 +6767,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Forces a recalculation of the active sheet's formulas (Shift+F9 / Calculate Sheet) and refreshes the view.</summary>
     public void RecalculateActiveSheet()
     {
-        _cellEditService.RecalculateSheet(Workbook, ActiveSheet.Id);
+        var report = _cellEditService.RecalculateSheet(Workbook, ActiveSheet.Id);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6778,11 +6782,16 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(changedCells);
 
         var report = _cellEditService.RecalculateAfterChanges(Workbook, changedCells);
-        if (report is null)
-            return null;
-
+        // Direct changes can affect a linked picture even when manual calculation is enabled.
         RefreshLinkedPicturesForEditedCells(
             new WorkbookCellEditResult(true, null, changedCells, report));
+        if (report is null)
+        {
+            _selectionStatsRevision++;
+            RefreshViewport();
+            return null;
+        }
+
         _selectionStatsRevision++;
         RefreshViewport();
         return report;
@@ -6818,6 +6827,9 @@ public sealed partial class WorkbookSession : IDisposable
         IReadOnlySet<SheetId> sheetIdsBefore,
         IReadOnlyDictionary<SheetId, bool>? hiddenStatesBefore = null)
     {
+        if (result.ConditionalFormattingChanged && result.AffectedCells.Count == 0)
+            RefreshLinkedPicturesForEditedCells(result);
+
         if (result.RestoredCustomViewSheetIds is { } restoredSheetIds)
         {
             AdoptRestoredCustomView(result, restoredSheetIds);
@@ -8166,7 +8178,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (result.RecalcReport is { } recalcReport)
             foreach (var cell in recalcReport.RecalculatedCells)
                 changedSheets.Add(cell.Sheet);
-        if (changedSheets.Count == 0)
+        if (changedSheets.Count == 0 && !result.ConditionalFormattingChanged)
             return;
 
         foreach (var sheet in Workbook.Sheets)
@@ -8185,7 +8197,9 @@ public sealed partial class WorkbookSession : IDisposable
 
                 // Edits and recalculation report anchors. A picture may contain only spill
                 // members, including members removed when an anchor is replaced or shrinks.
-                if (!changedSheets.Contains(sourceRange.Start.Sheet))
+                // Conditional rules may depend on cells on another sheet.
+                if (!result.ConditionalFormattingChanged && !changedSheets.Contains(sourceRange.Start.Sheet) &&
+                    sourceSheet.ConditionalFormats.Count == 0)
                     continue;
 
                 RefreshLinkedPictureCells(picture, sourceSheet, sourceRange);
@@ -8203,13 +8217,14 @@ public sealed partial class WorkbookSession : IDisposable
         picture.SourceRowCount = sourceRange.RowCount;
         picture.SourceColumnCount = sourceRange.ColCount;
 
+        var formats = PictureCellSnapshotBuilder.CreateFormatSession(Workbook, sourceSheet);
         picture.Cells.Clear();
         for (var row = sourceRange.Start.Row; row <= sourceRange.End.Row; row++)
         {
             for (var col = sourceRange.Start.Col; col <= sourceRange.End.Col; col++)
             {
                 picture.Cells.Add(PictureCellSnapshotBuilder.Build(
-                    Workbook, sourceSheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col));
+                    Workbook, sourceSheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col, formats));
             }
         }
     }
@@ -8751,6 +8766,7 @@ public sealed partial class WorkbookSession : IDisposable
         // the viewport instead would silently drop those cells. It is bounded instead by its caller:
         // ClipboardCopyRange narrows an unbounded selection before the capture starts.
         var result = new List<(CellAddress, PictureCellSnapshot)>();
+        var formats = sheet is null ? null : PictureCellSnapshotBuilder.CreateFormatSession(Workbook, sheet);
         foreach (var address in range.AllCells())
         {
             if (displayCells.TryGetValue((address.Row, address.Col), out var displayCell))
@@ -8770,7 +8786,7 @@ public sealed partial class WorkbookSession : IDisposable
                 ? new PictureCellSnapshot(address.Row - range.Start.Row, address.Col - range.Start.Col, "")
                 : PictureCellSnapshotBuilder.Build(
                     Workbook, sheet, address.Row, address.Col,
-                    address.Row - range.Start.Row, address.Col - range.Start.Col);
+                    address.Row - range.Start.Row, address.Col - range.Start.Col, formats);
             result.Add((address, snapshot));
         }
 

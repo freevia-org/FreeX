@@ -624,6 +624,13 @@ public static class ChartElementMapPlanner
     {
         var shapes = new List<ChartHitShape>();
 
+        // The projected faces are painted outside the front geometry of 3-D series.
+        foreach (var face in ThreeDAreaProjection.Faces(series))
+            shapes.Add(new PolygonHitShape(face.Points));
+
+        foreach (var ribbon in ThreeDLineProjection.Ribbons(series))
+            shapes.Add(new PolygonHitShape(ribbon));
+
         foreach (var bar in series.Bars)
             shapes.Add(new RectHitShape(bar.Rect, 1));
 
@@ -664,11 +671,21 @@ public static class ChartElementMapPlanner
                     shapes.AddRange(BuildAreaPolygons(series, points));
                     break;
                 case SeriesGeometryKind.ScatterPoints:
-                    shapes.Add(new CirclesHitShape(points.Select(p => (p, MarkerHitRadius)).ToList()));
+                    if (series.ConnectPoints)
+                    {
+                        var scatterStroke = series.CurvePoints.Count >= 2 ? series.CurvePoints : points;
+                        shapes.Add(SegmentsHitShape.FromPolyline(scatterStroke, SeriesLineTolerance));
+                    }
+                    shapes.Add(new CirclesHitShape(points
+                        .Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y))
+                        .Select(p => (p, MarkerHitRadius)).ToList()));
                     break;
                 default:
+                    var strokePoints = series.Kind == SeriesGeometryKind.Line && series.CurvePoints.Count >= 2
+                        ? series.CurvePoints
+                        : points;
                     shapes.Add(SegmentsHitShape.FromPolyline(
-                        points, SeriesLineTolerance, closed: series.Kind == SeriesGeometryKind.RadarPolyline));
+                        strokePoints, SeriesLineTolerance, closed: series.Kind == SeriesGeometryKind.RadarPolyline));
                     shapes.Add(new CirclesHitShape(points
                         .Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y))
                         .Select(p => (p, MarkerHitRadius))
