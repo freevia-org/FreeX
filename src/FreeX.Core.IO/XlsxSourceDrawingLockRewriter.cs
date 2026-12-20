@@ -18,7 +18,7 @@ internal static class XlsxSourceDrawingLockRewriter
         using var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true);
         foreach (var sheet in workbook.Sheets)
         {
-            var names = sheet.Pictures.Select(p => p.IsSourceLoaded ? p.SourceXlsxName : p.Name).Concat(sheet.TextBoxes.Select(t => t.IsSourceLoaded ? t.SourceXlsxName : t.Name))
+            var names = sheet.Pictures.Select(p => XlsxPictureSnapshotSourceState.IsPreserved(p) ? p.SourceXlsxName : p.Name).Concat(sheet.TextBoxes.Select(t => t.IsSourceLoaded ? t.SourceXlsxName : t.Name))
                 .Concat(sheet.DrawingShapes.Select(s => s.IsSourceLoaded ? s.SourceXlsxName : s.Name)).Concat(sheet.Charts.Select(c => c.Name))
                 .Where(name => !string.IsNullOrEmpty(name)).GroupBy(name => name!, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
@@ -38,7 +38,7 @@ internal static class XlsxSourceDrawingLockRewriter
                 states[name] = state;
                 if (changed) changedNames.Add(name);
             }
-            foreach (var picture in sheet.Pictures) Add(picture.SourceXlsxName, picture.IsSourceLoaded,
+            foreach (var picture in sheet.Pictures) Add(picture.SourceXlsxName, XlsxPictureSnapshotSourceState.IsPreserved(picture),
                 new(picture.Locked, picture.PrintObject, picture.LockAspectRatio, picture.DrawingNoMove, picture.DrawingNoResize, picture.DrawingLockAttributes, picture.DrawingLockChildrenXml),
                 picture.SourceXlsxLocked != picture.Locked || picture.SourceXlsxPrintObject != picture.PrintObject || picture.SourceXlsxAspectLock != picture.LockAspectRatio || picture.SourceXlsxNoMove != picture.DrawingNoMove ||
                 picture.SourceXlsxNoResize != picture.DrawingNoResize || !SameAttributes(picture.SourceXlsxLockAttributes, picture.DrawingLockAttributes) || picture.SourceXlsxLockChildrenXml != picture.DrawingLockChildrenXml);
