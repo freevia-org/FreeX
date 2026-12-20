@@ -52,6 +52,21 @@ public sealed class Chart3DViewFormatTests
         chart.ThreeDView.RightAngleAxes.Should().BeTrue();
         command.Revert(context);
         chart.ThreeDView.Should().BeNull();
+
+        var rotation = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationX, "-30");
+        var rotate = new SetChartLayoutCommand(sheet.Id, chart.Id, rotation!);
+        rotate.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.RotationX.Should().Be(-30);
+        rotate.Revert(context);
+        chart.ThreeDView.Should().BeNull();
+
+        var turn = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationY, "40");
+        var turnCommand = new SetChartLayoutCommand(sheet.Id, chart.Id, turn!);
+        turnCommand.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.RotationY.Should().Be(40);
+        turnCommand.Revert(context);
+        if (type == ChartType.ThreeDBar)
+            ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationY, "45").Should().BeNull();
     }
 
     [Fact]
