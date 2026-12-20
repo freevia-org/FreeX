@@ -126,6 +126,12 @@ public static class ChartFormatPanePlanner
                 rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
                 if (chart.Type == ChartType.ThreeDSurface)
                     AddThreeDSurfaceRows(rows, chart);
+                else if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDLine or ChartType.ThreeDArea)
+                {
+                    rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX", chart.ThreeDView?.RotationX ?? 15));
+                    rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY", chart.ThreeDView?.RotationY ?? 20));
+                    rows.Add(Number(RowThreeDDepthPercent, "ChartFormatPane_3DDepthPercent", chart.ThreeDView?.DepthPercent ?? 100));
+                }
                 else if (chart.Type == ChartType.ThreeDPie)
                 {
                     rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX",
@@ -312,7 +318,7 @@ public static class ChartFormatPanePlanner
             case RowThreeDHeightPercent:
                 return TryInteger(value, 5, 500, out var heightPercent) ? new ChartLayoutOptions { ThreeDHeightPercent = heightPercent } : null;
             case RowThreeDRotationY:
-                return TryInteger(value, 0, 360, out var rotationY) ? new ChartLayoutOptions { ThreeDRotationY = rotationY } : null;
+                return TryInteger(value, 0, chart.Type == ChartType.ThreeDBar ? 44 : 360, out var rotationY) ? new ChartLayoutOptions { ThreeDRotationY = rotationY } : null;
             case RowThreeDDepthPercent:
                 return TryInteger(value, 20, 2000, out var depthPercent) ? new ChartLayoutOptions { ThreeDDepthPercent = depthPercent } : null;
             case RowThreeDRightAngleAxes:

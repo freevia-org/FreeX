@@ -81,19 +81,38 @@ public static class ThreeDPieProjection
     }
 }
 
+/// <summary>Depth direction relative to the default 3-D chart view.</summary>
+public static class ThreeDDepthProjection
+{
+    public static LayoutPoint ResolveFactors(Chart3DViewModel? view)
+    {
+        var scale = Math.Clamp(view?.DepthPercent ?? 100, 20, 2000) / 100.0;
+        var x = Math.Clamp(view?.RotationX ?? 15, -90, 90) * Math.PI / 180;
+        var y = (view?.RotationY ?? 20) * Math.PI / 180;
+        var defaultX = 15 * Math.PI / 180;
+        var defaultY = 20 * Math.PI / 180;
+        var across = Math.Sin(y) / Math.Sin(defaultY);
+        var vertical = Math.Sin(x) * Math.Cos(y) / (Math.Sin(defaultX) * Math.Cos(defaultY));
+        if (Math.Abs(across) < 1e-12) across = 0;
+        if (Math.Abs(vertical) < 1e-12) vertical = 0;
+        return new LayoutPoint(scale * across, scale * vertical);
+    }
+}
+
 /// <summary>Visible top and end faces of an extruded area, split at missing values.</summary>
 public static class ThreeDAreaProjection
 {
-    public static LayoutPoint DepthOffset(LayoutRect plot)
+    public static LayoutPoint DepthOffset(LayoutRect plot, Chart3DViewModel? view = null)
     {
         var depth = Math.Clamp(Math.Min(plot.Width, plot.Height) * 0.045, 0, 12);
-        return new LayoutPoint(depth, -depth * 0.65);
+        var factors = ThreeDDepthProjection.ResolveFactors(view);
+        return new LayoutPoint(depth * factors.X, -depth * 0.65 * factors.Y);
     }
 
     public static IEnumerable<(bool EndFace, IReadOnlyList<LayoutPoint> Points)> Faces(SeriesLayout series)
     {
         var offset = series.AreaDepthOffset;
-        if (offset.X <= 0 || offset.Y >= 0)
+        if (offset.X == 0 && offset.Y == 0)
             yield break;
 
         LayoutPoint Back(LayoutPoint p) => new(p.X + offset.X, p.Y + offset.Y);
@@ -119,7 +138,7 @@ public static class ThreeDAreaProjection
                 for (var i = end - 1; i >= start; i--)
                     top.Add(Back(series.Points[i].Position));
                 yield return (false, top);
-                var last = series.Points[end - 1].Position;
+                var last = series.Points[offset.X < 0 ? start : end - 1].Position;
                 var baseline = new LayoutPoint(last.X, series.AreaBaseline);
                 yield return (true, new[] { last, baseline, Back(baseline), Back(last) });
             }
@@ -134,7 +153,7 @@ public static class ThreeDLineProjection
     public static IEnumerable<IReadOnlyList<LayoutPoint>> Ribbons(SeriesLayout series)
     {
         var offset = series.LineDepthOffset;
-        if (offset.X <= 0 || offset.Y >= 0)
+        if (offset.X == 0 && offset.Y == 0)
             yield break;
 
         var points = series.CurvePoints.Count > 1

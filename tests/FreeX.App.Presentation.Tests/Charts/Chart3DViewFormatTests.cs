@@ -8,7 +8,7 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class Chart3DViewFormatTests
 {
     [Fact]
-    public void Chart_area_exposes_view_controls_only_for_surface_charts()
+    public void Chart_area_exposes_surface_view_controls_and_omits_them_for_unsupported_charts()
     {
         var surface = Chart(ChartType.ThreeDSurface);
         var pane = ChartFormatPanePlanner.Build(surface, ChartElementRef.ChartArea);
@@ -27,11 +27,48 @@ public sealed class Chart3DViewFormatTests
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRightAngleAxes).Value.Should().Be("false");
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDPerspective).Value.Should().Be("0");
 
-        foreach (var type in new[] { ChartType.Column, ChartType.ThreeDColumn, ChartType.ThreeDLine })
+        foreach (var type in new[] { ChartType.Column, ChartType.Line, ChartType.Area })
         {
             ChartFormatPanePlanner.Build(Chart(type), ChartElementRef.ChartArea).Rows
                 .Should().NotContain(row => row.Id.StartsWith("threeD", StringComparison.Ordinal));
         }
+    }
+
+    [Theory]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
+    [InlineData(ChartType.ThreeDLine)]
+    [InlineData(ChartType.ThreeDArea)]
+    public void Cartesian_depth_is_editable_and_undoable(ChartType type)
+    {
+        var (chart, context, sheet) = AddChart(type);
+        var area = ChartElementRef.ChartArea;
+        ChartFormatPanePlanner.Build(chart, area).Rows
+            .Single(row => row.Id == ChartFormatPanePlanner.RowThreeDDepthPercent).Value.Should().Be("100");
+        var options = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDDepthPercent, "200");
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options!);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.DepthPercent.Should().Be(200);
+        chart.ThreeDView.RotationX.Should().Be(15);
+        chart.ThreeDView.RotationY.Should().Be(20);
+        chart.ThreeDView.RightAngleAxes.Should().Be(type is ChartType.ThreeDColumn or ChartType.ThreeDBar);
+        command.Revert(context);
+        chart.ThreeDView.Should().BeNull();
+
+        var rotation = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationX, "-30");
+        var rotate = new SetChartLayoutCommand(sheet.Id, chart.Id, rotation!);
+        rotate.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.RotationX.Should().Be(-30);
+        rotate.Revert(context);
+        chart.ThreeDView.Should().BeNull();
+
+        var turn = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationY, "40");
+        var turnCommand = new SetChartLayoutCommand(sheet.Id, chart.Id, turn!);
+        turnCommand.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.RotationY.Should().Be(40);
+        turnCommand.Revert(context);
+        if (type == ChartType.ThreeDBar)
+            ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationY, "45").Should().BeNull();
     }
 
     [Fact]

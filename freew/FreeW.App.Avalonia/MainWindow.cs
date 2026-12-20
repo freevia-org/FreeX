@@ -2328,7 +2328,7 @@ public sealed partial class MainWindow : Window
         registry.Register(new RibbonCommandId("freew.merge-data"),
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.merge-edit-recipients"),
-            new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
+            new ActionRibbonCommand(() => RunUiTask(EditRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.select-recipients"),
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.merge-type-new-list"),
@@ -2471,6 +2471,24 @@ public sealed partial class MainWindow : Window
             return;
         var transition = _mailMerge.LoadRecipientsCsvWithTransition(csv);
         _status.Text = transition.Message;
+        _editor.Focus();
+    }
+
+    private async Task EditRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        var session = _mailMerge.CreateRecipientSelection();
+        if (session is null)
+        {
+            await FreeWInfoDialog.ShowAsync(this, MailMergeRecipientSourceText.EditListNoRecipients);
+            return;
+        }
+        if (await RecipientSelectionDialog.AskAsync(this, session) is { } indexes)
+        {
+            var transition = _mailMerge.ApplyRecipientSelection(indexes);
+            await FreeWInfoDialog.ShowAsync(this, transition.Message);
+        }
         _editor.Focus();
     }
 

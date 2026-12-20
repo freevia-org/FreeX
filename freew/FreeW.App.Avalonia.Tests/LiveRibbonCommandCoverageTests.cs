@@ -14,6 +14,67 @@ public sealed class LiveRibbonCommandCoverageTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task Editing_recipients_can_restore_excluded_records_without_losing_source_identity() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            var engine = window.MailMergeForTests;
+            engine.LoadRecipientsCsv("Name\nAda\nGrace\nLin");
+            var selection = engine.CreateRecipientSelection()!;
+            selection.SetIncluded(1, false);
+            engine.ApplyRecipientSelection(selection.BuildSelection());
+            engine.Session.Data!.Count.Should().Be(2);
+            var reopened = engine.CreateRecipientSelection()!;
+            reopened.VisibleRows.Single(row => row.SourceIndex == 1).IsIncluded.Should().BeFalse();
+            reopened.SetIncluded(1, true);
+            engine.ApplyRecipientSelection(reopened.BuildSelection());
+            engine.Session.Data.Count.Should().Be(3);
+            engine.CreateRecipientSelection()!.VisibleRows.Single(row => row.SourceIndex == 1).IsIncluded.Should().BeTrue();
+            engine.Session.Data.Rows.Should().Contain(row => row["Name"] == "Grace");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Visible_ribbon_menu_commands_have_host_implementations() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            var registry = window.RibbonRegistryForTests!;
+            var missing = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia).Tabs
+                .Where(tab => tab.Id != "file")
+                .SelectMany(tab => tab.Groups.SelectMany(group => group.Controls)
+                    .SelectMany(control => MenuItems(control).Select(item => (tab.Id, Item: item))))
+                .Where(entry => entry.Item.CommandId is { } id &&
+                    (!registry.TryGet(id, out var command) ||
+                     ReferenceEquals(command, FreeWRibbonExecutionProfile.UnavailableCommand)))
+                .Select(entry => $"{entry.Id}: {entry.Item.CommandId!.Value.Value}")
+                .Distinct()
+                .ToArray();
+            missing.Should().BeEmpty();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    private static IEnumerable<RibbonMenuItem> MenuItems(RibbonControl control) => control switch
+    {
+        RibbonDropdown dropdown => Descendants(dropdown.Menu.Items),
+        RibbonSplitButton split => Descendants(split.Menu.Items),
+        _ => [],
+    };
+
+    private static IEnumerable<RibbonMenuItem> Descendants(IEnumerable<RibbonMenuItem> items) =>
+        items.SelectMany(item => new[] { item }.Concat(Descendants(item.Children)));
+
+    [Fact]
     public Task Selected_recipient_source_table_loads_into_the_live_merge_session() => Session.Dispatch(() =>
     {
         var source = new RecipientSourceImportSession("addresses.xlsx",
