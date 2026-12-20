@@ -746,7 +746,8 @@ public sealed class DocumentEditingSession
         DropCapPosition position,
         double sizePt,
         int lineSpan,
-        double distanceFromTextPt)
+        double distanceFromTextPt,
+        string? fontFamily = null)
     {
         if (blockIndex < 0
             || blockIndex >= Document.Blocks.Count
@@ -762,7 +763,8 @@ public sealed class DocumentEditingSession
                 position,
                 sizePt,
                 lineSpan,
-                distanceFromTextPt)));
+                distanceFromTextPt,
+                fontFamily)));
         return true;
     }
 

@@ -25189,12 +25189,13 @@ public sealed partial class DocumentView : Control
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DropCap.DefaultSizePt,
         int lineSpan = DropCap.DefaultLineSpan,
-        double distanceFromTextPt = DropCap.DefaultDistanceFromTextPt)
+        double distanceFromTextPt = DropCap.DefaultDistanceFromTextPt,
+        string? fontFamily = null)
     {
         var index = SelectedParagraphIndices().FirstOrDefault(-1);
         if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph p || !IsEditable(p))
             return;
-        _editingSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt);
+        _editingSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt, fontFamily);
         Focus();
     }
 
