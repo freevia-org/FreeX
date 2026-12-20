@@ -121,9 +121,19 @@ public static class ChartBarShapeGeometry
         var categoryUnit = (category.ScreenMax - category.ScreenMin) / categorySpan;
         var valueUnit = (value.ScreenMax - value.ScreenMin) / valueSpan;
         var depthScale = Math.Clamp(view?.DepthPercent ?? 100, 20, 2000) / 100.0;
+        // Project the depth direction using the same rotations as the surface chart projection.
+        // Normalize to the native default view so existing charts retain their established layout.
+        var rotationX = Math.Clamp(view?.RotationX ?? 15, -90, 90) * Math.PI / 180;
+        var rotationY = (view?.RotationY ?? 20) * Math.PI / 180;
+        var defaultX = 15 * Math.PI / 180;
+        var defaultY = 20 * Math.PI / 180;
+        var across = Math.Sin(rotationY) / Math.Sin(defaultY);
+        var vertical = Math.Sin(rotationX) * Math.Cos(rotationY) / (Math.Sin(defaultX) * Math.Cos(defaultY));
+        if (Math.Abs(across) < 1e-12) across = 0;
+        if (Math.Abs(vertical) < 1e-12) vertical = 0;
         return horizontal
-            ? new LayoutPoint(magnitude * 0.022 * valueUnit * depthScale, -0.14 * categoryUnit * depthScale)
-            : new LayoutPoint(0.08 * categoryUnit * depthScale, magnitude * 0.045 * valueUnit * depthScale);
+            ? new LayoutPoint(magnitude * 0.022 * valueUnit * depthScale * across, -0.14 * categoryUnit * depthScale * vertical)
+            : new LayoutPoint(0.08 * categoryUnit * depthScale * across, magnitude * 0.045 * valueUnit * depthScale * vertical);
     }
 
     public static LayoutPoint? ResolveBarDepth(LayoutPoint? depth, bool horizontal, double value) =>

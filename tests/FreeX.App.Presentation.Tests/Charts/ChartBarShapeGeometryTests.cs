@@ -46,6 +46,14 @@ public sealed class ChartBarShapeGeometryTests
             new Chart3DViewModel { DepthPercent = 200 })!.Value;
         doubled.X.Should().BeApproximately(depth.X * 2, 1e-6);
         doubled.Y.Should().BeApproximately(depth.Y * 2, 1e-6);
+        var flat = ChartBarShapeGeometry.ResolveChartDepth(layout, horizontal,
+            new Chart3DViewModel { RotationX = 0, RotationY = 0 })!.Value;
+        flat.X.Should().Be(0);
+        flat.Y.Should().Be(0);
+        var inverted = ChartBarShapeGeometry.ResolveChartDepth(layout, horizontal,
+            new Chart3DViewModel { RotationX = -15, RotationY = 20 })!.Value;
+        inverted.X.Should().BeApproximately(depth.X, 1e-6);
+        inverted.Y.Should().BeApproximately(-depth.Y, 1e-6);
         var sign = reversed ? -1 : 1;
         depth.X.Should().BeApproximately(horizontal ? 4.4 * sign : 8 * sign, 1e-6);
         depth.Y.Should().BeApproximately(horizontal ? 7 * sign : -4.5 * sign, 1e-6);
