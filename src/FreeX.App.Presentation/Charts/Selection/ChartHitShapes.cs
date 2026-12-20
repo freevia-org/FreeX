@@ -178,9 +178,9 @@ public sealed record ArcHitShape(LayoutArc Arc) : ChartHitShape
     public override bool Contains(LayoutPoint point)
     {
         var dx = point.X - Arc.Center.X;
-        if (Arc.VerticalScale <= 0)
+        if (Arc.OuterRadius <= 0)
             return false;
-        var dy = (point.Y - Arc.Center.Y) / Arc.VerticalScale;
+        var dy = Arc.VerticalScale > 0 ? (point.Y - Arc.Center.Y) / Arc.VerticalScale : double.PositiveInfinity;
         var radius = Math.Sqrt((dx * dx) + (dy * dy));
         if (radius > Arc.OuterRadius || radius < Arc.InnerRadius)
         {
