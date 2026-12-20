@@ -29,10 +29,13 @@ public sealed class LinuxPackagingMetadataTests
 
         var mimeTypes = entries["MimeType"].Split(';', StringSplitOptions.RemoveEmptyEntries);
         mimeTypes.Should().Contain("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        mimeTypes.Should().Contain("application/vnd.openxmlformats-officedocument.wordprocessingml.template");
+        mimeTypes.Should().Contain("application/vnd.ms-word.document.macroEnabled.12");
+        mimeTypes.Should().Contain("application/vnd.ms-word.template.macroEnabled.12");
         mimeTypes.Should().Contain("application/msword");
         mimeTypes.Should().Contain("application/vnd.oasis.opendocument.text");
         mimeTypes.Should().Contain("application/vnd.oasis.opendocument.text-template");
-        mimeTypes.Should().Contain("application/vnd.oasis.opendocument.text-flat-xml");
+        mimeTypes.Should().NotContain("application/vnd.oasis.opendocument.text-flat-xml");
     }
 
     [Fact]
