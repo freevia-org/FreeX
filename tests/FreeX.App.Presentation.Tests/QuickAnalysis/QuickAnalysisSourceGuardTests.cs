@@ -94,7 +94,9 @@ public sealed class QuickAnalysisSourceGuardTests
         avaloniaSource.Should().Contain("CreateQuickAnalysisItemButton(popup, item, previewInteraction)");
         avaloniaSource.Should().Contain("ApplyQuickAnalysisItemAsync(item)");
         avaloniaSource.Replace("\r\n", "\n", StringComparison.Ordinal).Should().Contain(
-            "var built = await ShowConditionalFormatRuleDialogAsync(dialogPlan.Title);");
+            "var built = await ShowConditionalFormatRuleDialogCoreAsync(");
+        avaloniaSource.Should().Contain("initialRule: initialRule");
+        avaloniaSource.Should().Contain("ConditionalFormatPresetFactory.BuildRule(preset, _session.SelectedRange)");
         shellSources.Should().NotContain("QuickAnalysisConditionalFormatDialogPlanner.Plan(");
         avaloniaSource.Should().Contain("ConditionalFormatCommandPlanner.PlanApplyRule(");
         avaloniaSource.Should().Contain("_session.GetCurrentGroupedEditSheetIds()");

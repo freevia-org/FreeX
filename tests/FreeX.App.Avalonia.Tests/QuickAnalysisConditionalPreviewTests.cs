@@ -6,6 +6,33 @@ namespace FreeX.App.Avalonia.Tests;
 
 public sealed class QuickAnalysisConditionalPreviewTests
 {
+    [Fact]
+    public void TextDateAndDuplicatePreviewsUseWorksheetMatching()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        CellAddress At(uint row) => new(sheet.Id, row, 1);
+        sheet.SetCell(At(1), new TextValue("Apple"));
+        sheet.SetCell(At(2), new TextValue("APPLE"));
+        sheet.SetCell(At(3), new TextValue("pear"));
+        sheet.SetCell(At(4), new DateTimeValue(DateTime.Today.ToOADate()));
+        sheet.SetCell(At(5), new NumberValue(DateTime.Today.ToOADate()));
+        var range = new GridRange(At(1), At(6));
+        QuickAnalysisConditionalPreview Preview(QuickAnalysisConditionalFormatCommand command) =>
+            QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight, sheet, range, command)!;
+        var text = Preview(QuickAnalysisConditionalFormatCommand.TextContains);
+        text.Evaluate(new TextValue("Apple")).HighlightMatches.Should().BeTrue();
+        text.Evaluate(new TextValue("pear")).HighlightMatches.Should().BeTrue();
+        text.Evaluate(new TextValue("fig")).HighlightMatches.Should().BeFalse();
+        var date = Preview(QuickAnalysisConditionalFormatCommand.DateOccurring);
+        date.Evaluate(new DateTimeValue(DateTime.Today.ToOADate())).HighlightMatches.Should().BeTrue();
+        date.Evaluate(new NumberValue(DateTime.Today.AddDays(-1).ToOADate())).HighlightMatches.Should().BeFalse();
+        var duplicates = Preview(QuickAnalysisConditionalFormatCommand.DuplicateValues);
+        duplicates.Evaluate(new TextValue("apple")).HighlightMatches.Should().BeTrue();
+        duplicates.Evaluate(new TextValue("pear")).HighlightMatches.Should().BeFalse();
+        duplicates.Evaluate(new NumberValue(DateTime.Today.ToOADate())).HighlightMatches.Should().BeTrue();
+        duplicates.Evaluate(BlankValue.Instance).HighlightMatches.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, -1, false)]
     [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, 0, false)]

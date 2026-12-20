@@ -279,7 +279,8 @@ public sealed partial class MainWindow
         string ruleType,
         ConditionalFormat? existingRule,
         string? title,
-        GridRange? defaultRange = null)
+        GridRange? defaultRange = null,
+        ConditionalFormat? initialRule = null)
     {
         var range = existingRule?.AppliesTo ?? defaultRange ?? _session.SelectedRange;
         var editor = new ConditionalFormatRuleEditor(
@@ -287,7 +288,8 @@ public sealed partial class MainWindow
             ruleType,
             range,
             existingRule,
-            title ?? ConditionalFormatRuleDialogTitle(ruleType));
+            title ?? ConditionalFormatRuleDialogTitle(ruleType),
+            initialRule);
         return editor.ShowAsync();
     }
 

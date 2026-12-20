@@ -435,7 +435,11 @@ public sealed partial class MainWindow
     private async Task ShowQuickAnalysisConditionalFormatDialogAsync(
         QuickAnalysisConditionalFormatDialogPlan dialogPlan)
     {
-        var built = await ShowConditionalFormatRuleDialogAsync(dialogPlan.Title);
+        ConditionalFormat? initialRule = null;
+        if (QuickAnalysisConditionalFormatPresetPlanner.TryResolve(dialogPlan.Command, out var preset))
+            initialRule = ConditionalFormatPresetFactory.BuildRule(preset, _session.SelectedRange);
+        var built = await ShowConditionalFormatRuleDialogCoreAsync(
+            dialogPlan.Title, existingRule: null, title: null, initialRule: initialRule);
         if (built is null)
             return;
 

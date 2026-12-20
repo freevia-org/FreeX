@@ -859,6 +859,46 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Theory]
+    [InlineData("format.textcontains", CfRuleType.ContainsText)]
+    [InlineData("format.dateoccurring", CfRuleType.DateOccurring)]
+    [InlineData("format.duplicatevalues", CfRuleType.DuplicateValues)]
+    public async Task QuickAnalysisContextualRulesUsePreviewDefaults(string itemId, CfRuleType expectedType)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var first = new CellAddress(sheet.Id, 1, 1);
+                var last = new CellAddress(sheet.Id, 3, 1);
+                for (uint row = 1; row <= 3; row++)
+                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), expectedType == CfRuleType.DateOccurring
+                        ? new DateTimeValue(DateTime.Today.ToOADate()) : new TextValue("Apple"));
+                window.Session.SelectRange(new GridRange(first, last));
+                await window.ApplyQuickAnalysisConditionalFormatItemForTestAsync(itemId, probe =>
+                {
+                    if (expectedType == CfRuleType.ContainsText)
+                        probe.FindControl("ConditionalFormatTextBox").Should().BeOfType<TextBox>()
+                            .Subject.Text.Should().Be("a");
+                    probe.OkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, probe.OkButton));
+                });
+                var rule = sheet.ConditionalFormats.Should().ContainSingle().Subject;
+                rule.RuleType.Should().Be(expectedType);
+                if (expectedType == CfRuleType.DateOccurring)
+                    rule.DateOccurringPeriod.Should().Be("today");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("format.greaterthan", CfRuleType.CellValue, CfOperator.GreaterThan, 0)]
     [InlineData("format.top10", CfRuleType.Top10, null, 10)]
     public async Task QuickAnalysisDialogConditionalFormat_AppliesRuleToSelectedRange(

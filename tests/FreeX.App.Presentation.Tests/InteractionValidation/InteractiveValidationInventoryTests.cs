@@ -45,6 +45,16 @@ public sealed class InteractiveValidationInventoryTests
     }
 
     [Fact]
+    public void FlashFillDoesNotAdvertiseCommandEAsANativeShortcut()
+    {
+        var scenario = InteractiveValidationInventory.KeyboardShortcuts
+            .Single(item => item.Id == "shortcut.data.flash-fill");
+
+        scenario.Interactions.Should().ContainSingle()
+            .Which.DisplayText.Should().Be("Ctrl+E");
+    }
+
+    [Fact]
     public void WorksheetRangeTargets_ContainExpectedInventoryByArea()
     {
         InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(34);
