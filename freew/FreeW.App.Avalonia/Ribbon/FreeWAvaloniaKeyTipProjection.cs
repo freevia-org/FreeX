@@ -38,7 +38,7 @@ internal static class FreeWAvaloniaKeyTipProjection
 
         return tab with
         {
-            Groups = tab.Groups.Select(group =>
+            Groups = AllocateCollapsedTips(tab.Groups.Select(group =>
             {
                 var sourceLauncher = desktop.FindGroup(group.Id)?.Launcher;
                 return group with
@@ -48,8 +48,37 @@ internal static class FreeWAvaloniaKeyTipProjection
                         ? launcher with { KeyTip = launcher.KeyTip ?? sourceLauncher?.KeyTip }
                         : null
                 };
-            }).ToArray()
+            }).ToArray())
         };
+    }
+
+    private static RibbonGroup[] AllocateCollapsedTips(RibbonGroup[] groups)
+    {
+        var commands = groups.SelectMany(group => group.Controls.Select(control => control.KeyTip)
+            .Append(group.Launcher?.KeyTip)).Where(tip => !string.IsNullOrWhiteSpace(tip)).Cast<string>().ToList();
+        var derived = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reserved = new List<string>(commands);
+        var result = new RibbonGroup[groups.Length];
+        for (var index = 0; index < groups.Length; index++)
+        {
+            var group = groups[index];
+            var preferred = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(group, derived);
+            var tip = new[] { preferred }.Concat(AlternateTips()).First(candidate =>
+                !reserved.Any(other => other.StartsWith(candidate, StringComparison.OrdinalIgnoreCase)
+                    || candidate.StartsWith(other, StringComparison.OrdinalIgnoreCase)));
+            reserved.Add(tip);
+            result[index] = group with { CollapsedKeyTip = tip };
+        }
+        return result;
+    }
+
+    private static IEnumerable<string> AlternateTips()
+    {
+        const string letters = "ZQJXWVYUKGHTRPEASDFLBNMOCI";
+        const string suffixes = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        foreach (var first in letters)
+        foreach (var second in suffixes)
+            yield return $"{first}{second}";
     }
 
     private static RibbonMenu? Menu(RibbonControl control) => control switch
