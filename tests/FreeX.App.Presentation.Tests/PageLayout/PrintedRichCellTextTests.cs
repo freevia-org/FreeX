@@ -27,6 +27,30 @@ public sealed class PrintedRichCellTextTests
         Assert.All(plan.Spans, span => Assert.True(span.DirectionResolved));
     }
 
+    [Theory]
+    [InlineData(HorizontalAlignment.Justify)]
+    [InlineData(HorizontalAlignment.Distributed)]
+    public void ExpandedMixedDirectionLinesKeepVisualOrderAndLogicalOffsets(HorizontalAlignment alignment)
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12, HorizontalAlignment = alignment };
+        var text = alignment == HorizontalAlignment.Justify ? "abc שלום 123 next" : "abc שלום 123";
+        var runs = CellRichRunLayoutPlanner.Resolve(
+            [new("abc ", true, null, null, null, "Arial", 12, null),
+             new(text[4..], null, true, null, null, "Arial", 12, null)], style, workbook.Theme, workbook.IndexedColors);
+        var layout = new PrintedCellTextLayout([new(text, 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan(text, runs, layout, style, false, null,
+            new BidiMeasurer(), new LayoutRect(0, 0, 80, 80), 1, 0)!;
+        var firstLine = plan.Spans.Where(span => span.SourceOffset < 12).ToArray();
+        var hebrew = Assert.Single(firstLine, span => span.Text == "שלום");
+        var digits = Assert.Single(firstLine, span => span.Text == "123");
+        Assert.True(digits.X < hebrew.X);
+        Assert.True(hebrew.RightToLeft);
+        Assert.All(firstLine, span => Assert.True(span.DirectionResolved));
+        Assert.Equal(76, firstLine.Sum(span => span.Width), 6);
+        Assert.Equal("abc שלום 123", string.Concat(firstLine.Select(span => span.Text)));
+    }
+
     private sealed class BidiMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer
     {
         public IReadOnlyList<FreeX.App.Presentation.Text.TextBidiRun>? GetBidiRuns(string text, bool rightToLeft) =>
