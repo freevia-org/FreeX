@@ -834,6 +834,22 @@ public sealed class AvaloniaChartRenderer
                 ? SeriesStroke(series.SeriesIndex)
                 : SolidBrush(0xFF, 0xFF, 0xFF);
         var strokeThickness = format?.StrokeThickness ?? (_chart.Type == ModelChartType.Sunburst ? 1.5 : 1);
+        // Paint the front walls before the top faces so adjoining slices share a clean edge.
+        foreach (var slice in series.Slices)
+        {
+            if (slice.Arc.Depth <= 0 || slice.Arc.OuterRadius <= 0)
+                continue;
+            var fill = PieSliceFill(series.SeriesIndex, slice.PointIndex,
+                slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex);
+            if (fill is not ISolidColorBrush solid || solid.Color.A == 0)
+                continue;
+            var color = solid.Color;
+            var shade = new SolidColorBrush(Color.FromArgb(color.A, (byte)(color.R * 0.66),
+                (byte)(color.G * 0.66), (byte)(color.B * 0.66)));
+            foreach (var (start, end) in slice.Arc.FrontEdges())
+                canvas.Children.Add(new AvaloniaPath { Fill = shade, Data = BuildPieWallGeometry(slice.Arc, start, end) });
+        }
+
         foreach (var slice in series.Slices)
         {
             if (slice.Arc.SweepAngleDegrees <= 0 || slice.Arc.OuterRadius <= 0)
@@ -1832,42 +1848,47 @@ public sealed class AvaloniaChartRenderer
 
     private static Geometry BuildSliceGeometry(LayoutArc arc)
     {
+        AvaloniaPoint PointAt(double angle, double radius)
+        {
+            var point = arc.Project(angle, radius);
+            return new AvaloniaPoint(point.X, point.Y);
+        }
         var geometry = new StreamGeometry();
         using var ctx = geometry.Open();
 
-        var outerStart = Polar(arc.Center, arc.StartAngleDegrees, arc.OuterRadius);
+        var outerStart = PointAt(arc.StartAngleDegrees, arc.OuterRadius);
         // A single arc with coincident endpoints is empty in the platform path API.
         // Two semicircles also avoid drawing a radial seam through a full pie or ring.
         if (arc.SweepAngleDegrees >= 360 - 1e-9)
         {
             var halfAngle = arc.StartAngleDegrees + 180;
-            var circleSize = new Size(arc.OuterRadius, arc.OuterRadius);
+            var circleSize = new Size(arc.OuterRadius, arc.OuterRadius * arc.VerticalScale);
             ctx.BeginFigure(outerStart, isFilled: true);
-            ctx.ArcTo(Polar(arc.Center, halfAngle, arc.OuterRadius), circleSize, 0, false, SweepDirection.Clockwise);
+            ctx.ArcTo(PointAt(halfAngle, arc.OuterRadius), circleSize, 0, false, SweepDirection.Clockwise);
             ctx.ArcTo(outerStart, circleSize, 0, false, SweepDirection.Clockwise);
             ctx.EndFigure(isClosed: true);
             if (arc.InnerRadius > 0)
             {
-                var innerStart = Polar(arc.Center, arc.StartAngleDegrees, arc.InnerRadius);
-                var innerSize = new Size(arc.InnerRadius, arc.InnerRadius);
+                var innerStart = PointAt(arc.StartAngleDegrees, arc.InnerRadius);
+                var innerSize = new Size(arc.InnerRadius, arc.InnerRadius * arc.VerticalScale);
                 ctx.BeginFigure(innerStart, isFilled: true);
-                ctx.ArcTo(Polar(arc.Center, halfAngle, arc.InnerRadius), innerSize, 0, false, SweepDirection.CounterClockwise);
+                ctx.ArcTo(PointAt(halfAngle, arc.InnerRadius), innerSize, 0, false, SweepDirection.CounterClockwise);
                 ctx.ArcTo(innerStart, innerSize, 0, false, SweepDirection.CounterClockwise);
                 ctx.EndFigure(isClosed: true);
             }
             return geometry;
         }
 
-        var outerEnd = Polar(arc.Center, arc.EndAngleDegrees, arc.OuterRadius);
+        var outerEnd = PointAt(arc.EndAngleDegrees, arc.OuterRadius);
         var isLargeArc = arc.SweepAngleDegrees > 180;
-        var outerSize = new Size(arc.OuterRadius, arc.OuterRadius);
+        var outerSize = new Size(arc.OuterRadius, arc.OuterRadius * arc.VerticalScale);
 
         if (arc.InnerRadius > 0)
         {
             // Doughnut: outer arc clockwise, then inner arc counter-clockwise back to the start.
-            var innerStart = Polar(arc.Center, arc.StartAngleDegrees, arc.InnerRadius);
-            var innerEnd = Polar(arc.Center, arc.EndAngleDegrees, arc.InnerRadius);
-            var innerSize = new Size(arc.InnerRadius, arc.InnerRadius);
+            var innerStart = PointAt(arc.StartAngleDegrees, arc.InnerRadius);
+            var innerEnd = PointAt(arc.EndAngleDegrees, arc.InnerRadius);
+            var innerSize = new Size(arc.InnerRadius, arc.InnerRadius * arc.VerticalScale);
 
             ctx.BeginFigure(outerStart, isFilled: true);
             ctx.ArcTo(outerEnd, outerSize, 0, isLargeArc, SweepDirection.Clockwise);
@@ -1887,16 +1908,22 @@ public sealed class AvaloniaChartRenderer
         return geometry;
     }
 
-    /// <summary>
-    /// Maps a polar angle (degrees, clockwise from 12 o'clock — the engine's pie convention) plus a
-    /// radius to a pixel point. Mirrors <c>ChartLayoutEngine.PolarToPixel</c>.
-    /// </summary>
-    private static AvaloniaPoint Polar(LayoutPoint center, double angleDegrees, double radius)
+    private static Geometry BuildPieWallGeometry(LayoutArc arc, double start, double end)
     {
-        var radians = Math.PI / 180.0 * angleDegrees;
-        return new AvaloniaPoint(
-            center.X + (radius * Math.Sin(radians)),
-            center.Y - (radius * Math.Cos(radians)));
+        AvaloniaPoint PointAt(double angle, double depth = 0)
+        {
+            var point = arc.Project(angle, arc.OuterRadius);
+            return new AvaloniaPoint(point.X, point.Y + depth);
+        }
+        var geometry = new StreamGeometry();
+        using var ctx = geometry.Open();
+        var size = new Size(arc.OuterRadius, arc.OuterRadius * arc.VerticalScale);
+        ctx.BeginFigure(PointAt(start), isFilled: true);
+        ctx.ArcTo(PointAt(end), size, 0, false, SweepDirection.Clockwise);
+        ctx.LineTo(PointAt(end, arc.Depth));
+        ctx.ArcTo(PointAt(start, arc.Depth), size, 0, false, SweepDirection.CounterClockwise);
+        ctx.EndFigure(isClosed: true);
+        return geometry;
     }
 
     // ── Gridlines (Fix 1) ─────────────────────────────────────────────────────
