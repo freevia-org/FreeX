@@ -158,6 +158,50 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.Comb:
+                    var bands = SlideShowCombTransitionPlanner.BuildBands(bounds.Width, bounds.Height, frame.Progress,
+                        frame.CombPlan ?? throw new InvalidDataException("Missing Comb plan."));
+                    context.DrawImage(from, bounds);
+                    foreach (var band in bands)
+                    {
+                        var rect = band.Bounds;
+                        context.PushClip(new RectangleGeometry(new Rect(rect.X, rect.Y, rect.Width, rect.Height)));
+                        context.PushTransform(new TranslateTransform(band.OutgoingX, band.OutgoingY));
+                        context.DrawImage(from, bounds);
+                        context.Pop();
+                        context.PushTransform(new TranslateTransform(band.IncomingX, band.IncomingY));
+                        context.DrawImage(to, bounds);
+                        context.Pop();
+                        context.Pop();
+                    }
+                    break;
+                case TransitionKind.Strips:
+                    var strips = SlideShowStripsTransitionFrameStatePlanner.Build(
+                        frame.StripsPlan ?? throw new InvalidDataException("Missing Strips plan."),
+                        frame.Progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    if (strips.IsFullyOpen)
+                    {
+                        context.DrawImage(to, bounds);
+                        break;
+                    }
+                    var stripGeometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+                    foreach (var polygon in strips.IncomingPolygons)
+                    {
+                        if (polygon.Points.Count < 3) continue;
+                        var figure = new PathFigure
+                        {
+                            StartPoint = new Point(polygon.Points[0].X, polygon.Points[0].Y),
+                            IsClosed = true, IsFilled = true
+                        };
+                        foreach (var point in polygon.Points.Skip(1))
+                            figure.Segments.Add(new LineSegment(new Point(point.X, point.Y), true));
+                        stripGeometry.Children.Add(new PathGeometry([figure]));
+                    }
+                    context.PushClip(stripGeometry);
+                    context.DrawImage(to, bounds);
+                    context.Pop();
+                    break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
                     var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };

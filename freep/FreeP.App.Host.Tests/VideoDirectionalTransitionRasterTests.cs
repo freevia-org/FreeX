@@ -11,6 +11,59 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
+    public void CombAlternatesIncomingBands(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Comb, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        frame = frame with { CombPlan = frame.CombPlan! with { ToothCount = 4 } };
+        var outgoing = Solid(255, 0, 0);
+        var incoming = Solid(0, 0, 255);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        bool horizontal = direction is TransitionDirection.Left or TransitionDirection.Right;
+        bool reverse = direction is TransitionDirection.Right or TransitionDirection.Down;
+        byte[] At(int along, int band) => horizontal ? Pixel(middle, along, band) : Pixel(middle, band, along);
+        var blue = new byte[] { 255, 0, 0, 255 };
+        var red = new byte[] { 0, 0, 255, 255 };
+        Assert.Equal(blue, At(reverse ? 1 : 6, 0));
+        Assert.Equal(red, At(reverse ? 6 : 1, 0));
+        Assert.Equal(blue, At(reverse ? 6 : 1, 2));
+        Assert.Equal(red, At(reverse ? 1 : 6, 2));
+    }
+
+    [Theory]
+    [InlineData(TransitionDirection.LeftUp)]
+    [InlineData(TransitionDirection.LeftDown)]
+    [InlineData(TransitionDirection.RightUp)]
+    [InlineData(TransitionDirection.RightDown)]
+    public void StripsRevealDirectionalPolygons(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Strips, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 24);
+        var incoming = Solid(0, 0, 255, 96, 24);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.25 });
+        var (blue, red, y) = direction switch
+        {
+            TransitionDirection.RightUp => (12, 23, 1),
+            TransitionDirection.RightDown => (3, 12, 1),
+            TransitionDirection.LeftDown => (83, 72, 22),
+            _ => (92, 83, 22)
+        };
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, blue, y));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, red, y));
+    }
+
+    [Theory]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Right)]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Left)]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Up)]
@@ -147,9 +200,9 @@ public sealed class VideoDirectionalTransitionRasterTests
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(swapped, x, y));
     }
 
-    private static byte[] Solid(byte red, byte green, byte blue)
+    private static byte[] Solid(byte red, byte green, byte blue, int width = 8, int height = 8)
     {
-        var pixels = new byte[8 * 8 * 4];
+        var pixels = new byte[width * height * 4];
         for (var i = 0; i < pixels.Length; i += 4)
         {
             pixels[i] = blue;
@@ -157,7 +210,7 @@ public sealed class VideoDirectionalTransitionRasterTests
             pixels[i + 2] = red;
             pixels[i + 3] = 255;
         }
-        var image = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, pixels, 32);
+        var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = new MemoryStream();
@@ -170,8 +223,8 @@ public sealed class VideoDirectionalTransitionRasterTests
         using var stream = new MemoryStream(png);
         var image = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
         var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        var pixels = new byte[8 * 8 * 4];
-        converted.CopyPixels(pixels, 32, 0);
-        return pixels.AsSpan((y * 8 + x) * 4, 4).ToArray();
+        var pixels = new byte[converted.PixelWidth * converted.PixelHeight * 4];
+        converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
+        return pixels.AsSpan((y * converted.PixelWidth + x) * 4, 4).ToArray();
     }
 }

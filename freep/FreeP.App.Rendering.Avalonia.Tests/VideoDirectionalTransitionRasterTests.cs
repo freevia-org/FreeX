@@ -17,6 +17,65 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
+    public async Task CombAlternatesIncomingBands(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Comb, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            frame = frame with { CombPlan = frame.CombPlan! with { ToothCount = 4 } };
+            var outgoing = Solid(Colors.Red);
+            var incoming = Solid(Colors.Blue);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            bool horizontal = direction is TransitionDirection.Left or TransitionDirection.Right;
+            bool reverse = direction is TransitionDirection.Right or TransitionDirection.Down;
+            byte[] At(int along, int band) => horizontal ? Pixel(middle, along, band) : Pixel(middle, band, along);
+            var blue = new byte[] { 255, 0, 0, 255 };
+            var red = new byte[] { 0, 0, 255, 255 };
+            Assert.Equal(blue, At(reverse ? 1 : 6, 0));
+            Assert.Equal(red, At(reverse ? 6 : 1, 0));
+            Assert.Equal(blue, At(reverse ? 6 : 1, 2));
+            Assert.Equal(red, At(reverse ? 1 : 6, 2));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(TransitionDirection.LeftUp)]
+    [InlineData(TransitionDirection.LeftDown)]
+    [InlineData(TransitionDirection.RightUp)]
+    [InlineData(TransitionDirection.RightDown)]
+    public async Task StripsRevealDirectionalPolygons(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Strips, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 24);
+            var incoming = Solid(Colors.Blue, 96, 24);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.25 });
+            var (blue, red, y) = direction switch
+            {
+                TransitionDirection.RightUp => (12, 23, 1),
+                TransitionDirection.RightDown => (3, 12, 1),
+                TransitionDirection.LeftDown => (83, 72, 22),
+                _ => (92, 83, 22)
+            };
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, blue, y));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, red, y));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Right)]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Left)]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Up)]
@@ -192,11 +251,11 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
-    private static byte[] Solid(Color color)
+    private static byte[] Solid(Color color, int width = 8, int height = 8)
     {
-        using var bitmap = new RenderTargetBitmap(new PixelSize(8, 8));
+        using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
         using (var context = bitmap.CreateDrawingContext())
-            context.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, 8, 8));
+            context.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, width, height));
         using var stream = new MemoryStream();
         bitmap.Save(stream);
         return stream.ToArray();
@@ -206,22 +265,23 @@ public sealed class VideoDirectionalTransitionRasterTests
     {
         using var stream = new MemoryStream(png);
         using var bitmap = new Bitmap(stream);
-        var pixels = new byte[8 * 8 * 4];
+        var size = bitmap.PixelSize;
+        var pixels = new byte[size.Width * size.Height * 4];
         var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
         try
         {
-            using var target = new PinnedFramebuffer(handle.AddrOfPinnedObject());
+            using var target = new PinnedFramebuffer(handle.AddrOfPinnedObject(), size);
             bitmap.CopyPixels(target);
         }
         finally { handle.Free(); }
-        return pixels.AsSpan((y * 8 + x) * 4, 4).ToArray();
+        return pixels.AsSpan((y * size.Width + x) * 4, 4).ToArray();
     }
 
-    private sealed class PinnedFramebuffer(IntPtr address) : ILockedFramebuffer
+    private sealed class PinnedFramebuffer(IntPtr address, PixelSize size) : ILockedFramebuffer
     {
         public IntPtr Address => address;
-        public PixelSize Size => new(8, 8);
-        public int RowBytes => 32;
+        public PixelSize Size => size;
+        public int RowBytes => size.Width * 4;
         public Vector Dpi => new(96, 96);
         public PixelFormat Format => PixelFormat.Bgra8888;
         public AlphaFormat AlphaFormat => AlphaFormat.Premul;
