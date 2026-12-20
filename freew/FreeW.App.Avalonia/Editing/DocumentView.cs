@@ -12464,6 +12464,9 @@ public sealed partial class DocumentView : Control
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var items = new List<CellWrappedItem>();
+        var sourceStarts = new int[paragraph.Runs.Count];
+        for (var index = 1; index < sourceStarts.Length; index++)
+            sourceStarts[index] = sourceStarts[index - 1] + paragraph.Runs[index - 1].Text.Length;
 
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
@@ -12476,7 +12479,8 @@ public sealed partial class DocumentView : Control
                 var equationFmt = ResolveRunFmt(run, paragraph);
                 var size = MeasureEquationPlan(plan, equationFmt);
                 items.Add(new CellWrappedItem('\uFFFC', size.Width, size.Height, Hidden: false,
-                    null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length));
+                    null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length,
+                    SourceStart: sourceStarts[runIndex], SourceEnd: sourceStarts[runIndex] + run.Text.Length));
                 continue;
             }
             if (run.EmbeddedObject is { } embeddedObject)
@@ -12490,7 +12494,8 @@ public sealed partial class DocumentView : Control
                     width = maxInner;
                     height *= scale;
                 }
-                items.Add(new CellWrappedItem('\0', width, height, Hidden: false, plan, runIndex));
+                items.Add(new CellWrappedItem('\0', width, height, Hidden: false, plan, runIndex,
+                    SourceStart: sourceStarts[runIndex], SourceEnd: sourceStarts[runIndex] + run.Text.Length));
                 continue;
             }
 
@@ -12538,7 +12543,9 @@ public sealed partial class DocumentView : Control
                     null,
                     runIndex,
                     run.Control,
-                    IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation));
+                    IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
+                    SourceStart: sourceStarts[runIndex] + Math.Min(textIndex, run.Text.Length),
+                    SourceEnd: sourceStarts[runIndex] + Math.Min(textIndex + 1, run.Text.Length)));
             }
         }
 
@@ -29507,7 +29514,9 @@ public sealed partial class DocumentView : Control
         bool IsTextElementContinuation = false,
         Equation? Equation = null,
         EquationVisualPlan? EquationPlan = null,
-        int SourceLength = 1);
+        int SourceLength = 1,
+        int SourceStart = -1,
+        int SourceEnd = -1);
 
     private readonly record struct CellWrappedLine(
         double Height,

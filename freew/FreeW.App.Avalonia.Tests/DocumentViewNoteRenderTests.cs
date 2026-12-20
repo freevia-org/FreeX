@@ -162,8 +162,8 @@ public sealed class DocumentViewNoteRenderTests
             doc.Blocks.Add(outer);
             for (var index = 0; index < 70; index++)
                 doc.Blocks.Add(new Paragraph($"Body filler {index}."));
-            doc.Footnotes[1] = new Footnote(1, "First nested reference");
-            doc.Footnotes[2] = new Footnote(2, "Second nested reference");
+            doc.Footnotes[1] = new Footnote(1, "FirstNestedReference");
+            doc.Footnotes[2] = new Footnote(2, "SecondNestedReference");
             var view = new DocumentView();
             view.LoadDocument(doc);
             view.Measure(new Size(816, 10000));
@@ -171,8 +171,8 @@ public sealed class DocumentViewNoteRenderTests
         });
 
         if (!ran) return;
-        var first = items!.First(item => item.Text.Contains("First nested reference", StringComparison.Ordinal));
-        var second = items!.First(item => item.Text.Contains("Second nested reference", StringComparison.Ordinal));
+        var first = items!.First(item => item.Text.Contains("FirstNestedReference", StringComparison.Ordinal));
+        var second = items!.First(item => item.Text.Contains("SecondNestedReference", StringComparison.Ordinal));
         Math.Floor((first.Y - 24) / (1056 + 20)).Should().Be(0);
         Math.Floor((second.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
     }
