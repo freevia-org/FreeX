@@ -8295,8 +8295,12 @@ public sealed partial class DocumentView : Control
                 : DefaultHfDistancePt;
             var footerDistDip = footerDistPt * PxPerPoint;
 
-            // Render-width = page content width (use same as body text area).
-            var hfWidth = _contentWidth;
+            // Header/footer tabs and alignment use the owning section's printable width, not the
+            // final section's margins. EmitHfParagraphs lays out relative to _contentLeft; translate
+            // the completed items to this page's effective left margin afterward.
+            var (sectionLeft, _, _, _) = PageLayout.MarginsDip(sectionPage, pi);
+            var hfWidth = Math.Max(1, PageLayout.ContentAreaDip(sectionPage, pi).Width);
+            var firstStoryItem = _headerFooterItems.Count;
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
@@ -8338,6 +8342,10 @@ public sealed partial class DocumentView : Control
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
             }
+
+            var sectionXOffset = _pageLeft + sectionLeft - _contentLeft;
+            for (var itemIndex = firstStoryItem; itemIndex < _headerFooterItems.Count; itemIndex++)
+                _headerFooterItems[itemIndex].X += sectionXOffset;
         }
     }
 
