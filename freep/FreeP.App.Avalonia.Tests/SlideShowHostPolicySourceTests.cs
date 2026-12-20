@@ -422,7 +422,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("case SlideShowAnimationRendererRouteKind.FillColor:");
         source.Should().Contain("FillColorEffect(element, plan);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanEffectTracks(playback)");
-        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, progress)");
+        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, trackProgress)");
         source.Should().Contain("SlideShowAnimationEffectTrackPlanner.ResolveTimerStepCount(plan.DurationMs)");
         source.Should().Contain("AddAuthoredColorOverlay(element, playback);");
         source.Should().NotContain("private void TeeterEffect(");

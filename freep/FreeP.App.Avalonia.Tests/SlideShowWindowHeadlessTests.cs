@@ -99,9 +99,9 @@ public sealed class SlideShowWindowHeadlessTests
             {
                 window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
                 window.Controller.CurrentSteps.Should().ContainSingle().Which.Entries
-                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(20);
+                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(920);
                 window.Controller.FireTrigger(99).Should().ContainSingle().Which.Entries
-                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(30);
+                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(930);
                 var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
                 var targets = field!.GetValue(window)!;
                 var availability = targets.GetType().GetMethod("BuildAvailability")!.Invoke(targets, null);
