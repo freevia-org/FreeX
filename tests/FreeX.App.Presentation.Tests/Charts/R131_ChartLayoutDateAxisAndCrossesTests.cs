@@ -318,6 +318,48 @@ public sealed class R131_ChartLayoutDateAxisAndCrossesTests
     // ---- Date category axis: Column (non-stacked) -----------------------------------------
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DateAxisTickLabelsUseTheAuthoredNumberFormat(bool date1904, bool explicitInterval)
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.XAxisIsDateAxis = true;
+            c.Uses1904DateSystem = date1904;
+            c.XAxisNumberFormatCode = "yyyy-MM-dd";
+            if (explicitInterval)
+            {
+                c.XAxisMajorTimeUnit = ChartDateAxisUnit.Months;
+                c.XAxisMajorUnit = 1;
+            }
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["2028-01-15", "2028-04-15"], [Series(0, "S", 10, 20)]));
+        var ticks = layout.CategoryAxis!.Ticks.Where(tick => tick.DrawTickMark).ToArray();
+        ticks.Should().NotBeEmpty();
+        foreach (var tick in ticks)
+            tick.Label.Should().Be(DateTime.FromOADate(tick.Value).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void ExplicitDateIntervalsKeepTickMarksWhenFormattedLabelsRepeat()
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.XAxisIsDateAxis = true;
+            c.XAxisNumberFormatCode = "yyyy";
+            c.XAxisMajorTimeUnit = ChartDateAxisUnit.Months;
+            c.XAxisMajorUnit = 1;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["2028-01-15", "2028-04-15"], [Series(0, "S", 10, 20)]));
+        var ticks = layout.CategoryAxis!.Ticks.Where(tick => tick.DrawTickMark).ToArray();
+        ticks.Should().HaveCountGreaterThan(1);
+        ticks.Where(tick => tick.Label == "2028").Should().ContainSingle();
+        ticks.Should().Contain(tick => tick.Label == string.Empty);
+    }
+
+    [Theory]
     [InlineData(ChartDateAxisUnit.Months, 1, "2028-01-15", "2028-04-15", "2028-02-01", "2028-03-01")]
     [InlineData(ChartDateAxisUnit.Years, 1, "2026-06-15", "2030-06-15", "2028-01-01", "2029-01-01")]
     [InlineData(ChartDateAxisUnit.Months, 2, "2028-01-15", "2028-07-15", "2028-03-01", "2028-05-01")]
