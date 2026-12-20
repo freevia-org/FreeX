@@ -340,6 +340,52 @@ public sealed class R88_GetDataRefreshAnchorTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task TryImportFromText_UnlocksDestinationBeforeApplyingImport() =>
+        Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedImport");
+                window.Session.SelectSheet(sheet.Id);
+                var range = GridRange.Parse("A1:B1", sheet.Id);
+                window.Session.SelectCell(range.Start);
+                sheet.AllowEditRanges.Add(range);
+                sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+                sheet.IsProtected = true;
+                var prompts = 0;
+                window.Session.AllowEditRangePasswordResolver = (_, requested) =>
+                {
+                    requested.Should().Be(range);
+                    prompts++;
+                    return null;
+                };
+                var options = new ImportDataOptions { Delimiter = ImportDelimiterKind.Comma };
+                InvokeTryImportFromText(window, "/data/protected.csv", "1,2", options).Should().BeFalse();
+                sheet.TextImportSources.Should().BeEmpty();
+                sheet.GetValue(range.Start).Should().Be(BlankValue.Instance);
+                window.Session.AllowEditRangePasswordResolver = (_, requested) =>
+                {
+                    requested.Should().Be(range);
+                    prompts++;
+                    return "secret";
+                };
+                InvokeTryImportFromText(window, "/data/protected.csv", "1,2", options).Should().BeTrue();
+                prompts.Should().Be(2);
+                sheet.GetValue(range.Start).Should().Be(new NumberValue(1));
+                sheet.TextImportSources.Should().ContainSingle();
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                sheet.TextImportSources.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return Task.FromResult(true);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task RefreshImportedData_AfterReopen_RestoresAndRenewsLocalMacBookmark() =>
         Session.Dispatch(async () =>
         {
