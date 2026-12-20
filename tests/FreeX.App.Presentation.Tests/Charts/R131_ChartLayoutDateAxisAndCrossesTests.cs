@@ -317,6 +317,25 @@ public sealed class R131_ChartLayoutDateAxisAndCrossesTests
 
     // ---- Date category axis: Column (non-stacked) -----------------------------------------
 
+    [Theory]
+    [InlineData(ChartDateAxisUnit.Months, 1, "2028-01-15", "2028-04-15", "2028-02-01", "2028-03-01")]
+    [InlineData(ChartDateAxisUnit.Years, 1, "2026-06-15", "2030-06-15", "2028-01-01", "2029-01-01")]
+    [InlineData(ChartDateAxisUnit.Months, 2, "2028-01-15", "2028-07-15", "2028-03-01", "2028-05-01")]
+    public void DateAxisHonorsAuthoredCalendarIntervals(
+        ChartDateAxisUnit unit, int step, string first, string last, string expectedFirst, string expectedSecond)
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.XAxisIsDateAxis = true;
+            c.XAxisMajorTimeUnit = unit;
+            c.XAxisMajorUnit = step;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, [first, last], [Series(0, "S", 10, 20)]));
+        var ticks = layout.CategoryAxis!.Ticks.Where(tick => tick.DrawTickMark).Select(tick => tick.Value);
+        ticks.Should().Contain(DateTime.Parse(expectedFirst, System.Globalization.CultureInfo.InvariantCulture).ToOADate());
+        ticks.Should().Contain(DateTime.Parse(expectedSecond, System.Globalization.CultureInfo.InvariantCulture).ToOADate());
+    }
+
     [Fact]
     public void Column_DateCategoryAxis_PlotsProportionalToActualDates()
     {

@@ -2792,6 +2792,19 @@ public static class ChartLayoutEngine
         var axisMaximum = scale.Maximum;
         var range = axisMaximum - axisMinimum;
 
+        if (TryBuildAuthoredDateTicks(request.Chart, scale, out var authoredTicks))
+        {
+            return new AxisLayout
+            {
+                Side = side,
+                Title = side is AxisSide.Bottom or AxisSide.Top ? request.Chart.XAxisTitle : request.Chart.YAxisTitle,
+                LinePosition = linePosition,
+                Ticks = authoredTicks,
+                Scale = scale,
+                LabelAngle = labelAngle,
+            };
+        }
+
         // OxyPlot's DateTimeAxis default IntervalLength is 60 device-independent pixels. It
         // selects from these same useful calendar-day intervals, then places ticks on the time
         // scale. Since FreeX's date coordinates are OLE Automation days, the interval can be
@@ -2855,6 +2868,74 @@ public static class ChartLayoutEngine
             Scale = scale,
             LabelAngle = labelAngle,
         };
+    }
+
+    private static bool TryBuildAuthoredDateTicks(ChartModel chart, AxisScale scale, out List<AxisTick> ticks)
+    {
+        ticks = [];
+        if (chart.XAxisMajorTimeUnit is null && chart.XAxisMajorUnit is null)
+            return false;
+
+        var step = chart.XAxisMajorUnit ?? 1;
+        if (!double.IsFinite(step) || step < 1 || step > int.MaxValue || step != Math.Truncate(step))
+            return false;
+
+        var unit = chart.XAxisMajorTimeUnit ?? chart.XAxisBaseTimeUnit ?? ChartDateAxisUnit.Days;
+        if (!Enum.IsDefined(unit))
+            return false;
+
+        DateTime date;
+        try
+        {
+            var start = DateTime.FromOADate(scale.Minimum);
+            var monthIndex = ((long)start.Year * 12 + start.Month - 1) / (long)step * (long)step;
+            date = unit switch
+            {
+                ChartDateAxisUnit.Months => new DateTime((int)(monthIndex / 12), (int)(monthIndex % 12) + 1, 1),
+                ChartDateAxisUnit.Years => new DateTime(Math.Max(1, start.Year / (int)step * (int)step), 1, 1),
+                _ => start.Date,
+            };
+            if (date.Year < 100)
+                return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        // Calendar arithmetic keeps month and year ticks on their boundaries, including leap years.
+        var index = 0;
+        for (; index < 512; index++)
+        {
+            var value = date.ToOADate();
+            if (value > scale.Maximum)
+                break;
+            if (value >= scale.Minimum)
+                ticks.Add(new AxisTick(value, scale.Transform(value), date.ToString("d", CultureInfo.CurrentCulture)));
+
+            try
+            {
+                date = unit switch
+                {
+                    ChartDateAxisUnit.Months => date.AddMonths((int)step),
+                    ChartDateAxisUnit.Years => date.AddYears((int)step),
+                    _ => date.AddDays(step),
+                };
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+        }
+
+        // Fall back to the automatic interval when the requested step would exceed the tick budget.
+        if (ticks.Count == 0 || index == 512 && date.ToOADate() <= scale.Maximum)
+            return false;
+        if (ticks[0].Value > scale.Minimum)
+            ticks.Insert(0, new AxisTick(scale.Minimum, scale.Transform(scale.Minimum), string.Empty, DrawTickMark: false));
+        if (ticks[^1].Value < scale.Maximum)
+            ticks.Add(new AxisTick(scale.Maximum, scale.Transform(scale.Maximum), string.Empty, DrawTickMark: false));
+        return true;
     }
 
     // ---- Value-range helpers --------------------------------------------------------------
