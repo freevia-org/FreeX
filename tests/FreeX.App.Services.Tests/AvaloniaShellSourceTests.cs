@@ -1774,7 +1774,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private bool IsSelectedDrawingObject(DrawingObjectBounds drawingObject)");
         source.Should().Contain("private void ClearSelectedDrawingObject()");
         source.Should().Contain("private static string FormatDrawingObjectKind(SelectionPaneObjectKind kind)");
-        source.Should().Contain("private static Control CreateDrawingObjectVisual(");
+        source.Should().Contain("internal static Control CreateDrawingObjectVisual(");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.Shape => CreateDrawingShapeVisual(drawingObject, width, height, theme, zoomFactor)");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage");
         source.Should().Contain("CreateDrawingImageVisual(renderPlan, width, height)");
