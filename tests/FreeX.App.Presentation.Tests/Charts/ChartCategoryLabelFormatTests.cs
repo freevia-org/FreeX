@@ -10,6 +10,29 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartCategoryLabelFormatTests
 {
     [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Area)]
+    [InlineData(ChartType.Bar)]
+    public void Missing_category_source_uses_numbered_axis_labels(ChartType type)
+    {
+        var chart = ChartLayoutTestData.Chart(type);
+        var request = ChartLayoutTestData.Request(chart, [],
+            [ChartLayoutTestData.Series(0, "S", 1, 2, 3, 4)]);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.CategoryAxis!.Ticks.Select(tick => tick.Label).Should().Equal("1", "2", "3", "4");
+    }
+
+    [Fact]
+    public void Explicit_blank_category_labels_remain_blank()
+    {
+        var request = ChartLayoutTestData.Request(ChartLayoutTestData.Chart(ChartType.Line),
+            ["", "B", ""], [ChartLayoutTestData.Series(0, "S", 1, 2, 3)]);
+        ChartLayoutEngine.Layout(request).CategoryAxis!.Ticks.Select(tick => tick.Label)
+            .Should().Equal("", "B", "");
+    }
+
+    [Theory]
     [InlineData(ChartType.Column)]
     [InlineData(ChartType.Bar)]
     public void Category_label_edits_round_trip_and_undo(ChartType type)

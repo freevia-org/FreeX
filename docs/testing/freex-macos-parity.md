@@ -740,3 +740,14 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF output includes shape shadows, glow, soft-edge approximations, reflections, bevels and 3-D faces. Focused PDF drawing checks passed 60/60, including raster differences and portable PDF writing. Effects use the shared vector PDF approximations. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Quick Analysis buttons, popups and previews use the grid’s sequential display dimensions, including minimum cell sizes and split panes. Focused Avalonia checks passed 39/39. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Charts without a category source now display numbered category-axis labels. Explicit blank labels stay blank. A native chartsheet smoke exposed the missing axis labels. Shared category checks passed 11/11 and the Avalonia raster check passed 1/1. Windows comparison remains open. No WPF tests ran.
+- 2026-12-20: Quick Analysis data-bar previews use the worksheet renderer for gradients, insets, axes and right-to-left positioning. Focused Avalonia and pixel checks passed 58/58 and 26/26. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis color-scale previews fill entire cells with the evaluated worksheet colors. The Avalonia pixel suite passed 26/26, including the cell-corner raster check. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis icon-set previews use the worksheet icon panel for zoom, small-cell clamping and right-to-left placement. Avalonia preview raster checks passed 26/26. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis icon previews render a noninteractive copy of the worksheet cell, including the text gutter, formatting and reading direction. Visible display cells are reused. Focused Avalonia checks passed 75/75 and preview raster checks 26/26. Full repository preflight passed. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis highlight previews use the applied preset’s cell fill, font color and bold formatting. Focused conditional-preview checks passed 20/20 and raster checks 26/26. Full repository preflight passed. Native comparison remains open. No WPF tests ran.
