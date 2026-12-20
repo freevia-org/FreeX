@@ -7,6 +7,20 @@ namespace FreeX.App.Presentation.Tests.QuickAnalysis;
 
 public sealed class QuickAnalysisPlannerTests
 {
+    [Theory]
+    [InlineData(QuickAnalysisColumnKind.Numeric)]
+    [InlineData(QuickAnalysisColumnKind.Text)]
+    [InlineData(QuickAnalysisColumnKind.Empty)]
+    public void BuildDisplayModel_OffersClearConditionalFormattingForMultiCellSelections(QuickAnalysisColumnKind kind)
+    {
+        var sheet = SheetId.New();
+        var range = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 3, 1));
+        var selection = new QuickAnalysisSelectionDescription(range, false, [kind]);
+        var clear = QuickAnalysisModelBuilder.BuildDisplayModel(selection).AllItems().Single(item => item.Id == "format.clear");
+        clear.Group.Should().Be(QuickAnalysisGroup.Formatting);
+        clear.Route.Kind.Should().Be(QuickAnalysisCommandKind.ClearConditionalFormatting);
+    }
+
     [Fact]
     public void BuildOptions_ReturnsNoOptionsForSingleCellSelection()
     {

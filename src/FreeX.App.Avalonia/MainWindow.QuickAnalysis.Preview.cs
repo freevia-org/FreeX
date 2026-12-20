@@ -112,14 +112,12 @@ public sealed partial class MainWindow
             borderThickness: 2);
         var cellOverlayFill = kind switch
         {
-            QuickAnalysisPreviewVisualKind.ClearFormat => Brush(50, 217, 217, 217),
             QuickAnalysisPreviewVisualKind.TotalFormula => Brush(70, 198, 239, 206),
             QuickAnalysisPreviewVisualKind.Table => Brush(58, 189, 215, 238),
             _ => Brushes.Transparent,
         };
         var cellOverlayBorder = kind switch
         {
-            QuickAnalysisPreviewVisualKind.ClearFormat => Brush(128, 128, 128),
             QuickAnalysisPreviewVisualKind.TotalFormula => Brush(84, 130, 53),
             QuickAnalysisPreviewVisualKind.Table => Brush(91, 155, 213),
             _ => Brushes.Transparent,
@@ -153,7 +151,7 @@ public sealed partial class MainWindow
         else
         {
             var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
-            var displayCells = kind is QuickAnalysisPreviewVisualKind.IconSet or QuickAnalysisPreviewVisualKind.Highlight
+            var displayCells = kind is QuickAnalysisPreviewVisualKind.IconSet or QuickAnalysisPreviewVisualKind.Highlight or QuickAnalysisPreviewVisualKind.ClearFormat
                 ? viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col))
                 : null;
             var highlightStyle = kind == QuickAnalysisPreviewVisualKind.Highlight ? conditionalPreview?.HighlightStyle : null;
@@ -168,11 +166,41 @@ public sealed partial class MainWindow
                 var top = cellTop + 3;
                 var width = Math.Max(0, cellWidth - 6);
                 var height = Math.Max(0, cellHeight - 6);
-                if ((width <= 0 || height <= 0) && kind is not (QuickAnalysisPreviewVisualKind.DataBars or QuickAnalysisPreviewVisualKind.ColorScale or QuickAnalysisPreviewVisualKind.Highlight))
+                if ((width <= 0 || height <= 0) && kind is not (QuickAnalysisPreviewVisualKind.DataBars or QuickAnalysisPreviewVisualKind.ColorScale or QuickAnalysisPreviewVisualKind.Highlight or QuickAnalysisPreviewVisualKind.ClearFormat))
                     continue;
 
                 var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
-                if (kind == QuickAnalysisPreviewVisualKind.Highlight && conditionalPreview is not null)
+                if (kind == QuickAnalysisPreviewVisualKind.ClearFormat)
+                {
+                    var address = new CellAddress(sheet.Id, row.Row, column.Col);
+                    if (!sheet.ConditionalFormats.Any(rule => rule.Contains(address)))
+                        continue;
+
+                    var cell = _session.ResolveDisplayCellWithoutConditionalFormats(address);
+                    // A conditional rule can format a blank cell with no stored cell record.
+                    if (cell is null && displayCells is not null && displayCells.TryGetValue((row.Row, column.Col), out var blank))
+                    {
+                        var styleId = sheet.GetEffectiveStyleId(row.Row, column.Col);
+                        cell = blank with
+                        {
+                            StyleId = styleId,
+                            Style = _session.Workbook.GetStyle(styleId),
+                            DisplayText = "",
+                            ConditionalIcon = null,
+                            ConditionalDataBar = null
+                        };
+                    }
+                    if (cell is { } storedCell)
+                    {
+                        var visual = CreateCell(storedCell, row.Row, column.Col, zoom, cellWidth, cellHeight,
+                            includeSelection: false, trackActiveCell: false, renderOnly: true);
+                        visual.Background ??= Brushes.White;
+                        Canvas.SetLeft(visual, cellLeft);
+                        Canvas.SetTop(visual, cellTop);
+                        layer.Children.Add(visual);
+                    }
+                }
+                else if (kind == QuickAnalysisPreviewVisualKind.Highlight && conditionalPreview is not null)
                 {
                     if (result.HighlightMatches && highlightStyle is not null)
                     {
