@@ -67,7 +67,7 @@ public sealed record AnimationPaneEffectOptionMutationPlan(
 public sealed record AnimationPaneRepeatMutationPlan(
     bool ShouldApply,
     int AnimationIndex,
-    int? RepeatCount,
+    double? RepeatCount,
     bool RepeatIndefinitely,
     bool AutoReverse,
     string DisplayText,
@@ -134,7 +134,7 @@ public sealed record AnimationPaneTimelineItemPlan(
     bool IsSelected,
     AnimationPaneEffectOptionsPlan EffectOptions)
 {
-    public int? RepeatCount { get; init; }
+    public double? RepeatCount { get; init; }
     public bool RepeatIndefinitely { get; init; }
     public bool AutoReverse { get; init; }
     public int? Acceleration { get; init; }
@@ -1426,13 +1426,15 @@ public static class AnimationPanePlanner
         updated.RepeatCount = plan.RepeatCount;
         updated.RepeatIndefinitely = plan.RepeatIndefinitely;
         updated.AutoReverse = plan.AutoReverse;
+        if (current.AutoReverse != plan.AutoReverse)
+            updated.BehaviorAutoReverse = null;
         editor.SetAnimation(plan.AnimationIndex, updated);
         return true;
     }
 
     public static bool TryParseRepeat(
         string? text,
-        out int? repeatCount,
+        out double? repeatCount,
         out bool indefinite)
     {
         var normalized = text?.Trim();
@@ -1447,8 +1449,9 @@ public static class AnimationPanePlanner
             return true;
         }
 
-        if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
-            && count >= 1)
+        if (double.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var count)
+            && double.IsFinite(count) && count > 0 && count <= ShapeAnimation.MaxRepeatCount
+            && Math.Abs(count * 1000 - Math.Round(count * 1000)) < 0.000001)
         {
             repeatCount = count == 1 ? null : count;
             return true;
@@ -1458,10 +1461,10 @@ public static class AnimationPanePlanner
         return false;
     }
 
-    public static string FormatRepeat(int? repeatCount, bool indefinite)
+    public static string FormatRepeat(double? repeatCount, bool indefinite)
         => indefinite
             ? PresentationPaneTextResources.AnimationRepeatIndefinitely
-            : (repeatCount ?? 1).ToString(CultureInfo.InvariantCulture);
+            : (repeatCount ?? 1).ToString("0.###", CultureInfo.InvariantCulture);
 
     public static bool TryApplyReorderMutation(
         EditingSession editor,

@@ -153,25 +153,50 @@ public static class SlideShowAnimationBuildPlanner
     /// build authors as N separate <c>p:par</c> timing nodes, one per paragraph, each targeting
     /// its own <c>p:txEl/p:pRg</c>. Returns null when the shape has no text.
     /// </summary>
-    public static SlideShape? CreateParagraphRangeShape(SlideShape source, int startParagraph, int endParagraph)
+    public static bool IsValidParagraphRange(SlideShape source, uint startParagraph, uint endParagraph) =>
+        source.TextBody is { } body && startParagraph < body.Paragraphs.Count && endParagraph >= startParagraph;
+
+    public static SlideShape? CreateParagraphRangeShape(SlideShape source, uint startParagraph, uint endParagraph)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (source.TextBody is null || source.TextBody.Paragraphs.Count == 0)
+        if (!IsValidParagraphRange(source, startParagraph, endParagraph))
             return null;
 
-        var count = source.TextBody.Paragraphs.Count;
-        var start = Math.Clamp(startParagraph, 0, count - 1);
-        var end = Math.Clamp(endParagraph, start, count - 1);
+        var count = source.TextBody!.Paragraphs.Count;
+        var start = (int)startParagraph;
+        var end = (int)Math.Min(endParagraph, (uint)(count - 1));
 
-        var copy = SlideCloner.CloneShape(source);
-        var body = TextBodyModelCloner.CloneTextBody(source.TextBody)!;
-        body.Paragraphs.Clear();
-        for (var index = start; index <= end; index++)
-            body.Paragraphs.Add(TextBodyModelCloner.CloneParagraph(source.TextBody.Paragraphs[index]));
-        copy.TextBody = body;
+        var copy = MaskParagraphs(source, index => index >= start && index <= end);
         copy.Fill = null;
         copy.Outline = null;
         copy.Effects = null;
+        return copy;
+    }
+
+    // Keep every paragraph in the layout so wrapping and vertical alignment do not shift.
+    public static SlideShape MaskParagraphs(SlideShape source, Func<int, bool> visible)
+    {
+        var copy = SlideCloner.CloneShape(source);
+        if (copy.TextBody is null) return copy;
+        for (var index = 0; index < copy.TextBody.Paragraphs.Count; index++)
+        {
+            if (visible(index)) continue;
+            var paragraph = copy.TextBody.Paragraphs[index];
+            paragraph.BulletColor = new ThemeAwareColor(SrgbColor.Black, 0);
+            paragraph.BulletColorFollowsText = false;
+            foreach (var run in paragraph.Runs)
+            {
+                run.Color = new ThemeAwareColor(SrgbColor.Black, 0);
+                run.TextFill = new ShapeFill.Solid(new ThemeAwareColor(SrgbColor.Black, 0));
+                run.TextOutline = null;
+                run.TextShadow = null;
+                run.TextReflection = null;
+                run.TextGlow = null;
+                run.TextSoftEdge = null;
+                run.Underline = false;
+                run.Strikethrough = false;
+            }
+        }
         return copy;
     }
 
@@ -197,7 +222,7 @@ public static class SlideShowAnimationBuildPlanner
         {
             if (anim.ParagraphRangeStart is not { } start) continue;
             var end = anim.ParagraphRangeEnd ?? start;
-            for (var index = Math.Max(0, start); index <= end && index < count; index++)
+            for (var index = start; index <= end && index < count; index++)
                 covered[index] = true;
         }
 

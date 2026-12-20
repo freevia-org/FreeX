@@ -474,8 +474,8 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
     {
         var source = File.ReadAllText(RepositoryFile("freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
 
-        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, pageIndex)");
-        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pb.Display, pageIndex)");
+        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, section.SectionRelativePageNumber - 1)");
+        source.Should().Contain("PageBorderVisibilityPlanner.ShouldRender(pb.Display, section.SectionRelativePageNumber - 1)");
         source.Should().Contain("DrawPageBordersForLayer(context, PageBorderRenderLayer.BehindText)");
         source.Should().Contain("DrawPageBordersForLayer(context, PageBorderRenderLayer.InFrontOfText)");
         source.Should().Contain("PageBorderVisibilityPlanner.LayerFor(border.ZOrder)");

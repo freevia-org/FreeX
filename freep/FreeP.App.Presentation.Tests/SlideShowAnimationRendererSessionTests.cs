@@ -5,6 +5,284 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class SlideShowAnimationRendererSessionTests
 {
     [Fact]
+    public void MixedGroupRoutesMaskedFontVariantsAndFillToIndependentTargets()
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42, Fill = new ShapeFill.Solid(SrgbColor.Black),
+            Outline = new ShapeOutline.Visible(SrgbColor.Black),
+            TextBody = new TextBody
+            {
+                Paragraphs =
+                {
+                    new Paragraph { Runs = { new Run { Text = "First", FontSizePt = 20 } } },
+                    new Paragraph { Runs = { new Run { Text = "Second", FontSizePt = 20 } } }
+                }
+            }
+        });
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        var bold = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Bold
+        };
+        var size = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Grow,
+            PreservedNumericBehaviorXml = $"<p:anim xmlns:p=\"{ns}\" to=\"1.5\"><p:attrName>style.fontSize</p:attrName></p:anim>"
+        };
+        var fill = new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.ChangeFillColor };
+        var range = new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Entrance, ParagraphRangeStart = 1, ParagraphRangeEnd = 1 };
+        var line = LineColorAnimation(42, "FF0000");
+        slide.Animations.AddRange([bold, size, fill, line, range]);
+        var plan = SlideShowAnimationOverlayPlanner.Build(presentation, slide);
+        var targets = new SlideShowAnimationTargetRegistry<AuxNode>();
+        var roots = new List<AuxNode>();
+        SlideShowAnimationOverlayMaterializer.Materialize<AuxNode, SlideShape>(
+            plan, shape => shape, (shape, layer) => new AuxNode(shape, layer.TargetKind, layer.InitialOpacity),
+            roots.Add, targets, new HashSet<uint>(),
+            (_, opacity) => new AuxNode(null, SlideShowAnimationPlaybackTargetKind.Primary, opacity),
+            (group, child) => group.Children.Add(child));
+
+        var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(
+            new AnimationStep([new(bold, 0), new(size, 0), new(fill, 0), new(line, 0), new(range, 0)]),
+            presentation, targets.BuildAvailability());
+        var styles = operations.Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.FontStyle).ToArray();
+        var sizes = operations.Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.FontSize).ToArray();
+        styles.Should().HaveCount(2);
+        sizes.Should().HaveCount(2);
+        var styleNodes = styles.Select(op => targets.Resolve(op)!).ToArray();
+        styleNodes.Should().OnlyHaveUniqueItems();
+        styleNodes.Should().OnlyContain(node => node.Opacity == 0);
+        styleNodes[0].Shape!.TextBody!.Paragraphs[1].Runs[0].Color!.Alpha.Should().Be(0);
+        styleNodes[1].Shape!.TextBody!.Paragraphs[0].Runs[0].Color!.Alpha.Should().Be(0);
+        styleNodes[1].Shape!.TextBody!.Paragraphs[1].Runs[0].Bold.Should().BeTrue();
+        targets.Resolve(sizes[1])!.Shape!.TextBody!.Paragraphs[1].Runs[0].FontSizePt.Should().Be(30);
+        var fillOp = operations.Should().ContainSingle(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.Fill).Which;
+        targets.Resolve(fillOp)!.Shape!.TextBody.Should().BeNull();
+        var lineOp = operations.Should().ContainSingle(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.Line).Which;
+        targets.Resolve(lineOp)!.Shape!.TextBody.Should().BeNull();
+        targets.Resolve(lineOp)!.Shape!.Fill.Should().BeNull();
+        targets.Resolve(lineOp)!.Shape!.Outline.Should().BeOfType<ShapeOutline.Visible>();
+        var rangeOp = operations.Should().ContainSingle(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.ParagraphRange).Which;
+        var rangeGroup = targets.Resolve(rangeOp)!;
+        rangeGroup.Opacity.Should().Be(0);
+        rangeGroup.Children.Should().Contain(styleNodes[1]);
+        var root = roots.Should().ContainSingle().Which;
+        var fillIndex = root.Children.IndexOf(targets.Resolve(fillOp)!);
+        var lineIndex = root.Children.IndexOf(targets.Resolve(lineOp)!);
+        var textIndex = root.Children.FindIndex(node => node.Kind is null && node.Shape?.TextBody is not null);
+        fillIndex.Should().BeGreaterThan(0);
+        lineIndex.Should().BeGreaterThan(0);
+        textIndex.Should().BeGreaterThan(Math.Max(fillIndex, lineIndex));
+        root.Children.IndexOf(rangeGroup).Should().BeGreaterThan(textIndex);
+        root.Children[0].Shape!.TextBody.Should().BeNull();
+        root.Children[textIndex].Shape!.Fill.Should().BeNull();
+        root.Children[textIndex].Shape!.Outline.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(AnimationKind.Emphasis, AnimationPreset.Pulse, 1)]
+    [InlineData(AnimationKind.Emphasis, AnimationPreset.Bold, 1)]
+    [InlineData(AnimationKind.Emphasis, AnimationPreset.ColorWave, 1)]
+    [InlineData(AnimationKind.Entrance, AnimationPreset.Wipe, 0)]
+    public void MixedWholeEffectsKeepParagraphEntrancesAddressable(
+        AnimationKind kind, AnimationPreset preset, double parentOpacity)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42,
+            TextBody = new TextBody
+            {
+                Paragraphs =
+                {
+                    new Paragraph { Runs = { new Run { Text = "First" } } },
+                    new Paragraph { Runs = { new Run { Text = "Second" } } }
+                }
+            }
+        });
+        var whole = new ShapeAnimation { ShapeId = 42, Kind = kind, Preset = preset };
+        var range = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            ParagraphRangeStart = 1, ParagraphRangeEnd = 1
+        };
+        slide.Animations.Add(whole);
+        slide.Animations.Add(range);
+        var plan = SlideShowAnimationOverlayPlanner.Build(presentation, slide);
+        var shapePlan = plan.Shapes.Should().ContainSingle().Which;
+        shapePlan.GroupWholeShape.Should().BeTrue();
+        shapePlan.InitialOpacity.Should().Be(parentOpacity);
+        shapePlan.ParagraphRangeShapes.Should().ContainSingle().Which.InitialOpacity.Should().Be(0);
+        shapePlan.ParagraphBackgroundShape!.TextBody!.Paragraphs[1].Runs[0].Color!.Alpha.Should().Be(0);
+
+        var roots = new List<LayerNode>();
+        var targets = new SlideShowAnimationTargetRegistry<LayerNode>();
+        SlideShowAnimationOverlayMaterializer.Materialize<LayerNode, RenderedBitmap>(
+            plan, shape => new RenderedBitmap(shape.Id),
+            (_, layer) => new LayerNode(layer.TargetKind), roots.Add, targets, new HashSet<uint>(),
+            (_, _) => new LayerNode(SlideShowAnimationPlaybackTargetKind.Primary),
+            (group, child) => group.Children.Add(child));
+        var root = roots.Should().ContainSingle().Which;
+        var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(
+            new AnimationStep([new AnimationEntry(whole, 0), new AnimationEntry(range, 0)]),
+            presentation, targets.BuildAvailability());
+        var wholeOperations = operations.Where(op => ReferenceEquals(op.Playback.Animation, whole)).ToArray();
+        if (preset == AnimationPreset.Bold)
+            wholeOperations.Select(op => op.TargetKind).Should().Equal(
+                SlideShowAnimationPlaybackTargetKind.FontStyle, SlideShowAnimationPlaybackTargetKind.FontStyle);
+        else
+            targets.Resolve(wholeOperations.Should().ContainSingle().Which).Should().BeSameAs(root);
+        var rangeOperation = operations.Should().ContainSingle(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.ParagraphRange).Which;
+        root.Children.Should().Contain(targets.Resolve(rangeOperation)!);
+    }
+
+    [Theory]
+    [InlineData(2u, 3u)]
+    [InlineData(uint.MaxValue, uint.MaxValue)]
+    [InlineData(1u, 0u)]
+    public void InvalidParagraphTargetsNeverSuppressOrAnimateTheWholeShape(uint start, uint end)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42,
+            TextBody = new TextBody { Paragraphs = { new Paragraph(), new Paragraph() } }
+        });
+        var invalid = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance,
+            ParagraphRangeStart = start, ParagraphRangeEnd = end
+        };
+        slide.Animations.Add(invalid);
+        SlideShowAnimationOverlayPlanner.Build(presentation, slide).Shapes.Should().BeEmpty();
+
+        var valid = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance,
+            ParagraphRangeStart = 0, ParagraphRangeEnd = 0
+        };
+        slide.Animations.Add(valid);
+        var plan = SlideShowAnimationOverlayPlanner.Build(presentation, slide).Shapes.Should().ContainSingle().Which;
+        plan.ParagraphRangeShapes.Should().ContainSingle().Which.Animation.Should().BeSameAs(valid);
+        var targets = new SlideShowAnimationTargetRegistry<LayerNode>();
+        SlideShowAnimationOverlayMaterializer.Materialize<LayerNode, RenderedBitmap>(
+            new SlideShowAnimationOverlayPlan([plan]), shape => new RenderedBitmap(shape.Id),
+            (_, layer) => new LayerNode(layer.TargetKind), _ => { }, targets, new HashSet<uint>(),
+            (_, _) => new LayerNode(SlideShowAnimationPlaybackTargetKind.Primary),
+            (group, child) => group.Children.Add(child));
+        var operations = SlideShowController.BuildSteps(slide)
+            .SelectMany(step => SlideShowAnimationStepRendererPlanner.BuildOperations(step, presentation, targets.BuildAvailability()))
+            .ToArray();
+        operations.Should().ContainSingle().Which.TargetKind.Should().Be(SlideShowAnimationPlaybackTargetKind.ParagraphRange);
+    }
+
+    [Theory]
+    [InlineData(AnimationKind.Entrance, AnimationPreset.Fade)]
+    [InlineData(AnimationKind.Motion, AnimationPreset.Appear)]
+    [InlineData(AnimationKind.Exit, AnimationPreset.Fade)]
+    public void MixedWholeAndParagraphTargetsMaterializeAsNestedLayers(
+        AnimationKind wholeKind, AnimationPreset preset)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42,
+            TextBody = new TextBody
+            {
+                Paragraphs =
+                {
+                    new Paragraph { Runs = { new Run { Text = "First" } } },
+                    new Paragraph { Runs = { new Run { Text = "Second" } } }
+                }
+            }
+        });
+        var whole = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = wholeKind, Preset = preset,
+            Trigger = AnimationTrigger.OnClick, DurationMs = 500
+        };
+        var range = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.AfterPrevious, DurationMs = 200, DelayMs = 30,
+            ParagraphRangeStart = 1, ParagraphRangeEnd = 1
+        };
+        slide.Animations.Add(whole);
+        slide.Animations.Add(range);
+        var plan = SlideShowAnimationOverlayPlanner.Build(presentation, slide);
+        var shapePlan = plan.Shapes.Should().ContainSingle().Which;
+        shapePlan.GroupWholeShape.Should().BeTrue();
+        shapePlan.InitialOpacity.Should().Be(wholeKind == AnimationKind.Exit ? 1 : 0);
+
+        var roots = new List<LayerNode>();
+        var targets = new SlideShowAnimationTargetRegistry<LayerNode>();
+        var suppressed = new HashSet<uint>();
+        SlideShowAnimationOverlayMaterializer.Materialize<LayerNode, RenderedBitmap>(
+            plan, shape => new RenderedBitmap(shape.Id),
+            (_, layer) => new LayerNode(layer.TargetKind),
+            roots.Add, targets, suppressed,
+            (_, _) => new LayerNode(SlideShowAnimationPlaybackTargetKind.Primary),
+            (group, child) => group.Children.Add(child));
+
+        var root = roots.Should().ContainSingle().Which;
+        root.Children.Select(child => child.Kind).Should().Equal(null, SlideShowAnimationPlaybackTargetKind.ParagraphRange);
+        suppressed.Should().Contain(42u);
+        targets.CanRevealBase(42).Should().BeFalse();
+        var step = SlideShowController.BuildSteps(slide).Should().ContainSingle().Which;
+        step.Entries[1].StartDelayMs.Should().Be(530);
+        var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(step, presentation, targets.BuildAvailability());
+        operations.Select(op => op.TargetKind).Should().Equal(
+            SlideShowAnimationPlaybackTargetKind.Primary, SlideShowAnimationPlaybackTargetKind.ParagraphRange);
+        targets.Resolve(operations[0]).Should().BeSameAs(root);
+        targets.Resolve(operations[1]).Should().BeSameAs(root.Children[1]);
+    }
+
+    [Fact]
+    public void PartialParagraphTargetKeepsLayoutAndRoutesOnlyItsRange()
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        var shape = new SlideShape
+        {
+            Id = 42,
+            TextBody = new TextBody
+            {
+                Paragraphs =
+                {
+                    new Paragraph { Runs = { new Run { Text = "First" } } },
+                    new Paragraph { Runs = { new Run { Text = "Second" } } },
+                    new Paragraph { Runs = { new Run { Text = "Third" } } }
+                }
+            }
+        };
+        slide.Shapes.Add(shape);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance,
+            ParagraphRangeStart = 1, ParagraphRangeEnd = 1
+        };
+        slide.Animations.Add(animation);
+        var plan = SlideShowAnimationOverlayPlanner.Build(presentation, slide).Shapes.Single();
+        var range = plan.ParagraphRangeShapes.Should().ContainSingle().Which.Shape;
+        var background = plan.ParagraphBackgroundShape!;
+        range.TextBody!.Paragraphs.Should().HaveCount(3);
+        background.TextBody!.Paragraphs.Should().HaveCount(3);
+        range.TextBody.Paragraphs[0].Runs[0].Color!.Alpha.Should().Be(0);
+        range.TextBody.Paragraphs[0].Runs[0].TextFill.Should().BeOfType<ShapeFill.Solid>()
+            .Which.Color.Alpha.Should().Be(0);
+        range.TextBody.Paragraphs[1].Runs[0].Color.Should().BeNull();
+        background.TextBody.Paragraphs[0].Runs[0].Color.Should().BeNull();
+        background.TextBody.Paragraphs[1].Runs[0].Color!.Alpha.Should().Be(0);
+        shape.TextBody!.Paragraphs[1].Runs[0].Color.Should().BeNull();
+    }
+
+    [Fact]
     public void OverlayPlanOwnsInitialVisibilityAndBaseSuppression()
     {
         var presentation = new Presentation();
@@ -451,6 +729,109 @@ public sealed class SlideShowAnimationRendererSessionTests
     }
 
     [Fact]
+    public void RepeatPass_PreservesPartialDurationAndDirectionForHostAdapters()
+    {
+        var presentation = new Presentation();
+        var session = new SlideShowAnimationRendererSession(presentation);
+        var animation = Animation(7, AnimationKind.Entrance, AnimationPreset.FlyIn, 400);
+        animation.RepeatCount = 1.5;
+        animation.AutoReverse = true;
+        var playback = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 80, presentation);
+        var partial = session.PlanRepeatPass(playback, 1, progressLimit: 0.5);
+        partial.DurationMs.Should().Be(200);
+        partial.DelayMs.Should().Be(0);
+        partial.PassProgressLimit.Should().Be(0.5);
+        partial.Animation.Kind.Should().Be(AnimationKind.Exit);
+        SlideShowRepeatTiming.EndProgress(1.5, true).Should().Be(0.5);
+    }
+
+    [Fact]
+    public void MixedBehaviorReverse_UsesSeparateClocksForScaleAndColorOnPartialPass()
+    {
+        var presentation = new Presentation();
+        var session = new SlideShowAnimationRendererSession(presentation);
+        var animation = Animation(7, AnimationKind.Emphasis, AnimationPreset.GrowWithColor, 400);
+        animation.RepeatCount = 1.5;
+        animation.BehaviorAutoReverse = [
+            new("animScale", 0, true),
+            new("animClr", 0, false)
+        ];
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 80, presentation);
+        var first = session.PlanRepeatPass(plan, 0);
+        var partial = session.PlanRepeatPass(plan, 1, progressLimit: 0.5);
+        var third = session.PlanRepeatPass(plan, 2);
+
+
+        first.DelayMs.Should().Be(80);
+        partial.DelayMs.Should().Be(0);
+        partial.DurationMs.Should().Be(200);
+        SlideShowRepeatTiming.BehaviorProgress(first, 0.25, "animScale").Should().Be(0.25);
+        SlideShowRepeatTiming.BehaviorProgress(partial, 0.5, "animScale").Should().Be(0.75);
+        SlideShowRepeatTiming.BehaviorProgress(partial, 0.5, "animClr").Should().Be(0.25);
+        SlideShowRepeatTiming.BehaviorProgress(third, 0.25, "animScale").Should().Be(0.25);
+        var scale = session.PlanEffectTracks(partial).FindTrack(SlideShowAnimationScalarPropertyKind.ScaleX)!;
+        SlideShowRepeatTiming.ScalarBehavior(scale.PropertyKind).Should().Be("animScale");
+        SlideShowAnimationEffectTrackPlanner.Sample(scale, SlideShowRepeatTiming.BehaviorProgress(partial, 0.5, "animScale"))
+            .Should().Be(SlideShowAnimationEffectTrackPlanner.Sample(scale, 0.75));
+
+        SlideShowRepeatTiming.AllBehaviorsReachEnd(plan with { RepeatCount = 2 }).Should().BeFalse();
+        SlideShowRepeatTiming.AllBehaviorsReachEnd(plan with { RepeatCount = 3 }).Should().BeTrue();
+        animation.BehaviorAutoReverse = [new("animScale", 0, false), new("animClr", 0, true)];
+        SlideShowRepeatTiming.BehaviorProgress(partial, 0.5, "animScale").Should().Be(0.25);
+        SlideShowRepeatTiming.BehaviorProgress(partial, 0.5, "animClr").Should().Be(0.75);
+    }
+
+    [Fact]
+    public void MixedOccurrences_DoNotReverseAnAmbiguousPortableTrack()
+    {
+        var presentation = new Presentation();
+        var animation = Animation(7, AnimationKind.Emphasis, AnimationPreset.GrowWithColor, 400);
+        animation.BehaviorAutoReverse = [new("animScale", 0, true), new("animScale", 1, false), new("animClr", 0, true)];
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0, presentation);
+        SlideShowRepeatTiming.BehaviorAutoReverses(plan, "animScale").Should().BeFalse();
+        SlideShowRepeatTiming.BehaviorAutoReverses(plan, "animClr").Should().BeTrue();
+        SlideShowRepeatTiming.BehaviorAutoReverses(plan, "animRot").Should().BeFalse();
+    }
+
+    [Fact]
+    public void ReversePass_AsymmetricEasingSamplesTheOriginalClockAtFractionalEndpoint()
+    {
+        var presentation = new Presentation();
+        var session = new SlideShowAnimationRendererSession(presentation);
+        var animation = Animation(7, AnimationKind.Entrance, AnimationPreset.FlyIn, 400);
+        animation.AutoReverse = true;
+        animation.Acceleration = 30000;
+        animation.Deceleration = 10000;
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0, presentation);
+        var reverse = session.PlanRepeatPass(plan, 1, progressLimit: 0.5);
+        reverse.Acceleration.Should().Be(plan.Deceleration);
+        reverse.Deceleration.Should().Be(plan.Acceleration);
+        var expected = SlideShowPlaybackPlanner.ApplyTimingEasing(0.75, plan.Acceleration, plan.Deceleration);
+        var reversed = 1 - SlideShowPlaybackPlanner.ApplyTimingEasing(0.25, reverse.Acceleration, reverse.Deceleration);
+        reversed.Should().BeApproximately(expected, 0.000001);
+    }
+
+    [Fact]
+    public void ReverseScalarPass_SamplesOriginalTrackBackwardsIncludingPartialPass()
+    {
+        var presentation = new Presentation();
+        var session = new SlideShowAnimationRendererSession(presentation);
+        var animation = Animation(7, AnimationKind.Emphasis, AnimationPreset.Spin, 400);
+        animation.RepeatCount = 1.5;
+        animation.AutoReverse = true;
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0, presentation);
+        var reverse = session.PlanRepeatPass(plan, 1, progressLimit: 0.5);
+        reverse.ReverseScalarPass.Should().BeTrue();
+        var track = session.PlanEffectTracks(reverse).Tracks.Single();
+        var start = SlideShowRepeatTiming.ScalarProgress(reverse, 0);
+        var end = SlideShowRepeatTiming.ScalarProgress(reverse, 1);
+        start.Should().Be(1);
+        end.Should().Be(0.5);
+        SlideShowAnimationEffectTrackPlanner.Sample(track, start)
+            .Should().NotBe(SlideShowAnimationEffectTrackPlanner.Sample(track, end));
+    }
+
+    [Fact]
     public void ColorTracksOwnAuthoredWavePersistentAndFillKeyframes()
     {
         var presentation = new Presentation();
@@ -542,6 +923,20 @@ public sealed class SlideShowAnimationRendererSessionTests
             RevealBaseUsingPlaybackTiming: false);
 
     private sealed record RenderedBitmap(uint ShapeId);
+
+    private sealed class AuxNode(SlideShape? shape, SlideShowAnimationPlaybackTargetKind? kind, double opacity)
+    {
+        public SlideShape? Shape { get; } = shape;
+        public SlideShowAnimationPlaybackTargetKind? Kind { get; } = kind;
+        public double Opacity { get; } = opacity;
+        public List<AuxNode> Children { get; } = [];
+    }
+
+    private sealed class LayerNode(SlideShowAnimationPlaybackTargetKind? kind)
+    {
+        public SlideShowAnimationPlaybackTargetKind? Kind { get; } = kind;
+        public List<LayerNode> Children { get; } = [];
+    }
 
     private sealed record MaterializedElement(
         uint BitmapShapeId,

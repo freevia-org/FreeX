@@ -2219,7 +2219,7 @@ public sealed partial class MainWindow
         var paint = shape.Appearance.Paint;
         var visual = ComposeDrawingShapeEffects(path, CreateEffectCopy, shape.Effect,
             paint.HasFill ? paint.Fill : null, paint.HasOutline ? paint.Outline : null,
-            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
+            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height), shape.BlackAndWhite);
         ApplyDrawingObjectTransform(visual, shape.Appearance.Transform.RotationDegrees, shape.Appearance.Transform.FlipHorizontal, shape.Appearance.Transform.FlipVertical);
         Canvas.SetLeft(visual, bounds.Left - clip.Left);
         Canvas.SetTop(visual, bounds.Top - clip.Top);
@@ -2734,15 +2734,12 @@ public sealed partial class MainWindow
             };
             text.MaxHeight = Math.Max(0, textBox.TextBounds.Bottom - top);
             text.ClipToBounds = true;
-            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001 || textBox.FlipHorizontal || textBox.FlipVertical)
+            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001)
             {
                 text.RenderTransformOrigin = new RelativePoint(
                     textBox.Bounds.Left + textBox.Bounds.Width / 2 - left,
                     textBox.Bounds.Top + textBox.Bounds.Height / 2 - top, RelativeUnit.Absolute);
-                var transform = new TransformGroup();
-                transform.Children.Add(new ScaleTransform(textBox.FlipHorizontal ? -1 : 1, textBox.FlipVertical ? -1 : 1));
-                transform.Children.Add(new RotateTransform(textBox.RotationDegrees));
-                text.RenderTransform = transform;
+                text.RenderTransform = new RotateTransform(textBox.RotationDegrees);
             }
             canvas.RegisterLogicalText(instructionIndex, text, instruction.TextSource, instruction.Text);
             if (textBox.BodyClip is { } bodyClip)
@@ -2782,21 +2779,14 @@ public sealed partial class MainWindow
             text.Clip = new RectangleGeometry(new Rect(textClip.Left - left, textClip.Top - top,
                 Math.Max(0, textClip.Width), Math.Max(0, textClip.Height)));
         }
-        if ((Math.Abs(instruction.RotationDegrees) > 0.001 || instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical) &&
+        // A flipped box keeps its text readable. Only rotation applies to the glyphs.
+        if (Math.Abs(instruction.RotationDegrees) > 0.001 &&
             instruction.Baseline is { } rotatedBaseline)
         {
             text.RenderTransformOrigin = instruction.TextBoxRotationCenter is { } center
                 ? new RelativePoint(center.X - left, center.Y - top, RelativeUnit.Absolute)
                 : new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
-            if (instruction.TextBoxFlipHorizontal || instruction.TextBoxFlipVertical)
-            {
-                var transform = new TransformGroup();
-                transform.Children.Add(new ScaleTransform(instruction.TextBoxFlipHorizontal ? -1 : 1, instruction.TextBoxFlipVertical ? -1 : 1));
-                transform.Children.Add(new RotateTransform(instruction.RotationDegrees));
-                text.RenderTransform = transform;
-            }
-            else
-                text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
+            text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
             var host = new Canvas { Width = canvas.Width, Height = canvas.Height };
             if (instruction.Clip is { } rotatedClip)
                 host.Clip = new RectangleGeometry(new Rect(rotatedClip.Left, rotatedClip.Top,
