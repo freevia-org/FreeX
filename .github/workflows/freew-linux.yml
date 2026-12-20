@@ -95,6 +95,10 @@ jobs:
             --configuration Release \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-ribbon-tests.trx" \
             --results-directory artifacts
+          dotnet test freew/FreeW.App.Presentation.Tests/FreeW.App.Presentation.Tests.csproj \
+            --configuration Release \
+            --logger "trx;LogFileName=freew-${{ matrix.runtime }}-presentation-tests.trx" \
+            --results-directory artifacts
           dotnet test freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
             --configuration Release \
             --logger "trx;LogFileName=freew-${{ matrix.runtime }}-avalonia-tests.trx" \
