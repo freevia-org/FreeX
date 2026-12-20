@@ -120,7 +120,13 @@ public sealed partial class DocumentView : Control
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PlacedChar> _placed = new();
     private readonly OutlineCollapseState _outlineCollapse = new();
-    private readonly List<(double X, double Y, string Text, RunFormatting Fmt)> _markers = new();
+    private readonly List<TextMarker> _markers = new();
+    private readonly record struct TextMarker(double X, double Y, string Text, RunFormatting Fmt,
+        (double Top, double Bottom)? Clip = null)
+    {
+        public static implicit operator TextMarker((double X, double Y, string Text, RunFormatting Fmt) value) =>
+            new(value.X, value.Y, value.Text, value.Fmt);
+    }
     // AV-TAB: leader spans emitted during body tab layout; drawn in Render before glyph text.
     // Each entry: (X1=tab start, X2=segment start, Y=page-space top, LineHeight, Leader kind, RunFmt for color/size).
     private readonly List<(double X1, double X2, double Y, double LineHeight, TabLeader Leader, RunFormatting Fmt)> _tabLeaderSpans = new();
@@ -4788,12 +4794,23 @@ public sealed partial class DocumentView : Control
             while (index < _markers.Count)
             {
                 var next = _markers[index];
-                if (next.Y != marker.Y || next.Fmt != marker.Fmt || Math.Abs(next.X - right) > 0.75) break;
+                if (next.Y != marker.Y || next.Fmt != marker.Fmt || next.Clip != marker.Clip || Math.Abs(next.X - right) > 0.75) break;
                 text.Append(next.Text);
                 right = next.X + Build(next.Text, next.Fmt).WidthIncludingTrailingWhitespace;
                 index++;
             }
+            var pageIndex = PageIndexFromPageSpaceY(marker.Y);
+            var firstOp = pageIndex >= 0 && pageIndex < pagesOps.Count ? pagesOps[pageIndex].Count : 0;
             AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
+            if (marker.Clip is { } clip && pageIndex >= 0 && pageIndex < pagesOps.Count && pagesOps[pageIndex].Count > firstOp)
+            {
+                var children = pagesOps[pageIndex].GetRange(firstOp, pagesOps[pageIndex].Count - firstOp);
+                pagesOps[pageIndex].RemoveRange(firstOp, children.Count);
+                var top = (marker.Y + clip.Top - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint;
+                var bottom = (marker.Y + clip.Bottom - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint;
+                pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfClipGroup(0, pageHeightPt - bottom,
+                    _doc.Page.WidthPt, Math.Max(0, bottom - top), children));
+            }
         }
 
         foreach (var item in _noteItems)
@@ -7463,7 +7480,7 @@ public sealed partial class DocumentView : Control
         {
             var item = _markers[i];
             var point = Move(item.X, item.Y);
-            _markers[i] = (point.X, point.Y, item.Text, item.Fmt);
+            _markers[i] = item with { X = point.X, Y = point.Y };
         }
         MoveNestedCaretStops(Move);
 
@@ -7665,7 +7682,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _markers.Count; i++)
         {
             var marker = _markers[i];
-            _markers[i] = (marker.X, marker.Y + offsetFor(marker.X, marker.Y), marker.Text, marker.Fmt);
+            _markers[i] = marker with { Y = marker.Y + offsetFor(marker.X, marker.Y) };
         }
         MoveNestedCaretStops((x, y) => new Point(x, y + offsetFor(x, y)));
 
@@ -13722,8 +13739,13 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        foreach (var (mx, my, text, fmt) in _markers)
-            context.DrawText(Build(text, fmt), new Point(mx, my));
+        foreach (var marker in _markers)
+        {
+            using var clip = marker.Clip is { } bounds
+                ? (IDisposable)context.PushClip(new Rect(0, marker.Y + bounds.Top, Bounds.Width,
+                    Math.Max(0, bounds.Bottom - bounds.Top))) : null;
+            context.DrawText(Build(marker.Text, marker.Fmt), new Point(marker.X, marker.Y));
+        }
 
         foreach (var visual in _nestedEquationVisuals)
         {

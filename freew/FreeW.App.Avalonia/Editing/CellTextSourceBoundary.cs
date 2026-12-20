@@ -17,4 +17,9 @@ internal static class CellTextSourceBoundary
     }
 
     internal static int[] GraphemeStarts(string text) => StringInfo.ParseCombiningCharacters(text);
+
+    // Wrapped field fragments have no editable interior source boundary. Use the
+    // owning run's start for hit testing, while keeping the final authored endpoint.
+    internal static (int Start, int End) ForCaret(int start, int end, int fieldOwner) =>
+        (start >= 0 ? start : fieldOwner, end >= 0 ? end : fieldOwner);
 }

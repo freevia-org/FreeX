@@ -100,7 +100,7 @@ public sealed partial class DocumentView
         OrderedCellTables(cell).Sum(item => LayoutNestedTable(item.Table, blockIndex, 0, 0, width, false, 0));
 
     private double LayoutNestedTable(Table table, int blockIndex, double left, double top, double width, bool paint, int depth,
-        IReadOnlyList<NestedCellStep>? path = null)
+        IReadOnlyList<NestedCellStep>? path = null, (double Top, double Bottom)? clip = null)
     {
         // Bound recursion even for malformed or cyclic in-memory documents.
         if (depth >= 32)
@@ -152,13 +152,27 @@ public sealed partial class DocumentView
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
                     _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
-                        table.Formatting.Borders || _showTableGridlines, border.HasVisibleEdges ? border : null));
+                        table.Formatting.Borders || _showTableGridlines,
+                        border.HasVisibleEdges || border.HasVisibleDiagonals ? border : null));
                     var contentHeight = LayoutNestedCell(cell.Cell, blockIndex, 0, 0, cell.InnerWidth, false, depth);
                     var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                     var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
                         rowHeight, contentHeight, (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
+                    var cellClip = clip;
+                    if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
+                    {
+                        var topBound = y + cell.TopPad;
+                        var bottomBound = Math.Max(topBound, y + rowHeight - (margins.BottomPt * PxPerPoint));
+                        cellClip = cellClip is { } outer
+                            ? (Math.Max(topBound, outer.Top), Math.Min(bottomBound, outer.Bottom))
+                            : (topBound, bottomBound);
+                    }
+                    var hitRect = cellClip is { } bounds
+                        ? new Rect(rect.X, Math.Max(rect.Top, bounds.Top), rect.Width,
+                            Math.Max(0, Math.Min(rect.Bottom, bounds.Bottom) - Math.Max(rect.Top, bounds.Top)))
+                        : rect;
                     LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad + offset,
-                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, rect);
+                        cell.InnerWidth, true, depth, path, rowIndex, cell.Index, hitRect, cellClip);
                 }
             }
             y += rowHeight;
@@ -167,7 +181,8 @@ public sealed partial class DocumentView
     }
 
     private double LayoutNestedCell(TableCell cell, int blockIndex, double left, double top, double width, bool paint, int depth,
-        IReadOnlyList<NestedCellStep>? path = null, int row = 0, int cellIndex = 0, Rect cellRect = default)
+        IReadOnlyList<NestedCellStep>? path = null, int row = 0, int cellIndex = 0, Rect cellRect = default,
+        (double Top, double Bottom)? clip = null)
     {
         var tables = OrderedCellTables(cell);
         var nestedIndex = 0;
@@ -178,7 +193,7 @@ public sealed partial class DocumentView
             {
                 var nested = tables[nestedIndex++];
                 var childPath = path?.Append(new NestedCellStep(row, cellIndex, nested.Index)).ToArray();
-                y += LayoutNestedTable(nested.Table, blockIndex, left, y, width, paint, depth + 1, childPath);
+                y += LayoutNestedTable(nested.Table, blockIndex, left, y, width, paint, depth + 1, childPath, clip);
             }
             if (paragraphIndex == cell.Paragraphs.Count)
                 break;
@@ -200,17 +215,25 @@ public sealed partial class DocumentView
                 var offset = line.SourceStart;
                 foreach (var item in line.Items)
                 {
-                    if (item.SourceStart >= 0)
-                        offset = item.SourceStart;
-                    if (address is not null && item.SourceStart >= 0)
+                    // A displayed field may wrap, but every interior fragment still belongs
+                    // to the same atomic source run. Grapheme interiors remain non-stops.
+                    var run = paragraph.Runs[item.RunIndex];
+                    var field = run.ComplexField is not null || run.FieldKind != RunFieldKind.None;
+                    var owner = field ? paragraph.Runs.Take(item.RunIndex).Sum(r => r.Text.Length) : -1;
+                    var caret = CellTextSourceBoundary.ForCaret(item.SourceStart, item.SourceEnd, owner);
+                    var start = caret.Start;
+                    if (start >= 0)
+                        offset = start;
+                    if (address is not null && start >= 0)
                         _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
                             ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak && !item.IsTextElementContinuation)
-                        _markers.Add((x, y, item.TextElement ?? item.Ch.ToString(), ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
-                    offset = item.SourceEnd;
+                        _markers.Add(new TextMarker(x, y, item.TextElement ?? item.Ch.ToString(), ResolveRunFmt(run, paragraph),
+                            clip is { } bounds ? (bounds.Top - y, bounds.Bottom - y) : null));
+                    offset = caret.End;
                     x += item.Width;
                 }
                 // Empty lines own the boundary at their hard break, not the preceding line's end.

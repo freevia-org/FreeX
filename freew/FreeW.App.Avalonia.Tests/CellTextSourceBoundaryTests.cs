@@ -4,6 +4,15 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class CellTextSourceBoundaryTests
 {
+    [Fact]
+    public void WrappedFieldFragmentsKeepTheirOwnerWithoutCreatingInteriorOffsets()
+    {
+        CellTextSourceBoundary.ForCaret(10, -1, 10).Should().Be((10, 10));
+        CellTextSourceBoundary.ForCaret(-1, -1, 10).Should().Be((10, 10));
+        CellTextSourceBoundary.ForCaret(-1, 14, 10).Should().Be((10, 14));
+        CellTextSourceBoundary.ForCaret(-1, -1, -1).Should().Be((-1, -1));
+    }
+
     [Theory]
     [InlineData(2, 8)]
     [InlineData(8, 2)]
