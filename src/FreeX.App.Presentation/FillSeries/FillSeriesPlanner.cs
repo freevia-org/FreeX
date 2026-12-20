@@ -325,7 +325,8 @@ public static class FillSeriesPlanner
     public static List<(CellAddress Address, Cell NewCell)> BuildSeriesEdits(
         Sheet sheet,
         GridRange range,
-        FillSeriesOptions options)
+        FillSeriesOptions options,
+        bool uses1904DateSystem = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(options);
@@ -344,7 +345,7 @@ public static class FillSeriesPlanner
         return options.Type switch
         {
             FillSeriesType.Growth => BuildGrowthSeriesEdits(sheet, range, options.Step, options.SeriesIn, options.StopValue, options.Trend),
-            FillSeriesType.Date => BuildDateSeriesEdits(sheet, range, options.Step, options.SeriesIn, options.DateUnit, options.StopValue),
+            FillSeriesType.Date => BuildDateSeriesEdits(sheet, range, options.Step, options.SeriesIn, options.DateUnit, options.StopValue, uses1904DateSystem),
             FillSeriesType.AutoFill => BuildAutoFillSeriesEdits(sheet, range, options.SeriesIn),
             _ => BuildLinearSeriesEdits(sheet, range, options.Step, options.SeriesIn, options.StopValue, options.Trend),
         };
@@ -604,7 +605,8 @@ public static class FillSeriesPlanner
         double step,
         FillSeriesDirection seriesIn,
         FillSeriesDateUnit dateUnit,
-        double? stopValue = null)
+        double? stopValue = null,
+        bool uses1904DateSystem = false)
     {
         var edits = new List<(CellAddress, Cell)>();
         var seed = 0d;
@@ -635,16 +637,17 @@ public static class FillSeriesPlanner
                 DateTimeValue? lineSeed = lineSeedValue switch
                 {
                     DateTimeValue date => date,
-                    NumberValue { Value: >= 1 and < 2958466 } number => new DateTimeValue(Math.Floor(number.Value)),
+                    NumberValue number when number.Value >= (uses1904DateSystem ? 0 : 1) &&
+                        number.Value < (uses1904DateSystem ? 2957004 : 2958466) => new DateTimeValue(Math.Floor(number.Value)),
                     _ => null,
                 };
                 if (lineSeed is not null)
                 {
                     writeAsNumber = lineSeedValue is NumberValue;
                     seed = lineSeed.Value;
-                    preserveEndOfMonth = IsLastDayOfMonth(lineSeed.ToDateTime());
+                    preserveEndOfMonth = IsLastDayOfMonth(ToCalendarDate(lineSeed.Value, uses1904DateSystem));
                     stepIndex = 1;
-                    value = NextDateSerial(seed, seed, step, dateUnit, preserveEndOfMonth, stepIndex);
+                    value = NextDateSerial(seed, seed, step, dateUnit, preserveEndOfMonth, stepIndex, uses1904DateSystem);
                     hasValue = true;
                     continue;
                 }
@@ -669,7 +672,7 @@ public static class FillSeriesPlanner
 
             edits.Add((address, Cell.FromValue(writeAsNumber ? new NumberValue(value) : new DateTimeValue(value))));
             stepIndex++;
-            value = NextDateSerial(seed, value, step, dateUnit, preserveEndOfMonth, stepIndex);
+            value = NextDateSerial(seed, value, step, dateUnit, preserveEndOfMonth, stepIndex, uses1904DateSystem);
         }
 
         return edits;
@@ -1007,7 +1010,7 @@ public static class FillSeriesPlanner
     /// date in the series. <paramref name="stepIndex"/> is the 1-based count of calendar-unit steps from the
     /// seed to this target, so Month/Year compute <c>seed.AddMonths(step * stepIndex)</c> directly.
     /// </summary>
-    private static double NextDateSerial(double seedValue, double previousValue, double step, FillSeriesDateUnit dateUnit, bool preserveEndOfMonth, int stepIndex)
+    private static double NextDateSerial(double seedValue, double previousValue, double step, FillSeriesDateUnit dateUnit, bool preserveEndOfMonth, int stepIndex, bool uses1904DateSystem)
     {
         if (dateUnit == FillSeriesDateUnit.Day)
             return previousValue + step;
@@ -1026,9 +1029,9 @@ public static class FillSeriesPlanner
 
         return dateUnit switch
         {
-            FillSeriesDateUnit.Weekday => AddWeekdays(previousValue, wholeStep),
-            FillSeriesDateUnit.Month => AddMonths(seedValue, offset, preserveEndOfMonth),
-            FillSeriesDateUnit.Year => AddYears(seedValue, offset, preserveEndOfMonth),
+            FillSeriesDateUnit.Weekday => AddWeekdays(previousValue, wholeStep, uses1904DateSystem),
+            FillSeriesDateUnit.Month => AddMonths(seedValue, offset, preserveEndOfMonth, uses1904DateSystem),
+            FillSeriesDateUnit.Year => AddYears(seedValue, offset, preserveEndOfMonth, uses1904DateSystem),
             _ => previousValue + step,
         };
     }
@@ -1043,9 +1046,9 @@ public static class FillSeriesPlanner
     /// <c>.ToOADate()</c>, matching the seed conversion three lines above this method's only caller
     /// (<c>lineSeed.ToDateTime()</c> in <see cref="BuildDateSeriesEdits"/>).
     /// </summary>
-    private static double AddMonths(double value, long months, bool preserveEndOfMonth)
+    private static double AddMonths(double value, long months, bool preserveEndOfMonth, bool uses1904DateSystem)
     {
-        var date = new DateTimeValue(value).ToDateTime();
+        var date = ToCalendarDate(value, uses1904DateSystem);
         var totalMonths = ((long)date.Year * 12) + (date.Month - 1) + months;
         var year = totalMonths / 12;
         var month = totalMonths % 12;
@@ -1060,7 +1063,7 @@ public static class FillSeriesPlanner
 
         var day = Math.Min(date.Day, DateTime.DaysInMonth((int)year, (int)month + 1));
         var shifted = new DateTime((int)year, (int)month + 1, day, date.Hour, date.Minute, date.Second, date.Millisecond, date.Kind);
-        return DateTimeValue.FromDateTime(PreserveEndOfMonth(shifted, preserveEndOfMonth)).Value;
+        return FromCalendarDate(PreserveEndOfMonth(shifted, preserveEndOfMonth), uses1904DateSystem);
     }
 
     /// <summary>
@@ -1068,16 +1071,16 @@ public static class FillSeriesPlanner
     /// <see cref="AddMonths"/> for why both conversions route through <see cref="DateTimeValue"/>
     /// instead of a bare OADate round trip.
     /// </summary>
-    private static double AddYears(double value, long years, bool preserveEndOfMonth)
+    private static double AddYears(double value, long years, bool preserveEndOfMonth, bool uses1904DateSystem)
     {
-        var date = new DateTimeValue(value).ToDateTime();
+        var date = ToCalendarDate(value, uses1904DateSystem);
         var year = date.Year + years;
         if (year < DateTime.MinValue.Year || year > DateTime.MaxValue.Year)
             return double.NaN;
 
         var day = Math.Min(date.Day, DateTime.DaysInMonth((int)year, date.Month));
         var shifted = new DateTime((int)year, date.Month, day, date.Hour, date.Minute, date.Second, date.Millisecond, date.Kind);
-        return DateTimeValue.FromDateTime(PreserveEndOfMonth(shifted, preserveEndOfMonth)).Value;
+        return FromCalendarDate(PreserveEndOfMonth(shifted, preserveEndOfMonth), uses1904DateSystem);
     }
 
     private static DateTime PreserveEndOfMonth(DateTime date, bool preserveEndOfMonth) =>
@@ -1085,9 +1088,9 @@ public static class FillSeriesPlanner
             ? new DateTime(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month), date.Hour, date.Minute, date.Second, date.Millisecond, date.Kind)
             : date;
 
-    private static double AddWeekdays(double value, int weekdays)
+    private static double AddWeekdays(double value, int weekdays, bool uses1904DateSystem)
     {
-        var date = new DateTimeValue(value).ToDateTime();
+        var date = ToCalendarDate(value, uses1904DateSystem);
         var direction = Math.Sign(weekdays);
         for (var remaining = Math.Abs(weekdays); remaining > 0;)
         {
@@ -1098,8 +1101,14 @@ public static class FillSeriesPlanner
             remaining--;
         }
 
-        return DateTimeValue.FromDateTime(date).Value;
+        return FromCalendarDate(date, uses1904DateSystem);
     }
+
+    private static DateTime ToCalendarDate(double serial, bool uses1904DateSystem) =>
+        uses1904DateSystem ? new DateTime(1904, 1, 1).AddDays(serial) : new DateTimeValue(serial).ToDateTime();
+
+    private static double FromCalendarDate(DateTime date, bool uses1904DateSystem) =>
+        uses1904DateSystem ? (date - new DateTime(1904, 1, 1)).TotalDays : DateTimeValue.FromDateTime(date).Value;
 
     private static bool IsLastDayOfMonth(DateTime date) =>
         date.Day == DateTime.DaysInMonth(date.Year, date.Month);
