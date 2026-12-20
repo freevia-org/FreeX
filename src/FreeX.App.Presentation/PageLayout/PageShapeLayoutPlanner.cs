@@ -3,6 +3,7 @@ using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Shapes;
 using FreeX.Core.Model;
+using FreeX.Core.Calc;
 
 namespace FreeX.App.Presentation.PageLayout;
 
@@ -28,6 +29,7 @@ public sealed record PageShapeBlock(
     public IReadOnlyList<ShapeGeometry> Arrowheads { get; init; } = [];
     public bool BlackAndWhite { get; init; }
     public bool TextUnderline { get; init; }
+    public DrawingObjectEffect? Effect { get; init; }
     public PageShapeTextInsets? TextInsets { get; init; }
     /// <summary>Resolves missing sides in the same page scale as authored insets.</summary>
     public Free.Shared.Drawing.TextFrameInsets EffectiveTextInsets
@@ -153,6 +155,7 @@ public static class PageShapeLayoutPlanner
                 BodyClip = new LayoutRect(bodyLeft, bodyTop, bodyWidth, bodyHeight),
                 Arrowheads = BuildArrowheads(shape, bounds, appearance, scaleRatio),
                 BlackAndWhite = sheet.PrintBlackAndWhite,
+                Effect = ScaleEffect(ViewportService.BuildShapeEffect(shape, theme), scaleRatio, sheet.PrintBlackAndWhite),
                 TextUnderline = shape.ShapeTextUnderline,
                 RichText = !shape.IsWordArt && shape.ShapeTextDocument is { } document
                     ? ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: shape.ShapeTextHAlign) : null,
@@ -209,6 +212,31 @@ public static class PageShapeLayoutPlanner
             if (points.Length >= 3)
                 result.Add(new ShapeGeometry([new ShapeContour(points[0], points.Skip(1).Select(ShapeSegment.LineTo).ToArray(), true, true)]));
         }
+    }
+
+    private static DrawingObjectEffect? ScaleEffect(DrawingObjectEffect? effect, double scale, bool blackAndWhite)
+    {
+        if (effect is null) return null;
+        var theme = effect.ThemeEffect;
+        return effect with
+        {
+            Color = blackAndWhite && effect.Color is not null ? new CellColor(0, 0, 0) : effect.Color,
+            OffsetX = effect.OffsetX * scale,
+            OffsetY = effect.OffsetY * scale,
+            BlurRadius = effect.BlurRadius * scale,
+            ThemeEffect = theme is null ? null : theme with
+            {
+                GlowColor = blackAndWhite && theme.GlowColor is not null ? new CellColor(0, 0, 0) : theme.GlowColor,
+                ShadowOffsetX = theme.ShadowOffsetX * scale,
+                ShadowOffsetY = theme.ShadowOffsetY * scale,
+                GlowRadius = theme.GlowRadius * scale,
+                SoftEdgeRadius = theme.SoftEdgeRadius * scale,
+                InnerShadowOffsetX = theme.InnerShadowOffsetX * scale,
+                InnerShadowOffsetY = theme.InnerShadowOffsetY * scale,
+                InnerShadowBlurRadius = theme.InnerShadowBlurRadius * scale,
+                ReflectionDistance = theme.ReflectionDistance * scale
+            }
+        };
     }
 
     private static IReadOnlyDictionary<string, double>? ResolveAdjustments(IReadOnlyList<DrawingShapeAdjustValue>? values)

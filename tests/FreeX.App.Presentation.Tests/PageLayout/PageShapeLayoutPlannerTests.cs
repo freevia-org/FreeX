@@ -8,6 +8,40 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PageShapeLayoutPlannerTests
 {
     [Theory]
+    [InlineData(DrawingShapeEffectPreset.Shadow, 1.5, 2)]
+    [InlineData(DrawingShapeEffectPreset.Glow, 0, 3)]
+    [InlineData(DrawingShapeEffectPreset.SoftEdges, 0, 4)]
+    public void Build_ScalesShapeEffectsForPrint(DrawingShapeEffectPreset preset, double offset, double radius)
+    {
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), Kind = DrawingShapeKind.Rectangle, EffectPreset = preset
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office, [1], [1], 0, 0,
+            new PrintGridMeasurement(0, 0, 100, 50), 0.5).Single();
+        block.Effect.Should().NotBeNull();
+        block.Effect!.Preset.Should().Be(preset);
+        block.Effect.OffsetX.Should().Be(offset);
+        block.Effect.BlurRadius.Should().Be(radius);
+    }
+
+    [Fact]
+    public void Build_BlackAndWhitePrintUsesBlackShapeGlow()
+    {
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        sheet.PrintBlackAndWhite = true;
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), Kind = DrawingShapeKind.Rectangle,
+            EffectPreset = DrawingShapeEffectPreset.Glow
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office, [1], [1], 0, 0,
+            new PrintGridMeasurement(0, 0, 100, 50)).Single();
+        block.Effect!.Color.Should().Be(new CellColor(0, 0, 0));
+    }
+
+    [Theory]
     [InlineData("Courier New", null, "Courier New")]
     [InlineData(null, "+mj-lt", "Major Font")]
     [InlineData(null, "+mn-lt", "Minor Font")]
