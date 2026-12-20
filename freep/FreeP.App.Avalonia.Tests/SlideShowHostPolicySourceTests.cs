@@ -422,7 +422,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("case SlideShowAnimationRendererRouteKind.FillColor:");
         source.Should().Contain("FillColorEffect(element, plan);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanEffectTracks(playback)");
-        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, progress)");
+        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, trackProgress)");
         source.Should().Contain("SlideShowAnimationEffectTrackPlanner.ResolveTimerStepCount(plan.DurationMs)");
         source.Should().Contain("AddAuthoredColorOverlay(element, playback);");
         source.Should().NotContain("private void TeeterEffect(");
@@ -456,7 +456,9 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("SlideShowAnimationOverlayMaterializer.Materialize<Control, RenderTargetBitmap>(");
         source.Should().Contain("CreateAnimationOverlayElement(bitmap, w, h, elementPlan)");
         source.Should().Contain("_animationTargets,");
-        source.Should().Contain("_slideCanvas.SuppressedShapeIds);");
+        source.Should().Contain("_slideCanvas.SuppressedShapeIds,");
+        source.Should().Contain("(shapeId, opacity) => new Canvas");
+        source.Should().Contain("((Canvas)group).Children.Add(child)");
         source.Should().NotContain("foreach (var layerPlan in shapePlan.AuxiliaryLayers)");
     }
 

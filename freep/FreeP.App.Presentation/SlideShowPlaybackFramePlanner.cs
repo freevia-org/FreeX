@@ -300,8 +300,7 @@ public static class SlideShowPlaybackFramePlanner
         if (plan.RepeatIndefinitely)
             return durationMs;
 
-        var repeatCount = Math.Max(1, plan.RepeatCount ?? 1);
-        return checked(durationMs * repeatCount);
+        return SlideShowRepeatTiming.DurationMs(durationMs, plan.RepeatCount);
     }
 
     private static double ResolvePlaybackProgress(
@@ -315,8 +314,7 @@ public static class SlideShowPlaybackFramePlanner
 
         if (isComplete)
         {
-            var repeatCount = Math.Max(1, plan.RepeatCount ?? 1);
-            return plan.AutoReverse && repeatCount % 2 == 0 ? 0 : 1;
+            return SlideShowRepeatTiming.EndProgress(plan.RepeatCount, plan.AutoReverse);
         }
 
         var passIndex = localElapsedMs / durationMs;
