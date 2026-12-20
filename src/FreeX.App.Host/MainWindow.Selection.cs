@@ -984,7 +984,8 @@ public partial class MainWindow
         // The shared planner owns range traversal, cross-area wrapping, and the exact-merged-cell
         // exclusion. WPF retains key conversion and applies only the returned active-cell target.
         var cyclePlan = moveOnly && _selectionMode == ExcelSelectionMode.Normal
-            ? GridSelectionNavigationPlanner.PlanCycle(
+            ? GridSelectionNavigationPlanner.PlanSelectableCycle(
+                _workbook,
                 sheet,
                 SheetGrid.SelectedRange,
                 SheetGrid.SelectedRanges,

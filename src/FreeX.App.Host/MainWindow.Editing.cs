@@ -1204,7 +1204,8 @@ public partial class MainWindow
             current,
             cycleKey,
             forward: (modifiers & ModifierKeys.Shift) == 0,
-            fallbackTarget);
+            fallbackTarget,
+            _workbook);
 
         if (move.CycledWithinSelection)
             MoveActiveCellWithinSelection(move.Target);
