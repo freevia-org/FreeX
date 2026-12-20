@@ -228,7 +228,7 @@ public sealed class FreeWDocumentFileWorkflow
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = _persistence.OpenSnapshot(snapshotPath, originalPath);
+            var result = await _persistence.OpenSnapshotAsync(snapshotPath, originalPath, cancellationToken);
             await _ports.LoadDocumentAsync(result.Document, cancellationToken);
             _ports.SetCurrentFileName?.Invoke(FileName(result.TargetPath));
             // Recompute the guard baseline from the ORIGINAL path's current on-disk write time, not

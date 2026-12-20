@@ -55,7 +55,7 @@ public sealed class DocumentFileExecutionCoordinator
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var openResult = _persistence.Open(request.Path, request.TemplateMode);
+            var openResult = await _persistence.OpenAsync(request.Path, request.TemplateMode, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
             await request.LoadDocumentAsync(openResult.Document, cancellationToken);
