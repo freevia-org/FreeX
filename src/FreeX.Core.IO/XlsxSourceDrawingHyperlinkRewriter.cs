@@ -118,8 +118,8 @@ internal static class XlsxSourceDrawingHyperlinkRewriter
         var result = new Dictionary<string, DrawingObjectHyperlink?>(StringComparer.Ordinal);
         foreach (var picture in sheet.Pictures)
         {
-            if (picture.IsSourceLoaded && IsUniqueName(picture.Name, nameCounts))
-                result[picture.Name!] = picture.Hyperlink;
+            if (XlsxPictureSnapshotSourceState.IsPreserved(picture) && IsUniqueName(picture.SourceXlsxName, nameCounts))
+                result[picture.SourceXlsxName!] = picture.Hyperlink;
         }
 
         foreach (var textBox in sheet.TextBoxes)
@@ -141,8 +141,9 @@ internal static class XlsxSourceDrawingHyperlinkRewriter
     {
         foreach (var picture in sheet.Pictures)
         {
-            if (!string.IsNullOrEmpty(picture.Name))
-                yield return picture.Name;
+            var name = XlsxPictureSnapshotSourceState.IsPreserved(picture) ? picture.SourceXlsxName : picture.Name;
+            if (!string.IsNullOrEmpty(name))
+                yield return name;
         }
 
         foreach (var textBox in sheet.TextBoxes)
@@ -205,30 +206,35 @@ internal static class XlsxSourceDrawingHyperlinkRewriter
             }
 
             var relId = hlinkClick?.Attribute(RelNs + "id")?.Value;
-            if (hlinkClick is null || string.IsNullOrEmpty(relId) || !relationshipsById.ContainsKey(relId))
+            var mode = NullIfBlank(modelHyperlink.TargetMode);
+            var matches = !string.IsNullOrEmpty(relId) && relationshipsById.TryGetValue(relId, out var existing) &&
+                (string?)existing.Attribute("Type") == HyperlinkRelationshipType &&
+                (string?)existing.Attribute("Target") == modelHyperlink.Target &&
+                (string?)existing.Attribute("TargetMode") == mode;
+            if (!matches)
             {
-                // The model carries a hyperlink the preserved anchor has no (resolvable) hlinkClick for
-                // -- it was added this session, or the source relationship is dangling. Allocate a fresh
-                // relationship and attach it. CT_NonVisualDrawingProps element order is
-                // hlinkClick?, hlinkHover?, extLst?, so the new element goes FIRST.
-                hlinkClick?.Remove();
+                // Relationships may be shared by other anchors or text runs. Never change a target
+                // in place: attach a fresh relationship and prune the old one only if unreferenced.
                 relId = XlsxPackageXmlEditor.NextRelationshipId(relsRoot.Document!, OpcRelationships.Namespace);
                 var relationship = new XElement(
                     OpcRelationships.Namespace + "Relationship",
                     new XAttribute("Id", relId),
-                    new XAttribute("Type", HyperlinkRelationshipType));
+                    new XAttribute("Type", HyperlinkRelationshipType),
+                    new XAttribute("Target", modelHyperlink.Target),
+                    mode is null ? null : new XAttribute("TargetMode", mode));
                 relsRoot.Add(relationship);
                 relationshipsById[relId] = relationship;
 
-                hlinkClick = new XElement(DrawingNs + "hlinkClick", new XAttribute(RelNs + "id", relId));
-                cNvPr.AddFirst(hlinkClick);
+                if (hlinkClick is null)
+                {
+                    hlinkClick = new XElement(DrawingNs + "hlinkClick");
+                    cNvPr.AddFirst(hlinkClick);
+                }
+                hlinkClick.SetAttributeValue(RelNs + "id", relId);
                 changed = true;
             }
 
-            var resolved = relationshipsById[relId!];
-            changed |= SetAttribute(resolved, "Target", modelHyperlink.Target);
-            changed |= SetAttribute(resolved, "TargetMode", NullIfBlank(modelHyperlink.TargetMode));
-            changed |= SetAttribute(hlinkClick, "tooltip", NullIfBlank(modelHyperlink.Tooltip));
+            changed |= SetAttribute(hlinkClick!, "tooltip", NullIfBlank(modelHyperlink.Tooltip));
         }
 
         // A removed hyperlink can orphan its relationship. Drop only hyperlink relationships that
