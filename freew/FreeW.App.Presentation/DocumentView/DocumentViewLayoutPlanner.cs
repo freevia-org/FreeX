@@ -616,7 +616,7 @@ public static class DocumentViewLayoutPlanner
             blockIndex,
             runIndex,
             intent.Position,
-            paragraph.Runs[runIndex].Text[0].ToString(),
+            System.Globalization.StringInfo.GetNextTextElement(paragraph.Runs[runIndex].Text),
             lineSpan,
             fontSizeDip,
             distanceDip,

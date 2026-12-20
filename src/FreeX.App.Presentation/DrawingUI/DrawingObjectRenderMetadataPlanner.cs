@@ -114,7 +114,7 @@ public static class DrawingObjectRenderMetadataPlanner
     public static DrawingObjectBoundsShapeRenderMetadata ResolveBoundsShapeRenderMetadata(
         DrawingObjectBounds drawingObject)
     {
-        var fill = drawingObject.FillColor ??
+        var fill = drawingObject.ShapeHasNoFill ? null : drawingObject.FillColor ??
             (drawingObject.IsWordArt ? (CellColor?)null : DrawingShapeModel.DefaultFillColor);
         var outline = drawingObject.OutlineHasNoFill
             ? (CellColor?)null

@@ -23,6 +23,107 @@ public sealed class DocumentViewPdfExportTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(DropCapPosition.Dropped)]
+    [InlineData(DropCapPosition.InMargin)]
+    public Task BuildPdfContent_PositionsDropCapOutsideTheBodyFlow(DropCapPosition position) =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph("Alpha " + string.Join(" ", Enumerable.Repeat("body", 100)));
+            DropCap.ApplyDropCap(paragraph, position);
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            var cap = text.Single(op => op.Text == "A" && op.FontSize == DropCap.DefaultSizePt);
+            var body = text.First(op => op.Text.StartsWith("lpha", StringComparison.Ordinal));
+            cap.X.Should().BeLessThan(body.X);
+            var bodyLines = text.Where(op => op.FontSize == body.FontSize).Select(op => op.Y).Distinct().OrderDescending().ToArray();
+            bodyLines.Should().HaveCountGreaterThan(3);
+            (bodyLines[0] - bodyLines[1]).Should().BeLessThan(30,
+                "the enlarged cap must not increase the first body line's height");
+            if (position == DropCapPosition.InMargin)
+            {
+                cap.X.Should().BeLessThan(document.Page.MarginLeftPt);
+                body.X.Should().BeApproximately(document.Page.MarginLeftPt, 1);
+            }
+            else
+            {
+                cap.X.Should().BeApproximately(document.Page.MarginLeftPt, 1);
+                body.X.Should().BeGreaterThan(document.Page.MarginLeftPt);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsEquationsInContinuedNotes() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.EndnoteReference(2));
+            document.Blocks.Add(body);
+
+            var footnote = new Footnote(1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}")) + " "));
+            paragraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("a", "b")])));
+            footnote.Content.Add(paragraph);
+            document.Footnotes[1] = footnote;
+            var endnote = new Endnote(2);
+            var endParagraph = new Paragraph();
+            endParagraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("c", "d")])));
+            endnote.Content.Add(endParagraph);
+            document.Endnotes[2] = endnote;
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
+            foreach (var part in new[] { "a", "b", "c", "d" })
+                text.Should().Contain(part);
+            text.Should().NotContain(part => part.Contains('\uFFFC'));
+            ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_PreservesFormattingAcrossNoteContinuation() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.EndnoteReference(2));
+            document.Blocks.Add(body);
+
+            var note = new Footnote(1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}")) + " "));
+            paragraph.Runs.Add(new Run("boldtail", RunFormatting.Default with { Bold = true, ColorHex = "#AA1122" }));
+            note.Content.Add(paragraph);
+            document.Footnotes[1] = note;
+            var endnote = new Endnote(2);
+            var endParagraph = new Paragraph();
+            endParagraph.Runs.Add(new Run("italictail", RunFormatting.Default with { Italic = true }));
+            endnote.Content.Add(endParagraph);
+            document.Endnotes[2] = endnote;
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var text = pdf.Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            text.Should().Contain(op => op.Text.Contains("boldtail") && op.Face == PdfFontFace.Bold
+                && op.Color == new PdfColor(0xAA, 0x11, 0x22));
+            text.Should().Contain(op => op.Text.Contains("italictail") && op.Face == PdfFontFace.Italic);
+        }, CancellationToken.None);
+
     [Fact]
     public Task BuildPdfContent_ExportsHeaderAndFooterEquationsAsGeometry() =>
         Session.Dispatch(() =>

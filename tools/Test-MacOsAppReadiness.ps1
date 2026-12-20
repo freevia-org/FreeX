@@ -3018,7 +3018,7 @@ function Test-SourceWiring {
                 "ClipboardPictureService.CreateInsertCommand(",
                 "public WorkbookCellEditResult PastePictureFromClipboardAtActiveCell(",
                 "new PasteRangeAsPictureCommand(",
-                "private string FormatPictureCellText(ScalarValue value, string numberFormat)",
+                "PictureCellSnapshotBuilder.Build(",
                 "new PasteColumnWidthsCommand(",
                 "private IWorkbookCommand CreatePasteLinkCommand(",
                 "var sheetDestination = RemapAddressToSheet(destination, sheetId)",

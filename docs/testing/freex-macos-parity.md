@@ -11,6 +11,20 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Linked pictures retain spilled values and inherited cell formatting after edits, recalculation, spill shrinkage and anchor replacement. Snapshot refresh after structural edits uses the same value and style resolution. Focused service checks passed 13/13. Refresh currently covers linked pictures on each changed source sheet. No WPF tests ran.
+
+- 2026-12-19: Copying a cell-range picture produces a PNG from the worksheet snapshot renderer, retaining cell fills and rotation on LTR and RTL sheets. Production Skia clipboard checks passed 12/12. Native clipboard comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Shape and text-box clipboard PNGs use worksheet geometry, text formatting and rotation. Worksheet shapes retain their explicit No Fill setting. Production Skia pixel checks passed 10/10 and focused Avalonia checks passed 4/4. Native clipboard comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Picture clipboard images apply the displayed crop, flips and rotation, including rotated output bounds and transparency. Focused Avalonia and pixel checks passed 13/13. Native clipboard comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Command+Option+hyphen clears the selection perimeter and matching neighboring edges while retaining interior borders. Shared border checks passed 47/47 and Avalonia shortcut checks passed 10/10. Undo restores the perimeter. Native keyboard comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Command+Option+arrows apply the corresponding outside border edge, and Command+Option+0 applies the outline. Focused Avalonia shortcut and undo checks passed 33/33 on macOS. Native keyboard comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Command+T cycles formula references in the formula bar, inline editor and worksheet point mode. Outside editing it still creates a table. The Flash Fill native menu now displays Control+E, fixing a missing menu gesture after the alignment shortcut change. Focused shared and Avalonia keyboard checks passed 131/131 and 20/20 on macOS. No WPF tests ran.
+
 - 2026-12-19: macOS worksheet shortcuts route Command+E and Command+L to center and left alignment, Command+Shift+R to Sort, and Command+Shift+F2 to threaded comments. Control+E remains Flash Fill. Focused shortcut checks cover the Mac routes and the shared catalog. Native keyboard interaction remains open. No WPF tests ran.
 
 - 2026-12-19: Major-axis ticks share the bounded interval enumeration used for minor ticks. Extremely small intervals retain visible ticks, and non-finite log bases fall back to base 10. Focused chart-axis and scale checks passed 32/32 on macOS. No WPF tests ran.
@@ -696,3 +710,7 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Print preview positions imported text-box runs using the shared rich-text layout, retaining font styles, color, paragraph alignment and rotation. Selection and search retain source offsets. Focused presentation and Avalonia preview checks passed 19/19 and 9/9. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: A single-series chart can assign its series to the secondary axis. The axis toggle, quick command, shared layout and XLSX save/reopen retain the assignment. Focused chart checks passed 292/292. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Quick Analysis numeric highlight previews evaluate the preset thresholds, ranks and averages across the selected values. The Top 10 Items caption distinguishes it from Top 10%. Focused Avalonia checks passed 49/49 and capture checks passed 21/21. Text and date rule previews still need dedicated evaluation. Native comparison remains open. No WPF tests ran.

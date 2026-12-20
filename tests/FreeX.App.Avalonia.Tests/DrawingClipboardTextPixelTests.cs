@@ -66,7 +66,73 @@ public sealed class DrawingClipboardTextPixelTests
             clipboard.Current!.Image.Should().NotBeNull();
             using var bitmap = SKBitmap.Decode(clipboard.Current.Image!.PngBytes);
             bitmap.Should().NotBeNull();
-            bitmap!.GetPixel(3, 3).Should().Be(new SKColor(17, 90, 150));
+            bitmap!.GetPixel(3, 3).Should().Be(new SKColor(17, 90, 150,
+                kind == SelectionPaneObjectKind.TextBox ? (byte)242 : (byte)255));
+        });
+
+    [Fact]
+    public Task CopyEllipse_PreservesShapeGeometry() => ChartClipboardPixelTests.Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var anchor = new CellAddress(sheet.Id, 2, 2);
+        var shape = new DrawingShapeModel
+        {
+            Anchor = anchor, Width = 88, Height = 88, Kind = DrawingShapeKind.Ellipse,
+            HasFill = true, OutlineHasNoFill = true, FillColor = new CellColor(17, 90, 150)
+        };
+        sheet.DrawingShapes.Add(shape);
+        window.SelectDrawingObjectForTest(SelectionPaneObjectKind.Shape, shape.Id, anchor);
+        await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+        using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+        bitmap.GetPixel(2, 2).Alpha.Should().Be(0);
+        bitmap.GetPixel(44, 44).Should().Be(new SKColor(17, 90, 150));
+    });
+
+    [Fact]
+    public Task CopyRotatedTextBox_ExpandsOutputBounds() => ChartClipboardPixelTests.Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var anchor = new CellAddress(sheet.Id, 2, 2);
+        var textBox = new TextBoxModel
+        {
+            Anchor = anchor, Width = 100, Height = 40, Text = "Rotated",
+            RotationDegrees = 90, HasFill = false, OutlineHasNoFill = true
+        };
+        sheet.TextBoxes.Add(textBox);
+        window.SelectDrawingObjectForTest(SelectionPaneObjectKind.TextBox, textBox.Id, anchor);
+        await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+        using var bitmap = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+        bitmap.Width.Should().Be(40);
+        bitmap.Height.Should().Be(100);
+        bitmap.Pixels.Should().Contain(pixel => pixel.Alpha > 0);
+    });
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 90)]
+    public Task CopyCellRangePicture_PreservesCellFillsAndRotation(bool rightToLeft, int rotation) =>
+        ChartClipboardPixelTests.Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.IsRightToLeft = rightToLeft;
+            var anchor = new CellAddress(sheet.Id, 2, 2);
+            var picture = new PictureModel
+            {
+                Kind = PictureKind.CellRangeSnapshot, Anchor = anchor,
+                Width = 100, Height = 40, RotationDegrees = rotation,
+                SourceRowCount = 1, SourceColumnCount = 2
+            };
+            picture.Cells.Add(new PictureCellSnapshot(0, 0, "", new CellStyle { FillColor = new CellColor(230, 30, 30) }));
+            picture.Cells.Add(new PictureCellSnapshot(0, 1, "", new CellStyle { FillColor = new CellColor(30, 190, 60) }));
+            sheet.Pictures.Add(picture);
+            window.SelectDrawingObjectForTest(SelectionPaneObjectKind.Picture, picture.Id, anchor);
+            await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+            clipboard.Current!.Image.Should().NotBeNull();
+            using var bitmap = SKBitmap.Decode(clipboard.Current.Image!.PngBytes);
+            bitmap.Width.Should().Be(rotation == 90 ? 40 : 100);
+            bitmap.Height.Should().Be(rotation == 90 ? 100 : 40);
+            bitmap.GetPixel(rotation == 90 ? 20 : 25, rotation == 90 ? 25 : 20).Should().Be(new SKColor(230, 30, 30));
+            bitmap.GetPixel(rotation == 90 ? 20 : 75, rotation == 90 ? 75 : 20).Should().Be(new SKColor(30, 190, 60));
         });
 
     private static void SelectDrawing(MainWindow window, SelectionPaneObjectKind kind, string text, bool transparent = true)

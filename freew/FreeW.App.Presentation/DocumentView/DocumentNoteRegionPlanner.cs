@@ -466,12 +466,13 @@ public static class DocumentNoteRegionPlanner
         int firstPageNumber,
         double contentWidthDip,
         double firstAvailableHeightDip,
-        double continuationAvailableHeightDip)
+        double continuationAvailableHeightDip,
+        bool atomicEquations = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, atomicEquations: atomicEquations);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
@@ -874,7 +875,8 @@ public static class DocumentNoteRegionPlanner
         IReadOnlyList<int> ids,
         bool isFootnote,
         double contentWidthDip,
-        NoteTextMetrics? metrics = null)
+        NoteTextMetrics? metrics = null,
+        bool atomicEquations = false)
     {
         var textMetrics = metrics ?? NoteTextMetrics.Default;
         var rows = new List<DocumentNoteRegionRow>();
@@ -906,7 +908,11 @@ public static class DocumentNoteRegionPlanner
                 continue;
             }
 
-            var text = ResolvePlainText(document, id, isFootnote);
+            var text = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var note)
+                ? string.Join(Environment.NewLine, note.Content.Select(paragraph => string.Concat(paragraph.Runs
+                    .Where(run => !IsRunHidden(document, paragraph, run))
+                    .Select(run => run.Equation is not null ? "\uFFFC" : ResolveRunDisplayText(run)))))
+                : ResolvePlainText(document, id, isFootnote);
             var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
@@ -971,12 +977,12 @@ public static class DocumentNoteRegionPlanner
     /// <see cref="Run.FieldCodeVisible"/> at all, so a PAGE/DATE/etc field placed inside a note never
     /// toggled its code even though the same gesture worked in the body, table cells, and header/footer.
     /// </summary>
-    private static string ResolveRunDisplayText(Run run) =>
+    public static string ResolveRunDisplayText(Run run) =>
         run.FieldCodeVisible
             ? DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
             : run.Text;
 
-    private static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)
+    public static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)
     {
         if (run.Formatting.Hidden || document.DefaultRun.Hidden)
             return true;

@@ -47,12 +47,14 @@ public static class DropCap
     /// <param name="sizePt">The drop-cap glyph size in points (defaults to <see cref="DefaultSizePt"/>).</param>
     /// <param name="lineSpan">The number of text lines the cap should span.</param>
     /// <param name="distanceFromTextPt">The distance between the cap box and adjacent body text.</param>
+    /// <param name="fontFamily">Optional font for the cap; null retains its current font.</param>
     public static void ApplyDropCap(
         Paragraph paragraph,
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DefaultSizePt,
         int lineSpan = DefaultLineSpan,
-        double distanceFromTextPt = DefaultDistanceFromTextPt)
+        double distanceFromTextPt = DefaultDistanceFromTextPt,
+        string? fontFamily = null)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
 
@@ -62,7 +64,12 @@ public static class DropCap
             return; // nothing to enlarge (empty paragraph, or only image/marker runs)
 
         var first = paragraph.Runs[firstTextIndex];
-        var capFormatting = first.Formatting with { Bold = true, FontSizePt = sizePt };
+        var capFormatting = first.Formatting with
+        {
+            Bold = true,
+            FontSizePt = sizePt,
+            FontFamily = string.IsNullOrWhiteSpace(fontFamily) ? first.Formatting.FontFamily : fontFamily.Trim(),
+        };
 
         // r193: the cap is one TEXT ELEMENT, not one UTF-16 char. `first.Text[..1]` split anything
         // outside the BMP down the middle of its surrogate pair -- applying Drop Cap to a paragraph

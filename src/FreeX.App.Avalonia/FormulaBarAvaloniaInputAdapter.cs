@@ -6,6 +6,9 @@ namespace FreeX.App.Avalonia;
 
 internal static class FormulaBarAvaloniaInputAdapter
 {
+    public static bool IsMacReferenceCycleShortcut(Key key, KeyModifiers modifiers, bool isMacOS) =>
+        isMacOS && key == Key.T && modifiers == KeyModifiers.Meta;
+
     public static FormulaEditorKey ToFormulaEditorKey(Key key) =>
         key switch
         {

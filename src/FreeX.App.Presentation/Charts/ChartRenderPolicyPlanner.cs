@@ -401,7 +401,7 @@ public static class ChartRenderPolicyPlanner
             : chart.SecondaryAxisSeriesIndexes.Contains(seriesIndex);
     }
 
-    /// <summary>Returns whether a multi-series chart needs a secondary-axis materializer.</summary>
+    /// <summary>Returns whether any plotted series needs a secondary axis.</summary>
     public static bool HasAnySecondaryAxisSeries(
         ChartModel chart,
         IEnumerable<int> seriesIndexes)
@@ -409,7 +409,7 @@ public static class ChartRenderPolicyPlanner
         var indexes = seriesIndexes.ToArray();
         if (!chart.ShowSecondaryAxis ||
             !ChartTypeSupport.SupportsSecondaryAxis(chart.Type) ||
-            indexes.Length < 2)
+            indexes.Length == 0)
         {
             return false;
         }

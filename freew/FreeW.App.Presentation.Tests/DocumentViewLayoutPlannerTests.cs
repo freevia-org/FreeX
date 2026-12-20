@@ -241,6 +241,15 @@ public sealed class DocumentViewLayoutPlannerTests
     }
 
     [Fact]
+    public void BuildDropCapLayoutPlan_PreservesTheLeadingGrapheme()
+    {
+        var paragraph = new Paragraph("\U0001F600rest");
+        DropCap.ApplyDropCap(paragraph);
+        var plan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(paragraph, 0, 100, 20, 320, 16);
+        plan!.LeadingGlyph.Should().Be("\U0001F600");
+    }
+
+    [Fact]
     public void BuildTableLayoutPlans_RecordsSharedWordTableContracts()
     {
         var document = FreeWVisualEvidenceDocumentFactory.BuildComplexTableLayoutDocument();

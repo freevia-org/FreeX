@@ -1260,6 +1260,8 @@ public sealed class ChartEditingPlannerTests
         ChartAxisPlanner.CanToggleSecondaryAxis(MakeChartWithSeries(ChartType.Column, columns: 4))
             .Should().BeTrue();
         ChartAxisPlanner.CanToggleSecondaryAxis(MakeChartWithSeries(ChartType.Column, columns: 2))
+            .Should().BeTrue();
+        ChartAxisPlanner.CanToggleSecondaryAxis(MakeChartWithSeries(ChartType.Column, columns: 1))
             .Should().BeFalse();
         ChartAxisPlanner.CanToggleSecondaryAxis(MakeChartWithSeries(ChartType.Pie, columns: 4))
             .Should().BeFalse();
@@ -1267,6 +1269,24 @@ public sealed class ChartEditingPlannerTests
         var alreadyVisible = MakeChartWithSeries(ChartType.Column, columns: 2);
         alreadyVisible.ShowSecondaryAxis = true;
         ChartAxisPlanner.CanToggleSecondaryAxis(alreadyVisible).Should().BeTrue();
+    }
+
+    [Fact]
+    public void SecondaryAxisForSingleSeries_AssignsFirstSeriesAndCanBeCleared()
+    {
+        var chart = MakeChartWithSeries(ChartType.Column, columns: 2);
+        ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SecondaryAxisSeries).Should().BeTrue();
+        var enable = ChartAxisPlanner.PlanSecondaryAxisToggle(chart);
+        enable.ShowSecondaryAxis.Should().BeTrue();
+        enable.SecondaryAxisSeriesIndexes.Should().Equal(0);
+        var quick = ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.SecondaryAxisSeries);
+        quick.SecondaryAxisSeriesIndexes.Should().Equal(0);
+        var selected = ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, 0);
+        selected.SecondaryAxisSeriesIndexes.Should().Equal(0);
+        chart.ShowSecondaryAxis = true;
+        chart.SecondaryAxisSeriesIndexes = [0];
+        ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.SecondaryAxisSeries).ShowSecondaryAxis.Should().BeFalse();
+        ChartAxisPlanner.PlanSecondaryAxisToggle(chart).ShowSecondaryAxis.Should().BeFalse();
     }
 
     [Fact]

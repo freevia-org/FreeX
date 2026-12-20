@@ -348,6 +348,15 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
     }
 
     [Fact]
+    public void FlashFillNativeMenuUsesControlEAndKeepsCommandEAvailableForAlignment()
+    {
+        WorkbookKeyboardShortcutCatalog.GetNativeMenuChord(WorkbookShortcutRoute.FlashFill)
+            .Should().Be(new WorkbookShortcutChord(WorkbookShortcutKey.E, FreeKeyModifiers.Control));
+        WorkbookKeyboardShortcutCatalog.TryGetNativeMenuRoute(WorkbookShortcutKey.E, FreeKeyModifiers.Meta, out _)
+            .Should().BeFalse();
+    }
+
+    [Fact]
     public void RouteCategories_PartitionWorkbookShortcutMatrix()
     {
         var uncategorizedRoutes = WorkbookKeyboardShortcutCatalog.Rules

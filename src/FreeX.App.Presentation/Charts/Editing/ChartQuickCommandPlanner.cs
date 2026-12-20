@@ -80,7 +80,7 @@ public static class ChartQuickCommandPlanner
                 or ChartQuickCommand.TrendlineDash
                 or ChartQuickCommand.TrendlineThickness => ChartTrendlinePlanner.SupportsTrendlines(chart.Type),
             ChartQuickCommand.SecondaryAxisSeries => ChartTypeSupport.SupportsSecondaryAxis(chart.Type)
-                && ChartOptionCycler.GetSeriesCount(chart) >= 2,
+                && ChartOptionCycler.GetSeriesCount(chart) >= 1,
             ChartQuickCommand.ComboToggle => ChartTypeSupport.SupportsComboLineOverlay(chart.Type)
                 && (chart.UseComboLineForSecondarySeries || ChartComboPlanner.SupportsCombo(chart)),
             ChartQuickCommand.ComboSeries => ChartComboPlanner.SupportsCombo(chart),

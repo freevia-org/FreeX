@@ -1,0 +1,47 @@
+using FluentAssertions;
+using FreeX.App.Services;
+using FreeX.Core.Model;
+using SkiaSharp;
+
+namespace FreeX.App.Avalonia.Tests;
+
+public sealed class PictureClipboardRenderingTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CopyPicture_RetainsCropAndOrientation(bool flip, bool rotate)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(viewportHeight: 240, viewportWidth: 320);
+        var sheet = session.ActiveSheet;
+        using var source = new SKBitmap(4, 2);
+        var colors = new[] { SKColors.Red, SKColors.Green, SKColors.Blue, SKColors.Yellow };
+        for (var y = 0; y < 2; y++)
+        for (var x = 0; x < 4; x++)
+            source.SetPixel(x, y, colors[x]);
+
+        using var image = SKImage.FromBitmap(source);
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+        var picture = new PictureModel
+        {
+            Kind = PictureKind.Image,
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            ImageBytes = png.ToArray(),
+            Width = 30,
+            Height = 20,
+            CropLeft = 0.25,
+            FlipHorizontal = flip,
+            RotationDegrees = rotate ? 90 : 0
+        };
+        sheet.Pictures.Add(picture);
+
+        var result = DrawingObjectClipboardImageRenderer.TryRender(sheet, session.Workbook, SelectionPaneObjectKind.Picture, picture.Id);
+        result.Should().NotBeNull();
+        using var rendered = SKBitmap.Decode(result!.PngBytes);
+        rendered.Width.Should().Be(rotate ? 20 : 30);
+        rendered.Height.Should().Be(rotate ? 30 : 20);
+        rendered.GetPixel(rotate ? 10 : 2, rotate ? 2 : 10).Should().Be(flip ? SKColors.Yellow : SKColors.Green);
+        rendered.GetPixel(rotate ? 10 : 27, rotate ? 27 : 10).Should().Be(flip ? SKColors.Green : SKColors.Yellow);
+    }
+}

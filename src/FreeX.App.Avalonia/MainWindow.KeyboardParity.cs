@@ -202,6 +202,15 @@ public sealed partial class MainWindow
         if (TryHandleFocusedEditorShortcut(args))
             return true;
 
+        // Mac Excel uses Cmd+Option+arrows for the corresponding outside edge.
+        if (!IsTextEditingEventSource(args) &&
+            GetMacBorderPreset(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers) is { } borderPreset)
+        {
+            args.Handled = true;
+            ApplySelectedRangeBorderPreset(borderPreset);
+            return true;
+        }
+
         // Excel for Mac uses Cmd+E and Cmd+L for alignment, and Cmd+Shift+R for Sort.
         // Resolve these before the shared Windows shortcuts, where Ctrl+E is Flash Fill.
         if (!IsTextEditingEventSource(args) &&
@@ -449,6 +458,18 @@ public sealed partial class MainWindow
             }
             : null;
 
+    internal static CellBorderPreset? GetMacBorderPreset(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        (isMacOS, key, modifiers) switch
+        {
+            (true, Key.Up, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Top,
+            (true, Key.Right, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Right,
+            (true, Key.Down, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Bottom,
+            (true, Key.Left, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Left,
+            (true, Key.D0, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Outside,
+            (true, Key.OemMinus, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.ClearOutside,
+            _ => null
+        };
+
     internal enum MacWorksheetCommand { AlignCenter, AlignLeft, Sort }
 
     internal static MacWorksheetCommand? GetMacWorksheetCommand(bool isMacOS, Key key, KeyModifiers modifiers) =>
@@ -561,13 +582,16 @@ public sealed partial class MainWindow
 
     private bool TryHandleFocusedEditorShortcut(KeyEventArgs args)
     {
-        if (args.Key is not (Key.Escape or Key.F4 or Key.F8 or Key.Enter) ||
+        var macReferenceCycle = FormulaBarAvaloniaInputAdapter.IsMacReferenceCycleShortcut(
+            args.Key, args.KeyModifiers, OperatingSystem.IsMacOS());
+        if (!macReferenceCycle && args.Key is not (Key.Escape or Key.F4 or Key.F8 or Key.Enter) ||
             args.Key == Key.Enter && args.KeyModifiers != KeyModifiers.Alt)
         {
             return false;
         }
 
-        if (_inlineCellEditor is { } editor && _inlineCellEditAddress is { } address)
+        if (_inlineCellEditor is { } editor && _inlineCellEditAddress is { } address &&
+            (!macReferenceCycle || editor.IsKeyboardFocusWithin || HasActiveFormulaPointMode))
         {
             InlineCellEditor_KeyDown(address, editor, args);
             if (!args.Handled && args.Key == Key.F4 && args.KeyModifiers == KeyModifiers.None)
