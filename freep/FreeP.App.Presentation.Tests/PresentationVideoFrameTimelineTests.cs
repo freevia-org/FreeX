@@ -1,6 +1,8 @@
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
 using FreeP.Core.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Xunit;
 
 namespace FreeP.App.Compositor.Tests;
@@ -24,6 +26,37 @@ public sealed class PresentationVideoFrameTimelineTests
         var reopened = PptxPackageReader.Read(new MemoryStream(stream.ToArray()));
         Assert.True(reopened.Slides[0].Transition!.FadeThroughBlack);
         Assert.True(SlideCloner.CloneSlide(reopened.Slides[0]).Transition!.FadeThroughBlack);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("0", false)]
+    [InlineData("false", false)]
+    [InlineData("TRUE", false)]
+    [InlineData(null, false)]
+    public void FadeThroughBlackReadsOoxmlBooleanLexicalValues(string? value, bool expected)
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides[0].Transition = new SlideTransition { Kind = TransitionKind.Fade, FadeThroughBlack = true };
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(deck, stream);
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("ppt/slides/slide1.xml")!;
+            XDocument xml;
+            using (var input = entry.Open()) xml = XDocument.Load(input);
+            var fades = xml.Descendants().Where(element =>
+                element.Name.LocalName == "fade" && element.Parent?.Name.LocalName == "transition").ToArray();
+            Assert.NotEmpty(fades);
+            foreach (var fade in fades)
+                fade.SetAttributeValue("thruBlk", value);
+            entry.Delete();
+            using var output = zip.CreateEntry("ppt/slides/slide1.xml").Open();
+            xml.Save(output);
+        }
+        var reopened = PptxPackageReader.Read(new MemoryStream(stream.ToArray()));
+        Assert.Equal(expected, reopened.Slides[0].Transition!.FadeThroughBlack);
     }
 
     [Fact]
