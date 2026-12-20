@@ -10,6 +10,8 @@ namespace FreeP.App.Compositor;
 public interface IMediaPlaybackPort
 {
     bool IsPlaying { get; }
+    // A queued position is not evidence that the native seek has been applied.
+    bool IsSeekQueued => false;
     TimeSpan Position { get; }
     TimeSpan Duration { get; }
     int VolumePercent { set; }
@@ -27,7 +29,10 @@ public sealed record SlideShowMediaPlaybackSnapshot(
     bool UseFullScreen,
     int BaseVolumePercent,
     int EffectiveVolumePercent,
-    SlideShowMediaEndAction? EndAction = null);
+    SlideShowMediaEndAction? EndAction = null)
+{
+    public SlideShowMediaPlaybackHandle? Handle { get; init; }
+}
 
 public sealed class SlideShowMediaPlaybackHandle
 {
@@ -35,11 +40,13 @@ public sealed class SlideShowMediaPlaybackHandle
         uint shapeId,
         MediaInfo media,
         IMediaPlaybackPort port,
-        int baseVolumePercent)
+        int baseVolumePercent,
+        SlideShowMediaEntry? entry)
     {
         ShapeId = shapeId;
         Media = media;
         Port = port;
+        Entry = entry;
         BaseVolumePercent = baseVolumePercent;
         RemainingSlides = Math.Max(1, media.StopAfterSlides);
     }
@@ -47,14 +54,30 @@ public sealed class SlideShowMediaPlaybackHandle
     public uint ShapeId { get; }
     public MediaInfo Media { get; }
     public IMediaPlaybackPort Port { get; }
+    public SlideShowMediaEntry? Entry { get; }
     public int BaseVolumePercent { get; internal set; }
     public int RemainingSlides { get; internal set; }
+    internal TimeSpan? PendingTrimSeek { get; set; }
+    internal long TrimSeekTimestamp { get; set; }
+    internal TimeSpan TrimSeekOrigin { get; set; }
+    internal bool TrimSeekFailed { get; set; }
 }
 
 public sealed record SlideShowMediaEnterResult(
     bool IsContiguous,
     IReadOnlyList<SlideShowMediaPlaybackHandle> Retained,
-    IReadOnlyList<SlideShowMediaPlaybackHandle> Released);
+    IReadOnlyList<SlideShowMediaPlaybackHandle> Released,
+    bool IsRedisplay = false);
+
+/// <summary>
+/// One display entry, distinct from the source index used to resolve captions.
+/// Reusing the same instance denotes a redraw, not another navigation.
+/// </summary>
+public sealed class SlideShowMediaEntry(int routeIndex, bool isForwardAdvance = false)
+{
+    public int RouteIndex { get; } = routeIndex;
+    public bool IsForwardAdvance { get; } = isForwardAdvance;
+}
 
 /// <summary>
 /// Renderer-neutral slideshow media state. WPF and Avalonia adapt their native
@@ -62,18 +85,25 @@ public sealed record SlideShowMediaEnterResult(
 /// </summary>
 public sealed class SlideShowMediaPlaybackSession
 {
+    private readonly TimeProvider _clock;
     private readonly List<SlideShowMediaPlaybackHandle> _active = [];
-    private int? _activeSlideIndex;
+    private SlideShowMediaEntry? _entry;
+
+    public SlideShowMediaPlaybackSession(TimeProvider? clock = null) =>
+        _clock = clock ?? TimeProvider.System;
 
     public IReadOnlyList<SlideShowMediaPlaybackHandle> Active => _active;
 
-    public SlideShowMediaEnterResult EnterSlide(int? presentationSlideIndex)
+    public SlideShowMediaEnterResult EnterSlide(SlideShowMediaEntry? entry)
     {
+        if (entry is not null && ReferenceEquals(entry, _entry))
+            return new SlideShowMediaEnterResult(true, _active.ToArray(), [], true);
+
         var retained = new List<SlideShowMediaPlaybackHandle>();
         var released = new List<SlideShowMediaPlaybackHandle>();
-        var continues = _activeSlideIndex is int previous
-            && presentationSlideIndex is int current
-            && current == previous + 1;
+        var continues = _entry is { RouteIndex: >= 0 }
+            && entry is { IsForwardAdvance: true }
+            && entry.RouteIndex == _entry.RouteIndex + 1;
 
         if (continues)
         {
@@ -100,7 +130,7 @@ public sealed class SlideShowMediaPlaybackSession
             released.AddRange(ReleaseAll());
         }
 
-        _activeSlideIndex = presentationSlideIndex;
+        _entry = entry;
         return new SlideShowMediaEnterResult(continues, retained, released);
     }
 
@@ -116,12 +146,14 @@ public sealed class SlideShowMediaPlaybackSession
             shapeId,
             media,
             port,
-            SlideShowMediaInteractionPlanner.NormalizeVolumePercent(media.VolumePercent));
+            SlideShowMediaInteractionPlanner.NormalizeVolumePercent(media.VolumePercent),
+            _entry);
         _active.Add(handle);
         try
         {
-            SeekToTrimStart(handle);
-            ApplyFade(handle);
+            if (!SeekToTrimStart(handle))
+                throw new InvalidOperationException("Media could not seek to its trim start.");
+            ApplyFade(handle, handle.PendingTrimSeek);
             if (media.PlaybackStartMode == MediaPlaybackStartMode.Automatically)
                 StartPlayback(handle);
 
@@ -138,15 +170,23 @@ public sealed class SlideShowMediaPlaybackSession
     public IReadOnlyList<SlideShowMediaPlaybackHandle> Teardown()
     {
         var released = ReleaseAll();
-        _activeSlideIndex = null;
+        _entry = null;
         return released;
+    }
+
+    public void Unregister(SlideShowMediaPlaybackHandle handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        if (_active.Remove(handle))
+            SafeStop(handle.Port);
     }
 
     public bool RequiresPeriodicUpdate(SlideShowMediaPlaybackHandle handle)
     {
         ArgumentNullException.ThrowIfNull(handle);
         var media = handle.Media;
-        return HasPositiveTiming(media.TrimStartMilliseconds) ||
+        return handle.PendingTrimSeek is not null || media.Loop || media.RewindAfterPlaying ||
+            HasPositiveTiming(media.TrimStartMilliseconds) ||
             HasPositiveTiming(media.TrimEndMilliseconds) ||
             HasPositiveTiming(media.FadeInMilliseconds) ||
             HasPositiveTiming(media.FadeOutMilliseconds);
@@ -252,6 +292,30 @@ public sealed class SlideShowMediaPlaybackSession
             return false;
         }
 
+        if (handle.TrimSeekFailed)
+        {
+            snapshot = Snapshot(handle, SlideShowMediaEndAction.Stop);
+            return false;
+        }
+        if (handle.PendingTrimSeek is { } target)
+        {
+            if (TrimSeekObserved(handle, target))
+            {
+                ApplyFade(handle);
+                snapshot = Snapshot(handle);
+                return true;
+            }
+            if (TrimSeekExpired(handle))
+            {
+                FailTrimSeek(handle);
+                snapshot = Snapshot(handle, SlideShowMediaEndAction.Stop);
+                return false;
+            }
+            ApplyFade(handle, target);
+            snapshot = Snapshot(handle);
+            return true;
+        }
+
         return TrySeek(handle, handle.Port.Position, out snapshot);
     }
 
@@ -261,17 +325,36 @@ public sealed class SlideShowMediaPlaybackSession
         if (!_active.Contains(handle))
             return Snapshot(handle);
 
+        if (handle.TrimSeekFailed)
+            return Snapshot(handle, SlideShowMediaEndAction.Stop);
+        if (handle.PendingTrimSeek is { } pending && !TrimSeekObserved(handle, pending))
+        {
+            if (!TrimSeekExpired(handle))
+                return Snapshot(handle);
+            FailTrimSeek(handle);
+            return Snapshot(handle, SlideShowMediaEndAction.Stop);
+        }
+
         var action = SlideShowMediaInteractionPlanner.ResolveEndAction(handle.Media);
         try
         {
             switch (action)
             {
                 case SlideShowMediaEndAction.Loop:
-                    StartPlayback(handle);
+                    if (!SeekToTrimStart(handle, force: true, out var loopStart))
+                    {
+                        handle.Port.Pause();
+                        action = SlideShowMediaEndAction.Stop;
+                        break;
+                    }
+                    ApplyFade(handle, loopStart);
+                    handle.Port.Play();
                     break;
                 case SlideShowMediaEndAction.Rewind:
-                    SeekToTrimStart(handle, force: true);
-                    ApplyFade(handle);
+                    if (SeekToTrimStart(handle, force: true, out var rewindStart))
+                        ApplyFade(handle, rewindStart);
+                    else
+                        action = SlideShowMediaEndAction.Stop;
                     handle.Port.Pause();
                     break;
                 default:
@@ -281,6 +364,9 @@ public sealed class SlideShowMediaPlaybackSession
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            action = SlideShowMediaEndAction.Stop;
+            try { handle.Port.Pause(); }
+            catch (Exception pauseError) when (pauseError is not OutOfMemoryException) { }
         }
 
         return Snapshot(handle, action);
@@ -291,11 +377,38 @@ public sealed class SlideShowMediaPlaybackSession
         var updates = new List<SlideShowMediaPlaybackSnapshot>();
         foreach (var handle in _active.ToArray())
         {
-            if (!handle.Port.IsPlaying)
-                continue;
-
             try
             {
+                if (handle.TrimSeekFailed)
+                {
+                    if (handle.Port.IsPlaying)
+                    {
+                        handle.Port.Pause();
+                        updates.Add(Snapshot(handle, SlideShowMediaEndAction.Stop));
+                    }
+                    continue;
+                }
+                if (handle.PendingTrimSeek is { } target)
+                {
+                    // Acceptance is not completion. Do not enforce the old end position
+                    // or its fade while the native player is still seeking.
+                    if (!TrimSeekObserved(handle, target) &&
+                        !TrimSeekExpired(handle))
+                    {
+                        ApplyFade(handle, target);
+                        continue;
+                    }
+                    else if (handle.PendingTrimSeek is not null)
+                    {
+                        // A stalled seek must not produce an unbounded restart loop.
+                        FailTrimSeek(handle);
+                        updates.Add(Snapshot(handle, SlideShowMediaEndAction.Stop));
+                        continue;
+                    }
+                }
+                if (!handle.Port.IsPlaying)
+                    continue;
+
                 ApplyFade(handle);
                 if (SlideShowMediaInteractionPlanner.IsAtOrPastTrimEnd(
                         handle.Media,
@@ -330,7 +443,10 @@ public sealed class SlideShowMediaPlaybackSession
                 handle.BaseVolumePercent,
                 handle.Port.Position,
                 handle.Port.Duration),
-            endAction);
+            endAction)
+        {
+            Handle = handle
+        };
     }
 
     private bool TrySeek(
@@ -341,15 +457,18 @@ public sealed class SlideShowMediaPlaybackSession
         var window = SlideShowMediaInteractionPlanner.ResolveTrimWindow(
             handle.Media,
             handle.Port.Duration);
-        var bounded = window.End != TimeSpan.MaxValue && position > window.End
-            ? window.End
-            : SlideShowMediaInteractionPlanner.ClampToTrimStart(handle.Media, position);
+        var bounded = position < window.Start ? window.Start
+            : position > window.End ? window.End : position;
 
         try
         {
             var didSeek = handle.Port.Seek(bounded);
             if (didSeek)
-                ApplyFade(handle);
+            {
+                handle.PendingTrimSeek = null;
+                handle.TrimSeekFailed = false;
+                ApplyFade(handle, bounded);
+            }
             snapshot = Snapshot(handle);
             return didSeek;
         }
@@ -362,35 +481,82 @@ public sealed class SlideShowMediaPlaybackSession
 
     private void StartPlayback(SlideShowMediaPlaybackHandle handle)
     {
-        SeekToTrimStart(handle);
-        ApplyFade(handle);
+        if (!SeekToTrimStart(handle))
+            throw new InvalidOperationException("Media could not seek to its trim start.");
+        ApplyFade(handle, handle.PendingTrimSeek);
         handle.Port.Play();
     }
 
-    private static void SeekToTrimStart(SlideShowMediaPlaybackHandle handle, bool force = false)
+    private bool TrimSeekObserved(SlideShowMediaPlaybackHandle handle, TimeSpan target)
+    {
+        if (handle.Port.IsSeekQueued)
+            return false;
+        var position = handle.Port.Position;
+        if (handle.TrimSeekOrigin > target && position >= handle.TrimSeekOrigin ||
+            position == handle.TrimSeekOrigin && position != target ||
+            position < target || position - target > TimeSpan.FromMilliseconds(250))
+            return false;
+
+        handle.PendingTrimSeek = null;
+        return true;
+    }
+
+    private bool TrimSeekExpired(SlideShowMediaPlaybackHandle handle) =>
+        _clock.GetElapsedTime(handle.TrimSeekTimestamp) >= TimeSpan.FromSeconds(2);
+
+    private static void FailTrimSeek(SlideShowMediaPlaybackHandle handle)
+    {
+        handle.PendingTrimSeek = null;
+        handle.TrimSeekFailed = true;
+        handle.Port.Pause();
+    }
+
+    private bool SeekToTrimStart(SlideShowMediaPlaybackHandle handle, bool force = false)
+        => SeekToTrimStart(handle, force, out _);
+
+    private bool SeekToTrimStart(
+        SlideShowMediaPlaybackHandle handle, bool force, out TimeSpan start)
     {
         var window = SlideShowMediaInteractionPlanner.ResolveTrimWindow(
             handle.Media,
             handle.Port.Duration);
+        start = window.Start;
+        if (!force && handle.PendingTrimSeek == start)
+        {
+            if (TrimSeekObserved(handle, start) || !TrimSeekExpired(handle))
+                return true;
+            FailTrimSeek(handle);
+            return false;
+        }
         var position = handle.Port.Position;
-        if (force || position < window.Start ||
+        if (force || handle.TrimSeekFailed || position < window.Start ||
             (window.End != TimeSpan.MaxValue && position >= window.End))
         {
-            handle.Port.Seek(window.Start);
+            if (!handle.Port.Seek(window.Start))
+                return false;
+            handle.PendingTrimSeek = start;
+            handle.TrimSeekFailed = false;
+            handle.TrimSeekOrigin = position;
+            handle.TrimSeekTimestamp = _clock.GetTimestamp();
+            if (!handle.Port.IsSeekQueued && handle.Port.Position == start)
+                handle.PendingTrimSeek = null;
         }
+        return true;
     }
 
-    private static void ApplyFade(SlideShowMediaPlaybackHandle handle)
+    private static void ApplyFade(SlideShowMediaPlaybackHandle handle, TimeSpan? position = null)
     {
+        // Native seek acceptance can precede the position update.
         handle.Port.VolumePercent = SlideShowMediaInteractionPlanner.ComputeEffectiveVolumePercent(
             handle.Media,
             handle.BaseVolumePercent,
-            handle.Port.Position,
+            position ?? handle.Port.Position,
             handle.Port.Duration);
     }
 
+    // Shape IDs are local to the displayed slide; retained audio may reuse one.
     private SlideShowMediaPlaybackHandle? Find(uint shapeId) =>
-        _active.FirstOrDefault(candidate => candidate.ShapeId == shapeId);
+        _active.FirstOrDefault(candidate => candidate.ShapeId == shapeId && ReferenceEquals(candidate.Entry, _entry));
 
     private IReadOnlyList<SlideShowMediaPlaybackHandle> ReleaseAll()
     {

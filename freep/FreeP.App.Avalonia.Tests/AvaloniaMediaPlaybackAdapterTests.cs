@@ -10,6 +10,66 @@ namespace FreeP.App.Avalonia.Tests;
 public sealed class AvaloniaMediaPlaybackAdapterTests
 {
     [Fact]
+    public void Controller_UnsubscribesPlaybackStateWhenSlotIsReleased()
+    {
+        var factory = new FakeBackendFactory();
+        var controller = new AvaloniaSlideShowMediaController(new Canvas(), factory);
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 41,
+            Kind = SlideShapeKind.Media,
+            ExtentCxEmu = 9144000,
+            ExtentCyEmu = 6858000,
+            Media = new MediaInfo
+            {
+                Bytes = [1, 2, 3],
+                ContentType = "audio/wav",
+                PlaybackStartMode = MediaPlaybackStartMode.Automatically
+            }
+        });
+        controller.EnterSlide(slide, 960, 720, 960, 720);
+        var session = factory.Backend.Sessions.Single();
+        session.StateSubscriberCount.Should().Be(1);
+        controller.Teardown();
+        session.StateSubscriberCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void RepeatedSlide_ControlsTheNewOccurrenceWhileRetainingEarlierAudio()
+    {
+        var factory = new FakeBackendFactory();
+        var controller = new AvaloniaSlideShowMediaController(new Canvas(), factory);
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42,
+            Kind = SlideShapeKind.Media,
+            ExtentCxEmu = 9144000,
+            ExtentCyEmu = 6858000,
+            Media = new MediaInfo
+            {
+                StopAfterSlides = 3,
+                PlaybackStartMode = MediaPlaybackStartMode.Automatically,
+                Bytes = [1, 2, 3],
+                ContentType = "audio/wav",
+            }
+        });
+        controller.EnterSlide(slide, 960, 720, 960, 720, presentationSlideIndex: 0);
+        controller.EnterSlide(slide, 960, 720, 960, 720, presentationSlideIndex: 1);
+        var first = factory.Backend.Sessions[0];
+        var second = factory.Backend.Sessions[1];
+
+        controller.TryHandleClick(slide, 960, 720, 960, 720, 480, 360).Should().BeTrue();
+        first.PauseCount.Should().Be(0);
+        second.PauseCount.Should().Be(1);
+        controller.TrySetVolume(42, 25).Should().BeTrue();
+        first.Volume.Should().Be(80);
+        second.Volume.Should().Be(25);
+        controller.Teardown();
+    }
+
+    [Fact]
     public void DefaultFactory_ProbesNativeRuntimeWithoutThrowing()
     {
         var availability = new LibVlcMediaPlaybackBackendFactory().Probe();
@@ -721,6 +781,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
             remove { }
         }
         public event EventHandler<MediaPlaybackState>? StateChanged;
+        public int StateSubscriberCount => StateChanged?.GetInvocationList().Length ?? 0;
         public MediaPlaybackCapabilities Capabilities { get; }
         public MediaPlaybackState State { get; private set; } = MediaPlaybackState.Idle;
         public TimeSpan Position { get; private set; }
