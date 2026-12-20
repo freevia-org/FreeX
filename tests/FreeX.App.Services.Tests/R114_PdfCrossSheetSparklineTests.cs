@@ -105,6 +105,33 @@ public sealed class R114_PdfCrossSheetSparklineTests
             "an ordinary same-sheet sparkline must keep drawing its line ink after the cross-sheet fix");
     }
 
+    [Fact]
+    public void LineSparklinePdfUsesSharedExtremeMarkerTolerance()
+    {
+        var workbook = new Workbook { Name = "Book1.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        double[] values = [-2, -2 + 1e-11, 3, 3 - 1e-11];
+        for (uint col = 1; col <= values.Length; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(values[col - 1]));
+
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            DataRange = GridRange.Parse("A1:D1", sheet.Id),
+            Location = CellAddress.Parse("E1", sheet.Id),
+            Kind = SparklineKind.Line,
+            ShowHighPoint = true,
+            ShowLowPoint = true,
+            HighPointColor = new CellColor(1, 2, 3),
+            LowPointColor = new CellColor(4, 5, 6)
+        });
+
+        var doc = BuildDocument(workbook, "A1:E2");
+        var markers = doc.Pages[0].Ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops)
+            .OfType<PdfFillEllipse>().ToArray();
+        markers.Count(marker => marker.Color == new PdfColor(1, 2, 3)).Should().Be(2);
+        markers.Count(marker => marker.Color == new PdfColor(4, 5, 6)).Should().Be(2);
+    }
+
     private static PdfContentDocument BuildDocument(Workbook workbook, string selectedRange)
     {
         var intent = new WorkbookExportPrintIntent(

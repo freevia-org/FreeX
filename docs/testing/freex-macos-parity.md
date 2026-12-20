@@ -810,3 +810,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Distributed worksheet cells arrange mixed Hebrew, Arabic and Latin text in visual run order on macOS, with extra spacing and rich formatting retained. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Repeating Quick Analysis sparklines replaces the sparkline at each destination. Undo restores the previous groups and formatting, and redo restores the replacement. No WPF tests ran.
+
+- 2026-12-20: PDF line sparklines use the shared marker color rules, including tolerance for nearly equal high and low values. Focused PDF sparkline checks passed 25/25. Native comparison remains open. No WPF tests ran.
