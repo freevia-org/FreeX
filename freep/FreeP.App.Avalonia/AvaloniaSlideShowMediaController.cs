@@ -23,6 +23,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
         public required uint ShapeId { get; init; }
         public required IMediaPlaybackSession Session { get; init; }
         public required SlideShowMediaPlaybackHandle Playback { get; init; }
+        public required EventHandler<MediaPlaybackState> StateChanged { get; init; }
         public required LayoutRect AuthoredBounds { get; init; }
         public VideoView? VideoView { get; init; }
         public PresentationMediaTranscriptTrackDescriptor? CaptionTrack { get; set; }
@@ -118,11 +119,13 @@ internal sealed partial class AvaloniaSlideShowMediaController
 
     public void EnterSlide(
         SlideShowMediaNativeEntryRequest request,
-        int? presentationSlideIndex = null)
+        SlideShowMediaEntry? mediaEntry = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         SetCanvasBounds(request.CanvasWidth, request.CanvasHeight);
-        var enterResult = PlaybackSession.EnterSlide(presentationSlideIndex);
+        var enterResult = PlaybackSession.EnterSlide(mediaEntry);
+        if (enterResult.IsRedisplay)
+            return;
         ApplyEnterResult(enterResult);
         if (!enterResult.IsContiguous)
             ReleaseBackend();
@@ -148,14 +151,17 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     loop: false))
                 continue;
 
+            IMediaPlaybackSession? session = null;
+            VideoView? view = null;
+            Border? captionHost = null;
+            SlideShowMediaPlaybackHandle? playback = null;
+            EventHandler<MediaPlaybackState>? stateChanged = null;
             try
             {
-                var session = _backend!.CreateSession();
+                session = _backend!.CreateSession();
                 session.Failed += OnSessionFailed;
                 session.Open(source!);
                 var port = new AvaloniaMediaPlaybackPort(session);
-                SlideShowMediaPlaybackHandle? playback = null;
-                VideoView? view = null;
                 if (entry.Media.IsVideo && session is LibVlcMediaPlaybackSession)
                 {
                     view = CreateVideoView(
@@ -172,8 +178,13 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     if (playback is not null)
                         ApplyPlaybackSnapshot(PlaybackSession.HandleEnded(playback));
                 });
+                stateChanged = (_, _) => Dispatcher.UIThread.Post(() =>
+                {
+                    if (playback is not null && _slots.Any(slot => ReferenceEquals(slot.Playback, playback)))
+                        ApplyPlaybackSnapshot(PlaybackSession.Snapshot(playback));
+                });
+                session.StateChanged += stateChanged;
 
-                Border? captionHost = null;
                 TextBlock? captionText = null;
                 if (entry.CaptionTrack is not null)
                 {
@@ -186,6 +197,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     ShapeId = shape.Id,
                     Session = session,
                     Playback = playback,
+                    StateChanged = stateChanged,
                     AuthoredBounds = plan.Bounds,
                     VideoView = view,
                     CaptionTrack = entry.CaptionTrack,
@@ -197,6 +209,18 @@ internal sealed partial class AvaloniaSlideShowMediaController
             }
             catch (Exception ex)
             {
+                if (session is not null && stateChanged is not null)
+                    session.StateChanged -= stateChanged;
+                if (playback is not null)
+                {
+                    _slots.RemoveAll(slot => ReferenceEquals(slot.Playback, playback));
+                    PlaybackSession.Unregister(playback);
+                }
+                if (captionHost is not null)
+                    _overlay.Children.Remove(captionHost);
+                if (view is not null)
+                    _overlay.Children.Remove(view);
+                session?.Dispose();
                 LastFailure = new MediaPlaybackFailure(
                     MediaPlaybackFailureKind.EngineError,
                     "The Avalonia media adapter could not start the media source.",
@@ -483,6 +507,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
 
     private void DisposeSlot(MediaSlot slot)
     {
+        slot.Session.StateChanged -= slot.StateChanged;
         slot.Session.Failed -= OnSessionFailed;
         slot.Session.Dispose();
         if (slot.VideoView is not null)
@@ -507,7 +532,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
 
     private void ApplyPlaybackSnapshot(SlideShowMediaPlaybackSnapshot snapshot)
     {
-        var slot = _slots.FirstOrDefault(candidate => candidate.Playback.ShapeId == snapshot.ShapeId);
+        var slot = _slots.FirstOrDefault(candidate => ReferenceEquals(candidate.Playback, snapshot.Handle));
         if (slot is not null)
             ApplyPlaybackSnapshot(slot, snapshot);
     }
@@ -547,6 +572,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
         public AvaloniaMediaPlaybackPort(IMediaPlaybackSession session) => _session = session;
 
         public bool IsPlaying => _session.State == MediaPlaybackState.Playing;
+        public bool IsSeekQueued => _session.IsSeekQueued;
         public TimeSpan Position => _session.Position;
         public TimeSpan Duration => _session.Duration;
         public int VolumePercent { set => _session.Volume = value; }
