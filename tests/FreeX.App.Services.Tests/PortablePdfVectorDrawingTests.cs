@@ -596,6 +596,36 @@ public sealed class PortablePdfVectorDrawingTests
         string.Concat(glyphs.Select(g => g.Text)).Should().Be("abc123םולש");
     }
 
+    [Fact]
+    public void BuildWithPageSetup_UnwarpedWordArtShapesMixedDirectionText()
+    {
+        const string text = "abc שלום 123";
+        var workbook = new Workbook { Name = "FlatWordArt.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = text,
+            ShapeTextOutlineColor = new CellColor(255, 0, 0),
+            ShapeTextDocument = new DrawingShapeTextDocument([
+                new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, text)])
+            ])
+        });
+        var measurer = new TestDirectionalMeasurer();
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer);
+        var glyph = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>())
+            .Single(item => item.Text == text);
+        measurer.Directions.Should().Equal(false, false, true);
+        glyph.Glyphs!.Select(g => (char)g.GlyphId).Should().Equal("abc 123 םולש".ToCharArray());
+        glyph.StrokeColor.Should().NotBeNull();
+    }
+
     private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];
