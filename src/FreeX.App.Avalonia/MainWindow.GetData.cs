@@ -575,8 +575,8 @@ public sealed partial class MainWindow
             imported,
             destination.Sheet,
             destination,
-            command => _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Import Data",
-                [command, new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)])),
+            command => _session.ExecuteImportCommand(command,
+                new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)),
             previousExtent,
             preserveSourceOrigin: true);
         if (!importResult.Succeeded)

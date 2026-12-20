@@ -76,26 +76,7 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
         }
 
         var targetSheet = ctx.GetSheet(_targetSheetId);
-        var targetCells = BuildTargetCells();
-        var clearAddresses = BuildClearAddresses();
-        if (_previousExtent is { } previous)
-        {
-            // Delimited imports omit unquoted empty fields. On refresh, clear old values
-            // where the new source is blank even when the overall rectangle has not shrunk.
-            var written = targetCells.Select(entry => entry.Address).ToHashSet();
-            foreach (var (address, _) in targetSheet.EnumerateCells())
-            {
-                if (address.Row < _destination.Row || address.Col < _destination.Col)
-                    continue;
-
-                var row = address.Row - _destination.Row;
-                var col = address.Col - _destination.Col;
-                if (row < Math.Min(previous.RowCount, _sourceRowCount)
-                    && col < Math.Min(previous.ColCount, _sourceColCount)
-                    && !written.Contains(address))
-                    clearAddresses.Add(address);
-            }
-        }
+        var (targetCells, clearAddresses) = BuildWritePlan(targetSheet);
 
         foreach (var (address, _) in targetCells)
         {
@@ -164,6 +145,46 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
                 targetSheet.SetCell(address, oldCell.Clone());
             }
         }
+    }
+
+    /// <summary>Returns the protected destination cells this import will write or clear.</summary>
+    public IReadOnlyList<CellAddress> GetProtectedWriteAddresses(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        if (_destination.Sheet != _targetSheetId ||
+            workbook.GetSheet(_targetSheetId) is not { IsProtected: true } sheet ||
+            (_sourceCells.Count > 0 &&
+             !WorksheetBounds.TryGetRectangleEnd(_destination, _sourceRowCount, _sourceColCount, out _)))
+            return [];
+
+        var (targets, clears) = BuildWritePlan(sheet);
+        return targets.Select(target => target.Address).Concat(clears).ToArray();
+    }
+
+    private (List<(CellAddress Address, Cell Cell)> Targets, List<CellAddress> Clears) BuildWritePlan(Sheet targetSheet)
+    {
+        var targetCells = BuildTargetCells();
+        var clearAddresses = BuildClearAddresses();
+        if (_previousExtent is { } previous)
+        {
+            // Delimited imports omit unquoted empty fields. On refresh, clear old values
+            // where the new source is blank even when the overall rectangle has not shrunk.
+            var written = targetCells.Select(entry => entry.Address).ToHashSet();
+            foreach (var (address, _) in targetSheet.EnumerateCells())
+            {
+                if (address.Row < _destination.Row || address.Col < _destination.Col)
+                    continue;
+
+                var row = address.Row - _destination.Row;
+                var col = address.Col - _destination.Col;
+                if (row < Math.Min(previous.RowCount, _sourceRowCount)
+                    && col < Math.Min(previous.ColCount, _sourceColCount)
+                    && !written.Contains(address))
+                    clearAddresses.Add(address);
+            }
+        }
+
+        return (targetCells, clearAddresses);
     }
 
     private List<(CellAddress Address, Cell Cell)> BuildTargetCells()
