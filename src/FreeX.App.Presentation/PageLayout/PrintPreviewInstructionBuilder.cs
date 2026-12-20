@@ -749,8 +749,6 @@ public static class PrintPreviewInstructionBuilder
                             var radians = box.RotationDegrees * Math.PI / 180;
                             var dx = point.X - center.X;
                             var dy = point.Y - center.Y;
-                            if (box.FlipHorizontal) dx = -dx;
-                            if (box.FlipVertical) dy = -dy;
                             return new(center.X + dx * Math.Cos(radians) - dy * Math.Sin(radians),
                                 center.Y + dx * Math.Sin(radians) + dy * Math.Cos(radians));
                         }

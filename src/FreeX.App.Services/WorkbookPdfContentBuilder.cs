@@ -1413,11 +1413,11 @@ public static partial class WorkbookPdfContentBuilder
             textOps.Add(new PdfText(left * scaleX, pageHeight - ((top + index * lineHeight) * scaleY + size),
                 size, ToPdfFontFace(font.Bold, font.Italic), ToPdfColor(font.Color), line, font.FontFamily));
         }
-        if (Math.Abs(box.RotationDegrees) > 0.0001 || box.FlipHorizontal || box.FlipVertical)
+        if (Math.Abs(box.RotationDegrees) > 0.0001)
         {
             var clip = new PdfClipGroup(box.TextBounds.Left * scaleX, pageHeight - box.TextBounds.Bottom * scaleY,
                 box.TextBounds.Width * scaleX, box.TextBounds.Height * scaleY, textOps);
-            output.Add(new PdfRotationGroup(centerX, centerY, box.RotationDegrees, [clip], box.FlipHorizontal, box.FlipVertical));
+            output.Add(new PdfRotationGroup(centerX, centerY, box.RotationDegrees, [clip]));
         }
         else
             output.AddRange(textOps);
@@ -1475,10 +1475,10 @@ public static partial class WorkbookPdfContentBuilder
         }
         var clip = new PdfClipGroup(bounds.Left * scaleX, pageHeight - bounds.Bottom * scaleY,
             bounds.Width * scaleX, bounds.Height * scaleY, textOps);
-        if (Math.Abs(box.RotationDegrees) > 0.0001 || box.FlipHorizontal || box.FlipVertical)
+        if (Math.Abs(box.RotationDegrees) > 0.0001)
             output.Add(new PdfRotationGroup((box.Bounds.Left + box.Bounds.Width / 2) * scaleX,
                 pageHeight - (box.Bounds.Top + box.Bounds.Height / 2) * scaleY, box.RotationDegrees,
-                [clip], box.FlipHorizontal, box.FlipVertical));
+                [clip]));
         else output.Add(clip);
     }
 
