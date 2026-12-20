@@ -96,6 +96,36 @@ public sealed class PrintPreviewPaginationContextTests
         instructions.Count(i => i.Kind == PrintPreviewPaintKind.Ellipse && i.Fill == PresentationRgb.FromCellColor(low)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(SparklineKind.Line, false)]
+    [InlineData(SparklineKind.Line, true)]
+    [InlineData(SparklineKind.Column, false)]
+    [InlineData(SparklineKind.Column, true)]
+    public void SparklinePreviewHonorsBlackAndWhite(SparklineKind kind, bool blackAndWhite)
+    {
+        var (workbook, sheet) = CreateBook();
+        sheet.PrintArea = GridRange.Parse("A1:D2", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        for (uint col = 1; col <= 3; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(col));
+
+        var color = new CellColor(12, 34, 56);
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            Kind = kind, DataRange = GridRange.Parse("A1:C1", sheet.Id),
+            Location = CellAddress.Parse("D1", sheet.Id), SeriesColor = color,
+            ShowMarkers = true, MarkersColor = color
+        });
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, Measurer, out var context).Should().BeTrue();
+        var expected = blackAndWhite ? new PresentationRgb(0, 0, 0) : PresentationRgb.FromCellColor(color);
+        var marks = context.BuildPainting(0)!.Instructions.Where(item =>
+            kind == SparklineKind.Line ? item.Kind == PrintPreviewPaintKind.Ellipse : item.Kind == PrintPreviewPaintKind.Rectangle);
+        marks.Count(item => item.Fill == expected).Should().BeGreaterThanOrEqualTo(3);
+        if (blackAndWhite)
+            marks.Should().NotContain(item => item.Fill == PresentationRgb.FromCellColor(color));
+    }
+
     [Fact]
     public void TryCreate_SingleCellSheetHasOnePage()
     {

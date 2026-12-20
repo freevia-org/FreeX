@@ -674,9 +674,16 @@ public static class DocumentMerge
             if (run.ComplexField is not { Keyword: "CITATION" } field)
                 continue;
 
-            var sourceTag = ComplexFieldEngine.Argument(field.Instruction).Trim();
+            var instruction = ComplexFieldEngine.RewriteCitationTags(field.Instruction, ResolveTag);
+            if (instruction != field.Instruction)
+                run.ComplexField = field with { Instruction = instruction };
+        }
+
+        string ResolveTag(string sourceTag)
+        {
+            sourceTag = sourceTag.Trim();
             if (sourceTag.Length == 0 || !sourceByTag.TryGetValue(sourceTag, out var sourceEntry))
-                continue;
+                return sourceTag;
 
             if (!mappings.TryGetValue(sourceTag, out var targetTag))
             {
@@ -702,8 +709,7 @@ public static class DocumentMerge
                 mappings[sourceTag] = targetTag;
             }
 
-            if (!string.Equals(sourceTag, targetTag, StringComparison.Ordinal))
-                run.ComplexField = field with { Instruction = ComplexFieldEngine.ReplaceArgument(field.Instruction, targetTag) };
+            return targetTag;
         }
 
         void AddTargetSource(Source entry, string tag)

@@ -154,7 +154,7 @@ public sealed class WorksheetFilterWorkflowSession
                 "Sort",
                 currentRange => new SortCommand(
                     sheetId,
-                    ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                    GetSortDataRange(sheet, currentRange),
                     columnOffset,
                     ascending));
         }
@@ -167,7 +167,7 @@ public sealed class WorksheetFilterWorkflowSession
 
             return CreatePlan(
                 sheetId, range, columnOffset, WorksheetFilterMutationKind.SortByIcon, "Sort by Cell Icon",
-                currentRange => new SortCommand(sheetId, ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                currentRange => new SortCommand(sheetId, GetSortDataRange(sheet, currentRange),
                     [new SortKey(columnOffset, true, SortOn.CellIcon, TargetIcon: new CfIconOverride(sortByIcon.IconSet, sortByIcon.IconId))]));
         }
 
@@ -184,7 +184,7 @@ public sealed class WorksheetFilterWorkflowSession
                 "Sort by Color",
                 currentRange => AutoFilterDropdownMenuPlanner.CreateSortByColorCommand(
                     sheetId,
-                    ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                    GetSortDataRange(sheet, currentRange),
                     columnOffset,
                     new AutoFilterColorOption(string.Empty, sortByColor.Kind, sortByColor.Color)));
         }
@@ -418,8 +418,9 @@ public sealed class WorksheetFilterWorkflowSession
     /// SetStructuredTableTotalsRowCommand), and sorting from the dropdown would shuffle the row
     /// holding the table's SUBTOTAL formula into the data body while sorting a normal row's content
     /// into the Totals Row position.
+    /// Returns the sortable data body, excluding the filter header and table totals row.
     /// </summary>
-    private static GridRange ExcludeAutoFilterHeaderAndTotalsRow(Sheet sheet, GridRange range)
+    public static GridRange GetSortDataRange(Sheet sheet, GridRange range)
     {
         if (range.RowCount <= 1)
             return range;
