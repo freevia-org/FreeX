@@ -9,6 +9,7 @@ internal static class XlsxWorksheetPageSetupMetadataWriter
     public static bool HasModeledPrinterAttributes(Sheet sheet) =>
         sheet.UsePrinterDefaults is not null ||
         sheet.PrintCopies is > 0 ||
+        sheet.PrintQualityDpi is > 0 ||
         sheet.PrintQualityVerticalDpi is > 0 ||
         sheet.PageSetupMetadata is not null ||
         sheet.FitToPage is not null ||
@@ -58,6 +59,7 @@ internal static class XlsxWorksheetPageSetupMetadataWriter
         {
             if (sheet.UsePrinterDefaults is null &&
                 sheet.PrintCopies is not > 0 &&
+                sheet.PrintQualityDpi is not > 0 &&
                 sheet.PrintQualityVerticalDpi is not > 0 &&
                 sheet.PageSetupMetadata is null)
             {
@@ -71,6 +73,7 @@ internal static class XlsxWorksheetPageSetupMetadataWriter
         var changed = false;
         changed |= SetOptionalBoolAttribute(pageSetup, "usePrinterDefaults", sheet.UsePrinterDefaults);
         changed |= SetOptionalIntAttribute(pageSetup, "copies", sheet.PrintCopies);
+        changed |= SetOptionalIntAttribute(pageSetup, "horizontalDpi", sheet.PrintQualityDpi);
         changed |= SetOptionalIntAttribute(pageSetup, "verticalDpi", sheet.PrintQualityVerticalDpi);
         changed |= ApplyNativePageSetupMetadata(pageSetup, sheet.PageSetupMetadata);
         changed |= XlsxWorksheetPageLayoutNormalizer.NormalizePageSetup(pageSetup);
