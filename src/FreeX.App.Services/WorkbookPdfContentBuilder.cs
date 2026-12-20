@@ -1494,10 +1494,16 @@ public static partial class WorkbookPdfContentBuilder
         var fontSize = Math.Max(1, run.Font.FontSize * scaleY);
         var face = ToPdfFontFace(run.Font.Bold, run.Font.Italic);
         var text = new PdfText(x * scaleX, baseline, fontSize, face, color, run.Text, run.Font.FontFamily);
-        if (!rightToLeft || measurer is not IPdfTextClusterShaper shaper || run.Font.FontSize <= 0 || scaleY <= 0)
+        return rightToLeft ? ShapePdfText(text, run.Font.FontSize, scaleX / scaleY, measurer) : text;
+    }
+
+    private static PdfText ShapePdfText(PdfText text, double layoutFontSize, double horizontalRatio, ITextMeasurer measurer)
+    {
+        if (measurer is not IPdfTextClusterShaper shaper || layoutFontSize <= 0 ||
+            !double.IsFinite(horizontalRatio) || horizontalRatio <= 0)
             return text;
 
-        var clusters = shaper.ShapeClusters(run.Text, run.Font.FontFamily, face, run.Font.FontSize);
+        var clusters = shaper.ShapeClusters(text.Text, text.FontFamily, text.Face, layoutFontSize);
         if (clusters.Count == 0 || clusters.Any(cluster => cluster.Glyphs.Count == 0))
             return text;
 
@@ -1506,26 +1512,26 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var cluster in clusters)
         {
             foreach (var glyph in cluster.Glyphs)
-                glyphs.Add(glyph with { X = (cursor / run.Font.FontSize + glyph.X) * scaleX / scaleY });
+                glyphs.Add(glyph with { X = (cursor / layoutFontSize + glyph.X) * horizontalRatio });
             cursor += cluster.Width;
         }
         return text with { Glyphs = glyphs };
     }
 
-    private static bool IsRightToLeftOnlyLine(IReadOnlyList<ShapeTextLayoutRun> runs)
+    private static bool IsRightToLeftOnlyLine(IReadOnlyList<ShapeTextLayoutRun> runs) =>
+        IsRightToLeftOnlyText(string.Concat(runs.Select(run => run.Text)));
+
+    private static bool IsRightToLeftOnlyText(string text)
     {
         var foundRightToLeft = false;
-        foreach (var run in runs)
+        foreach (var rune in text.EnumerateRunes())
         {
-            foreach (var rune in run.Text.EnumerateRunes())
-            {
-                if (!System.Text.Rune.IsLetterOrDigit(rune)) continue;
-                if ((rune.Value is >= 0x0590 and <= 0x08ff or >= 0xfb1d and <= 0xfdff or >= 0xfe70 and <= 0xfeff)
-                    && System.Text.Rune.IsLetter(rune))
-                    foundRightToLeft = true;
-                else
-                    return false;
-            }
+            if (!System.Text.Rune.IsLetterOrDigit(rune)) continue;
+            if ((rune.Value is >= 0x0590 and <= 0x08ff or >= 0xfb1d and <= 0xfdff or >= 0xfe70 and <= 0xfeff)
+                && System.Text.Rune.IsLetter(rune))
+                foundRightToLeft = true;
+            else
+                return false;
         }
         return foundRightToLeft;
     }

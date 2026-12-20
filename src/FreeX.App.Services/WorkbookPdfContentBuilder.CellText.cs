@@ -159,7 +159,10 @@ public static partial class WorkbookPdfContentBuilder
 
         var lineOps = new List<PdfDrawOp>();
         foreach (var line in layout.Lines)
-            lineOps.Add(new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName));
+        {
+            var text = new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName);
+            lineOps.Add(IsRightToLeftOnlyText(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
+        }
         foreach (var decoration in layout.Decorations)
             lineOps.Add(new PdfLine(decoration.X1, -decoration.Y, decoration.X2, -decoration.Y, color, decoration.Thickness));
 

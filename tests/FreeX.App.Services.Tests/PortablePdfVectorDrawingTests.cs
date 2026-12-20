@@ -492,6 +492,40 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_RightToLeftCellTextUsesShapedGlyphs()
+    {
+        var workbook = new Workbook { Name = "RtlCells.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("שלום"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Hello"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("שלום 123"));
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch
+                {
+                    PdfClipGroup clip => clip.Ops,
+                    PdfRotationGroup rotation => rotation.Ops,
+                    _ => null
+                };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var texts = Texts(page.Ops).ToArray();
+        texts.Single(t => t.Text == "שלום").Glyphs.Should().HaveCount(4);
+        texts.Single(t => t.Text == "Hello").Glyphs.Should().BeNull();
+        texts.Single(t => t.Text == "שלום 123").Glyphs.Should().BeNull();
+    }
+
+    [Fact]
     public void BuildWithPageSetup_RightToLeftShapeTextPositionsStyledRunsInVisualOrder()
     {
         var workbook = new Workbook { Name = "RtlShape.xlsx" };
