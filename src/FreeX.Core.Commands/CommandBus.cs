@@ -72,6 +72,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             // RecalculateWorkbook compensations and making newly shared composite operations stale.
             RequiresFullRecalc = command is IWholeWorkbookRecalcCommand,
             InvalidatesFormulaTraceArrows = outcome.Success && !outcome.IsNoOp && ChangesTraceCoordinates(command),
+            ConditionalFormattingChanged = outcome.Success && !outcome.IsNoOp && ChangesConditionalFormatting(command),
         };
     }
 
@@ -135,7 +136,8 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
                 : null)
         {
             RestoredCustomViewSheetIds = (command as ApplyCustomViewCommand)?.RestoredSheetIds,
-            InvalidatesFormulaTraceArrows = ChangesTraceCoordinates(command)
+            InvalidatesFormulaTraceArrows = ChangesTraceCoordinates(command),
+            ConditionalFormattingChanged = ChangesConditionalFormatting(command)
         };
     }
 
@@ -178,6 +180,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
         return outcome with
         {
             InvalidatesFormulaTraceArrows = ChangesTraceCoordinates(command),
+            ConditionalFormattingChanged = outcome.Success && !outcome.IsNoOp && ChangesConditionalFormatting(command),
             AffectedCells = affectedCells,
             RequiresFullRecalc = command is IWholeWorkbookRecalcCommand,
             // R124-app-drawing-undo-selection-1: Apply just re-ran, so a re-deleted drawing object is
@@ -190,6 +193,14 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
                 : null,
         };
     }
+
+    private static bool ChangesConditionalFormatting(IWorkbookCommand command) => command switch
+    {
+        ApplyConditionalFormatCommand or ClearConditionalFormatsCommand or ReplaceAllConditionalFormatsCommand or
+            PasteConditionalFormatsCommand => true,
+        CompositeWorkbookCommand composite => composite.Commands.Any(ChangesConditionalFormatting),
+        _ => false
+    };
 
     private static bool ChangesTraceCoordinates(IWorkbookCommand command) => command switch
     {

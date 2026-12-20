@@ -18,6 +18,7 @@ public sealed record WorkbookCellEditResult(
 {
     public IReadOnlyList<SheetId>? RestoredCustomViewSheetIds { get; init; }
     public bool InvalidatesFormulaTraceArrows { get; init; }
+    public bool ConditionalFormattingChanged { get; init; }
 }
 
 public enum WorkbookCellEditFailureKind

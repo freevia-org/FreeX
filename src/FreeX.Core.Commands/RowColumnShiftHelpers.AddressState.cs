@@ -1416,13 +1416,14 @@ internal static partial class RowColumnShiftHelpers
         picture.SourceRowCount = sourceRange.RowCount;
         picture.SourceColumnCount = sourceRange.ColCount;
 
+        var formats = PictureCellSnapshotBuilder.CreateFormatSession(workbook, sheet);
         picture.Cells.Clear();
         for (var row = sourceRange.Start.Row; row <= sourceRange.End.Row; row++)
         {
             for (var col = sourceRange.Start.Col; col <= sourceRange.End.Col; col++)
             {
                 picture.Cells.Add(PictureCellSnapshotBuilder.Build(
-                    workbook, sheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col));
+                    workbook, sheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col, formats));
             }
         }
     }
