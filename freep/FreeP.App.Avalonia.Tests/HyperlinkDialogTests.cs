@@ -180,7 +180,7 @@ public sealed class HyperlinkDialogTests
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertDefaultRectangle();
             window.Editor.Select(shape.Id);
             window.HyperlinkDialogResultProviderForTests = dialogRequest =>
@@ -221,7 +221,7 @@ public sealed class HyperlinkDialogTests
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             var firstSlide = window.Editor.Presentation.Slides[0];
             var secondSlide = window.Editor.Presentation.Slides[1];
@@ -270,7 +270,7 @@ public sealed class HyperlinkDialogTests
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.insert-link", out var command).Should().BeTrue();
 

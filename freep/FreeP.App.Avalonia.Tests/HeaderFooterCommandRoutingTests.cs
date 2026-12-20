@@ -26,7 +26,7 @@ public sealed class HeaderFooterCommandRoutingTests
         var visible = false;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Slides[0].HfVisibility = new HfFlags
             {
                 ShowDate = true,
@@ -54,7 +54,7 @@ public sealed class HeaderFooterCommandRoutingTests
         string? footer = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
 
             Execute(window.BuildCommandRegistry(), HeaderFooterCommandPlanner.HeaderFooterCommandId);
             window.ActiveHeaderFooterDialog!.ApplyForTests(
@@ -88,7 +88,7 @@ public sealed class HeaderFooterCommandRoutingTests
         Run? dateRun = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
 
             Execute(window.BuildCommandRegistry(), HeaderFooterCommandPlanner.DateTimeCommandId);
             var dialog = window.ActiveHeaderFooterDialog!;
@@ -122,7 +122,7 @@ public sealed class HeaderFooterCommandRoutingTests
         bool? showSpecialPlaceholders = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Layouts.Add(new SlideLayout
             {
                 Id = "content",
@@ -167,7 +167,7 @@ public sealed class HeaderFooterCommandRoutingTests
         bool? notesPaneVisible = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
 
             Execute(registry, PresentationViewShowPlanner.GridlinesCommandId);
@@ -198,7 +198,7 @@ public sealed class HeaderFooterCommandRoutingTests
         PresentationViewZoomState canvasStateAfterFit = default;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
 
             Execute(

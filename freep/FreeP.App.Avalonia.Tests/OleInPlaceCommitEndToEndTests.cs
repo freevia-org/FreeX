@@ -69,7 +69,7 @@ public sealed class OleInPlaceCommitEndToEndTests
         {
             var ran = await OnUiThread(() =>
             {
-                var window = new MainWindow(Array.Empty<string>());
+                var window = HeadlessMainWindow.Create();
                 wasDirtyBeforeCommit = window.IsDirty;
 
                 // Real in-place activation cannot start headless; TryShow still succeeds here
@@ -112,7 +112,7 @@ public sealed class OleInPlaceCommitEndToEndTests
         WindowsOleInPlaceEngine.PayloadCreatedObserver = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
 
             window.TryOpenOleInPlaceForTests(shape);
             window.CloseActiveOleHostForTests();

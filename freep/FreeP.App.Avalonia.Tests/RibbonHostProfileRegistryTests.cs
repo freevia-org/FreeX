@@ -23,7 +23,7 @@ public sealed class RibbonHostProfileRegistryTests
         var missing = new List<RibbonCommandId>();
         var ran = await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             var expectedCommon = FreePRibbonCommandWorkflow.Build(
                 window.Editor,
                 new RibbonStateStore()).CommonCommandIds;

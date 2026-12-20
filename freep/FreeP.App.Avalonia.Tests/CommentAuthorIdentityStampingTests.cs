@@ -46,7 +46,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         string? resolved = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Properties.Author = "  Dana Reviewer  ";
 
             resolved = window.ResolveCommentAuthor();
@@ -62,7 +62,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         string? resolved = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Properties.Author = "   ";
 
             resolved = window.ResolveCommentAuthor();
@@ -78,7 +78,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         SlideComment? comment = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Properties.Author = "Dana Reviewer";
             window.ShowReviewCommentsPane();
 
@@ -100,7 +100,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         SlideCommentReply? reply = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Original Reviewer",
@@ -138,7 +138,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         SlideCommentReply? reply = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Nora Reviewer",
@@ -175,7 +175,7 @@ public sealed class CommentAuthorIdentityStampingTests : IDisposable
         PresentationCommentMutationPlan? edited = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Original Reviewer",

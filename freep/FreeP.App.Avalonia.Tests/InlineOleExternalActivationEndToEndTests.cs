@@ -83,7 +83,7 @@ public sealed class InlineOleExternalActivationEndToEndTests
         {
             var ran = await OnUiThread(() =>
             {
-                window = new MainWindow(Array.Empty<string>());
+                window = HeadlessMainWindow.Create();
                 var slide = window.Editor.CurrentSlide!;
                 slide.Shapes.Clear();
                 slide.Shapes.Add(shape);
@@ -141,7 +141,7 @@ public sealed class InlineOleExternalActivationEndToEndTests
         {
             var ran = await OnUiThread(() =>
             {
-                window = new MainWindow(Array.Empty<string>());
+                window = HeadlessMainWindow.Create();
                 var slide = window.Editor.CurrentSlide!;
                 slide.Shapes.Clear();
                 slide.Shapes.Add(shape);
