@@ -97,6 +97,40 @@ public sealed class PrintLayoutTests
     }
 
     [StaFact]
+    public void DiagonalDarkCell_AutomaticTextIsWhiteWithoutOverridingExplicitColor()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(1, 1);
+        var modelCell = table.Rows[0].Cells[0];
+        modelCell.ShadingColorHex = "#101010";
+        modelCell.Borders = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#FFFFFF", 1)
+        };
+        var paragraph = modelCell.Paragraphs[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("Automatic"));
+        paragraph.Runs.Add(new Run("Explicit", RunFormatting.Default with { ColorHex = "FF0000" }));
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+
+        var cell = Descendants(view.Document).OfType<System.Windows.Documents.TableCell>().First();
+        Assert.IsType<System.Windows.Media.DrawingBrush>(cell.Background);
+        var runs = Descendants(cell).OfType<System.Windows.Documents.Run>().ToArray();
+        Assert.Equal(2, runs.Length);
+        Assert.Equal(System.Windows.Media.Colors.White,
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(runs[0].Foreground).Color);
+        Assert.Equal(System.Windows.Media.Colors.Red,
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(runs[1].Foreground).Color);
+        view.CommitToModel();
+        var recovered = ((Table)view.Model.Blocks[0]).Rows[0].Cells[0].Paragraphs[0].Runs;
+        Assert.Null(recovered[0].Formatting.ColorHex);
+        Assert.Equal("#FF0000", recovered[1].Formatting.ColorHex);
+    }
+
+    [StaFact]
     public void BuildPaginator_DocumentWithTaggedParagraphs_DoesNotThrow()
     {
         var doc = TextDocument.CreateEmpty();

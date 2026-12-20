@@ -11772,6 +11772,7 @@ public sealed partial class DocumentView : RichTextBox
                     wpfCell.Background = new SolidColorBrush(cellFill);
                 if (styleBold)
                     wpfCell.FontWeight = FontWeights.Bold;
+                var cellFillColor = (wpfCell.Background as SolidColorBrush)?.Color;
                 var hasPlannedCellBorders = cellBorderPlan.HasVisibleEdges;
                 if (!hasPlannedCellBorders && cellBorderPlan.HasVisibleDiagonals)
                 {
@@ -12001,8 +12002,8 @@ public sealed partial class DocumentView : RichTextBox
                     InsertNestedTableBlocks(wpfCell, modelCell, document);
                 // Word draws "automatic" text colour white on a dark cell fill; only runs with no colour of
                 // their own take it (the overlay skips runs that already carry one).
-                if (styleTextColorHex is null && wpfCell.Background is SolidColorBrush { Color: var cellFillColor }
-                    && IsDarkAutoTextBackground(cellFillColor))
+                if (styleTextColorHex is null && cellFillColor is { } fillColor
+                    && IsDarkAutoTextBackground(fillColor))
                     styleTextColorHex = "FFFFFF";
                 if (styleBold || styleTextColorHex is not null)
                     ApplyTableStyleRunOverlay(wpfCell, styleBold, styleTextColorHex);
