@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
+using FreeX.App.Services;
 using Free.Shared.AppServices;
 using FreeX.App.UI;
 using FreeX.Core.Calc;
@@ -23,6 +25,48 @@ namespace FreeX.App.Host.Tests;
 //         group (respecting the last-visible-sheet guard), not just the clicked tab.
 public sealed class MainWindowSheetTabGroupOpsTests
 {
+    [Fact]
+    public void CtrlClickGroupedTab_RemovesOnlyClickedSheetAndKeepsActiveSheetInGroup()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = new MainWindowHarness();
+            var window = harness.Window;
+            var first = harness.Workbook.GetSheetAt(0).Id;
+            var second = harness.Workbook.AddSheet("Sheet2").Id;
+            var third = harness.Workbook.AddSheet("Sheet3").Id;
+            var session = GetField<WorkbookSession>(window, "_session");
+
+            Click(first, ModifierKeys.None);
+            Click(second, ModifierKeys.Control);
+            Click(third, ModifierKeys.Control);
+            Click(second, ModifierKeys.Control);
+            session.ActiveSheet.Id.Should().Be(third);
+            session.GetCurrentGroupedStructureSheetIds().Should().Equal(first, third);
+
+            Click(third, ModifierKeys.Control);
+            session.ActiveSheet.Id.Should().Be(first);
+            session.GetCurrentGroupedStructureSheetIds().Should().Equal(first);
+
+            Click(first, ModifierKeys.Control);
+            session.ActiveSheet.Id.Should().Be(first);
+            session.GetCurrentGroupedStructureSheetIds().Should().Equal(first);
+
+            Click(second, ModifierKeys.Shift);
+            session.ActiveSheet.Id.Should().Be(second);
+            session.GetCurrentGroupedStructureSheetIds().Should().Equal(first, second);
+
+            void Click(SheetId id, ModifierKeys modifiers)
+            {
+                var method = typeof(MainWindow).GetMethod(
+                    "SelectSheetTabForClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                method.Invoke(window, [id, modifiers]);
+                window.UpdateViewport();
+                window.RefreshSheetTabs();
+            }
+        });
+    }
+
     [Fact]
     public void UnhideSheet_OmitsVeryHiddenSheetsFromDialogCandidates()
     {
