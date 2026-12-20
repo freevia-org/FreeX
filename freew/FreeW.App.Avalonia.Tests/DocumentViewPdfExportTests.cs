@@ -21,6 +21,52 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task BuildPdfContent_ExactRowClipsGeneratedHyphensAndLinkOverlays() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 100;
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 20;
+            doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 20;
+            doc.Page.AutoHyphenation = true;
+            var table = Table.Create(1, 1);
+            table.Rows[0].HeightPt = 18;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("characteristically", RunFormatting.Default with { FontSizePt = 24 })
+            {
+                HyperlinkUrl = "https://example.test/"
+            });
+            table.Rows[0].Cells[0].Paragraphs.Clear();
+            table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.AutomaticHyphenGlyphs.Should().NotBeEmpty();
+            var hyphens = (System.Collections.IEnumerable)typeof(DocumentView)
+                .GetField("_automaticHyphenGlyphs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(view)!;
+            var hyphenClips = hyphens.Cast<object>().Select(glyph =>
+                ((double Top, double Bottom)?)glyph.GetType().GetProperty("PaintClip")!.GetValue(glyph)).ToArray();
+            hyphenClips.Should().OnlyContain(clip => clip.HasValue);
+            hyphenClips.Should().Contain(clip => clip!.Value.Bottom <= 0,
+                "hyphens on later lines must have no visible paint area");
+            var page = view.BuildPdfContent().Pages.Single();
+            var clips = page.Ops.OfType<PdfClipGroup>().ToArray();
+            clips.SelectMany(clip => clip.Ops).OfType<PdfText>()
+                .Should().Contain(text => text.Text.Contains('-'));
+            page.Ops.OfType<PdfText>().Should().NotContain(text => text.Text.Contains('-'));
+            var links = page.LinkOverlays!.ToArray();
+            links.Should().NotBeEmpty();
+            var top = doc.Page.HeightPt - (clips[0].Y + clips[0].Height);
+            var bottom = doc.Page.HeightPt - clips[0].Y;
+            links.Should().OnlyContain(link => link.Y >= top - 0.001 && link.Y + link.Height <= bottom + 0.001);
+            paragraph.PlainText.Should().Be("characteristically");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsExactRowTextButNotAtLeastText() =>
         Session.Dispatch(() =>
         {

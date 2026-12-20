@@ -3760,7 +3760,8 @@ public sealed partial class DocumentView : Control
                     RevisionAuthor: glyph.RevisionAuthor,
                     Link: glyph.Link,
                     HasFormatRevision: glyph.FormatRevision is not null,
-                    FormatRevisionAuthor: glyph.FormatRevision?.Author)))
+                    FormatRevisionAuthor: glyph.FormatRevision?.Author,
+                    PaintClip: glyph.PaintClip)))
             .OrderBy(p => p.Y)
             .ThenBy(p => p.X)
             .ToList();
@@ -3940,11 +3941,20 @@ public sealed partial class DocumentView : Control
                 while (pageLinkOverlays.Count <= runPageIndex)
                     pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
 
-                pageLinkOverlays[runPageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                var linkTop = Math.Max(0, yWithinPagePx / PxPerPoint);
+                var linkBottom = linkTop + Math.Max(1, runLineHeight) / PxPerPoint;
+                if (runClip is { } linkClip)
+                {
+                    var pageTop = _surfacePlan.PageTopDip(runPageIndex);
+                    linkTop = Math.Max(linkTop, (runY + linkClip.Top - pageTop) / PxPerPoint);
+                    linkBottom = Math.Min(linkBottom, (runY + linkClip.Bottom - pageTop) / PxPerPoint);
+                }
+                if (linkBottom > linkTop)
+                    pageLinkOverlays[runPageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
                     Math.Max(0, xPt),
-                    Math.Max(0, yWithinPagePx / PxPerPoint),
+                    linkTop,
                     Math.Max(1, runEndX - runStartX) / PxPerPoint,
-                    Math.Max(1, runLineHeight) / PxPerPoint,
+                    linkBottom - linkTop,
                     link.IsExternal ? link.Url : null,
                     link.Tooltip,
                     link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
@@ -11447,6 +11457,7 @@ public sealed partial class DocumentView : Control
 
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
+                var firstCellHyphen = _automaticHyphenGlyphs.Count;
                 var nestedTables = OrderedCellTables(cellModel);
                 var nestedIndex = 0;
                 var nestedWidth = Math.Max(10, cellWidth - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint);
@@ -11527,6 +11538,9 @@ public sealed partial class DocumentView : Control
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
+                                Link: sourceRun is not null && (!string.IsNullOrEmpty(sourceRun.HyperlinkUrl)
+                                    || !string.IsNullOrEmpty(sourceRun.HyperlinkAnchor))
+                                    ? new LinkInfo(sourceRun.HyperlinkUrl, sourceRun.HyperlinkAnchor, sourceRun.HyperlinkTooltip) : null,
                                 Control: item.Control, TextElement: item.TextElement,
                                 IsTextElementContinuation: item.IsTextElementContinuation, Equation: item.Equation,
                                 EquationPlan: item.EquationPlan, Revision: sourceRun?.Revision ?? RevisionKind.None,
@@ -11615,6 +11629,18 @@ public sealed partial class DocumentView : Control
                             bottom = Math.Max(top, Math.Min(bottom, glyph.Y + existing.Bottom));
                         }
                         _placed[i] = glyph with { PaintClip = (top - glyph.Y, bottom - glyph.Y) };
+                    }
+                    for (var i = firstCellHyphen; i < _automaticHyphenGlyphs.Count; i++)
+                    {
+                        var glyph = _automaticHyphenGlyphs[i];
+                        var top = clipTop;
+                        var bottom = clipBottom;
+                        if (glyph.PaintClip is { } existing)
+                        {
+                            top = Math.Max(top, glyph.Y + existing.Top);
+                            bottom = Math.Max(top, Math.Min(bottom, glyph.Y + existing.Bottom));
+                        }
+                        _automaticHyphenGlyphs[i] = glyph with { PaintClip = (top - glyph.Y, bottom - glyph.Y) };
                     }
                 }
             }
@@ -13590,6 +13616,9 @@ public sealed partial class DocumentView : Control
 
         foreach (var glyph in _automaticHyphenGlyphs)
         {
+            using var paintClip = glyph.PaintClip is { } clip
+                ? (IDisposable)context.PushClip(new Rect(0, glyph.Y + clip.Top, Bounds.Width, Math.Max(0, clip.Bottom - clip.Top)))
+                : null;
             if (IsTextHiddenInCurrentView(glyph.Fmt))
                 continue;
             var revisionDecision = reviewPolicy.RevisionDecision(glyph.Revision);
@@ -29444,7 +29473,8 @@ public sealed partial class DocumentView : Control
         RevisionKind Revision,
         string? RevisionAuthor,
         LinkInfo? Link,
-        FormatRevision? FormatRevision);
+        FormatRevision? FormatRevision,
+        (double Top, double Bottom)? PaintClip = null);
 
     private readonly record struct CellWrappedItem(
         char Ch,
