@@ -9,6 +9,32 @@ namespace FreeW.App.Host.Tests;
 public sealed class MirrorIndentPaginationTests
 {
     [StaFact]
+    public void NegativeColumnEdgesPreserveOriginalColumnOriginsAndGaps()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Page.ColumnCount = 2;
+        doc.Page.ColumnSpacingPt = 36;
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("body")
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = -12 }
+        });
+        Assert.True(PaginationEngine.CanProjectMirrorIndents(doc));
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var flow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+        Assert.Equal(12 * 96.0 / 72.0, flow.ColumnGap, 5);
+        Assert.Equal((doc.Page.MarginLeftPt - 12) * 96.0 / 72.0, flow.PagePadding.Left + paragraph.Margin.Left, 5);
+
+        var modelParagraph = (FreeW.Core.Model.Paragraph)doc.Blocks[0];
+        modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -40 };
+        Assert.False(PaginationEngine.CanProjectMirrorIndents(doc));
+    }
+
+    [StaFact]
     public void ColumnFlowChangesEdgesOnlyAtPhysicalPageBoundary()
     {
         var doc = TextDocument.CreateEmpty();
@@ -102,7 +128,8 @@ public sealed class MirrorIndentPaginationTests
         paragraph.Formatting = paragraph.Formatting with { IndentRightPt = -12 };
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
         negative.Page.ColumnCount = 2;
-        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(negative));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
+        Assert.True(PaginationEngine.CanProjectMirrorIndents(negative));
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(Mirrored()));
     }
 

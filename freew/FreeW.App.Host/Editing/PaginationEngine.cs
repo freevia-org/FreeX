@@ -16,13 +16,29 @@ internal static class PaginationEngine
     // The pagewise compositor can reflow a single-column body without changing the editable flow.
     internal static bool UsesPagewiseMirrorIndents(TextDocument document)
     {
-        var mirrored = document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+        return document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
             .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
-            .Where(f => f.MirrorIndents == true).ToArray();
-        // Negative edges can be projected by expanding the single-column page content box.
-        // Doing so for a multi-column page would change the column widths and gaps.
-        var hasColumns = document.Sections.Any(s => s.Page.ColumnCount > 1);
-        return mirrored.Length > 0 && (!hasColumns || mirrored.All(f => f.IndentLeftPt >= 0 && f.IndentRightPt >= 0));
+            .Any(f => f.MirrorIndents == true);
+    }
+
+    private static double MirrorExpansionDip(IEnumerable<ParagraphFormatting> formats) =>
+        formats.Where(f => f.MirrorIndents == true)
+            .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
+            .DefaultIfEmpty(0).Max();
+
+    internal static bool CanProjectMirrorIndents(TextDocument document)
+    {
+        var expansion = MirrorExpansionDip(document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
+        if (expansion == 0)
+            return true;
+        // A single conservative bound also covers paragraphs in continuous sections.
+        return document.Sections.All(section =>
+        {
+            var (left, _, right, _) = PageLayout.MarginsDip(section.Page);
+            return expansion <= Math.Min(left, right)
+                && (section.Page.ColumnCount <= 1 || 2 * expansion <= section.Page.ColumnSpacingPt * 96.0 / 72.0);
+        });
     }
 
     /// <summary>
@@ -847,14 +863,9 @@ internal static class PaginationEngine
         var (contentWidthDip, _) = PageLayout.ContentAreaDip(segment.Page);
         // WPF block margins cannot be negative. Expand the page's content box into its margins
         // and compensate every top-level block, preserving its original physical text edges.
-        var negativeEdgeDip = segment.Page.ColumnCount <= 1
-            ? modelBlocks.Skip(segment.Start).Take(end - segment.Start)
+        var negativeEdgeDip = MirrorExpansionDip(modelBlocks.Skip(segment.Start).Take(end - segment.Start)
                 .OfType<FreeW.Core.Model.Paragraph>()
-                .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
-                .Where(f => f.MirrorIndents == true)
-                .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
-                .DefaultIfEmpty(0).Max()
-            : 0;
+                .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
         var leftExpansion = Math.Min(Math.Max(0, padding.Left), negativeEdgeDip);
         var rightExpansion = Math.Min(Math.Max(0, padding.Right), negativeEdgeDip);
 
@@ -870,6 +881,14 @@ internal static class PaginationEngine
                 FontSize = sourceFlow.FontSize
             };
             DocumentView.ApplyColumnLayout(flow, segment.Page, useNativeColumnRule: false);
+            if (segment.Page.ColumnCount > 1 && negativeEdgeDip > 0)
+            {
+                // Grow each column by twice the edge expansion and reduce the gaps by the
+                // same amount. This preserves the original column origins and text widths.
+                flow.ColumnWidth += leftExpansion + rightExpansion;
+                flow.ColumnGap -= leftExpansion + rightExpansion;
+                flow.IsColumnWidthFlexible = false;
+            }
             return flow;
         }
 
