@@ -32,8 +32,14 @@ The pending commits below are not ancestors of this baseline.
 - `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
   candidate spanning nested note ownership/activation, exact table-row clipping,
   diagonal borders, decimal tabs and Unicode case handling. Its source includes
-  focused regression tests; results were not rerun for this report. Recheck both
+  focused regression tests. The focused normal Release Avalonia run on exact
+  `f88ac99fd3ba45193daef1516e35866c74e183a0` passed 1/4, failed 3/4 (exit 1):
+  both zero-length variants expected page 0 but got 2; the split-paragraph case
+  found no rendered note. A fix is in progress, not verified. Recheck both
   hosts, PDF links and DOCX round trips on the eventual merged SHA.
+  Local receipt `freew-nested-note-test-20261220/receipt.txt` SHA256:
+  `740B4AE9B54F25DB3503E8BC85B7B740A2963DF8782FF7F55C1A668425BA27C8`;
+  TRX SHA256 `413C3C2B1ADCC1EC85D89BAF209B8C1A8758D79469198012007D4324B638373F`.
 - `2c0a1eb871` (`codex/freew-mirror-print-guard-20261220`): mirror work based on
   `9413c152` includes shared/IO and host changes, but is not on main. The latest
   print guard uses ordinary flow with a warning for uncertain list mapping or
