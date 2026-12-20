@@ -752,6 +752,13 @@ public static class PrintPreviewInstructionBuilder
                         instructions.Add(PrintPreviewPaintInstruction.Line(Rotate(new(x, underlineY)),
                             Rotate(new(Math.Min(bounds.Right, x + run.Width), underlineY)),
                             runFont.Color, Math.Max(0.5, run.Font.FontSize / 16)) with { Clip = box.BodyClip });
+                        if (run.DoubleUnderline)
+                        {
+                            var secondY = underlineY + Math.Max(1, run.Font.FontSize * 0.12);
+                            instructions.Add(PrintPreviewPaintInstruction.Line(Rotate(new(x, secondY)),
+                                Rotate(new(Math.Min(bounds.Right, x + run.Width), secondY)),
+                                runFont.Color, Math.Max(0.5, run.Font.FontSize / 16)) with { Clip = box.BodyClip });
+                        }
                     }
                 }
                 x += run.Width;

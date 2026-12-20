@@ -1463,6 +1463,12 @@ public static partial class WorkbookPdfContentBuilder
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
                         textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
                             color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        if (run.DoubleUnderline)
+                        {
+                            var secondY = underlineY - Math.Max(0.5, run.Font.FontSize * scaleY * 0.12);
+                            textOps.Add(new PdfLine(x * scaleX, secondY, (x + run.Width) * scaleX, secondY,
+                                color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        }
                     }
                 }
                 x += run.Width;
@@ -1876,6 +1882,12 @@ public static partial class WorkbookPdfContentBuilder
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
                         textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
                             color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        if (run.DoubleUnderline)
+                        {
+                            var secondY = underlineY - Math.Max(0.5, run.Font.FontSize * scaleY * 0.12);
+                            textOps.Add(new PdfLine(x * scaleX, secondY, (x + run.Width) * scaleX, secondY,
+                                color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        }
                     }
                 }
                 x += run.Width;
@@ -2040,13 +2052,15 @@ public static partial class WorkbookPdfContentBuilder
         var barSeriesCount = chartLayout.Series.Count(series =>
             series.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
 
+        var threeDBarDepth = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar
+            ? ChartBarShapeGeometry.ResolveChartDepth(chartLayout, chart.Type == ChartType.ThreeDBar) : null;
         foreach (var series in chartLayout.Series)
         {
             switch (series.Kind)
             {
                 case SeriesGeometryKind.Columns:
                 case SeriesGeometryKind.Bars:
-                    AddChartBarOps(workbook, chart, chartBlock.Bounds, series, barSeriesCount, palette, ops, pageHeightPoints, scaleX, scaleY, chartLayout.PlotArea);
+                    AddChartBarOps(workbook, chart, chartBlock.Bounds, series, barSeriesCount, palette, ops, pageHeightPoints, scaleX, scaleY, chartLayout.PlotArea, threeDBarDepth);
                     break;
                 case SeriesGeometryKind.Line:
                     AddChartLineOps(workbook, chart, chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
@@ -3241,7 +3255,8 @@ public static partial class WorkbookPdfContentBuilder
         double pageHeightPoints,
         double scaleX,
         double scaleY,
-        LayoutRect plotArea)
+        LayoutRect plotArea,
+        LayoutPoint? chartDepth)
     {
         var isBoxPlot = chart.Type == ChartType.BoxAndWhisker;
         var isFunnel = chart.Type == ChartType.Funnel;
@@ -3311,7 +3326,7 @@ public static partial class WorkbookPdfContentBuilder
                 if (fill is { } shapeFill)
                 {
                     foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
-                                 shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea))
+                                 shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea, chartDepth))
                     {
                         var faceColor = ToPdfColor(ChartBarShapeGeometry.Shade(shapeFill, face.Shade));
                         AddSeriesFillOp(ops, new PdfPath(
@@ -3326,8 +3341,11 @@ public static partial class WorkbookPdfContentBuilder
             }
 
             var isThreeD = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar;
+            var depth = ChartBarShapeGeometry.ResolveBarDepth(chartDepth, chart.Type == ChartType.ThreeDBar, bar.Value);
+            var facets = depth is { } d ? ChartBarShapeGeometry.BuildBoxPixelFacets(bar.Rect, d)
+                : ChartBarShapeGeometry.BuildBoxPixelFacets(bar.Rect);
             if (isThreeD && fill is { } sideFill)
-                AddBoxFacet(ChartBarShapeGeometry.BuildBoxPixelFacets(bar.Rect).Side,
+                AddBoxFacet(facets.Side,
                     ChartBarShapeGeometry.ShadePixelFacet(sideFill, 0.66), fillOpacity);
 
             if (fill is { } fillColor)
@@ -3368,7 +3386,7 @@ public static partial class WorkbookPdfContentBuilder
             }
 
             if (isThreeD && fill is { } topFill)
-                AddBoxFacet(ChartBarShapeGeometry.BuildBoxPixelFacets(bar.Rect).Top,
+                AddBoxFacet(facets.Top,
                     ChartBarShapeGeometry.ShadePixelFacet(topFill, 0.82), fillOpacity);
 
         }

@@ -694,6 +694,13 @@ public sealed partial class WorkbookSession : IDisposable
     public DisplayCell? ResolveDisplayCell(CellAddress address) =>
         _viewportService.ResolveDisplayCell(Workbook, address, GetEffectiveShowFormulas(address.Sheet));
 
+    private readonly ViewportService _previewViewportService = new();
+
+    /// <summary>Reads the stored appearance without applying conditional formatting.</summary>
+    public DisplayCell? ResolveDisplayCellWithoutConditionalFormats(CellAddress address) =>
+        _previewViewportService.ResolveDisplayCellWithoutConditionalFormats(
+            Workbook, address, GetEffectiveShowFormulas(address.Sheet));
+
     public double ViewportHeight => _viewportHeight;
 
     public double ViewportWidth => _viewportWidth;

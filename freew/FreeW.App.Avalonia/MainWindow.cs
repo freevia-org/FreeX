@@ -2284,6 +2284,7 @@ public sealed partial class MainWindow : Window
             ShowComments: rows => RunUiTask(() => ShowCommentsAsync(rows)),
             ToggleSpellcheck: ToggleSpellCheck,
             IsSpellcheckActive: () => _editor.SpellCheckEnabled,
+            OpenSpellingAndGrammar: StartSpellingAndGrammarCheck,
             AddToDictionary: AddCurrentWordToDictionary,
             OpenThesaurus: ToggleThesaurusPane,
             SetProofingLanguage: () => RunUiTask(OpenProofingLanguageDialogAsync),
