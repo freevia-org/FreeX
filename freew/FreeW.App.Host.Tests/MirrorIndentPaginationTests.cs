@@ -12,6 +12,46 @@ namespace FreeW.App.Host.Tests;
 public sealed class MirrorIndentPaginationTests
 {
     [StaFact]
+    public void ConsecutiveNumberedItemsUseTheirPhysicalPagesMirrorEdges()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        for (var index = 0; index < 180; index++)
+        {
+            doc.Blocks.Add(new FreeW.Core.Model.Paragraph($"Item {index + 1}")
+            {
+                Formatting = new ParagraphFormatting
+                {
+                    ListKind = ListKind.Number, MirrorIndents = true,
+                    IndentLeftPt = 48, IndentRightPt = 12
+                }
+            });
+        }
+
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        var assignment = PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, segments);
+        Assert.True(pages >= 3);
+        Assert.Equal(0, assignment[0]);
+        Assert.True(assignment[^1] >= 2);
+        var expectedNumber = 1;
+        foreach (var segment in segments)
+        {
+            var flow = Assert.IsType<FlowDocument>(segment.Paginator.Source);
+            foreach (var list in flow.Blocks.OfType<System.Windows.Documents.List>())
+            {
+                Assert.Equal(expectedNumber++, list.StartIndex);
+                var item = Assert.Single(list.ListItems.Cast<ListItem>());
+                var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(item.Blocks.FirstBlock);
+                Assert.Equal((segment.PageOffset % 2 == 0 ? 12 : 48) * 96.0 / 72.0, paragraph.Margin.Left, 5);
+                Assert.Equal((segment.PageOffset % 2 == 0 ? 48 : 12) * 96.0 / 72.0, paragraph.Margin.Right, 5);
+            }
+        }
+        Assert.Equal(181, expectedNumber);
+    }
+
+    [StaFact]
     public void NegativeColumnEdgesPreserveOriginalColumnOriginsAndGaps()
     {
         var doc = TextDocument.CreateEmpty();
