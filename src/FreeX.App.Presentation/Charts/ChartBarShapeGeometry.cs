@@ -104,6 +104,43 @@ public static class ChartBarShapeGeometry
         return faces;
     }
 
+    /// <summary>
+    /// Resolves the same category and value offsets used by the desktop 3-D bar renderer
+    /// into screen coordinates. Negative horizontal bars project toward the negative axis.
+    /// </summary>
+    public static LayoutPoint? ResolveChartDepth(ChartLayout layout, bool horizontal)
+    {
+        if (layout.CategoryAxis?.Scale is not { } category || layout.ValueAxis?.Scale is not { } value)
+            return null;
+        var magnitude = layout.Series.SelectMany(series => series.Bars)
+            .Select(bar => Math.Abs(bar.Value)).Where(double.IsFinite).DefaultIfEmpty(0).Max();
+        var categorySpan = category.Maximum - category.Minimum;
+        var valueSpan = value.Maximum - value.Minimum;
+        if (categorySpan <= 0 || valueSpan <= 0 || magnitude <= 0)
+            return null;
+        var categoryUnit = (category.ScreenMax - category.ScreenMin) / categorySpan;
+        var valueUnit = (value.ScreenMax - value.ScreenMin) / valueSpan;
+        return horizontal
+            ? new LayoutPoint(magnitude * 0.022 * valueUnit, -0.14 * categoryUnit)
+            : new LayoutPoint(0.08 * categoryUnit, magnitude * 0.045 * valueUnit);
+    }
+
+    public static LayoutPoint? ResolveBarDepth(LayoutPoint? depth, bool horizontal, double value) =>
+        depth is { } d && horizontal && value < 0 ? new LayoutPoint(-d.X, d.Y) : depth;
+
+    /// <summary>Builds the visible box facets using the projected depth of the chart.</summary>
+    public static (IReadOnlyList<LayoutPoint> Side, IReadOnlyList<LayoutPoint> Top) BuildBoxPixelFacets(
+        LayoutRect rect, LayoutPoint depth)
+    {
+        var side = depth.X < 0 ? rect.Left : rect.Right;
+        var edge = depth.Y > 0 ? rect.Bottom : rect.Top;
+        return (
+            [new(side, rect.Bottom), new(side, rect.Top),
+             new(side + depth.X, rect.Top + depth.Y), new(side + depth.X, rect.Bottom + depth.Y)],
+            [new(rect.Left, edge), new(rect.Right, edge),
+             new(rect.Right + depth.X, edge + depth.Y), new(rect.Left + depth.X, edge + depth.Y)]);
+    }
+
     /// <summary>Side and top faces of a box-shaped 3-D bar, in paint order around its front face.</summary>
     public static (IReadOnlyList<LayoutPoint> Side, IReadOnlyList<LayoutPoint> Top) BuildBoxPixelFacets(LayoutRect rect)
     {
@@ -142,10 +179,11 @@ public static class ChartBarShapeGeometry
         bool horizontal,
         LayoutRect rect,
         double value,
-        LayoutRect plotArea)
+        LayoutRect plotArea,
+        LayoutPoint? chartDepth = null)
     {
         var (depthX, depthY) = ResolvePixelDepth(horizontal ? new LayoutRect(0, 0, rect.Height, rect.Width) : rect);
-        var depth = new LayoutPoint(depthX, -depthY);
+        var depth = ResolveBarDepth(chartDepth, horizontal, value) ?? new LayoutPoint(depthX, -depthY);
         var negative = value < 0;
         LayoutPoint origin, width, height;
         double fullLength;

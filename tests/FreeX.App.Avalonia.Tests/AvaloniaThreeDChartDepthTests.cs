@@ -18,6 +18,28 @@ public sealed class AvaloniaThreeDChartDepthTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public async Task NegativeThreeDBar_ProjectsTowardTheNegativeValueAxis()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.ThreeDBar, ShowLegend = false };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Negative", "Positive"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "Revenue", Values = [-10, 10] }],
+                PlotArea = new PlotRect(0, 0, 300, 200), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var negative = layout.Series.Single().Bars.Single(bar => bar.Value < 0).Rect;
+            var positive = layout.Series.Single().Bars.Single(bar => bar.Value > 0).Rect;
+            var facets = canvas.Children.OfType<Polygon>().ToArray();
+            facets.Should().HaveCount(4);
+            facets.Take(2).SelectMany(polygon => polygon.Points).Min(point => point.X).Should().BeLessThan(negative.Left);
+            facets.Skip(2).SelectMany(polygon => polygon.Points).Max(point => point.X).Should().BeGreaterThan(positive.Right);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(ChartType.ThreeDColumn)]
     [InlineData(ChartType.ThreeDBar)]

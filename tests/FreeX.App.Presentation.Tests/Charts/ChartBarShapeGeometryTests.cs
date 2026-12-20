@@ -21,6 +21,37 @@ public sealed class ChartBarShapeGeometryTests
     public void TipScale_MatchesExcelShapes(ChartBarShape shape, double length, double full, double expected) =>
         ChartBarShapeGeometry.ResolveTipScale(shape, length, full).Should().BeApproximately(expected, 1e-9);
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ChartDepth_FollowsCategoryAndValueAxes(bool horizontal, bool reversed)
+    {
+        var plot = new PlotRect(0, 0, 400, 200);
+        var category = AxisScale.CreateIndexAxis(-0.5, 3.5, plot, horizontal ? AxisSide.Left : AxisSide.Bottom, reversed);
+        var value = AxisScale.CreateValueAxis(-10, 10, plot, horizontal ? AxisSide.Bottom : AxisSide.Left,
+            explicitMin: -10, explicitMax: 10, reverseOrder: reversed);
+        var layout = new ChartLayout
+        {
+            Type = horizontal ? ChartType.ThreeDBar : ChartType.ThreeDColumn,
+            PlotArea = new LayoutRect(0, 0, 400, 200),
+            CategoryAxis = new AxisLayout { Side = horizontal ? AxisSide.Left : AxisSide.Bottom, Scale = category, Ticks = [] },
+            ValueAxis = new AxisLayout { Side = horizontal ? AxisSide.Bottom : AxisSide.Left, Scale = value, Ticks = [] },
+            Series = [new SeriesLayout { SeriesIndex = 0, Kind = horizontal ? SeriesGeometryKind.Bars : SeriesGeometryKind.Columns,
+                Bars = [new SeriesBar(0, -10, new LayoutRect(10, 20, 30, 40))] }]
+        };
+        var depth = ChartBarShapeGeometry.ResolveChartDepth(layout, horizontal)!.Value;
+        var sign = reversed ? -1 : 1;
+        depth.X.Should().BeApproximately(horizontal ? 4.4 * sign : 8 * sign, 1e-6);
+        depth.Y.Should().BeApproximately(horizontal ? 7 * sign : -4.5 * sign, 1e-6);
+        var negative = ChartBarShapeGeometry.ResolveBarDepth(depth, horizontal, -10)!.Value;
+        negative.X.Should().BeApproximately(horizontal ? -depth.X : depth.X, 1e-6);
+        var facets = ChartBarShapeGeometry.BuildBoxPixelFacets(new LayoutRect(10, 20, 30, 40), negative);
+        facets.Side[0].X.Should().Be(negative.X < 0 ? 10 : 40);
+        facets.Top[0].Y.Should().Be(negative.Y > 0 ? 60 : 20);
+    }
+
     [Fact]
     public void Cylinder_ShowsItsFrontSide_AndTheTopEllipse_NotTheBase()
     {

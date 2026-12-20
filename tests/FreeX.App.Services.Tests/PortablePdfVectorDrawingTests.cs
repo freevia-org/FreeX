@@ -520,6 +520,32 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_ThreeDBarFacetsFollowNegativeValues()
+    {
+        var workbook = new Workbook("ThreeD.xlsx");
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(-8));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.ThreeDBar, ShowLegend = false, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            Left = 24, Top = 24, Width = 260, Height = 180,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(91, 155, 213))]
+        });
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops;
+        var fronts = ops.OfType<PdfFillRect>().Where(rect => rect.Color == new PdfColor(91, 155, 213)).ToArray();
+        var sides = ops.OfType<PdfPath>().Where(path => path.FillColor == new PdfColor(60, 102, 140)).ToArray();
+        fronts.Should().HaveCount(3);
+        sides.Should().HaveCount(3);
+        var negative = fronts.OrderBy(rect => rect.X).First();
+        var points = sides.SelectMany(path => path.Contours).SelectMany(contour =>
+            contour.Segments.Select(segment => segment.End).Prepend(contour.Start));
+        points.Min(point => point.X).Should().BeLessThan(negative.X);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_EmitsChartAndTextBoxVectorOpsFromSharedPrintLayout()
     {
         var workbook = new Workbook { Name = "VectorEvidence.xlsx" };
