@@ -450,7 +450,7 @@ public sealed class PortablePdfVectorDrawingTests
         sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
         var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
             new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
-            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Underline: "dbl", Color: new(12, 34, 56)))
         ])]);
         var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, Text = document.PlainText, RotationDegrees = 45 };
         typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -461,6 +461,12 @@ public sealed class PortablePdfVectorDrawingTests
             .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
         texts.Should().Contain(t => t.Text.Trim() == "Bold" && t.Face == PdfFontFace.Bold);
         texts.Should().Contain(t => t.Text == "italic" && t.Face == PdfFontFace.Italic && t.Color == new PdfColor(12, 34, 56));
+        var lines = ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfLine>()).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Y1.Should().NotBe(lines[1].Y1);
+        lines[0].X1.Should().Be(lines[1].X1);
+        lines[0].X2.Should().Be(lines[1].X2);
     }
 
     [Fact]

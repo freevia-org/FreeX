@@ -551,6 +551,25 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_DoubleUnderlineRetainsBothStrokes()
+    {
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Double", style: new(Underline: "dbl"))
+        ])]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(10, 10, 200, 100), new(14, 14, 192, 92),
+            document.PlainText, null, 0, null, 0, SampleFont)
+        {
+            RichText = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        var lines = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { TextBoxes = [box] }, new FixedMeasurer())
+            .Instructions.Where(i => i.Kind == PrintPreviewPaintKind.Line).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Y1.Should().BeLessThan(lines[1].Y1);
+        lines[0].X1.Should().Be(lines[1].X1);
+        lines[0].X2.Should().Be(lines[1].X2);
+    }
+
+    [Fact]
     public void Build_BidirectionalTextBoxKeepsParagraphsAndSourceOffsets()
     {
         var document = new DrawingShapeTextDocument([

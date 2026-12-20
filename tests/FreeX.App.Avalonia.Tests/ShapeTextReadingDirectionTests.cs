@@ -14,6 +14,22 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ShapeTextReadingDirectionTests
 {
     [Fact]
+    public Task ShapeUnderline_PreservesDoubleStroke()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        return session.Dispatch(() =>
+        {
+            var create = typeof(MainWindow).GetMethod("CreateShapeTextUnderline", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var decorations = (TextDecorationCollection)create.Invoke(null, ["dbl"])!;
+            decorations.Should().HaveCount(2);
+            decorations[0].StrokeOffset.Should().BeLessThan(decorations[1].StrokeOffset);
+            ((TextDecorationCollection)create.Invoke(null, ["sng"])!).Should().HaveCount(1);
+            create.Invoke(null, ["none"]).Should().BeNull();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task RichShapeParagraphs_UseTheirResolvedReadingDirection()
     {
         var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
