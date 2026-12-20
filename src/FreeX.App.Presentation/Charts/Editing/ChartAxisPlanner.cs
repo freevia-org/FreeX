@@ -703,7 +703,7 @@ public static class ChartAxisPlanner
         ArgumentNullException.ThrowIfNull(chart);
 
         return ChartTypeSupport.SupportsSecondaryAxis(chart.Type) &&
-               (chart.ShowSecondaryAxis || ChartOptionCycler.GetSeriesCount(chart) >= 2);
+               (chart.ShowSecondaryAxis || ChartOptionCycler.GetSeriesCount(chart) >= 1);
     }
 
     public static ChartLayoutOptions PlanSecondaryAxisToggle(ChartModel chart)
@@ -712,7 +712,7 @@ public static class ChartAxisPlanner
 
         return new ChartLayoutOptions(
             ShowSecondaryAxis: !chart.ShowSecondaryAxis,
-            SecondaryAxisSeriesIndexes: []);
+            SecondaryAxisSeriesIndexes: !chart.ShowSecondaryAxis && ChartOptionCycler.GetSeriesCount(chart) == 1 ? [0] : []);
     }
 
     public static ChartLayoutOptions PlanQuickCommand(

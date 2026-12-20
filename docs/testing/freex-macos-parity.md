@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Linked pictures retain spilled values and inherited cell formatting after edits, recalculation, spill shrinkage and anchor replacement. Snapshot refresh after structural edits uses the same value and style resolution. Focused service checks passed 13/13. Refresh currently covers linked pictures on each changed source sheet. No WPF tests ran.
+
+- 2026-12-19: Copying a cell-range picture produces a PNG from the worksheet snapshot renderer, retaining cell fills and rotation on LTR and RTL sheets. Production Skia clipboard checks passed 12/12. Native clipboard comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Shape and text-box clipboard PNGs use worksheet geometry, text formatting and rotation. Worksheet shapes retain their explicit No Fill setting. Production Skia pixel checks passed 10/10 and focused Avalonia checks passed 4/4. Native clipboard comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Picture clipboard images apply the displayed crop, flips and rotation, including rotated output bounds and transparency. Focused Avalonia and pixel checks passed 13/13. Native clipboard comparison remains open. No WPF tests ran.
@@ -706,3 +710,7 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Print preview positions imported text-box runs using the shared rich-text layout, retaining font styles, color, paragraph alignment and rotation. Selection and search retain source offsets. Focused presentation and Avalonia preview checks passed 19/19 and 9/9. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: A single-series chart can assign its series to the secondary axis. The axis toggle, quick command, shared layout and XLSX save/reopen retain the assignment. Focused chart checks passed 292/292. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Quick Analysis numeric highlight previews evaluate the preset thresholds, ranks and averages across the selected values. The Top 10 Items caption distinguishes it from Top 10%. Focused Avalonia checks passed 49/49 and capture checks passed 21/21. Text and date rule previews still need dedicated evaluation. Native comparison remains open. No WPF tests ran.

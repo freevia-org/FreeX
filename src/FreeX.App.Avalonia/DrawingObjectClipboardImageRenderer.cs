@@ -33,7 +33,7 @@ internal static class DrawingObjectClipboardImageRenderer
         {
             return kind switch
             {
-                SelectionPaneObjectKind.Picture => RenderPicture(sheet, objectId),
+                SelectionPaneObjectKind.Picture => RenderPicture(sheet, workbook.Theme, objectId),
                 SelectionPaneObjectKind.Chart => RenderChart(sheet, workbook, objectId),
                 SelectionPaneObjectKind.Shape => RenderShape(sheet, workbook.Theme, objectId),
                 SelectionPaneObjectKind.TextBox => RenderTextBox(sheet, workbook.Theme, objectId),
@@ -47,9 +47,13 @@ internal static class DrawingObjectClipboardImageRenderer
         }
     }
 
-    private static PlatformClipboardImage? RenderPicture(Sheet sheet, Guid objectId)
+    private static PlatformClipboardImage? RenderPicture(Sheet sheet, WorkbookTheme theme, Guid objectId)
     {
         var picture = sheet.Pictures.Find(p => p.Id == objectId);
+        if (picture?.Kind == PictureKind.CellRangeSnapshot)
+            return RenderDrawing(ViewportService.CreatePictureDrawingBounds(
+                picture, 0, 0, picture.Width, picture.Height), theme, sheet.IsRightToLeft);
+
         if (picture?.DisplayImageBytes is not { Length: > 0 } imageBytes ||
             !double.IsFinite(picture.Width) || !double.IsFinite(picture.Height) ||
             !double.IsFinite(picture.RotationDegrees) || picture.Width <= 0 || picture.Height <= 0)
@@ -178,7 +182,8 @@ internal static class DrawingObjectClipboardImageRenderer
             ViewportService.CreateTextBoxDrawingBounds(textBox, theme, 0, 0, textBox.Width, textBox.Height), theme);
     }
 
-    private static PlatformClipboardImage? RenderDrawing(DrawingObjectBounds bounds, WorkbookTheme theme)
+    private static PlatformClipboardImage? RenderDrawing(
+        DrawingObjectBounds bounds, WorkbookTheme theme, bool isSheetRightToLeft = false)
     {
         if (!double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
             !double.IsFinite(bounds.RotationDegrees) || bounds.Width <= 0 || bounds.Height <= 0)
@@ -196,7 +201,8 @@ internal static class DrawingObjectClipboardImageRenderer
         if (!plan.IsReady)
             return null;
 
-        var visual = MainWindow.CreateDrawingObjectVisual(plan, bounds.Width, bounds.Height, theme);
+        var visual = MainWindow.CreateDrawingObjectVisual(
+            plan, bounds.Width, bounds.Height, theme, isSheetRightToLeft, mirrorSheetCoordinates: false);
         var canvas = new Canvas { Width = width, Height = height, ClipToBounds = true };
         Canvas.SetLeft(visual, (width - bounds.Width) / 2);
         Canvas.SetTop(visual, (height - bounds.Height) / 2);

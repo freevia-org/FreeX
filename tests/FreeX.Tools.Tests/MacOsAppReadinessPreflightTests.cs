@@ -4560,7 +4560,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public bool ShouldPreferExternalClipboardImage(string? text)
                 public WorkbookCellEditResult PasteClipboardImageAtActiveCell(
                 ClipboardPictureService.CreateInsertCommand(
-                private string FormatPictureCellText(ScalarValue value, string numberFormat)
+                PictureCellSnapshotBuilder.Build(
                 new PasteColumnWidthsCommand(
                 private IWorkbookCommand CreatePasteLinkCommand(
                 var sheetDestination = RemapAddressToSheet(destination, sheetId)

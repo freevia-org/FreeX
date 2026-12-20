@@ -24,8 +24,8 @@ public sealed class QuickAnalysisConditionalPreview
             QuickAnalysisPreviewVisualKind.DataBars => ConditionalFormatPreset.DataBar,
             QuickAnalysisPreviewVisualKind.ColorScale => ConditionalFormatPreset.ColorScale,
             QuickAnalysisPreviewVisualKind.IconSet => ConditionalFormatPreset.IconSet,
-            QuickAnalysisPreviewVisualKind.Highlight when command == QuickAnalysisConditionalFormatCommand.Top10Items =>
-                ConditionalFormatPreset.Top10,
+            QuickAnalysisPreviewVisualKind.Highlight when command is { } highlight &&
+                QuickAnalysisConditionalFormatPresetPlanner.TryResolve(highlight, out var highlightPreset) => highlightPreset,
             _ => null
         };
         if (preset is null)
@@ -48,10 +48,21 @@ public sealed class QuickAnalysisConditionalPreview
             CfRuleType.DataBar => new(DataBar: ConditionalFormatEvaluator.EvaluateDataBar(_rule, number, _statistics)),
             CfRuleType.ColorScale => new(ColorScale: ConditionalFormatEvaluator.EvaluateColorScale(_rule, number, _statistics)),
             CfRuleType.IconSet => new(IconSet: ConditionalFormatEvaluator.EvaluateIconSet(_rule, number, _statistics)),
+            CfRuleType.CellValue => new(HighlightMatches: ConditionalFormatEvaluator.MatchesCellValueNumeric(_rule, number)),
             CfRuleType.Top10 when _statistics.Count > 0 =>
-                new(HighlightMatches: number >= _statistics.SortedValues[Math.Max(0, _statistics.Count - _rule.TopBottomRank)]),
+                new(HighlightMatches: MatchesRank(number)),
+            CfRuleType.AboveAverage => new(HighlightMatches: ConditionalFormatEvaluator.MatchesAboveBelowAverage(_rule, number, _statistics)),
             _ => default
         };
+    }
+
+    private bool MatchesRank(double number)
+    {
+        var count = _statistics.Count;
+        var rank = _rule.TopBottomPercent ? (int)Math.Floor(count * Math.Max(1, _rule.TopBottomRank) / 100d) : _rule.TopBottomRank;
+        rank = Math.Clamp(rank, 1, count);
+        var cutoff = _statistics.SortedValues[_rule.AboveAverage ? count - rank : rank - 1];
+        return _rule.AboveAverage ? number >= cutoff : number <= cutoff;
     }
 
     private static bool TryGetNumber(ScalarValue? value, out double number)

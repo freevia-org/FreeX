@@ -1421,32 +1421,11 @@ internal static partial class RowColumnShiftHelpers
         {
             for (var col = sourceRange.Start.Col; col <= sourceRange.End.Col; col++)
             {
-                var cell = sheet.GetCell(row, col);
-                var styleId = cell?.StyleId
-                    ?? sheet.GetStyleOnly(row, col)
-                    ?? StyleId.Default;
-                var style = workbook.GetStyle(styleId);
-                var value = cell?.Value ?? BlankValue.Instance;
-
-                picture.Cells.Add(new PictureCellSnapshot(
-                    row - sourceRange.Start.Row,
-                    col - sourceRange.Start.Col,
-                    FormatPictureCellText(value, style.NumberFormat, workbook.Uses1904DateSystem),
-                    style.Clone(),
-                    value is NumberValue or DateTimeValue));
+                picture.Cells.Add(PictureCellSnapshotBuilder.Build(
+                    workbook, sheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col));
             }
         }
     }
-
-    /// <summary>
-    /// Renders a linked picture's cell text using the source cell's own number format, so a linked
-    /// picture keeps showing the formatted value (e.g. "$1,234.50") on every refresh, exactly as it
-    /// did at the moment it was pasted (Excel camera parity; see R14-camera-linked-picture-2). A raw
-    /// <c>ToString(CultureInfo.CurrentCulture)</c> would silently strip currency/percent/date/custom
-    /// formats after the first structural edit to the source range.
-    /// </summary>
-    private static string FormatPictureCellText(ScalarValue value, string numberFormat, bool uses1904DateSystem) =>
-        FreeX.Core.Formula.NumberFormatter.Format(value, numberFormat, uses1904DateSystem);
 
     // R14-camera-linked-picture-1: shifts/refreshes pictures hosted on OTHER sheets whose
     // LinkedSourceRange points at the sheet being structurally edited (mirrors
