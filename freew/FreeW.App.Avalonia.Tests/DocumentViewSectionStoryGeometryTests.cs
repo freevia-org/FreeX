@@ -10,6 +10,400 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSectionStoryGeometryTests
 {
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
+    public async Task Long_final_section_footnotes_keep_continuation_pages_on_final_paper(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final footer");
+            doc.Blocks.Add(new Paragraph("First section")
+            {
+                SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                    SectionBreakKind.NextPage)
+            });
+            var body = new Paragraph("Final section ");
+            body.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(body);
+            for (var index = 0; index < 85; index++)
+                doc.Blocks.Add(new Paragraph($"Body{index:000}"));
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(3);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            foreach (var page in pages.Skip(1))
+            {
+                page.WidthPoints.Should().Be(finalWidth);
+                page.HeightPoints.Should().Be(finalHeight);
+                page.Ops.OfType<PdfText>().Select(item => item.Text).Should().Contain("Final footer");
+            }
+            var words = pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
+            words.Should().HaveCount(800);
+            words.Distinct().Should().HaveCount(800);
+            pages.Count(page => page.Ops.OfType<PdfText>()
+                .Any(item => item.Text.StartsWith("fn", StringComparison.Ordinal))).Should().BeGreaterThan(1);
+            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Count(item => item.Text.StartsWith("Body", StringComparison.Ordinal)).Should().Be(85);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
+    public async Task Mixed_paper_sizes_place_short_footnotes_in_their_own_section(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.MarginLeftPt = 90;
+            doc.Page.MarginBottomPt = 90;
+            var first = new Paragraph("First section ");
+            first.Runs.Add(Run.FootnoteReference(1));
+            first.SectionBreak = new Section(new PageSettings
+            {
+                WidthPt = firstWidth, HeightPt = firstHeight, MarginLeftPt = 120, MarginBottomPt = 110
+            }, SectionBreakKind.NextPage);
+            doc.Blocks.Add(first);
+            var final = new Paragraph("Final section ");
+            final.Runs.Add(Run.FootnoteReference(2));
+            doc.Blocks.Add(final);
+            doc.Footnotes[1] = new Footnote(1, "FirstFootnote");
+            doc.Footnotes[2] = new Footnote(2, "FinalFootnote");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(2);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            pages[1].WidthPoints.Should().Be(finalWidth);
+            pages[1].HeightPoints.Should().Be(finalHeight);
+            var firstNote = pages[0].Ops.OfType<PdfText>().Single(item => item.Text == "FirstFootnote");
+            var finalNote = pages[1].Ops.OfType<PdfText>().Single(item => item.Text == "FinalFootnote");
+            firstNote.X.Should().BeInRange(120, 150);
+            finalNote.X.Should().BeInRange(90, 120);
+            firstNote.Y.Should().BeInRange(110, 150);
+            finalNote.Y.Should().BeInRange(90, 130);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
+    public async Task Mixed_paper_sizes_keep_endnotes_on_final_section_paper(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.MarginLeftPt = 100;
+            doc.Page.MarginRightPt = 80;
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final footer");
+            doc.Blocks.Add(new Paragraph("First section")
+            {
+                SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                    SectionBreakKind.NextPage)
+            });
+            var body = new Paragraph("Final section ");
+            body.Runs.Add(Run.EndnoteReference(1));
+            doc.Blocks.Add(body);
+            var note = new Endnote(1);
+            for (var index = 0; index < 100; index++)
+                note.Content.Add(new Paragraph($"Endnote{index:000}"));
+            doc.Endnotes[1] = note;
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(2);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            foreach (var page in pages.Skip(1))
+            {
+                page.WidthPoints.Should().Be(finalWidth);
+                page.HeightPoints.Should().Be(finalHeight);
+                var text = page.Ops.OfType<PdfText>().ToArray();
+                text.Should().Contain(item => item.Text == "Final footer");
+                text.Where(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal))
+                    .Should().OnlyContain(item => item.X >= 99 && item.X < finalWidth - 80
+                        && item.Y >= 72 && item.Y <= finalHeight - 72);
+            }
+            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Count(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal)).Should().Be(100);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Mixed_paper_sizes_reflow_each_section_across_its_own_pages()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 612;
+            doc.Page.HeightPt = 792;
+            var landscape = new PageSettings { WidthPt = 792, HeightPt = 612 };
+            for (var index = 0; index < 70; index++)
+            {
+                var paragraph = new Paragraph($"A{index:00}");
+                if (index == 69)
+                    paragraph.SectionBreak = new Section(landscape, SectionBreakKind.NextPage);
+                doc.Blocks.Add(paragraph);
+            }
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"B{index:00}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCountGreaterThan(3);
+            var all = pages.SelectMany(page => page.Ops.OfType<PdfText>()).ToArray();
+            all.Where(text => text.Text.StartsWith("A", StringComparison.Ordinal)).Should().HaveCount(70);
+            all.Where(text => text.Text.StartsWith("B", StringComparison.Ordinal)).Should().HaveCount(70);
+            foreach (var page in pages)
+            {
+                var text = page.Ops.OfType<PdfText>().ToArray();
+                var isLandscape = text.Any(item => item.Text.StartsWith("A", StringComparison.Ordinal));
+                page.WidthPoints.Should().Be(isLandscape ? 792 : 612);
+                page.HeightPoints.Should().Be(isLandscape ? 612 : 792);
+                text.Should().OnlyContain(item => item.Y >= 72 && item.Y <= page.HeightPoints - 72);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612, SectionBreakKind.NextPage)]
+    [InlineData(792, 612, 612, 792, SectionBreakKind.NextPage)]
+    [InlineData(612, 792, 792, 612, SectionBreakKind.Continuous)]
+    public async Task Mixed_paper_sizes_paginate_and_export_in_section_coordinates(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight, SectionBreakKind breakKind)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.PageBorder = new PageBorder("#0000FF", 1) { SpacePt = 12 };
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final footer");
+            var first = new PageSettings
+            {
+                WidthPt = firstWidth,
+                HeightPt = firstHeight,
+                PageBorder = new PageBorder("#FF0000", 1) { SpacePt = 12 }
+            };
+            doc.Blocks.Add(new Paragraph("First page")
+            {
+                SectionBreak = new Section(first, breakKind)
+                {
+                    HeadersFooters = new SectionHeadersFooters { Footer = new HeaderFooter("First footer") }
+                }
+            });
+            doc.Blocks.Add(new Paragraph("Final page"));
+            doc.Blocks.Add(new Paragraph("Final next")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(1200, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            pages[1].WidthPoints.Should().Be(finalWidth);
+            pages[1].HeightPoints.Should().Be(finalHeight);
+            pages[2].WidthPoints.Should().Be(finalWidth);
+            pages[2].HeightPoints.Should().Be(finalHeight);
+            var firstText = pages[0].Ops.OfType<PdfText>().ToArray();
+            var finalText = pages[1].Ops.OfType<PdfText>().ToArray();
+            finalText.Select(text => text.Text).Should().Contain("Final page");
+            firstText.Single(text => text.Text == "First page").Y.Should().BeGreaterThan(firstHeight - 110);
+            finalText.Single(text => text.Text == "Final page").Y.Should().BeGreaterThan(finalHeight - 110);
+            firstText.Single(text => text.Text == "First footer").Y.Should().BeLessThan(72);
+            finalText.Single(text => text.Text == "Final footer").Y.Should().BeLessThan(72);
+            pages[0].Ops.OfType<PdfStrokeRect>().Single().Color.Should().Be(new PdfColor(255, 0, 0));
+            var border = pages[1].Ops.OfType<PdfStrokeRect>().Single();
+            border.Color.Should().Be(new PdfColor(0, 0, 255));
+            (border.Y + border.Height).Should().BeLessThan(finalHeight);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(PageBorderDisplay.FirstPage, true, false)]
+    [InlineData(PageBorderDisplay.NotFirstPage, false, true)]
+    public async Task Page_borders_use_section_settings_and_section_relative_visibility(
+        PageBorderDisplay display, bool secondPageBorder, bool thirdPageBorder)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.PageBorder = new PageBorder("#0000FF", 2)
+            {
+                Display = display,
+                ZOrder = PageBorderZOrder.Behind
+            };
+            var firstPage = new PageSettings
+            {
+                PageBorder = new PageBorder("#FF0000", 1) { Display = PageBorderDisplay.FirstPage }
+            };
+            doc.Blocks.Add(new Paragraph("First")
+            {
+                SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+            });
+            doc.Blocks.Add(new Paragraph("Second"));
+            doc.Blocks.Add(new Paragraph("Third")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            var borders = pages.Select(page => page.Ops.OfType<PdfStrokeRect>().ToArray()).ToArray();
+            borders[0].Should().ContainSingle().Which.Color.Should().Be(new PdfColor(255, 0, 0));
+            borders[1].Should().HaveCount(secondPageBorder ? 1 : 0);
+            borders[2].Should().HaveCount(thirdPageBorder ? 1 : 0);
+            foreach (var border in borders.Skip(1).SelectMany(items => items))
+                border.Color.Should().Be(new PdfColor(0, 0, 255));
+            var bluePage = secondPageBorder ? 1 : 2;
+            pages[bluePage].Ops[0].Should().BeOfType<PdfStrokeRect>();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(PageVerticalAlignment.Center, PageVerticalAlignment.Bottom)]
+    [InlineData(PageVerticalAlignment.Bottom, PageVerticalAlignment.Top)]
+    [InlineData(PageVerticalAlignment.Justified, PageVerticalAlignment.Center)]
+    [InlineData(PageVerticalAlignment.Top, PageVerticalAlignment.Justified)]
+    public async Task Body_alignment_uses_the_owning_section(
+        PageVerticalAlignment firstAlignment, PageVerticalAlignment finalAlignment)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            double[] Positions(PageVerticalAlignment first, PageVerticalAlignment final)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.VerticalAlignment = final;
+                var firstPage = new PageSettings { VerticalAlignment = first };
+                doc.Blocks.Add(new Paragraph("FirstA"));
+                doc.Blocks.Add(new Paragraph("FirstB")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                doc.Blocks.Add(new Paragraph("FinalA"));
+                doc.Blocks.Add(new Paragraph("FinalB"));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                return pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                    .OrderBy(item => item.Text, StringComparer.Ordinal).Select(item => item.Y).ToArray();
+            }
+
+            var top = Positions(PageVerticalAlignment.Top, PageVerticalAlignment.Top);
+            var actual = Positions(firstAlignment, finalAlignment);
+            actual.Should().HaveCount(4);
+            void Check(int start, PageVerticalAlignment alignment)
+            {
+                var firstShift = top[start] - actual[start];
+                var secondShift = top[start + 1] - actual[start + 1];
+                if (alignment == PageVerticalAlignment.Top)
+                {
+                    firstShift.Should().BeApproximately(0, 0.1);
+                    secondShift.Should().BeApproximately(0, 0.1);
+                }
+                else if (alignment == PageVerticalAlignment.Justified)
+                {
+                    firstShift.Should().BeApproximately(0, 0.1);
+                    secondShift.Should().BeGreaterThan(100);
+                }
+                else
+                {
+                    firstShift.Should().BeGreaterThan(100);
+                    secondShift.Should().BeApproximately(firstShift, 0.1);
+                }
+            }
+            Check(0, finalAlignment);
+            Check(2, firstAlignment);
+            var center = firstAlignment == PageVerticalAlignment.Center || finalAlignment == PageVerticalAlignment.Center;
+            var bottom = firstAlignment == PageVerticalAlignment.Bottom || finalAlignment == PageVerticalAlignment.Bottom;
+            if (center && bottom)
+            {
+                var firstShift = top[0] - actual[0];
+                var secondShift = top[2] - actual[2];
+                (finalAlignment == PageVerticalAlignment.Bottom ? firstShift : secondShift)
+                    .Should().BeApproximately(2 * (finalAlignment == PageVerticalAlignment.Center ? firstShift : secondShift), 0.1);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(180, 160, 36, 48)]
+    [InlineData(36, 48, 180, 160)]
+    public async Task Body_paginates_with_each_sections_vertical_margins(
+        int firstTop, int firstBottom, int finalTop, int finalBottom)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MarginTopPt = finalTop;
+            doc.Page.MarginBottomPt = finalBottom;
+            var firstPage = new PageSettings { MarginTopPt = firstTop, MarginBottomPt = firstBottom };
+            for (var index = 0; index < 45; index++)
+            {
+                var paragraph = new Paragraph($"A{index:00}");
+                if (index == 44)
+                    paragraph.SectionBreak = new Section(firstPage, SectionBreakKind.NextPage);
+                doc.Blocks.Add(paragraph);
+            }
+            for (var index = 0; index < 45; index++)
+                doc.Blocks.Add(new Paragraph($"B{index:00}"));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(2);
+            var text = pages.SelectMany(page => page.Ops.OfType<PdfText>()).ToArray();
+            text.Where(item => item.Text.StartsWith("A", StringComparison.Ordinal))
+                .Should().HaveCount(45).And.OnlyContain(item => item.Y >= firstBottom - 1 && item.Y <= 792 - firstTop);
+            text.Where(item => item.Text.StartsWith("B", StringComparison.Ordinal))
+                .Should().HaveCount(45).And.OnlyContain(item => item.Y >= finalBottom - 1 && item.Y <= 792 - finalTop);
+            text.Single(item => item.Text == "A00").Y.Should().BeGreaterThan(792 - firstTop - 30);
+            text.Single(item => item.Text == "B00").Y.Should().BeGreaterThan(792 - finalTop - 30);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Mirrored_margins_use_the_owning_section_on_facing_pages()
     {

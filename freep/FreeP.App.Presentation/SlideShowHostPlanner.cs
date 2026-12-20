@@ -140,6 +140,7 @@ public sealed record SlideShowHostCommand
     public AdvanceResult? AdvanceResult { get; }
 
     public BackResult? BackResult { get; }
+    public bool IsForwardAdvance { get; internal init; }
 
     /// <summary>Authored Zoom transition duration override in milliseconds.</summary>
     public int? TransitionDurationMs { get; }
@@ -358,6 +359,7 @@ public static class SlideShowHostPlanner
     {
         ArgumentNullException.ThrowIfNull(controller);
 
+        var hasZoomReturnPath = controller.HasZoomReturnPath;
         var result = controller.Advance();
         return result switch
         {
@@ -372,7 +374,7 @@ public static class SlideShowHostPlanner
                 stopAutoAdvance,
                 result,
                 transitionDurationMs: nav.TransitionDurationMs,
-                useDestinationBackground: nav.UseDestinationBackground),
+                useDestinationBackground: nav.UseDestinationBackground) with { IsForwardAdvance = !hasZoomReturnPath },
             AdvanceResult.AtEnd => SlideShowHostCommand.Close(stopAutoAdvance, result),
             _ => SlideShowHostCommand.HandledNoOp(stopAutoAdvance, advanceResult: result)
         };
@@ -742,7 +744,7 @@ public static class SlideShowHostPlanner
         ArgumentNullException.ThrowIfNull(slidePoint);
 
         var triggerShapeIds = slide.Animations
-            .Where(a => a.TriggerShapeId is not null)
+            .Where(a => a.TriggerShapeId is not null && !a.HasUnsupportedTextTarget)
             .Select(a => a.TriggerShapeId!.Value)
             .Distinct();
 

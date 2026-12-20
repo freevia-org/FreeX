@@ -250,7 +250,8 @@ public static partial class BuiltInFunctions
         var sorted = nums!;
         sorted.Sort();
         int n = sorted.Count;
-        if (n == 0 || x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
+        if (n == 0) return ErrorValue.Num;
+        if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
         if (!double.IsFinite(factor)) return ErrorValue.Num;
 
@@ -302,7 +303,8 @@ public static partial class BuiltInFunctions
         var sorted = nums!;
         sorted.Sort();
         int n = sorted.Count;
-        if (n == 0 || x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
+        if (n == 0) return ErrorValue.Num;
+        if (x < sorted[0] || x > sorted[^1]) return ErrorValue.NA;
         double factor = Math.Pow(10, sig);
         if (!double.IsFinite(factor)) return ErrorValue.Num;
 

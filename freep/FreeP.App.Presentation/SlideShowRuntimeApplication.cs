@@ -51,6 +51,7 @@ public sealed record SlideShowRuntimeDisplayPlan(
     bool ShowNarration)
 {
     public Slide? Slide => Display.Slide;
+    public SlideShowMediaEntry? MediaEntry { get; init; }
 
     public SlideShowSlideMetrics Metrics => Display.Metrics;
 
@@ -464,7 +465,10 @@ public sealed class SlideShowRuntimeApplication
             _captionPreference.TrackIndex,
             _captionPreference.SlideIndex,
             _presentation.ShowMediaControls,
-            _presentation.ShowWithNarration);
+            _presentation.ShowWithNarration)
+        {
+            MediaEntry = _session.MediaEntry
+        };
     }
 
     public void RestartKioskShow()

@@ -643,7 +643,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 plan,
                 _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : _slideDipW,
                 _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : _slideDipH),
-            plan.CaptionSlideIndex);
+            plan.MediaEntry);
     }
 
     void ISlideShowDisplayRenderer.CancelVisualOperations() => CancelActiveTimers();
@@ -2334,7 +2334,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                target.Opacity = to;
+                target.Opacity = from + (to - from) * ResolveAnimationProgress(1, animationPlan);
                 onComplete?.Invoke();
             }
         };
@@ -2369,8 +2369,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                translate.X = toX;
-                translate.Y = toY;
                 onComplete?.Invoke();
             }
         };
@@ -2390,7 +2388,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         animationPlan is null
             ? EaseInOut(progress)
             : AvaloniaSlideShowAnimationTiming.Apply(
-                progress,
+                progress * animationPlan.PassProgressLimit,
                 animationPlan.Acceleration,
                 animationPlan.Deceleration);
 
@@ -2435,7 +2433,18 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _animOverlay.Children.Add(element);
             },
             _animationTargets,
-            _slideCanvas.SuppressedShapeIds);
+            _slideCanvas.SuppressedShapeIds,
+            (shapeId, opacity) => new Canvas
+            {
+                Width = w, Height = h, Opacity = opacity,
+                IsHitTestVisible = false, Tag = shapeId
+            },
+            (group, child) =>
+            {
+                Canvas.SetLeft(child, 0);
+                Canvas.SetTop(child, 0);
+                ((Canvas)group).Children.Add(child);
+            });
 
         // DA1: trigger a repaint so the suppressed shapes are hidden from the base canvas.
         _slideCanvas.Refresh();
@@ -2570,16 +2579,19 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Control element,
         SlideShowShapeAnimationPlaybackPlan basePlan,
         Action? onReveal,
-        int? passCount,
+        double? passCount,
         int passIndex)
     {
-        var isFinalPass = passCount is int count && passIndex >= count - 1;
+        var remaining = passCount is double count ? count - passIndex : double.PositiveInfinity;
+        var isFinalPass = remaining <= 1;
         var passPlan = _runtime.AnimationRendererSession.PlanRepeatPass(
             basePlan,
             passIndex,
-            _runtime.DisplaySlide?.ColorMapOverride);
+            _runtime.DisplaySlide?.ColorMapOverride,
+            Math.Min(1, remaining));
 
-        PlayShapeAnimation(element, passPlan, isFinalPass ? onReveal : null);
+        var reachesEnd = passCount is null || SlideShowRepeatTiming.AllBehaviorsReachEnd(basePlan);
+        PlayShapeAnimation(element, passPlan, isFinalPass && reachesEnd ? onReveal : null);
 
         if (!isFinalPass)
         {
@@ -2908,7 +2920,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         timer.Tick += (_, _) =>
         {
             frame++;
-            var progress = Math.Min(1.0, (double)frame / steps);
+            var progress = Math.Min(1.0, (double)frame / steps) * playback.PassProgressLimit;
             var point = AvaloniaSlideShowAnimationTiming.SampleTrajectory(
                 timeline,
                 progress);
@@ -2918,8 +2930,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                translate.X = trajectory.End.NormalizedX * width;
-                translate.Y = trajectory.End.NormalizedY * height;
                 onComplete?.Invoke();
             }
         };
@@ -3635,7 +3645,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 from.Y + (to.Y - from.Y) * e,
                 from.Width  + (to.Width  - from.Width)  * e,
                 from.Height + (to.Height - from.Height) * e);
-            if (frame >= steps) { timer.Stop(); _activeTimers.Remove(timer); clipRect.Rect = to; onComplete?.Invoke(); }
+            if (frame >= steps) { timer.Stop(); _activeTimers.Remove(timer); onComplete?.Invoke(); }
         };
         timer.Start();
     }
@@ -3690,7 +3700,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             double eased = ResolveAnimationProgress(t, animationPlan);
             scale.ScaleX = fromX + (toX - fromX) * eased;
             scale.ScaleY = fromY + (toY - fromY) * eased;
-            if (frame >= steps) { timer.Stop(); _activeTimers.Remove(timer); scale.ScaleX = toX; scale.ScaleY = toY; }
+            if (frame >= steps) { timer.Stop(); _activeTimers.Remove(timer); }
         };
         timer.Start();
     }
@@ -3749,7 +3759,9 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             var horizontalScale = 1.0;
             foreach (var track in timedPlan.Tracks)
             {
-                var value = SlideShowAnimationEffectTrackPlanner.Sample(track, progress);
+                var trackProgress = SlideShowRepeatTiming.BehaviorProgress(
+                    playback, progress, SlideShowRepeatTiming.ScalarBehavior(track.PropertyKind));
+                var value = SlideShowAnimationEffectTrackPlanner.Sample(track, trackProgress);
                 switch (track.PropertyKind)
                 {
                     case SlideShowAnimationScalarPropertyKind.Opacity:
@@ -3785,7 +3797,10 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Apply(0);
         if (plan.AddAuthoredColorOverlay)
             AddAuthoredColorOverlay(element, playback);
-        DelayedAction(plan.DelayMs, () => AnimateScalarTracks(timedPlan, Apply));
+        DelayedAction(plan.DelayMs, () => AnimateScalarTracks(timedPlan, progress =>
+        {
+            Apply(progress);
+        }));
     }
 
     private void AnimateScalarTracks(
@@ -3836,7 +3851,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 track.Colors
                     .Select(keyFrame => (ToAnimationColor(keyFrame.Value), keyFrame.Progress))
                     .ToArray(),
-                value => brush.Color = value);
+                value => brush.Color = value, plan);
             AnimateKeyframes(
                 plan.DurationMs,
                 track.Opacities
@@ -3869,6 +3884,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         DelayedAction(plan.DelayMs, () => element.Opacity = 1);
     }
 
+    private readonly SlideShowColorOverlayCache _colorOverlays = new();
+
     private void AddAuthoredColorOverlay(Control element, SlideShowShapeAnimationPlaybackPlan plan)
     {
         var track = SlideShowAnimationColorTrackPlanner.BuildAuthoredColorOverlay(plan);
@@ -3881,19 +3898,16 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             return;
         }
 
-        var brush = new SolidColorBrush(ToAnimationColor(track.Colors[0].Value));
-        var tint = new Rectangle
-        {
-            Width = element.Width,
-            Height = element.Height,
-            Fill = brush,
-            Opacity = 0,
-            OpacityMask = new ImageBrush(source) { Stretch = Stretch.None },
-            IsHitTestVisible = false
-        };
-        Canvas.SetLeft(tint, Canvas.GetLeft(element));
-        Canvas.SetTop(tint, Canvas.GetTop(element));
-        parent.Children.Add(tint);
+        var tint = _colorOverlays.GetOrCreate(element, parent, () => new Rectangle
+            {
+                Width = element.Width,
+                Height = element.Height,
+                Fill = new SolidColorBrush(ToAnimationColor(track.Colors[0].Value)),
+                Opacity = 0,
+                OpacityMask = new ImageBrush(source) { Stretch = Stretch.None },
+                IsHitTestVisible = false
+            });
+        var brush = (SolidColorBrush)tint.Fill!;
 
         DelayedAction(plan.DelayMs, () =>
         {
@@ -3902,7 +3916,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 track.Colors
                     .Select(keyFrame => (ToAnimationColor(keyFrame.Value), keyFrame.Progress))
                     .ToArray(),
-                value => brush.Color = value);
+                value => brush.Color = value, plan);
             AnimateKeyframes(
                 plan.DurationMs,
                 track.Opacities
@@ -3919,7 +3933,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     private void AnimateColorKeyframes(
         int durationMs,
         IReadOnlyList<(Color Value, double Progress)> keyframes,
-        Action<Color> apply)
+        Action<Color> apply,
+        SlideShowShapeAnimationPlaybackPlan plan)
     {
         if (keyframes.Count == 0)
             return;
@@ -3938,12 +3953,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             frame++;
             var progress = Math.Min(1.0, (double)frame / steps);
-            apply(AvaloniaSlideShowAnimationTiming.SampleColorKeyframes(keyframes, progress));
+            apply(AvaloniaSlideShowAnimationTiming.SampleColorKeyframes(
+                keyframes, SlideShowRepeatTiming.BehaviorProgress(plan, progress, "animClr")));
             if (frame >= steps)
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                apply(keyframes[^1].Value);
             }
         };
         timer.Start();
@@ -3985,7 +4000,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         timer.Tick += (_, _) =>
         {
             frame++;
-            var progress = Math.Min(1.0, (double)frame / steps);
+            var progress = SlideShowRepeatTiming.BehaviorProgress(
+                animationPlan, Math.Min(1.0, (double)frame / steps), "animClr");
             var value = retimedKeyframes[0].Value;
             for (var i = 1; i < retimedKeyframes.Length; i++)
             {
@@ -4011,7 +4027,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                apply(retimedKeyframes[^1].Value);
             }
         };
         timer.Start();
@@ -4062,7 +4077,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             timer.Tick += (_, _) =>
             {
                 frame++;
-                double t = Math.Min(1.0, (double)frame / steps);
+                double t = Math.Min(1.0, (double)frame / steps) * plan.PassProgressLimit;
+                t = SlideShowPlaybackPlanner.ApplyTimingEasing(t, plan.Acceleration, plan.Deceleration);
                 // Sample the pre-sampled array.
                 double scaledT = t * (pts.Length - 1);
                 int lo = Math.Min((int)scaledT, pts.Length - 2);
@@ -4074,8 +4090,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 {
                     timer.Stop();
                     _activeTimers.Remove(timer);
-                    translate.X = pts[^1].dx;
-                    translate.Y = pts[^1].dy;
                 }
             };
             timer.Start();

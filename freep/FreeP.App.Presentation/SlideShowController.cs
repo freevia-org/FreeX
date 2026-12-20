@@ -183,14 +183,9 @@ public sealed class SlideShowController
     }
 
     /// <summary>
-    /// If the current slide's first click-step is not actually gated behind a click -- i.e. its
-    /// lead entry's stored <see cref="ShapeAnimation.Trigger"/> is <see cref="AnimationTrigger.WithPrevious"/>
-    /// or <see cref="AnimationTrigger.AfterPrevious"/> rather than <see cref="AnimationTrigger.OnClick"/>,
-    /// meaning it was authored (or promoted -- see round-160/161) to auto-play as soon as the slide
-    /// begins -- returns that step and marks it consumed, so a later <see cref="Advance"/> does not
-    /// re-deliver it as a click-gated step. Returns <see langword="null"/> when the first step
-    /// legitimately requires a click, when the first step has already been consumed (by this method
-    /// or by <see cref="Advance"/>), or when there are no steps at all.
+    /// Returns and consumes the first step only when it is not click-gated. A dropped
+    /// OnClick target can leave an AfterPrevious entry at the head of a click-gated step,
+    /// so the gate is stored on the step rather than inferred from its surviving entries.
     ///
     /// <see cref="BuildSteps"/> always groups a slide's very first main-sequence animation into its
     /// own click-step regardless of its stored trigger (so the file/model and undo/redo commands
@@ -209,7 +204,7 @@ public sealed class SlideShowController
             return null;
 
         var head = _currentSteps[0];
-        if (head.Entries.Count == 0 || head.Entries[0].Animation.Trigger == AnimationTrigger.OnClick)
+        if (head.Entries.Count == 0 || head.RequiresClick)
             return null;
 
         PendingStepIndex = 1;
@@ -268,6 +263,8 @@ public sealed class SlideShowController
         }
 
         var selectedAnimation = slide.Animations[animationIndex];
+        if (selectedAnimation.HasUnsupportedTextTarget)
+            return false;
         if (selectedAnimation.TriggerShapeId is uint triggerShapeId)
         {
             var triggerSteps = BuildTriggerSteps(slide.Animations
@@ -290,9 +287,10 @@ public sealed class SlideShowController
                 if (entryIndex < 0)
                     continue;
 
+                // Preview starts at the selected animation, not at the original click boundary.
                 var trimmedSteps = new List<AnimationStep>(triggerSteps.Count - stepIndex)
                 {
-                    new AnimationStep(step.Entries.Skip(entryIndex).ToArray())
+                    TrimPreviewStep(step, entryIndex)
                 };
                 trimmedSteps.AddRange(triggerSteps.Skip(stepIndex + 1));
                 _currentSteps = trimmedSteps;
@@ -322,7 +320,7 @@ public sealed class SlideShowController
 
             var trimmedSteps = new List<AnimationStep>(_currentSteps.Count - stepIndex)
             {
-                new AnimationStep(step.Entries.Skip(entryIndex).ToArray())
+                TrimPreviewStep(step, entryIndex)
             };
             trimmedSteps.AddRange(_currentSteps.Skip(stepIndex + 1));
             _currentSteps = trimmedSteps;
@@ -332,6 +330,32 @@ public sealed class SlideShowController
         }
 
         return false;
+    }
+
+    private static AnimationStep TrimPreviewStep(AnimationStep step, int entryIndex)
+    {
+        var selected = step.Entries[entryIndex];
+        var entries = new List<AnimationEntry> { selected with { StartDelayMs = 0 } };
+        var accumulatedEndMs = ResolveChainEndMs(0, selected.Animation);
+        foreach (var entry in step.Entries.Skip(entryIndex + 1))
+        {
+            var animation = entry.Animation;
+            if (animation.Trigger == AnimationTrigger.WithPrevious)
+            {
+                // WithPrevious offsets share the original click origin when it is finite.
+                var start = selected.StartDelayMs == NeverAutoStartsMs
+                    ? Math.Max(0, animation.DelayMs)
+                    : Math.Max(0, entry.StartDelayMs - selected.StartDelayMs);
+                entries.Add(entry with { StartDelayMs = start });
+            }
+            else
+            {
+                var start = ResolveAfterPreviousStartDelay(accumulatedEndMs, animation);
+                entries.Add(entry with { StartDelayMs = start });
+                accumulatedEndMs = ResolveChainEndMs(start, animation);
+            }
+        }
+        return new AnimationStep(entries, selected.Animation.Trigger == AnimationTrigger.OnClick);
     }
 
     // ── Step grouping ──────────────────────────────────────────────────────────────
@@ -364,21 +388,48 @@ public sealed class SlideShowController
         // animation in the AfterPrevious chain within the current step.
         // When the next animation is AfterPrevious, it must start at this accumulated time.
         int accumulatedEndMs = 0;
+        bool pendingClickBoundary = false;
 
         foreach (var anim in slide.Animations)
         {
             // Skip trigger animations — they are not part of the main advance chain.
             if (anim.TriggerShapeId is not null) continue;
+            if (anim.HasUnsupportedTextTarget)
+            {
+                if (anim.Trigger == AnimationTrigger.WithPrevious)
+                {
+                    if (current is null && !pendingClickBoundary)
+                        accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                    continue;
+                }
+                // A dropped click still separates the surrounding timing groups.
+                if (anim.Trigger == AnimationTrigger.OnClick)
+                {
+                    current = null;
+                    accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                    pendingClickBoundary = true;
+                }
+                else if (anim.Trigger == AnimationTrigger.AfterPrevious)
+                    accumulatedEndMs = ResolveChainEndMs(ResolveAfterPreviousStartDelay(accumulatedEndMs, anim), anim);
+                else if (current is null && !pendingClickBoundary)
+                    accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                continue;
+            }
 
             if (anim.Trigger == AnimationTrigger.OnClick || current is null)
             {
                 // New click-step: the first animation starts at its own DelayMs.
-                int startDelay = Math.Max(0, anim.DelayMs);
+                int startDelay = anim.Trigger == AnimationTrigger.AfterPrevious
+                    ? ResolveAfterPreviousStartDelay(accumulatedEndMs, anim) : Math.Max(0, anim.DelayMs);
+                bool preserveSpine = pendingClickBoundary && anim.Trigger == AnimationTrigger.WithPrevious;
                 current = new List<AnimationEntry> { new AnimationEntry(anim, startDelay) };
-                steps.Add(new AnimationStep(current));
+                steps.Add(new AnimationStep(current, pendingClickBoundary || anim.Trigger == AnimationTrigger.OnClick));
+                pendingClickBoundary = false;
                 // The AfterPrevious chain resets: any subsequent AfterPrevious waits for
                 // this animation to finish (startDelay + its full repeated duration).
-                accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
+                if (preserveSpine)
+                    accumulatedEndMs = Math.Max(accumulatedEndMs, ResolveChainEndMs(startDelay, anim));
+                else accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
             }
             else if (anim.Trigger == AnimationTrigger.WithPrevious)
             {
@@ -449,8 +500,8 @@ public sealed class SlideShowController
         if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
-        int passCount = Math.Max(1, anim.RepeatCount ?? 1);
-        long endMs = startDelayMs + (long)Math.Max(0, anim.DurationMs) * passCount;
+        long endMs = (long)startDelayMs + SlideShowRepeatTiming.DurationMs(
+            Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs), anim.RepeatCount);
         return endMs >= NeverAutoStartsMs ? NeverAutoStartsMs : (int)endMs;
     }
 
@@ -502,15 +553,42 @@ public sealed class SlideShowController
 
         List<AnimationEntry>? current = null;
         int accumulatedEndMs = 0;
+        bool pendingClickBoundary = false;
 
         foreach (var anim in anims)
         {
+            if (anim.HasUnsupportedTextTarget)
+            {
+                if (anim.Trigger == AnimationTrigger.WithPrevious)
+                {
+                    if (current is null && !pendingClickBoundary)
+                        accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                    continue;
+                }
+                // Preserve the click boundary without adding an empty step.
+                if (anim.Trigger == AnimationTrigger.OnClick)
+                {
+                    current = null;
+                    accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                    pendingClickBoundary = true;
+                }
+                else if (anim.Trigger == AnimationTrigger.AfterPrevious)
+                    accumulatedEndMs = ResolveChainEndMs(ResolveAfterPreviousStartDelay(accumulatedEndMs, anim), anim);
+                else if (current is null && !pendingClickBoundary)
+                    accumulatedEndMs = ResolveChainEndMs(Math.Max(0, anim.DelayMs), anim);
+                continue;
+            }
             if (anim.Trigger == AnimationTrigger.OnClick || current is null)
             {
-                int startDelay = Math.Max(0, anim.DelayMs);
+                int startDelay = anim.Trigger == AnimationTrigger.AfterPrevious
+                    ? ResolveAfterPreviousStartDelay(accumulatedEndMs, anim) : Math.Max(0, anim.DelayMs);
+                bool preserveSpine = pendingClickBoundary && anim.Trigger == AnimationTrigger.WithPrevious;
                 current = new List<AnimationEntry> { new AnimationEntry(anim, startDelay) };
-                steps.Add(new AnimationStep(current));
-                accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
+                steps.Add(new AnimationStep(current, pendingClickBoundary || anim.Trigger == AnimationTrigger.OnClick));
+                pendingClickBoundary = false;
+                if (preserveSpine)
+                    accumulatedEndMs = Math.Max(accumulatedEndMs, ResolveChainEndMs(startDelay, anim));
+                else accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
             }
             else if (anim.Trigger == AnimationTrigger.WithPrevious)
             {
@@ -567,13 +645,16 @@ public sealed record AnimationEntry(ShapeAnimation Animation, int StartDelayMs);
 public sealed class AnimationStep
 {
     public IReadOnlyList<AnimationEntry> Entries { get; }
+    /// <summary>Whether this group is click-gated, even if its authored click target was dropped.</summary>
+    public bool RequiresClick { get; }
 
     /// <summary>Back-compat accessor: the raw animations in this step (without start-delay data).</summary>
     public IReadOnlyList<ShapeAnimation> Animations => Entries.Select(e => e.Animation).ToList();
 
-    public AnimationStep(IReadOnlyList<AnimationEntry> entries)
+    public AnimationStep(IReadOnlyList<AnimationEntry> entries, bool? requiresClick = null)
     {
         Entries = entries ?? throw new ArgumentNullException(nameof(entries));
+        RequiresClick = requiresClick ?? (entries.Count > 0 && entries[0].Animation.Trigger == AnimationTrigger.OnClick);
     }
 }
 

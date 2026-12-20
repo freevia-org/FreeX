@@ -125,6 +125,8 @@ public sealed partial class MainWindow : Window
         _formulaTraceArrows.Clear();
         SetClipboardMarquee(null, isCut: false);
         _session = replacement;
+        // The replacement has its own file-sharing policy. Open applies it after this swap.
+        _workbookReadOnlySession.Reset();
         _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
         ConfigureSessionFormulaReferenceStyle();
         // Every session replacement (New, Open, recovery-snapshot load) starts a fresh document
@@ -170,7 +172,10 @@ public sealed partial class MainWindow : Window
         // indirection is needed here -- only ever raises the new session to read-only, matching
         // WorkbookReadOnlySession's own default.
         if (_workbookReadOnlySession.IsReadOnly)
+        {
             window._workbookReadOnlySession.ApplyPromptDecision(openReadOnly: true);
+            window.Title = window.FormatWindowWorkbookTitle();
+        }
         var snapshotStore = AutosaveSnapshotStore.CreateDefault(
             PlatformApplicationDataPathProvider.LocalInstance);
         var autosaveCoordinator = new AvaloniaAutosaveCoordinator(window, snapshotStore);

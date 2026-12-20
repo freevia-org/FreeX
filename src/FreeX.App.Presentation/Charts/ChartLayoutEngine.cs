@@ -1056,9 +1056,55 @@ public static class ChartLayoutEngine
                 ? null
                 : BuildValueAxisLayout(chart, secondaryScale, secondarySide, secondaryLine, chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
+            DeviationBars = LayoutDeviationBars(request, categoryScale, valueScale, categoryPositions),
             Legend = legend,
             DataLabels = dataLabels,
         };
+    }
+
+    private static IReadOnlyList<ChartDeviationBar> LayoutDeviationBars(
+        ChartLayoutRequest request, AxisScale categoryScale, AxisScale valueScale, double[]? categoryPositions)
+    {
+        var chart = request.Chart;
+        if (!chart.ShowUpDownBars || chart.Type is not (ChartType.Column or ChartType.ThreeDColumn))
+            return [];
+
+        var columns = request.Series.Where(series =>
+            !ChartRenderPolicyPlanner.IsComboLineSeries(chart, series.SeriesIndex) &&
+            !ChartRenderPolicyPlanner.IsComboScatterSeries(chart, series.SeriesIndex) &&
+            !ChartRenderPolicyPlanner.IsComboAreaSeries(chart, series.SeriesIndex)).Take(2).ToArray();
+        if (columns.Length < 2)
+            return [];
+
+        var halfWidth = (chart.UpDownBarGapWidth is { } gap
+            ? Math.Clamp(0.5 * 100.0 / (100.0 + Math.Max(0, gap)), 0.03, 0.25)
+            : 0.06) * DateCategoryUnit(categoryPositions);
+        var upColor = chart.UpBarFillColor ?? new CellColor(0x70, 0xAD, 0x47);
+        var downColor = chart.DownBarFillColor ?? new CellColor(0x44, 0x72, 0xC4);
+        var first = columns[0].Values;
+        var second = columns[1].Values;
+        var bars = new List<ChartDeviationBar>();
+        for (var i = 0; i < Math.Min(first.Count, second.Count); i++)
+        {
+            var a = first[i] ?? (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero ? 0 : (double?)null);
+            var b = second[i] ?? (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero ? 0 : (double?)null);
+            if (a is not { } initial || b is not { } final ||
+                !double.IsFinite(initial) || !double.IsFinite(final) || initial == final)
+                continue;
+
+            var x = CategoryX(categoryPositions, i);
+            var x0 = categoryScale.Transform(x - halfWidth);
+            var x1 = categoryScale.Transform(x + halfWidth);
+            var y0 = valueScale.Transform(initial);
+            var y1 = valueScale.Transform(final);
+            if (!double.IsFinite(x0) || !double.IsFinite(x1) || !double.IsFinite(y0) || !double.IsFinite(y1))
+                continue;
+            var rising = final > initial;
+            bars.Add(new ChartDeviationBar(LayoutRect.FromCorners(x0, y0, x1, y1),
+                rising ? upColor : downColor, rising));
+        }
+
+        return bars;
     }
 
     /// <summary>

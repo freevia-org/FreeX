@@ -105,6 +105,7 @@ public sealed class SlideShowSessionController
             loopUntilStopped: _presentation.LoopUntilStopped
                 || _presentation.ShowType == PresentationShowType.BrowsedAtKiosk);
         _currentRouteSlideIndex = _playbackRoute.StartIndex;
+        MediaEntry = new SlideShowMediaEntry(_currentRouteSlideIndex);
         var sourceSlideIndex = CurrentPresentationSlideIndex;
         TimingRecorderState = SlideShowTimingRecorderPlanner.CreateState(sourceSlideIndex, startedAtUtc);
         RecordingExecutionState = SlideShowRecordingExecutionPlanner.CreateState(
@@ -122,6 +123,7 @@ public sealed class SlideShowSessionController
     public SlideShowController Controller { get; }
 
     public SlideShowPlaybackRoute PlaybackRoute => _playbackRoute;
+    public SlideShowMediaEntry MediaEntry { get; private set; }
 
     public SlideShowScreenMode ScreenMode { get; private set; }
 
@@ -471,6 +473,7 @@ public sealed class SlideShowSessionController
         }
 
         _revealedHiddenSlide = target.Slide;
+        MediaEntry = new SlideShowMediaEntry(-1);
         _revealedHiddenSlideSourceIndex = target.SourceSlideIndex;
         _revealedHiddenSlideEntryStepConsumed = false;
 
@@ -790,6 +793,7 @@ public sealed class SlideShowSessionController
                 // shape that was never drawn there.
                 if (wasDisplayingRevealedHiddenSlide && Controller.CurrentSlide is { } returningSlide)
                 {
+                    MediaEntry = new SlideShowMediaEntry(_currentRouteSlideIndex);
                     callbacks.NavigateToSlide(new SlideShowNavigationRequest(
                         returningSlide,
                         Controller.CurrentSlideIndex,
@@ -801,7 +805,8 @@ public sealed class SlideShowSessionController
                 callbacks.PlayAnimationStep(command.Step);
                 break;
             case SlideShowHostCommandKind.NavigateToSlide when command.Slide is not null:
-                MoveToSlide(command.SlideIndex, nowUtc);
+                MoveToSlide(command.SlideIndex, nowUtc,
+                    !wasDisplayingRevealedHiddenSlide && command.IsForwardAdvance);
                 callbacks.NavigateToSlide(new SlideShowNavigationRequest(
                     command.Slide,
                     command.SlideIndex,
@@ -957,7 +962,7 @@ public sealed class SlideShowSessionController
             nowUtc);
     }
 
-    public void MoveToSlide(int routeSlideIndex, DateTimeOffset nowUtc)
+    public void MoveToSlide(int routeSlideIndex, DateTimeOffset nowUtc, bool isForwardAdvance = false)
     {
         EnsureOpen();
 
@@ -968,6 +973,7 @@ public sealed class SlideShowSessionController
         }
 
         _currentRouteSlideIndex = routeSlideIndex;
+        MediaEntry = new SlideShowMediaEntry(routeSlideIndex, isForwardAdvance);
         var sourceSlideIndex = _playbackRoute.GetSourceSlideIndex(routeSlideIndex);
         TimingRecorderState = SlideShowTimingRecorderPlanner.EnterSlide(
             TimingRecorderState,

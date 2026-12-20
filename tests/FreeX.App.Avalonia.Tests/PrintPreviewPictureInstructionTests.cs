@@ -162,6 +162,67 @@ public sealed class PrintPreviewPictureInstructionTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(DrawingShapeEffectPreset.Shadow)]
+    [InlineData(DrawingShapeEffectPreset.Glow)]
+    [InlineData(DrawingShapeEffectPreset.Reflection)]
+    [InlineData(DrawingShapeEffectPreset.ThreeDRotation)]
+    public Task MonochromeShapePreviewConvertsEffectColors(DrawingShapeEffectPreset preset)
+    {
+        var red = new CellColor(210, 30, 40);
+        var model = new DrawingShapeModel
+        {
+            Kind = DrawingShapeKind.Rectangle, FillColor = red, OutlineColor = red, EffectPreset = preset
+        };
+        var bounds = new LayoutRect(20, 20, 160, 80);
+        var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+            DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, WorkbookTheme.Office),
+            null, new PageTextFont("Arial", 14, false, false, new PresentationRgb(0, 0, 0)),
+            DrawingShapeTextHAlign.Left, DrawingShapeTextVAnchor.Middle, true)
+        {
+            BodyClip = new LayoutRect(0, 0, 200, 120),
+            Effect = FreeX.Core.Calc.ViewportService.BuildShapeEffect(model, WorkbookTheme.Office)! with { Color = red },
+            BlackAndWhite = true
+        };
+        var layout = new PageContentLayout(1, new(0, 0, 200, 120), new(0, 0, 200, 120), new(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+
+        static IEnumerable<Color> ColorsIn(Control control)
+        {
+            if (control.Effect is DropShadowEffect shadow)
+                yield return shadow.Color;
+            if (control is global::Avalonia.Controls.Shapes.Shape path)
+            {
+                if (path.Fill is ISolidColorBrush fill) yield return fill.Color;
+                if (path.Stroke is ISolidColorBrush stroke) yield return stroke.Color;
+            }
+            if (control is Canvas panel)
+                foreach (var child in panel.Children)
+                    foreach (var color in ColorsIn(child)) yield return color;
+            if (control is Border { Child: { } content })
+                foreach (var color in ColorsIn(content)) yield return color;
+        }
+
+        return Session.Dispatch(() =>
+        {
+            var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            Canvas Render(PageShapeBlock block)
+            {
+                var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+                main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout with { Shapes = [block] }).Instructions, null]);
+                return canvas;
+            }
+            var colors = ColorsIn(Render(shape)).ToArray();
+            colors.Should().NotBeEmpty();
+            colors.Should().OnlyContain(color => color.R == color.G && color.G == color.B);
+            ColorsIn(Render(shape with { BlackAndWhite = false }))
+                .Should().Contain(color => color.R != color.G || color.G != color.B);
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public Task ShapePreviewPreservesIndependentRunFormatting()
     {
@@ -323,8 +384,7 @@ public sealed class PrintPreviewPictureInstructionTests
             text.TextAlignment.Should().Be(TextAlignment.Right);
             text.FontSize.Should().Be(18);
             text.FontWeight.Should().Be(FontWeight.Bold);
-            var textTransform = (TransformGroup)text.RenderTransform!;
-            textTransform.Children.OfType<RotateTransform>().Single().Angle.Should().Be(45);
+            text.RenderTransform.Should().BeOfType<RotateTransform>().Which.Angle.Should().Be(45);
             Canvas.GetTop(text).Should().BeGreaterThan(box.TextBounds.Top);
             var frame = canvas.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>()
                 .Single(r => r.Width == box.Bounds.Width && r.Height == box.Bounds.Height);
