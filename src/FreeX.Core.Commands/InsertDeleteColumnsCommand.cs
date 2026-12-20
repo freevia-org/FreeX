@@ -26,6 +26,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
+    private List<uint>? _entryWidenedSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
     private List<KeyValuePair<uint, HashSet<uint>>>? _columnFilterOwnedRowsSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: sheet.ColumnStyles is keyed by the same
@@ -109,6 +110,8 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         MoveCellsForInsert(sheet, _movedSnapshot, _count);
 
         RowColumnShiftHelpers.ShiftSetUpFrom(sheet.HiddenCols, _beforeCol, _count);
+        _entryWidenedSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.EntryWidenedColumns);
+        RowColumnShiftHelpers.ShiftSetUpFrom(sheet.EntryWidenedColumns, _beforeCol, _count);
 
         _columnWidthSnapshot = RowColumnShiftHelpers.CaptureDictionary(sheet.ColumnWidths);
         RowColumnShiftHelpers.ShiftIndexesUp(sheet.ColumnWidths, _beforeCol, _count);
@@ -344,6 +347,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         RowColumnShiftHelpers.ShiftSetDownFrom(sheet.HiddenCols, _beforeCol + _count, _count);
 
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnWidths, _columnWidthSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.EntryWidenedColumns, _entryWidenedSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ActiveValueFilterColumns, _activeValueFilterColumnsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnFilterOwnedRows, _columnFilterOwnedRowsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnStyles, _columnStyleSnapshot);
@@ -510,6 +514,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
+    private List<uint>? _entryWidenedSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
     private List<KeyValuePair<uint, HashSet<uint>>>? _columnFilterOwnedRowsSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertColumnsCommand's identical
@@ -614,6 +619,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // width, and they are gone from the live dictionary once ShiftIndexesDown below has run.
         RowColumnShiftHelpers.ShiftChartPositionColumnsDown(sheet, _startCol, _count, sheet.ColumnWidths, sheet.DefaultColumnWidth);
         RowColumnShiftHelpers.ShiftIndexesDown(sheet.ColumnWidths, _startCol, _count);
+        _entryWidenedSnapshot = RowColumnShiftHelpers.CaptureSet(sheet.EntryWidenedColumns);
+        RowColumnShiftHelpers.DeleteSetRangeAndShiftDown(sheet.EntryWidenedColumns, _startCol, _count);
 
         // G1: same key-space as ColumnWidths — must shift/drop entries the same way, or a filter
         // column that was deleted (or lies after the deletion point) leaves a stale/misaligned key.
@@ -850,6 +857,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             sheet.SetCell(snapshot.ToAddress(sheet.Id), snapshot.ToCell());
 
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnWidths, _columnWidthSnapshot);
+        RowColumnShiftHelpers.RestoreSet(sheet.EntryWidenedColumns, _entryWidenedSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ActiveValueFilterColumns, _activeValueFilterColumnsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnFilterOwnedRows, _columnFilterOwnedRowsSnapshot);
         RowColumnShiftHelpers.RestoreDictionary(sheet.ColumnStyles, _columnStyleSnapshot);
