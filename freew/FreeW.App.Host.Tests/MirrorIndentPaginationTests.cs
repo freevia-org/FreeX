@@ -32,12 +32,9 @@ public sealed class MirrorIndentPaginationTests
         var modelParagraph = (FreeW.Core.Model.Paragraph)doc.Blocks[0];
         modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -600 };
         editor.LoadModel(doc);
-        segments.Clear();
-        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
-        var virtualFlow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
-        Assert.True(virtualFlow.PageWidth > doc.Page.WidthPt * 96.0 / 72.0);
-        var printed = segments[0].Paginator.GetPage(0);
-        Assert.Equal(doc.Page.WidthPt * 96.0 / 72.0, printed.Size.Width, 5);
+        Assert.False(PaginationEngine.CanProjectMirrorIndents(doc));
+        var error = Assert.Throws<NotSupportedException>(() => PrintLayout.BuildPaginator(editor));
+        Assert.Contains("clip-aware text extraction", error.Message);
         Assert.Equal(-600, modelParagraph.Formatting.IndentRightPt);
     }
 
