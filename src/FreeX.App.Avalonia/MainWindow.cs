@@ -7305,35 +7305,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var fontSize = ToWorksheetDisplayFontSize(style?.FontSize);
             var textDecorations = BuildTextDecorations(style);
 
-            var gutter = icon?.TextGutter ?? 0;
-            if (showValue && !string.IsNullOrEmpty(cell.Text))
+            var hasText = showValue && !string.IsNullOrEmpty(cell.Text);
+            if (hasText)
             {
-                var text = new Border
+                // Use the worksheet text layout for Camera pictures as well. Borders are painted
+                // separately below so shared edges still resolve against neighboring snapshots.
+                var textStyle = style;
+                if (style is not null && HasVisibleCellBorder(style))
                 {
-                    Width = Math.Max(1, cellWidth - 6 - gutter),
-                    Height = Math.Max(1, cellHeight - 2),
-                    ClipToBounds = true,
-                    Background = Brushes.Transparent,
-                    IsHitTestVisible = false,
-                    Child = new TextBlock
-                    {
-                        Text = cell.Text,
-                        FontSize = fontSize,
-                        FontWeight = weight,
-                        FontStyle = fontStyle,
-                        Foreground = foreground,
-                        TextAlignment = textAlignment,
-                        FlowDirection = flowDirection,
-                        TextDecorations = textDecorations,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                    },
-                };
-                Canvas.SetLeft(text, cell.ColumnOffset * cellWidth + 3 + (isSheetRightToLeft ? 0 : gutter));
-                Canvas.SetTop(text, cell.RowOffset * cellHeight + 1);
+                    textStyle = style.Clone();
+                    textStyle.BorderTop = textStyle.BorderRight = textStyle.BorderBottom =
+                        textStyle.BorderLeft = textStyle.BorderDiagonalDown = textStyle.BorderDiagonalUp = default;
+                }
+
+                var verticalAlignment = style?.VerticalAlignment ?? CellVAlign.Bottom;
+                var text = CreateCellBorder(
+                    cell.Text, Brushes.Transparent, foreground, textAlignment,
+                    MapCellVerticalAlignment(verticalAlignment), style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    weight, fontStyle, fontSize, textDecorations, false,
+                    indentPadding: GetCellIndentPadding(style),
+                    textRotation: style?.TextRotation ?? 0,
+                    style: textStyle, showGridlines: false, cellWidth: cellWidth, cellHeight: cellHeight,
+                    horizontalAlignment: horizontalAlignment, verticalAlignmentModel: verticalAlignment,
+                    isNumeric: cell.IsNumericOrDate, conditionalIcon: icon, flowDirection: flowDirection,
+                    fontFamily: ResolveAvaloniaCellFontFamily(style, theme), theme: theme,
+                    isWorksheetCell: true, isSheetRightToLeft: isSheetRightToLeft);
+                text.Width = cellWidth;
+                text.Height = cellHeight;
+                Canvas.SetLeft(text, cell.ColumnOffset * cellWidth);
+                Canvas.SetTop(text, cell.RowOffset * cellHeight);
                 canvas.Children.Add(text);
             }
-            if (icon is { } glyph)
+            if (!hasText && icon is { } glyph)
             {
                 var layer = CreateConditionalIconLayer(glyph, 1, isSheetRightToLeft);
                 layer.Width = cellWidth;
