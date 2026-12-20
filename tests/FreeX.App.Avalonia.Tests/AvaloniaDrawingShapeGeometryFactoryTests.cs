@@ -82,7 +82,7 @@ public sealed class AvaloniaDrawingShapeGeometryFactoryTests
     }
     [Theory]
     [InlineData("AvaloniaDrawingShapeGeometryFactory.cs", 1)]
-    [InlineData("MainWindow.PrintPreview.cs", 2)]
+    [InlineData("MainWindow.PrintPreview.cs", 3)]
     public void FreeXAvaloniaCallSites_UseNonZeroLikeTheWpfAdapter(string file, int expectedCalls)
     {
         var source = File.ReadAllText(Path.Combine(

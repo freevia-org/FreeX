@@ -112,7 +112,6 @@ public sealed partial class MainWindow
             borderThickness: 2);
         var cellOverlayFill = kind switch
         {
-            QuickAnalysisPreviewVisualKind.Highlight => Brush(96, 255, 235, 156),
             QuickAnalysisPreviewVisualKind.ClearFormat => Brush(50, 217, 217, 217),
             QuickAnalysisPreviewVisualKind.TotalFormula => Brush(70, 198, 239, 206),
             QuickAnalysisPreviewVisualKind.Table => Brush(58, 189, 215, 238),
@@ -120,7 +119,6 @@ public sealed partial class MainWindow
         };
         var cellOverlayBorder = kind switch
         {
-            QuickAnalysisPreviewVisualKind.Highlight => Brush(191, 143, 0),
             QuickAnalysisPreviewVisualKind.ClearFormat => Brush(128, 128, 128),
             QuickAnalysisPreviewVisualKind.TotalFormula => Brush(84, 130, 53),
             QuickAnalysisPreviewVisualKind.Table => Brush(91, 155, 213),
@@ -155,6 +153,10 @@ public sealed partial class MainWindow
         else
         {
             var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
+            var displayCells = kind is QuickAnalysisPreviewVisualKind.IconSet or QuickAnalysisPreviewVisualKind.Highlight
+                ? viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col))
+                : null;
+            var highlightStyle = kind == QuickAnalysisPreviewVisualKind.Highlight ? conditionalPreview?.HighlightStyle : null;
             foreach (var row in rows)
             foreach (var column in columns)
             {
@@ -166,41 +168,76 @@ public sealed partial class MainWindow
                 var top = cellTop + 3;
                 var width = Math.Max(0, cellWidth - 6);
                 var height = Math.Max(0, cellHeight - 6);
-                if (width <= 0 || height <= 0)
+                if ((width <= 0 || height <= 0) && kind is not (QuickAnalysisPreviewVisualKind.DataBars or QuickAnalysisPreviewVisualKind.ColorScale or QuickAnalysisPreviewVisualKind.Highlight))
                     continue;
 
                 var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
                 if (kind == QuickAnalysisPreviewVisualKind.Highlight && conditionalPreview is not null)
                 {
-                    if (result.HighlightMatches)
-                        AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
+                    if (result.HighlightMatches && highlightStyle is not null)
+                    {
+                        var address = new CellAddress(sheet.Id, row.Row, column.Col);
+                        var cell = displayCells is not null && displayCells.TryGetValue((row.Row, column.Col), out var visibleCell)
+                            ? visibleCell
+                            : _session.ResolveDisplayCell(address);
+                        if (cell is { } displayCell)
+                        {
+                            var style = (displayCell.Style ?? CellStyle.Default).Clone();
+                            style.FillColor = highlightStyle.FillColor;
+                            style.FillThemeColor = highlightStyle.FillThemeColor;
+                            style.FillPatternStyle = highlightStyle.FillPatternStyle;
+                            style.GradientFill = highlightStyle.GradientFill;
+                            style.FontColor = highlightStyle.FontColor;
+                            style.FontThemeColor = highlightStyle.FontThemeColor;
+                            style.Bold = highlightStyle.Bold;
+                            var visual = CreateCell(displayCell with { Style = style }, row.Row, column.Col, zoom,
+                                cellWidth, cellHeight, includeSelection: false, trackActiveCell: false, renderOnly: true);
+                            Canvas.SetLeft(visual, cellLeft);
+                            Canvas.SetTop(visual, cellTop);
+                            layer.Children.Add(visual);
+                        }
+                    }
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.DataBars && result.DataBar is { } bar)
                 {
-                    AddPreviewRectangle(layer, left + width * bar.StartFraction, cellTop + 4, width * bar.Length,
-                        Math.Max(0, cellHeight - 8), Brush(156, bar.FillColor.R, bar.FillColor.G, bar.FillColor.B),
-                        Brushes.Transparent, borderThickness: 0);
-                    if (bar.AxisFraction > 0 && bar.AxisFraction < 1)
-                        AddPreviewLine(layer, new Point(left + width * bar.AxisFraction, cellTop + 4),
-                            new Point(left + width * bar.AxisFraction, cellTop + cellHeight - 4), Brush(160, 89, 89, 89), 1);
+                    var instruction = new CfDataBarRenderInstruction(
+                        bar.StartFraction, bar.EndFraction, bar.FillColor, bar.Gradient, bar.Border,
+                        ConditionalFormatCellRenderPlanner.DataBarHorizontalInset,
+                        ConditionalFormatCellRenderPlanner.DataBarVerticalInset,
+                        bar.IsNegative, bar.AxisFraction, bar.AxisColor, bar.BorderColor, bar.IsRightToLeft, bar.ShowValue);
+                    var visual = CreateConditionalDataBarLayer(instruction, zoom);
+                    visual.Width = cellWidth;
+                    visual.Height = cellHeight;
+                    Canvas.SetLeft(visual, cellLeft);
+                    Canvas.SetTop(visual, cellTop);
+                    layer.Children.Add(visual);
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.ColorScale && result.ColorScale is { } scale)
                 {
-                    AddPreviewRectangle(layer, left, top, width, height,
-                        Brush(176, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
+                    AddPreviewRectangle(layer, cellLeft, cellTop, cellWidth, cellHeight,
+                        Brush(255, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
-                    var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(
-                        new ConditionalFormatIcon(iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue));
-                    var layout = ConditionalIconCellLayoutPlanner.CalculateCellLayout(
-                        cellLeft, cellTop, cellWidth, cellHeight, iconSet.ShowValue, sheet.IsRightToLeft);
-                    if (instruction is { } glyph && layout.IconSize > 0)
+                    var address = new CellAddress(sheet.Id, row.Row, column.Col);
+                    var cell = displayCells is not null && displayCells.TryGetValue((row.Row, column.Col), out var visibleCell)
+                        ? visibleCell
+                        : _session.ResolveDisplayCell(address);
+                    if (cell is { } displayCell)
                     {
-                        var icon = ConditionalFormatIconGlyphFactory.Create(glyph, layout.IconSize);
-                        Canvas.SetLeft(icon, layout.IconLeft);
-                        Canvas.SetTop(icon, layout.IconTop);
-                        layer.Children.Add(icon);
+                        var previewCell = displayCell with
+                        {
+                            ConditionalIcon = new ConditionalFormatIcon(
+                                iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue),
+                            ConditionalDataBar = null,
+                            CommentDisplay = null
+                        };
+                        var visual = CreateCell(previewCell, row.Row, column.Col, zoom, cellWidth, cellHeight,
+                            includeSelection: false, trackActiveCell: false, renderOnly: true);
+                        visual.Background ??= Brushes.White;
+                        Canvas.SetLeft(visual, cellLeft);
+                        Canvas.SetTop(visual, cellTop);
+                        layer.Children.Add(visual);
                     }
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.Table)

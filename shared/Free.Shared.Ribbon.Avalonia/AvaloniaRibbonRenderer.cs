@@ -918,6 +918,28 @@ public static partial class AvaloniaRibbonRenderer
         });
     }
 
+    /// <summary>Shows badges for the active keyboard scope without closing an open menu.</summary>
+    public static void SetKeyTipScope(Control ribbon, bool showTabs, bool showCommands)
+    {
+        SetTopLevelKeyTipsVisible(ribbon, true);
+        if (FindTabControl(ribbon) is not { } tabs)
+            return;
+
+        foreach (var item in tabs.Items.OfType<TabItem>())
+        {
+            if (item.Header is Control header)
+                ForEachRibbonDescendant(header, control => SetBadgeVisible(control, showTabs));
+            if (item.Content is Control content)
+                ForEachRibbonDescendant(content, control => SetBadgeVisible(control, showCommands && item == tabs.SelectedItem));
+        }
+
+        static void SetBadgeVisible(Control control, bool visible)
+        {
+            if (control is Border { Tag: string tag } badge && tag == KeyTipBadgeTag)
+                badge.IsVisible = visible;
+        }
+    }
+
     /// <summary>
     /// Shows or hides key-tip badges for the currently visible root scope of a menu flyout.
     /// Nested submenu badges are revealed when their parent scope opens; hiding always clears the
