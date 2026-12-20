@@ -387,6 +387,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 sheetXmlLayout,
                 sheetXmlLayoutHadWarnings);
         });
+        var nativeGradientDefaults = XlsxRowColumnGradientStyleReader.Read(packageStream, cellGradientFills);
         if (packageParts.HasStructuredTables && !loadedStructuredTableMetadataFromSheetLayout)
         {
             packageStream.Position = 0;
@@ -906,7 +907,10 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     if (!IsValidWorksheetColumn(colNum))
                         continue;
 
-                    var style = XlsxClosedXmlCellMapper.MapStyle(xlSheet.Column((int)colNum).Style, workbook.Theme, indexedColors);
+                    int? nativeIndex = nativeGradientDefaults.TryGetValue(xlSheet.Name, out var defaults) &&
+                        defaults.Columns.TryGetValue(colNum, out var index) ? index : null;
+                    var style = MapStyleWithNativeFills(xlSheet.Column((int)colNum).Style, workbook.Theme, indexedColors,
+                        cellBorderStyles, cellGradientFills, nativeIndex);
                     columnStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!columnStyleCache.TryGetValue(style, out var styleId))
                     {
@@ -927,7 +931,10 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     if (!IsValidWorksheetRow(rowNum))
                         continue;
 
-                    var style = XlsxClosedXmlCellMapper.MapStyle(xlSheet.Row((int)rowNum).Style, workbook.Theme, indexedColors);
+                    int? nativeIndex = nativeGradientDefaults.TryGetValue(xlSheet.Name, out var defaults) &&
+                        defaults.Rows.TryGetValue(rowNum, out var index) ? index : null;
+                    var style = MapStyleWithNativeFills(xlSheet.Row((int)rowNum).Style, workbook.Theme, indexedColors,
+                        cellBorderStyles, cellGradientFills, nativeIndex);
                     rowStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!rowStyleCache.TryGetValue(style, out var styleId))
                     {
