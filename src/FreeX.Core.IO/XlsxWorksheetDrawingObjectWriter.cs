@@ -135,7 +135,8 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
     {
         var rewrittenNames = new HashSet<string>(StringComparer.Ordinal);
         var sourceLoadedNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.Name, XlsxPictureSnapshotSourceState.IsPreserved, rewrittenNames, sourceLoadedNames);
+        // The source anchor still has its original name after a picture is renamed.
+        CollectDrawingObjectNames(sheet.Pictures, IsSupportedPicture, picture => picture.SourceXlsxName ?? picture.Name, XlsxPictureSnapshotSourceState.IsPreserved, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.TextBoxes, IsSupportedTextBox, textBox => textBox.Name, textBox => textBox.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         CollectDrawingObjectNames(sheet.DrawingShapes, IsSupportedShape, shape => shape.Name, shape => shape.IsSourceLoaded, rewrittenNames, sourceLoadedNames);
         rewrittenNames.ExceptWith(sourceLoadedNames);

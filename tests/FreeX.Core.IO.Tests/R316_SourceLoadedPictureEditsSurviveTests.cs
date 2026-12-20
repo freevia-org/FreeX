@@ -97,13 +97,7 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
     /// the loss is visible and counted rather than silent, and so a member that starts surviving
     /// fails this list and gets promoted.
     /// </summary>
-    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal)
-    {
-        [nameof(PictureModel.Name)] =
-            "Name is the IDENTITY key: XlsxSourceDrawingGeometryRewriter pairs a model with its "
-            + "xdr:pic element by matching cNvPr@name, so a rename cannot also be written through it",
-
-    };
+    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal);
 
     private static Workbook RoundTrip(Workbook workbook)
     {
@@ -112,6 +106,28 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
         adapter.Save(workbook, stream);
         stream.Position = 0;
         return new XlsxFileAdapter().Load(stream);
+    }
+
+    [Fact]
+    public void RenamingARewrittenPictureDoesNotPreserveItsOriginalAnchor()
+    {
+        var authored = new Workbook("Book1");
+        var sheet = authored.AddSheet("Sheet1");
+        foreach (var name in new[] { "Original", "Sibling" })
+            sheet.Pictures.Add(new PictureModel { Name = name, ImageBytes = Png, ContentType = "image/png" });
+
+        var loaded = RoundTrip(authored);
+        var picture = loaded.Sheets[0].Pictures.Single(p => p.Name == "Original");
+        picture.IsSourceLoaded.Should().BeTrue();
+        picture.Name = "Renamed";
+        picture.Width = 321;
+        picture.IsSourceLoaded = false;
+
+        var pictures = RoundTrip(loaded).Sheets[0].Pictures;
+        pictures.Should().HaveCount(2);
+        pictures.Single(p => p.Name == "Renamed").Width.Should().BeApproximately(321, 0.01);
+        pictures.Should().ContainSingle(p => p.Name == "Sibling");
+        pictures.Should().NotContain(p => p.Name == "Original");
     }
 
     [Fact]
