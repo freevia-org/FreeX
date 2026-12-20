@@ -12,6 +12,28 @@ namespace FreeW.App.Host.Tests;
 public sealed class MirrorIndentPaginationTests
 {
     [StaFact]
+    public void CompatibilitySettingProjectsPrintEdgesOnEachPhysicalPage()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = true;
+        doc.Blocks.Clear();
+        var formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36 };
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("First") { Formatting = formatting });
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("Second") { Formatting = formatting with { PageBreakBefore = true } });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        foreach (var segment in segments.Take(2))
+        {
+            var flow = Assert.IsType<FlowDocument>(segment.Paginator.Source);
+            var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+            Assert.Equal((segment.PageOffset % 2 == 0 ? 12 : 36) * 96.0 / 72.0, paragraph.Margin.Left, 5);
+        }
+        Assert.True(segments.Count >= 2);
+    }
+
+    [StaFact]
     public void ListMappingRequiresOneSourceParagraphPerRenderedItem()
     {
         var list = new System.Windows.Documents.List();
