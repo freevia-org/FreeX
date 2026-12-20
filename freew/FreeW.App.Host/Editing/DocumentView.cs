@@ -9959,6 +9959,8 @@ public sealed partial class DocumentView : RichTextBox
 
         // FlowDocument margins cannot distinguish inherited spacing from an explicit zero.
         public ParagraphFormatting? AuthoredSpacing { get; init; }
+        public ParagraphFormatting? MirrorIndentFormatting { get; init; }
+        public int? MirrorIndentPhysicalPage { get; init; }
 
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
@@ -9978,6 +9980,33 @@ public sealed partial class DocumentView : RichTextBox
         /// these back instead of the collapsed render values so the model keeps its spacing.
         /// </summary>
         public CollapsedParagraphLayout? CollapsedLayout { get; init; }
+    }
+
+    /// <summary>Apply physical-page edges to detached editable fragments, never the source flow.</summary>
+    internal static void ProjectMirrorIndentsForPhysicalPage(
+        IEnumerable<System.Windows.Documents.Block> blocks, int physicalPage)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(physicalPage, 1);
+        foreach (var block in blocks)
+        {
+            switch (block)
+            {
+                case WpfParagraph paragraph when paragraph.Tag is ParagraphTag { MirrorIndentFormatting: { } formatting } tag:
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage);
+                    var margin = paragraph.Margin;
+                    paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint), margin.Top,
+                        Math.Max(0, edges.RightPt * PxPerPoint), margin.Bottom);
+                    paragraph.Tag = tag with { MirrorIndentPhysicalPage = physicalPage };
+                    break;
+                case WpfList list:
+                    foreach (var item in list.ListItems)
+                        ProjectMirrorIndentsForPhysicalPage(item.Blocks, physicalPage);
+                    break;
+                case System.Windows.Documents.Section section:
+                    ProjectMirrorIndentsForPhysicalPage(section.Blocks, physicalPage);
+                    break;
+            }
+        }
     }
 
     private sealed record CollapsedParagraphLayout(
@@ -13025,6 +13054,7 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             AuthoredSpacing = paragraph.Formatting,
+            MirrorIndentFormatting = paraFmt.MirrorIndents == true ? paraFmt : null,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
         };
@@ -20851,8 +20881,9 @@ public sealed partial class DocumentView : RichTextBox
         var lineHeight = collapsed?.LineHeight ?? paragraph.LineHeight;
         var lineStacking = collapsed?.LineStackingStrategy ?? paragraph.LineStackingStrategy;
         var authoredSpacing = tag?.AuthoredSpacing;
-        return ParagraphFormatting.Default with
+        var result = ParagraphFormatting.Default with
         {
+            MirrorIndents = authoredSpacing?.MirrorIndents,
             SuppressAutoHyphens = suppressAutoHyphens,
             SuppressAutoHyphensIsSet = suppressAutoHyphensIsSet,
             SuppressLineNumbers = suppressLineNumbers,
@@ -20908,6 +20939,28 @@ public sealed partial class DocumentView : RichTextBox
             // verbatim from the Tag stamped by BuildParagraph (see comment there); empty if none.
             TabStops = paragraph.Tag is ParagraphTag { TabStops: var tabStops } ? tabStops : []
         };
+        if (tag is { MirrorIndentFormatting: { } projected })
+        {
+            // Block.Margin cannot represent negative edges. Compare against the clamped
+            // projection, not the authored value, before interpreting a margin as an edit.
+            // The continuous flow has no physical page and uses logical edges (even parity).
+            var page = tag.MirrorIndentPhysicalPage ?? 2;
+            var edges = ParagraphIndentPlanner.Resolve(projected, page);
+            var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint)) > 0.000001;
+            var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint)) > 0.000001;
+            var authored = tag.AuthoredSpacing ?? projected;
+            var swap = page % 2 == 1;
+            var logicalLeftChanged = swap ? rightChanged : leftChanged;
+            var logicalRightChanged = swap ? leftChanged : rightChanged;
+            result = result with
+            {
+                IndentLeftPt = logicalLeftChanged ? (swap ? paragraph.Margin.Right : paragraph.Margin.Left) / PxPerPoint : authored.IndentLeftPt,
+                IndentRightPt = logicalRightChanged ? (swap ? paragraph.Margin.Left : paragraph.Margin.Right) / PxPerPoint : authored.IndentRightPt,
+                IndentLeftIsSet = logicalLeftChanged || authored.IndentLeftIsSet,
+                IndentRightIsSet = logicalRightChanged || authored.IndentRightIsSet
+            };
+        }
+        return result;
     }
 
     // Recover the model paragraph border from a WPF paragraph's BorderBrush/BorderThickness. A bottom-only

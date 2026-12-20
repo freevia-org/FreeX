@@ -486,6 +486,9 @@ public sealed record RunFormatting
 /// </summary>
 public sealed record ParagraphFormatting
 {
+    /// <summary>Null inherits; true interprets the left/right indents as inside/outside.</summary>
+    public bool? MirrorIndents { get; init; }
+
     public TextAlignment Alignment { get; init; } = TextAlignment.Left;
 
     /// <summary>

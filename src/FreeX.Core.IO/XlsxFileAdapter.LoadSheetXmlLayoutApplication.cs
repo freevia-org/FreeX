@@ -224,6 +224,7 @@ public sealed partial class XlsxFileAdapter
             picture.SourceXlsxAspectLock = picture.LockAspectRatio;
             picture.PrintObject = picturePart.PrintObject;
             picture.SourceXlsxPrintObject = picturePart.PrintObject;
+            XlsxPictureSnapshotSourceState.Capture(picture);
             sheet.Pictures.Add(picture);
             AddLoadedDrawingObjectOrder(
                 loadedDrawingObjectOrder,
