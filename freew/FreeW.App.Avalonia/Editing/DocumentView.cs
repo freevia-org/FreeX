@@ -6024,6 +6024,36 @@ public sealed partial class DocumentView : Control
 
         var ops = new List<PdfDrawOp>();
         var frame = PdfRect(sourceRect, 0, 0, sourceRect.Width, sourceRect.Height, pageTopDip, pageHeightPt);
+        // The native colorful process uses the entire anchor, without diagnostic chrome.
+        if (smartArt.IsWordColorfulProcess)
+        {
+            var sx = sourceRect.Width / WordColorfulProcessGeometry.Width;
+            var sy = sourceRect.Height / WordColorfulProcessGeometry.Height;
+            var scheme = smartArt.ColorScheme;
+            for (var index = 0; index < smartArt.Nodes.Count; index++)
+            {
+                var x = WordColorfulProcessGeometry.NodeLeft(index) * sx;
+                var y = WordColorfulProcessGeometry.NodeTop * sy;
+                var width = WordColorfulProcessGeometry.NodeWidth * sx;
+                var height = WordColorfulProcessGeometry.NodeHeight * sy;
+                var bounds = PdfRect(sourceRect, x, y, width, height, pageTopDip, pageHeightPt);
+                ops.Add(new PdfPath([BuildPdfRoundedRectangleContour(bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                        5 * Math.Min(sx, sy) / PxPerPoint)],
+                    ParseColor(scheme.Color1Hex), null, 0));
+                AddPdfTextAt(ops, smartArt.Nodes[index].Text, x + width / 2, y + height / 2,
+                    WordColorfulProcessGeometry.FontSize * Math.Min(sx, sy) / PxPerPoint, false, "#FFFFFF",
+                    sourceRect, pageTopDip, pageHeightPt, bounds);
+                if (index == smartArt.Nodes.Count - 1)
+                    continue;
+
+                var points = WordColorfulProcessGeometry.Arrow(index).Select(p => new PdfPathPoint(
+                    (sourceRect.Left + p.X * sx - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt,
+                    pageHeightPt - ((sourceRect.Top + p.Y * sy - pageTopDip) / PxPerPoint))).ToList();
+                var contour = new PdfPathContour(points[0], points.Skip(1).Select(PdfPathSegment.LineTo).ToArray(), true);
+                ops.Add(new PdfPath([contour], ParseColor(WordColorfulProcessGeometry.ConnectorHex), null, 0));
+            }
+            return WrapPdfVisualOps(ops, plan, frame);
+        }
         var isNativePyramid = string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
             && smartArt.LayoutGeometry is { Kind: SmartArtLayoutGeometryKind.Pyramid, Nodes.Count: > 0 };
         if (!isNativePyramid)
@@ -6831,9 +6861,10 @@ public sealed partial class DocumentView : Control
         double x,
         double y,
         double width,
-        double height)
+        double height,
+        double? cornerRadius = null)
     {
-        var radius = Math.Min(6.0 / PxPerPoint, Math.Min(width, height) / 4);
+        var radius = Math.Min(cornerRadius ?? 6.0 / PxPerPoint, Math.Min(width, height) / 4);
         var right = x + width;
         var top = y + height;
         const double kappa = 0.5522847498;
@@ -14479,6 +14510,42 @@ public sealed partial class DocumentView : Control
         finally
         {
             xformState?.Dispose();
+        }
+    }
+
+    private void DrawWordColorfulProcess(DrawingContext context, FloatingSmartArtData data, SmartArt model, Rect rect)
+    {
+        var sx = rect.Width / WordColorfulProcessGeometry.Width;
+        var sy = rect.Height / WordColorfulProcessGeometry.Height;
+        var scheme = SmartArtColorScheme.FindById(model.ColorSchemeId!) ?? SmartArtColorScheme.Default;
+        var fill = new SolidColorBrush(ToAvaloniaChartColor(scheme.Color1Hex));
+        var arrowFill = new SolidColorBrush(ToAvaloniaChartColor(WordColorfulProcessGeometry.ConnectorHex));
+        for (var index = 0; index < data.NodePlans.Count; index++)
+        {
+            var nodeRect = new Rect(rect.X + WordColorfulProcessGeometry.NodeLeft(index) * sx,
+                rect.Y + WordColorfulProcessGeometry.NodeTop * sy,
+                WordColorfulProcessGeometry.NodeWidth * sx, WordColorfulProcessGeometry.NodeHeight * sy);
+            context.DrawRectangle(fill, null, new RoundedRect(nodeRect, 5 * Math.Min(sx, sy)));
+            var textPlan = data.NodePlans[index] with
+            {
+                TextHex = "#FFFFFF",
+                FontSizeDip = WordColorfulProcessGeometry.FontSize * Math.Min(sx, sy)
+            };
+            DrawSmartArtNodeText(context, textPlan.Text, nodeRect, Colors.White, textPlan);
+            if (index == data.NodePlans.Count - 1)
+                continue;
+
+            var points = WordColorfulProcessGeometry.Arrow(index)
+                .Select(p => new Point(rect.X + p.X * sx, rect.Y + p.Y * sy)).ToArray();
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.BeginFigure(points[0], true);
+                path.LineTo(points[1]);
+                path.LineTo(points[2]);
+                path.EndFigure(true);
+            }
+            context.DrawGeometry(arrowFill, null, geometry);
         }
     }
 
@@ -25185,6 +25252,14 @@ public sealed partial class DocumentView : Control
     /// host's Insert &gt; Drop Cap. The enlarged leading run already renders via the normal run path (font
     /// size is honoured); Word's true margin-float drop-cap geometry is an approximation here.
     /// </summary>
+    public (DropCapLayoutIntent? Intent, string? FontFamily) GetDropCapOptions()
+    {
+        var index = SelectedParagraphIndices().FirstOrDefault(-1);
+        if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph { DropCap: { } intent } paragraph)
+            return (null, null);
+        return (intent, paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0)?.Formatting.FontFamily);
+    }
+
     public void ApplyDropCap(
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DropCap.DefaultSizePt,
@@ -30456,6 +30531,12 @@ public sealed partial class DocumentView : Control
             return;
 
         var rect = sd.Rect;
+
+        if (sd.Model is { } model && WordColorfulProcessGeometry.Matches(model, sd.LayoutId, sd.NodePlans.Count))
+        {
+            DrawWordColorfulProcess(context, sd, model, rect);
+            return;
+        }
 
         // Word's native Basic Pyramid has no generic SmartArt frame or kind caption. Its measured
         // polygon coordinates consume the full authored rectangle, so reserving our diagnostic

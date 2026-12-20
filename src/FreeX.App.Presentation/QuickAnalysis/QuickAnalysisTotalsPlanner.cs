@@ -4,6 +4,8 @@ namespace FreeX.App.Presentation.QuickAnalysis;
 
 public static class QuickAnalysisTotalsPlanner
 {
+    public const string PercentTotalNumberFormat = "0%";
+
     public static IReadOnlyList<(CellAddress Address, Cell NewCell)> BuildAggregateEdits(
         GridRange range,
         string functionName,

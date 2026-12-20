@@ -4,6 +4,31 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ChartSmartArtVisualPlannerTests
 {
+    [Theory]
+    [InlineData("process1", "colorful1", "simple1", 3, true)]
+    [InlineData("process1", "colorful1", "subtle1", 3, true)]
+    [InlineData("process1", "colorful1", "simple1", 4, false)]
+    [InlineData("process1", "accent1", "simple1", 3, false)]
+    [InlineData("list1", "colorful1", "simple1", 3, false)]
+    public void SmartArtPlan_RecognizesOnlyNativeWordColorfulProcess(
+        string layout, string color, string style, int count, bool expected)
+    {
+        var art = SmartArt.Create(SmartArtKind.Process, Enumerable.Range(1, count).Select(i => i.ToString()).ToArray());
+        art.LayoutId = layout;
+        art.ColorSchemeId = color;
+        art.StyleId = style;
+
+        ChartSmartArtVisualPlanner.BuildSmartArtPlan(art).IsWordColorfulProcess.Should().Be(expected);
+    }
+
+    [Fact]
+    public void WordColorfulProcessGeometry_UsesMeasuredNodeAndArrowPositions()
+    {
+        WordColorfulProcessGeometry.NodeLeft(2).Should().Be(212);
+        WordColorfulProcessGeometry.Arrow(1).Select(p => (p.X, p.Y)).Should().Equal(
+            (190, 38.4), (206, 45.4), (190, 52.4));
+    }
+
     [Fact]
     public void SceneSlice_ProjectsSharedArcEndpointsAndFlags()
     {
