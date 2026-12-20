@@ -7886,6 +7886,24 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void RunBodyLayoutBlocks(double textWidth)
     {
+        var savedLeft = _contentLeft;
+        var savedWidth = _contentWidth;
+        var savedColumnWidth = _colWidth;
+        try
+        {
+            RunBodyLayoutBlocksCore(textWidth, savedLeft, savedWidth, savedColumnWidth);
+        }
+        finally
+        {
+            _contentLeft = savedLeft;
+            _contentWidth = savedWidth;
+            _colWidth = savedColumnWidth;
+        }
+    }
+
+    private void RunBodyLayoutBlocksCore(
+        double baseTextWidth, double baseLeft, double baseWidth, double baseColumnWidth)
+    {
         void FinishParagraph(Paragraph paragraph)
         {
             if (paragraph.SectionBreak is { BreakKind: not SectionBreakKind.Continuous } sectionBreak)
@@ -7898,8 +7916,29 @@ public sealed partial class DocumentView : Control
             _doc.MultiLevelList.NumberFormats, _doc.MultiLevelList.LevelTexts);
         var preservedNumberingMarkers = PreservedNumberingMarkerPlanner.Build(_doc);
         var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc.Blocks);
+        var sections = _doc.Sections;
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
+            _contentLeft = baseLeft;
+            _contentWidth = baseWidth;
+            _colWidth = baseColumnWidth;
+            var textWidth = baseTextWidth;
+            if (_surfacePlan.IsPrintLayout && _colCount == 1
+                && blockIndex < _bodyBlockSectionAssignments.Length)
+            {
+                var sectionIndex = Math.Clamp(_bodyBlockSectionAssignments[blockIndex], 0, sections.Count - 1);
+                var sectionPage = sections[sectionIndex].Page;
+                // The surface uses a uniform page size and slot height. Horizontal section
+                // margins can be applied independently when the page width and columns agree.
+                if (sectionPage.ColumnCount <= 1 && !sectionPage.MirrorMargins
+                    && !_doc.Page.MirrorMargins && Math.Abs(sectionPage.WidthPt - _doc.Page.WidthPt) < 0.01)
+                {
+                    var (left, _, _, _) = PageLayout.MarginsDip(sectionPage);
+                    var (width, _) = PageLayout.ContentAreaDip(sectionPage);
+                    _contentLeft = _pageLeft + left;
+                    _contentWidth = _colWidth = textWidth = Math.Max(1, width);
+                }
+            }
             if (hiddenBlocks.Contains(blockIndex))
                 continue;
             var block = _doc.Blocks[blockIndex];
