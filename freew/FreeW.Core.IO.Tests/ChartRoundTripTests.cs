@@ -83,6 +83,66 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_UnchangedPreservesSourceParts_AndEditsStillWriteNewData()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var originalZip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = originalZip.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal) && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = originalZip.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal) && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only chart detail"));
+        var importedBytes = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(importedBytes);
+        var imported = DocxReader.Read(input);
+        var chart = imported.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Source.Should().NotBeNull();
+
+        var saved = WriteBytes(imported);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only chart detail");
+        using var savedZip = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var originalWorkbook = originalZip.GetEntry(workbookPath)!.Open();
+        using var savedWorkbook = savedZip.GetEntry(workbookPath)!.Open();
+        using var originalData = new MemoryStream();
+        using var savedData = new MemoryStream();
+        originalWorkbook.CopyTo(originalData);
+        savedWorkbook.CopyTo(savedData);
+        savedData.ToArray().Should().Equal(originalData.ToArray());
+
+        chart.Title = "Edited title";
+        chart.Series[0].Values[0] = 123;
+        using var edited = new MemoryStream(WriteBytes(imported));
+        var reopened = DocxReader.Read(edited).Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        reopened.Title.Should().Be("Edited title");
+        reopened.Series[0].Values[0].Should().Be(123);
+    }
+
+    [Fact]
+    public void ImportedCharts_MergedWithConflictingPartNames_RemainEditableAndPreserved()
+    {
+        using var firstStream = new MemoryStream(WriteBytes(SingleColumnChartDocument()));
+        var secondBytes = WriteBytes(SingleColumnChartDocument());
+        using var package = new ZipArchive(new MemoryStream(secondBytes), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal) && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var secondXml = EntryXml(secondBytes, chartPath);
+        secondXml.Root!.AddFirst(new XComment("different source chart"));
+        using var secondStream = new MemoryStream(ReplaceEntryXml(secondBytes, chartPath, secondXml));
+        var target = DocxReader.Read(firstStream);
+        var source = DocxReader.Read(secondStream);
+        var blocks = DocumentMerge.CloneBlocksForInsertion(target, source);
+        DocumentMerge.InsertBlocksAt(target, target.Blocks.Count, blocks);
+
+        using var merged = new MemoryStream(WriteBytes(target));
+        var reopened = DocxReader.Read(merged);
+        var charts = reopened.Paragraphs.SelectMany(p => p.Runs).Where(r => r.Chart is not null)
+            .Select(r => r.Chart!).ToList();
+        charts.Should().HaveCount(2);
+        charts.Should().OnlyContain(c => c.Source != null);
+        charts.Select(c => c.Source!.Drawing.References[0].PreservedPartName)
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public void ColumnChart_KindTitleCategoriesAndValues_SurviveRoundTrip()
     {
         var read = RoundTrip(SingleColumnChartDocument());

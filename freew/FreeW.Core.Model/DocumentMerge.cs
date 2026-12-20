@@ -53,7 +53,7 @@ public static class DocumentMerge
         RemapBookmarksAndInternalReferences(allParagraphs, existingBookmarkNames);
         var roots = allParagraphs
             .SelectMany(paragraph => paragraph.Runs)
-            .Select(run => run.PreservedDrawing)
+            .SelectMany(run => new[] { run.PreservedDrawing, run.Chart?.Source?.Drawing })
             .Where(drawing => drawing is not null)
             .SelectMany(drawing => drawing!.References)
             .Select(reference => reference.PreservedPartName)
@@ -205,14 +205,20 @@ public static class DocumentMerge
     {
         foreach (var paragraph in paragraphs)
             foreach (var run in paragraph.Runs)
+            {
                 if (run.PreservedDrawing is { } drawing)
-                    run.PreservedDrawing = new PreservedDrawing(
-                        drawing.Xml,
-                        drawing.References
-                            .Select(reference => partNames.TryGetValue(reference.PreservedPartName, out var partName)
-                                ? reference with { PreservedPartName = partName }
-                                : reference)
-                            .ToArray());
+                    run.PreservedDrawing = Rewrite(drawing);
+                if (run.Chart?.Source is { } source)
+                    run.Chart.Source = source with { Drawing = Rewrite(source.Drawing) };
+            }
+
+        PreservedDrawing Rewrite(PreservedDrawing drawing) => new(
+            drawing.Xml,
+            drawing.References
+                .Select(reference => partNames.TryGetValue(reference.PreservedPartName, out var partName)
+                    ? reference with { PreservedPartName = partName }
+                    : reference)
+                .ToArray());
     }
 
     private static void TransferStyles(
