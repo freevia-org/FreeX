@@ -161,7 +161,7 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
         foreach (var groupId in new[] { "drawing-insert", "drawing-text" })
         {
             wpfDrawing.FindGroup(groupId).Should().NotBeNull();
-            avaloniaDrawing.FindGroup(groupId).Should().BeNull();
+            avaloniaDrawing.FindGroup(groupId).Should().NotBeNull();
         }
         wpfDrawing.FindGroup("drawing-wordart").Should().NotBeNull();
         avaloniaDrawing.FindGroup("drawing-wordart").Should().NotBeNull();

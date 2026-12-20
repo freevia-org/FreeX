@@ -26,6 +26,27 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public void QuickAnalysisGeometryUsesDisplayedSizesAndSplitPanes()
+    {
+        var viewport = new ViewportModel([],
+            [new RowMetric(5, 0.5, 100), new RowMetric(6, 12, 100.5)],
+            [new ColMetric(5, 1, 200), new ColMetric(6, 40, 201)],
+            SplitPanes: new SplitPaneState(1, 1,
+                [new RowMetric(1, 10, 0)], [new ColMetric(1, 20, 0)]));
+        var project = typeof(MainWindow).GetMethod("CreateQuickAnalysisDisplayViewport",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var displayed = (ViewportModel)project.Invoke(null, [viewport, 2d])!;
+        displayed.RowMetrics.Select(row => (row.Row, row.TopOffset, row.Height))
+            .Should().Equal((1u, 0d, 20d), (5u, 20d, 4d), (6u, 24d, 24d));
+        displayed.ColMetrics.Select(col => (col.Col, col.LeftOffset, col.Width))
+            .Should().Equal((1u, 0d, 40d), (5u, 40d, 4d), (6u, 44d, 80d));
+        var sheet = SheetId.New();
+        var selection = new GridRange(new CellAddress(sheet, 5, 5), new CellAddress(sheet, 6, 6));
+        QuickAnalysisMenuPlacementPlanner.BuildAnchor(selection, displayed, 30, 20)
+            .Should().Be(new QuickAnalysisMenuAnchor(158, 72));
+    }
+
     [Theory]
     [InlineData("format.colorscale")]
     [InlineData("total.sum")]

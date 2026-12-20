@@ -133,10 +133,9 @@ public partial class MainWindow
         const double pasteOptionsWidth = 66;
         var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
             range,
-            viewport,
+            CreateQuickAnalysisDisplayViewport(viewport, zoomFactor),
             showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
-            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
-            zoomFactor);
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
         var desiredLeft = anchor.X + (_pasteOptionsButton is null ? 0 : pasteOptionsWidth + 2);
         var desiredTop = anchor.Y;
         var button = new Button

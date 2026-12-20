@@ -935,6 +935,26 @@ public partial class FunctionLibraryTests
         jisRange.At(2, 1).Should().Be(_eval.Evaluate("=DBCS(A2)", sheet));
     }
 
+    [Theory]
+    [InlineData("ASC")]
+    [InlineData("DBCS")]
+    [InlineData("JIS")]
+    [InlineData("BAHTTEXT")]
+    public void TextAdvanced_RangeArgument_PreservesElementErrors(string function)
+    {
+        var sheet = MakeSheet(
+            (1, 1, new NumberValue(123)),
+            (2, 1, ErrorValue.NA),
+            (3, 1, ErrorValue.DivByZero));
+
+        var range = _eval.Evaluate($"={function}(A1:A3)", sheet)
+            .Should().BeOfType<RangeValue>().Subject;
+        range.At(1, 1).Should().Be(_eval.Evaluate($"={function}(A1)", sheet));
+        range.At(2, 1).Should().Be(ErrorValue.NA);
+        range.At(3, 1).Should().Be(ErrorValue.DivByZero);
+        _eval.Evaluate($"={function}(A2)", sheet).Should().Be(ErrorValue.NA);
+    }
+
     [Fact]
     public void Phonetic_ReturnsTextOrUpperLeftRangeText()
     {

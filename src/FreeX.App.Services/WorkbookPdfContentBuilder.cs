@@ -1533,8 +1533,9 @@ public static partial class WorkbookPdfContentBuilder
         var transform = shape.Appearance.Transform;
         var centerX = (shape.Bounds.Left + shape.Bounds.Width / 2) * scaleX;
         var centerY = pageHeight - (shape.Bounds.Top + shape.Bounds.Height / 2) * scaleY;
+        var painted = AddShapePdfEffects(shape, children, pageHeight, scaleX, scaleY);
         output.Add(new PdfRotationGroup(centerX, centerY, transform.RotationDegrees,
-            children, transform.FlipHorizontal, transform.FlipVertical));
+            painted, transform.FlipHorizontal, transform.FlipVertical));
         if (shape.RichText is { } rich)
         {
             AddShapeRichTextOps(output, shape, rich, pageHeight, scaleX, scaleY, textMeasurer);
@@ -1750,6 +1751,84 @@ public static partial class WorkbookPdfContentBuilder
                 shape.Bounds.Width * scaleX, shape.Bounds.Height * scaleY, textOps);
             output.Add(new PdfRotationGroup(centerX, centerY, transform.RotationDegrees, [clip]));
         }
+    }
+
+    private static IReadOnlyList<PdfDrawOp> AddShapePdfEffects(
+        PageShapeBlock shape, IReadOnlyList<PdfDrawOp> body, double pageHeight, double scaleX, double scaleY)
+    {
+        if (shape.Effect is not { } effect || body.Count == 0) return body;
+
+        var result = new List<PdfDrawOp>();
+        var x = shape.Bounds.Left * scaleX;
+        var y = pageHeight - shape.Bounds.Bottom * scaleY;
+        var width = shape.Bounds.Width * scaleX;
+        var height = shape.Bounds.Height * scaleY;
+        var unit = (scaleX + scaleY) / 2;
+        PdfColor Color(CellColor? color) => shape.BlackAndWhite || color is null ? PdfColor.Black : ToPdfColor(color.Value);
+        void Add(PdfEffectKind kind, PdfEffectParameters parameters) =>
+            result.Add(new PdfEffectGroup(kind, x, y, width, height, parameters, body));
+
+        if (effect.HasShadow)
+            Add(PdfEffectKind.Shadow, new(Color(effect.Color), effect.Opacity, effect.BlurRadius * unit,
+                effect.OffsetX * scaleX, -effect.OffsetY * scaleY));
+        else if (effect.HasGlow)
+            Add(PdfEffectKind.Glow, new(Color(effect.Color), effect.Opacity, effect.BlurRadius * unit));
+        else if (effect.HasSoftEdges)
+            Add(PdfEffectKind.SoftEdge, new(null, effect.Opacity, effect.BlurRadius * unit));
+        else if (effect.ThemeEffect is { } theme)
+        {
+            if (theme.HasShadow)
+                Add(PdfEffectKind.Shadow, new(PdfColor.Black, theme.ShadowOpacity, 4 * unit,
+                    theme.ShadowOffsetX * scaleX, -theme.ShadowOffsetY * scaleY));
+            else if (theme.HasGlow)
+                Add(PdfEffectKind.Glow, new(Color(theme.GlowColor ?? new CellColor(91, 155, 213)), theme.GlowOpacity, theme.GlowRadius * unit));
+            else if (theme.HasSoftEdge)
+                Add(PdfEffectKind.SoftEdge, new(null, 0.34, theme.SoftEdgeRadius * unit));
+        }
+
+        var themeEffect = effect.ThemeEffect;
+        var (reflection, bevel, threeD) = ShapeEffectGeometryPlanner.ResolveGeometryEffects(effect.Preset, themeEffect);
+        if (reflection)
+        {
+            var authored = effect.Preset == DrawingShapeEffectPreset.Reflection;
+            Add(PdfEffectKind.Reflection, new(null,
+                authored ? ShapeEffectGeometryPlanner.AuthoredReflectionStartOpacity : themeEffect!.ReflectionStartOpacity,
+                0, ReflectionGap: (authored ? ShapeEffectGeometryPlanner.AuthoredReflectionDistancePixels * shape.TextScale
+                    : themeEffect!.ReflectionDistance) * scaleY,
+                ReflectionEndOpacity: authored ? 0 : themeEffect!.ReflectionEndOpacity,
+                ReflectionEndPosition: authored ? ShapeEffectGeometryPlanner.AuthoredReflectionEndPosition : themeEffect!.ReflectionEndPosition));
+        }
+        if (threeD)
+        {
+            var plan = ShapeEffectGeometryPlanner.PlanThreeD(shape.Bounds.Width, shape.Bounds.Height);
+            var dx = plan.OffsetX * scaleX;
+            var dy = -plan.OffsetY * scaleY;
+            var paint = shape.Appearance.Paint;
+            var face = Color(paint.HasFill ? paint.Fill : null);
+            var edge = Color(paint.HasOutline ? paint.Outline : null);
+            if (!shape.Appearance.IsLineLike)
+            {
+                PdfPath Polygon(params PdfPathPoint[] points) => new(
+                    [new PdfPathContour(points[0], points.Skip(1).Select(PdfPathSegment.LineTo).ToArray(), true)],
+                    face, edge, plan.EdgeThickness * unit);
+                result.Add(new PdfOpacityGroup(plan.FaceAlpha / 255d,
+                [
+                    Polygon(new(x, y + height), new(x + width, y + height),
+                        new(x + width + dx, y + height + dy), new(x + dx, y + height + dy)),
+                    Polygon(new(x + width, y + height), new(x + width, y),
+                        new(x + width + dx, y + dy), new(x + width + dx, y + height + dy))
+                ]));
+            }
+            Add(PdfEffectKind.Shadow, new(face, plan.FaceAlpha / 255d, 0, dx, dy));
+        }
+        result.AddRange(body);
+        if (bevel)
+        {
+            var plan = ShapeEffectGeometryPlanner.PlanBevel(shape.Bounds.Width, shape.Bounds.Height);
+            Add(PdfEffectKind.Bevel, new(new PdfColor(255, 255, 255), 0.67, plan.Thickness * unit,
+                SecondaryColor: PdfColor.Black, BevelWidth: plan.Thickness * unit, BevelHeight: plan.Thickness * unit));
+        }
+        return result;
     }
 
     private static void AddShapeRichTextOps(List<PdfDrawOp> output, PageShapeBlock shape,

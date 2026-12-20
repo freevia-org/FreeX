@@ -84,10 +84,11 @@ public sealed partial class MainWindow
         var showHeadings = _session.IsShowingHeadings;
         var rowHeaderWidth = showHeadings ? GetRowHeaderWidth(viewport, zoom) : 0;
         var columnHeaderHeight = showHeadings ? GetColumnHeaderHeight(viewport, zoom) : 0;
-        var rows = CombineSplitRowMetrics(viewport)
+        var displayViewport = CreateQuickAnalysisDisplayViewport(viewport, zoom);
+        var rows = displayViewport.RowMetrics
             .Where(metric => metric.Row >= range.Start.Row && metric.Row <= range.End.Row)
             .ToArray();
-        var columns = CombineSplitColumnMetrics(viewport)
+        var columns = displayViewport.ColMetrics
             .Where(metric => metric.Col >= range.Start.Col && metric.Col <= range.End.Col)
             .ToArray();
         if (rows.Length == 0 || columns.Length == 0)
@@ -95,10 +96,10 @@ public sealed partial class MainWindow
 
         var sheet = _session.ActiveSheet;
         var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, route.ConditionalFormat);
-        var selectionLeft = columns.Min(metric => metric.LeftOffset * zoom) + rowHeaderWidth;
-        var selectionTop = rows.Min(metric => metric.TopOffset * zoom) + columnHeaderHeight;
-        var selectionRight = columns.Max(metric => metric.LeftOffset * zoom + GetDisplayedColumnWidth(metric, zoom)) + rowHeaderWidth;
-        var selectionBottom = rows.Max(metric => metric.TopOffset * zoom + GetDisplayedRowHeight(metric, zoom)) + columnHeaderHeight;
+        var selectionLeft = columns.Min(metric => metric.LeftOffset) + rowHeaderWidth;
+        var selectionTop = rows.Min(metric => metric.TopOffset) + columnHeaderHeight;
+        var selectionRight = columns.Max(metric => metric.LeftOffset + metric.Width) + rowHeaderWidth;
+        var selectionBottom = rows.Max(metric => metric.TopOffset + metric.Height) + columnHeaderHeight;
 
         AddPreviewRectangle(
             layer,
@@ -149,7 +150,7 @@ public sealed partial class MainWindow
                  QuickAnalysisPreviewVisualKind.ColumnSparkline or
                  QuickAnalysisPreviewVisualKind.WinLossSparkline)
         {
-            AddSparklineQuickAnalysisPreview(layer, kind, sourceRange, rows, columns, zoom, rowHeaderWidth, columnHeaderHeight);
+            AddSparklineQuickAnalysisPreview(layer, kind, sourceRange, rows, columns, rowHeaderWidth, columnHeaderHeight);
         }
         else
         {
@@ -157,10 +158,10 @@ public sealed partial class MainWindow
             foreach (var row in rows)
             foreach (var column in columns)
             {
-                var cellLeft = column.LeftOffset * zoom + rowHeaderWidth;
-                var cellTop = row.TopOffset * zoom + columnHeaderHeight;
-                var cellWidth = GetDisplayedColumnWidth(column, zoom);
-                var cellHeight = GetDisplayedRowHeight(row, zoom);
+                var cellLeft = column.LeftOffset + rowHeaderWidth;
+                var cellTop = row.TopOffset + columnHeaderHeight;
+                var cellWidth = column.Width;
+                var cellHeight = row.Height;
                 var left = cellLeft + 3;
                 var top = cellTop + 3;
                 var width = Math.Max(0, cellWidth - 6);
@@ -445,7 +446,6 @@ public sealed partial class MainWindow
         GridRange sourceRange,
         IReadOnlyList<RowMetric> rows,
         IReadOnlyList<ColMetric> columns,
-        double zoom,
         double rowHeaderWidth,
         double columnHeaderHeight)
     {
@@ -470,8 +470,8 @@ public sealed partial class MainWindow
         {
             if (row.Row < dataRows.Start.Row || row.Row > dataRows.End.Row)
                 continue;
-            var width = GetDisplayedColumnWidth(targetColumn, zoom);
-            var height = GetDisplayedRowHeight(row, zoom);
+            var width = targetColumn.Width;
+            var height = row.Height;
             if (width <= 0 || height <= 0)
                 continue;
 
@@ -483,8 +483,8 @@ public sealed partial class MainWindow
             };
             var values = SparklineSeriesReader.ReadSeries(_session.Workbook, sheet, model);
             var panel = new SparklineCellPanel(values, model) { Width = width, Height = height };
-            Canvas.SetLeft(panel, targetColumn.LeftOffset * zoom + rowHeaderWidth);
-            Canvas.SetTop(panel, row.TopOffset * zoom + columnHeaderHeight);
+            Canvas.SetLeft(panel, targetColumn.LeftOffset + rowHeaderWidth);
+            Canvas.SetTop(panel, row.TopOffset + columnHeaderHeight);
             canvas.Children.Add(panel);
         }
     }
