@@ -422,6 +422,12 @@ public sealed partial class MainWindow
             case KeyboardCommandShortcut.CycleSelectionCorner:
                 CycleSelectionCorner();
                 break;
+            case KeyboardCommandShortcut.NextSelectionArea:
+                MoveToSelectionArea(forward: true);
+                break;
+            case KeyboardCommandShortcut.PreviousSelectionArea:
+                MoveToSelectionArea(forward: false);
+                break;
             case KeyboardCommandShortcut.SelectDirectPrecedents:
                 SelectFormulaAuditCells(selectDependents: false, includeTransitive: false);
                 break;
@@ -790,6 +796,18 @@ public sealed partial class MainWindow
         // target the corner cell, and multi-cell command gating (SelectedRange.RowCount/ColCount/
         // CellCount, e.g. Merge/Sort enablement) would misreport the selection as 1x1.
         _session.SelectRanges(range, [range], next);
+        RefreshShell(UiText.Get("MainLoc_Ready"));
+    }
+
+    private void MoveToSelectionArea(bool forward)
+    {
+        var move = SelectionAreaNavigator.GetAdjacent(
+            _session.Workbook, _session.ActiveSheet, _session.SelectedRange,
+            _session.SelectedRanges, _session.ActiveCell, forward);
+        if (move is not { } destination)
+            return;
+
+        _session.SelectRanges(destination.Area, _session.SelectedRanges, destination.Target);
         RefreshShell(UiText.Get("MainLoc_Ready"));
     }
 
