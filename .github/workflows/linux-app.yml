@@ -75,7 +75,7 @@ jobs:
             shared-mime-info \
             appstream \
             fonts-noto-cjk \
-            imagemagick
+            librsvg2-bin
 
       - name: Capture runner toolchain evidence
         shell: bash

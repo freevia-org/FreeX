@@ -8,7 +8,7 @@ public sealed class LinuxPackagingMetadataTests
     public void AppImagePackaging_UsesPngForDirectoryIcon()
     {
         var script = File.ReadAllText(SharedPackagingFile());
-        script.Should().Contain("\"$image_converter\" -background none \"$icon_file\" -resize '256x256!'");
+        script.Should().Contain("rsvg-convert --width 256 --height 256 --output \"$appdir/$app_id.png\" \"$icon_file\"");
         script.Should().Contain("ln -sf \"$app_id.png\" \"$appdir/.DirIcon\"");
         script.Should().Contain("share/icons/hicolor/scalable/apps/$app_id.svg");
     }
