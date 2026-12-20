@@ -755,6 +755,8 @@ internal static class PrintLayout
     /// </summary>
     public static DocumentPaginator BuildPaginator(DocumentView editor)
     {
+        if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model))
+            return SectionAwareDocumentPaginator.Build(editor);
         if (editor.Model.Sections.Count > 1
             && (NeedsSectionAwareRendering(editor.Model) || HasParitySectionStarts(editor.Model)))
             return SectionAwareDocumentPaginator.Build(editor);

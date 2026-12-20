@@ -360,6 +360,10 @@ internal sealed class PageBox : Border
         // Single-column pages (the default) are a no-op (ColumnWidth stays +Infinity).
         DocumentView.ApplyColumnLayout(bodyFlow, page);
 
+        // pageNumber is the physical ordinal, not the section's displayed PAGE field.
+        // The panel has already cut spanning paragraphs into page-owned pieces.
+        DocumentView.ProjectMirrorIndentsForPhysicalPage(pageBlocks, pageNumber);
+
         DocumentView.ResolvePageSectionFields(pageBlocks, sectionOrdinal, sectionPageCount);
 
         // Footnote in-body reference marks were built continuously-numbered (no page known yet at
