@@ -1533,6 +1533,9 @@ internal static class PptxChartWriter
 
         var additionalGroups = new List<XElement>();
         var xyAxes = new List<XElement>();
+        // A category axis cannot serve as the numeric X axis of an XY group.
+        // Reuse one numeric fallback across groups that omit their X axis.
+        ChartAxis? fallbackX = null;
         var emittedAxisIds = new HashSet<long> { PrimaryCatAxId, PrimaryValAxId };
         if (hasSecondary)
         {
@@ -1558,7 +1561,9 @@ internal static class PptxChartWriter
                     BarOverlapPercent = chart.BarOverlapPercent
                 };
                 bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
-                var xAxis = group.XAxis ?? chart.CategoryAxis;
+                var xAxis = group.XAxis ?? (scatterLike && !isScatterLike && !noCatAx
+                    ? fallbackX ??= new ChartAxis()
+                    : chart.CategoryAxis);
                 var yAxis = group.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
                 long xAxisId = scatterLike ? GetAxisId(xAxis) : secondary ? SecondaryCatAxId : PrimaryCatAxId;
                 long yAxisId = scatterLike ? GetAxisId(yAxis) : secondary ? SecondaryValAxId : PrimaryValAxId;

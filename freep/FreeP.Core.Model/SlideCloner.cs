@@ -225,6 +225,14 @@ public static class SlideCloner
 
     private static ChartShape CloneChart(ChartShape src)
     {
+        var axes = new Dictionary<ChartAxis, ChartAxis>();
+        ChartAxis CloneAxis(ChartAxis axis)
+        {
+            if (!axes.TryGetValue(axis, out var clone))
+                axes[axis] = clone = CloneChartAxis(axis);
+            return clone;
+        }
+
         var copy = new ChartShape
         {
             ChartType    = src.ChartType,
@@ -267,8 +275,8 @@ public static class SlideCloner
             ChartExLegendEditRequested = src.ChartExLegendEditRequested,
             ChartExPlotAreaEditRequested = src.ChartExPlotAreaEditRequested,
             VaryColors = src.VaryColors,
-            CategoryAxis = CloneChartAxis(src.CategoryAxis),
-            ValueAxis    = CloneChartAxis(src.ValueAxis),
+            CategoryAxis = CloneAxis(src.CategoryAxis),
+            ValueAxis    = CloneAxis(src.ValueAxis),
             DataTable    = src.DataTable is null ? null : CloneChartDataTableSettings(src.DataTable),
             DisplayBlanksAs = src.DisplayBlanksAs,
             PlotVisibleOnly = src.PlotVisibleOnly,
@@ -297,7 +305,7 @@ public static class SlideCloner
             ShowNegativeBubbles = src.ShowNegativeBubbles,
             RadarStyle = src.RadarStyle,
             DataLabels = CloneChartDataLabels(src.DataLabels),
-            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneChartAxis(src.SecondaryValueAxis),
+            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneAxis(src.SecondaryValueAxis),
             RegenerateWorkbookOnSave = src.RegenerateWorkbookOnSave,
             SourcePartPath = src.SourcePartPath,
             IsChartEx = src.IsChartEx,
@@ -321,8 +329,8 @@ public static class SlideCloner
             var groupCopy = new ChartPlotGroup
             {
                 ChartType = group.ChartType,
-                XAxis = group.XAxis is null ? null : CloneChartAxis(group.XAxis),
-                YAxis = group.YAxis is null ? null : CloneChartAxis(group.YAxis),
+                XAxis = group.XAxis is null ? null : CloneAxis(group.XAxis),
+                YAxis = group.YAxis is null ? null : CloneAxis(group.YAxis),
                 ScatterStyle = group.ScatterStyle,
                 BubbleScalePercent = group.BubbleScalePercent,
                 BubbleSizeRepresents = group.BubbleSizeRepresents,

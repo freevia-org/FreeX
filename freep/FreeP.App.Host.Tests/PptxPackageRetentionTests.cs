@@ -2029,6 +2029,54 @@ public sealed class PptxPackageRetentionTests
     }
 
     [Fact]
+    public void ComboXyGroups_NullXUsesSharedValueAxisInsteadOfCategoryAxis()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.ChartType = ChartType.ColumnClustered;
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i);
+            series.Values.Add(i);
+            chart.Series.Add(series);
+        }
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var axes = xml.Descendants(ChartNs + "valAx")
+            .Select(a => a.Element(ChartNs + "axId")!.Attribute("val")!.Value).ToHashSet();
+        var category = xml.Descendants(ChartNs + "catAx").Single()
+            .Element(ChartNs + "axId")!.Attribute("val")!.Value;
+        var xIds = xml.Descendants(ChartNs + "scatterChart")
+            .Select(g => g.Elements(ChartNs + "axId").First().Attribute("val")!.Value).ToArray();
+        xIds.Should().HaveCount(2);
+        xIds.Should().OnlyContain(id => id != category && axes.Contains(id));
+        xIds[0].Should().Be(xIds[1]);
+    }
+
+    [Fact]
+    public void CloneSlide_PreservesSharedUnnumberedChartAxes()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var slide = loaded.Slides[0];
+        var chart = slide.Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        var x = new ChartAxis();
+        var y = new ChartAxis();
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+        var copy = SlideCloner.CloneSlide(slide).Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        copy.AdditionalPlotGroups[0].XAxis.Should().BeSameAs(copy.AdditionalPlotGroups[1].XAxis);
+        copy.AdditionalPlotGroups[0].YAxis.Should().BeSameAs(copy.AdditionalPlotGroups[1].YAxis);
+        copy.AdditionalPlotGroups[0].XAxis.Should().NotBeSameAs(x);
+        copy.AdditionalPlotGroups[0].YAxis.Should().NotBeSameAs(y);
+    }
+
+    [Fact]
     public void ComboXyGroups_PreserveUnsignedAndSharedUnnumberedAxisIds()
     {
         using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
