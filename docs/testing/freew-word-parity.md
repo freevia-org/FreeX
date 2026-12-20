@@ -21,22 +21,25 @@ The pending commits below are not ancestors of this baseline.
 
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
-| Mirrored indents | Implemented after the baseline: model/OOXML, physical-page planner, Avalonia and WPF projection. WPF falls back with a warning for uncertain list mapping or a list item spanning pages; overlapping columns and the Word compatibility setting remain limitations. | Compare odd/even physical sheets in both hosts and PDF against Word. Check [Word compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) separately. |
+| Mirrored indents | Implemented after the baseline: model/OOXML, physical-page planner, Avalonia and WPF projection. WPF falls back with a warning for uncertain list mapping or a list item spanning pages; overlapping columns remain a limitation. The Word compatibility setting is preserved, not applied to layout. | Compare odd/even physical sheets in both hosts and PDF against Word. Check [Word compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) separately. |
 | Page layout | Shared `PageVerticalAlignmentPlanner` distinguishes translation from justified paragraph gaps; complex columns, notes and page boundaries require host-level evidence. `DocumentNoteRegionPlanner` estimates note height. | Compare page ownership and note continuations against Word on repeated headers, nested tables and mixed sections; test screen, preview and PDF separately. |
 | Drawings and fields | README documents literal chart caches without editable workbook, simplified SmartArt layout, approximate DrawingML effects and generated citation/bibliography text rather than live Word fields. | Prioritize preservation on reopen, then compare rendered objects and field refresh with Word; do not treat a round trip as visual fidelity. |
 | Scope exclusions | README excludes linked overflowing text boxes, ink, master/subdocuments, VBA, IRM, digital signatures, 3D and cloud services. | Keep excluded unless product scope changes; preserve source data where supported. |
 | Platform interaction | WPF and Avalonia have separate editing and rendering surfaces; dialog/source tests do not establish native accessibility, IME or print fidelity. | Exercise keyboard, selection, screen reader and clipboard on each OS; compare rendered pages with the same fonts and page settings. |
 
-## Pending work (not shipped)
+## Validation History
 
-- `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
+- Historical failed candidate `f88ac99fd3` (`codex/freew-nested-note-anchor-20261220`): five-slice integration
   candidate spanning nested note ownership/activation, exact table-row clipping,
   diagonal borders, decimal tabs and Unicode case handling. Its source includes
   focused regression tests. The focused normal Release Avalonia run on exact
   `f88ac99fd3ba45193daef1516e35866c74e183a0` passed 1/4, failed 3/4 (exit 1):
   both zero-length variants expected page 0 but got 2; the split-paragraph case
-  found no rendered note. A fix is in progress, not verified. Recheck both
-  hosts, PDF links and DOCX round trips on the eventual merged SHA.
+  found no rendered note. The subsequent repair through `311579c00f` was integrated
+  with mirror work in `060c9e625e` and promoted in `ba64c87f6a`. The focused
+  Windows gate passed 47/47 and [Linux workflow 50618048250](https://github.com/freevia-org/FreeX/actions/runs/50618048250)
+  passed x64 and arm64, including Avalonia tests and packaging. This is not a
+  Word visual comparison.
   Local receipt `freew-nested-note-test-20261220/receipt.txt` SHA256:
   `740B4AE9B54F25DB3503E8BC85B7B740A2963DF8782FF7F55C1A668425BA27C8`;
   TRX SHA256 `413C3C2B1ADCC1EC85D89BAF209B8C1A8758D79469198012007D4324B638373F`.
@@ -52,8 +55,8 @@ The pending commits below are not ancestors of this baseline.
   fixture set and fonts for any comparison. `freew/README.md` documents format and
   rendering limits.
 - The mirror branch's focused `WpfVisualTextOverlayClipTests` passed 2/2 on
-  `e712e544c8` (run-level clip bounds, not glyph-cluster precision). Later print
-  fallback changes are source-only and unbuilt. No tests were run for this report.
+  `e712e544c8` (run-level clip bounds, not glyph-cluster precision). The integrated
+  print fallback subsequently passed the focused Windows gate noted above.
 - `gh run list --commit 146914066296df15913f5f0a35bd5288702fd2e4` returned no
   runs at inspection; absence is not a green CI result. Run the canonical branch
   gate and affected Linux gates on the final integrated SHA before promotion.

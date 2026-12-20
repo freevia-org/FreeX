@@ -3139,7 +3139,7 @@ public static class DocumentViewLayoutPlanner
     /// (<see cref="TableRow.HeightPt"/>/<see cref="TableRow.HeightRule"/>) overrides a row's measured
     /// content height, or merely floors it -- <see cref="TableRowHeightRule.Exact"/> fixes the row at
     /// the authored height regardless of <paramref name="contentHeightDip"/> (content may clip, mirroring
-    /// Word); <see cref="TableRowHeightRule.AtLeast"/> and the no-authored-height case both take the
+    /// Word), even below the usual layout minimum; <see cref="TableRowHeightRule.AtLeast"/> and the no-authored-height case both take the
     /// larger of the authored height (0 when absent) and the content height, floored at
     /// <see cref="DefaultTableRowHeightDip"/>.
     /// <para>
@@ -3164,7 +3164,7 @@ public static class DocumentViewLayoutPlanner
             : 0;
 
         return row.HeightRule == TableRowHeightRule.Exact && authoredHeight > 0
-            ? RoundDip(Math.Max(MinimumTableRowHeightDip, authoredHeight))
+            ? authoredHeight
             : RoundDip(Math.Max(DefaultTableRowHeightDip, Math.Max(authoredHeight, contentHeightDip)));
     }
 
@@ -3341,7 +3341,11 @@ public static class DocumentViewLayoutPlanner
             var covered = 0.0;
             for (var i = row; i <= last; i++)
                 covered += heights[i];
-            if (content > covered)
+            // Exact rows cannot absorb a merged cell's overflow. Grow the last
+            // flexible row instead; an all-exact span clips the excess content.
+            while (last >= row && table.Rows[last] is { HeightRule: TableRowHeightRule.Exact, HeightPt: > 0 })
+                last--;
+            if (content > covered && last >= row)
                 heights[last] = RoundDip(heights[last] + content - covered);
         }
 
