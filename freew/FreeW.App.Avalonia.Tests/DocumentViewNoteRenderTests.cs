@@ -345,6 +345,35 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task NestedEmptyHardBreakLine_UsesItsOwnAuthoredBoundary()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var paragraph = new Paragraph { Runs = { new Run("a\n"), new Run("") { FootnoteId = 1 }, new Run("\nb") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            doc.Footnotes[1] = new Footnote(1, "blank line note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == paragraph.PlainText).ToArray();
+            var first = stops.First(stop => stop.Offset == 0).Point;
+            var blank = stops.First(stop => stop.Offset == 2).Point;
+            var last = stops.First(stop => stop.Offset == 3).Point;
+            blank.Y.Should().BeGreaterThan(first.Y);
+            last.Y.Should().BeGreaterThan(blank.Y);
+            view.NoteRenderItems.Should().Contain(item => item.Text.Contains("blank line note"));
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Nested_cell_note_reference_is_hit_testable()
     {
         var ran = await OnUiThread(() =>

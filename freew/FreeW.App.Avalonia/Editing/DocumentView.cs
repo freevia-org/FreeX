@@ -12509,7 +12509,7 @@ public sealed partial class DocumentView : Control
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run)
                     : run.Text;
-            var elementStarts = StringInfo.ParseCombiningCharacters(text);
+            var elementStarts = CellTextSourceBoundary.GraphemeStarts(text);
             var elementIndex = 0;
             for (var textIndex = 0; textIndex < text.Length; textIndex++)
             {
@@ -12535,6 +12535,12 @@ public sealed partial class DocumentView : Control
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
                 var width = hidden || isHardBreak || continuation ? 0
                     : Build(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
+                var boundary = CellTextSourceBoundary.Map(sourceStarts[runIndex], run.Text.Length, text.Length,
+                    elementStart, elementEnd, textIndex, run.ComplexField is not null || run.FieldKind != RunFieldKind.None);
+                // A collapsed CRLF still consumes both authored code units.
+                if (isHardBreak && ch == '\n' && textIndex > 0 && text[textIndex - 1] == '\r'
+                    && run.ComplexField is null && run.FieldKind == RunFieldKind.None)
+                    boundary = (sourceStarts[runIndex] + textIndex - 1, sourceStarts[runIndex] + textIndex + 1);
                 items.Add(new CellWrappedItem(
                     glyph,
                     width,
@@ -12544,14 +12550,13 @@ public sealed partial class DocumentView : Control
                     runIndex,
                     run.Control,
                     IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
-                    SourceStart: sourceStarts[runIndex] + Math.Min(textIndex, run.Text.Length),
-                    SourceEnd: sourceStarts[runIndex] + Math.Min(textIndex + 1, run.Text.Length)));
+                    SourceStart: boundary.Start, SourceEnd: boundary.End));
             }
         }
 
         if (items.Count == 0)
         {
-            result.Add(new CellWrappedLine(lineHeight, [], 0));
+            result.Add(new CellWrappedLine(lineHeight, [], 0, paragraph.Runs.Sum(run => run.Text.Length)));
             return result;
         }
 
@@ -12605,7 +12610,8 @@ public sealed partial class DocumentView : Control
             result.Add(new CellWrappedLine(
                 Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
                 items.Skip(from).Take(to - from).ToList(),
-                automaticHyphenWidth));
+                automaticHyphenWidth,
+                from < items.Count ? items[from].SourceStart : paragraph.Runs.Sum(run => run.Text.Length)));
         }
 
         for (var index = 0; index < items.Count; index++)
@@ -29546,7 +29552,8 @@ public sealed partial class DocumentView : Control
     private readonly record struct CellWrappedLine(
         double Height,
         List<CellWrappedItem> Items,
-        double AutomaticHyphenWidth);
+        double AutomaticHyphenWidth,
+        int SourceStart = -1);
 
     /// <summary>
     /// AV-LINK: a hyperlink target carried alongside a glyph/run. Exactly one of <see cref="Url"/> (external)
