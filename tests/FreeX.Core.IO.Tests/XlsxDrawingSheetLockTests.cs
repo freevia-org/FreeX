@@ -124,7 +124,8 @@ public sealed class XlsxDrawingSheetLockTests
         first.Locked = false;
         using var saved = Save(loaded);
         var pictures = new XlsxFileAdapter().Load(saved).Sheets.Single().Pictures;
-        pictures.Single(picture => picture.Name == "First").Locked.Should().BeFalse();
+        pictures.Single(picture => picture.Name == "Renamed").Locked.Should().BeFalse();
+        pictures.Should().NotContain(picture => picture.Name == "First");
         pictures.Single(picture => picture.Name == "Second").Locked.Should().BeTrue();
     }
 

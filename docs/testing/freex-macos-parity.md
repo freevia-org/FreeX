@@ -11,6 +11,14 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Date-axis tick labels honor the authored number format in automatic and explicit intervals, including 1904 workbooks. Repeated formatted labels retain their tick marks. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Date-category chart axes honor authored major day, month and year intervals using calendar boundaries. Focused layout checks cover leap-year months and multi-month and yearly intervals. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Filled radar charts honor an explicit No Fill setting in Avalonia and PDF output even when a previous fill color remains stored. The series outline remains visible. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-20: XLSX chart saves preserve disabled series fills and lines when previous colors remain stored. Regression cases cover column, line and scatter series through save and reopen. Native visual comparison remains open. No WPF tests ran.
+
 - 2026-12-20: Fill-handle month and year series use the workbook’s 1904 calendar, preserving month ends and time fractions in both directions. Focused autofill checks passed 116/116. No WPF tests ran.
 
 - 2026-12-20: Fill Series uses the workbook’s 1904 calendar for month, year and weekday steps, including numeric date seeds and month-end preservation. Focused Fill Series checks passed 144/144 and the Avalonia build passed. No WPF tests ran.

@@ -146,6 +146,51 @@ public sealed class XlsxChartXmlWriterGroupNTests
         format.NoLine.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Scatter)]
+    public void DisabledSeriesPaint_TakesPrecedenceOverStoredColorsOnSave(ChartType type)
+    {
+        var workbook = new Workbook("DisabledPaint");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("X"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Y"));
+        for (uint row = 2; row <= 4; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row * 2));
+        }
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(20, 40, 60),
+                StrokeColor: new CellColor(80, 100, 120), NoFill: type == ChartType.Column,
+                NoLine: true, StrokeAlpha: 0.5)],
+        });
+
+        var saved = SaveToBytes(workbook);
+        var series = LoadChartXml(saved).Descendants(ChartNs + "ser").Single();
+        var properties = series.Element(ChartNs + "spPr")!;
+        properties.Element(DrawingNs + "ln")!.Element(DrawingNs + "noFill").Should().NotBeNull();
+        properties.Element(DrawingNs + "ln")!.Element(DrawingNs + "solidFill").Should().BeNull();
+        if (type == ChartType.Column)
+        {
+            properties.Element(DrawingNs + "noFill").Should().NotBeNull();
+            properties.Element(DrawingNs + "solidFill").Should().BeNull();
+        }
+
+        using var stream = new MemoryStream(saved, writable: false);
+        var reloaded = new XlsxFileAdapter().Load(stream).GetSheetAt(0).Charts.Single();
+        var format = reloaded.SeriesFormats.Single(item => item.SeriesIndex == 0);
+        format.NoLine.Should().BeTrue();
+        if (type == ChartType.Column)
+            format.NoFill.Should().BeTrue();
+    }
+
     [Fact]
     public void CategoryAxis_CrossesAtMaximum_RoundTripsInsteadOfHardcodedAutoZero()
     {

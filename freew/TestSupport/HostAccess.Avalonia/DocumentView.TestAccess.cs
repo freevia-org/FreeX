@@ -201,6 +201,8 @@ public sealed partial class DocumentView
     }
 
     internal void SimulateHyperlinkActivatedForTest(string url) => HyperlinkActivated?.Invoke(url);
+    internal bool FollowHyperlinkAtPointForTest(Point point) =>
+        TryHitTestHyperlink(point, out var link) && FollowHyperlink(link);
 
     internal bool HitTestHeaderFooterForTest(Point point)
     {
