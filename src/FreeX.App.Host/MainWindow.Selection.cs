@@ -1188,9 +1188,15 @@ public partial class MainWindow
 
     private void ScrollActiveCellIntoView()
     {
-        if (SheetGrid.SelectedRange?.Start is not { } activeCell)
+        if (SheetGrid.SelectedRange is not { } range)
             return;
 
+        // The range is normalized, while the active cell can be at any corner or in another
+        // selected area after extending or cycling the selection.
+        var activeCell = _selectionAnchor is { } anchor &&
+            (range.Contains(anchor) || SheetGrid.SelectedRanges?.Any(area => area.Contains(anchor)) == true)
+                ? anchor
+                : range.Start;
         EnsureCellVisible(activeCell);
         FocusSheetGridIfNeeded();
     }
