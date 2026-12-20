@@ -211,6 +211,7 @@ public sealed record DocumentViewSurfacePlan(
 
     /// <summary>Number of rendered page columns after live page projection; one preserves the vertical stack.</summary>
     public int PageGridColumns { get; init; } = 1;
+    public DocumentPageStack? PageStack { get; init; }
 
     public bool UsesProjectedPageFlow =>
         IsPrintLayout && (UsesHorizontalPageFlow || PageGridColumns > 1);
@@ -246,16 +247,18 @@ public sealed record DocumentViewSurfacePlan(
             : trailingExtentDip;
 
     public double PageTopDip(int pageIndex) =>
-        IsPrintLayout ? DeskPaddingDip + Math.Max(0, pageIndex) * PageStrideDip : 0;
+        IsPrintLayout ? DeskPaddingDip + (PageStack?.Top(pageIndex) ?? Math.Max(0, pageIndex) * PageStrideDip) : 0;
 
     public double ScrollableHeightForPages(int pageCount, double trailingExtentDip = 0) =>
         IsPrintLayout
-            ? (UsesProjectedPageFlow
+            ? (!UsesProjectedPageFlow && PageStack is { } stack
+                ? stack.Top(Math.Max(1, pageCount)) + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip)
+                : (UsesProjectedPageFlow
                 ? (UsesHorizontalPageFlow
                     ? 1
                     : (int)Math.Ceiling(Math.Max(1, pageCount) / (double)PageGridColumns))
                 : Math.Max(1, pageCount)) * PageStrideDip
-                + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip)
+                + DeskPaddingDip + MarginBottomDip + Math.Max(0, trailingExtentDip))
             : trailingExtentDip;
 
     public double ContentYToPageSpaceY(double contentY, int columnCount)
@@ -282,6 +285,8 @@ public sealed record DocumentViewSurfacePlan(
         if (rel < 0)
             return 0;
 
+        if (PageStack is { } stack)
+            return stack.PageAt(rel);
         return Math.Max(0, (int)(rel / PageStrideDip));
     }
 }
