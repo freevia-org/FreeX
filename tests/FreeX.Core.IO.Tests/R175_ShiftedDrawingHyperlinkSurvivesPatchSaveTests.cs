@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Xml.Linq;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
@@ -47,6 +49,51 @@ public sealed class R175_ShiftedDrawingHyperlinkSurvivesPatchSaveTests
     // 1x1 transparent PNG -- the smallest raster that makes a PictureModel a "supported" picture.
     private static readonly byte[] PngBytes = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    [Theory]
+    [InlineData("First")]
+    [InlineData("Second")]
+    public void EditingOnePictureWithSharedHyperlinkPreservesTheOther(string editedName)
+    {
+        var workbook = new Workbook("SharedLinks");
+        var sheet = workbook.AddSheet("Sheet1");
+        foreach (var name in new[] { "First", "Second" })
+            sheet.Pictures.Add(new PictureModel
+            {
+                Name = name, Kind = PictureKind.Image, ImageBytes = PngBytes, ContentType = "image/png",
+                Hyperlink = new DrawingObjectHyperlink("https://example.com/original", "External")
+            });
+
+        var adapter = new XlsxFileAdapter();
+        using var package = new MemoryStream();
+        adapter.Save(workbook, package);
+        package.Position = 0;
+        using (var archive = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.Entries.Single(e => e.FullName.StartsWith("xl/drawings/drawing", StringComparison.Ordinal) &&
+                e.FullName.EndsWith(".xml", StringComparison.Ordinal));
+            var path = entry.FullName;
+            XDocument drawing;
+            using (var input = entry.Open()) drawing = XDocument.Load(input);
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            var links = drawing.Descendants(a + "hlinkClick").ToArray();
+            links.Should().HaveCount(2);
+            links[1].SetAttributeValue(r + "id", links[0].Attribute(r + "id")!.Value);
+            entry.Delete();
+            using var output = archive.CreateEntry(path).Open();
+            drawing.Save(output);
+        }
+
+        package.Position = 0;
+        var loaded = adapter.Load(package);
+        var pictures = loaded.Sheets.Single().Pictures;
+        pictures.Should().HaveCount(2);
+        pictures.Single(p => p.Name == editedName).Hyperlink = new DrawingObjectHyperlink("https://example.com/edited", "External");
+        var reloaded = SaveAndReload(adapter, loaded).Sheets.Single().Pictures;
+        reloaded.Single(p => p.Name == editedName).Hyperlink!.Target.Should().Be("https://example.com/edited");
+        reloaded.Single(p => p.Name != editedName).Hyperlink!.Target.Should().Be("https://example.com/original");
+    }
 
     [Fact]
     public void InsertRow_ShiftsAShapeHyperlinkTargetInTheModel()

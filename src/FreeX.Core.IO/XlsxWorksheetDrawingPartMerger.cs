@@ -262,6 +262,12 @@ internal static class XlsxWorksheetDrawingPartMerger
         if (sourceDrawingXml.Root is null || targetDrawingXml.Root is null)
             return;
 
+        if (supersededSourceNames is { Count: > 0 } && sourceDrawingXml.Root.Elements()
+            .Select(anchor => ReadFirstNonVisualPropertyName(anchor, spreadsheetDrawingNs))
+            .Where(name => name is not null && supersededSourceNames.Contains(name))
+            .GroupBy(name => name, StringComparer.Ordinal).Any(group => group.Count() > 1))
+            throw new InvalidOperationException("Cannot safely replace an ambiguous source drawing anchor.");
+
         var relIdMap = MergeDrawingRelationships(
             sourceArchive,
             targetArchive,

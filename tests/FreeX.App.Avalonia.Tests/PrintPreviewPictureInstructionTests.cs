@@ -427,6 +427,44 @@ public sealed class PrintPreviewPictureInstructionTests
     }
 
     [Fact]
+    public Task WorksheetPictureOutsetsPreserveEmptyMarginsInPrintPreview()
+    {
+        var bytes = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGP4z8DwHxkzkC4AADxAH+HggXe0AAAAAElFTkSuQmCC");
+        var picture = new PagePictureBlock(
+            Guid.NewGuid(), new LayoutRect(80, 90, 160, 100),
+            new PictureCropRatios(-0.5, 0, 0.25, -0.25), bytes, "image/png");
+        var layout = new PageContentLayout(
+            1, new LayoutRect(0, 0, 816, 1056), new LayoutRect(48, 48, 720, 960),
+            new LayoutRect(48, 48, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [],
+            TextBoxes: [], HeaderRuns: [], FooterRuns: [], Pictures: [picture], Comments: []);
+
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+
+            var frame = canvas.Children.OfType<Canvas>().Single();
+            var content = frame.Children.OfType<Canvas>().Single();
+            frame.ClipToBounds.Should().BeTrue();
+            content.ClipToBounds.Should().BeTrue();
+            Canvas.GetLeft(content).Should().BeApproximately(64, 0.001);
+            Canvas.GetTop(content).Should().BeApproximately(0, 0.001);
+            content.Width.Should().BeApproximately(96, 0.001);
+            content.Height.Should().BeApproximately(80, 0.001);
+            var image = content.Children.OfType<Image>().Single();
+            // The headless bitmap backend can report a placeholder pixel size.
+            image.Width.Should().BeGreaterThanOrEqualTo(content.Width);
+            image.Height.Should().BeGreaterThanOrEqualTo(content.Height);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task UndecodableWorksheetPicturePlaceholderRetainsTransformAndPageClip()
     {
         var clip = new LayoutRect(20, 30, 150, 100);
