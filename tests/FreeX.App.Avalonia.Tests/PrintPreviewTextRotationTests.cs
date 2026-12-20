@@ -60,6 +60,30 @@ public sealed class PrintPreviewTextRotationTests
     }, CancellationToken.None);
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    public Task PlainTextBoxPreviewFlipsKeepTextReadable(double rotation) => Session.Dispatch(() =>
+    {
+        var font = new PageTextFont("Arial", 16, false, false, new PresentationRgb(0, 0, 0));
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(10, 10, 200, 100), new(14, 14, 192, 92),
+            "Readable note", null, 0, null, 0, font)
+        {
+            RotationDegrees = rotation, FlipHorizontal = true, FlipVertical = true
+        };
+        var layout = new PageContentLayout(1, new(0, 0, 300, 200), new(0, 0, 300, 200), new(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [],
+            TextBoxes: [box], HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []);
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+        main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+        var text = Assert.Single(canvas.Children.OfType<SelectableTextBlock>());
+        if (rotation == 0) Assert.Null(text.RenderTransform);
+        else Assert.Equal(rotation, Assert.IsType<RotateTransform>(text.RenderTransform).Angle);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(false, 0)]
     [InlineData(false, 45)]
     [InlineData(true, 0)]

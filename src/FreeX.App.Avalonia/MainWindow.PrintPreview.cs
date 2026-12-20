@@ -2734,15 +2734,12 @@ public sealed partial class MainWindow
             };
             text.MaxHeight = Math.Max(0, textBox.TextBounds.Bottom - top);
             text.ClipToBounds = true;
-            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001 || textBox.FlipHorizontal || textBox.FlipVertical)
+            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001)
             {
                 text.RenderTransformOrigin = new RelativePoint(
                     textBox.Bounds.Left + textBox.Bounds.Width / 2 - left,
                     textBox.Bounds.Top + textBox.Bounds.Height / 2 - top, RelativeUnit.Absolute);
-                var transform = new TransformGroup();
-                transform.Children.Add(new ScaleTransform(textBox.FlipHorizontal ? -1 : 1, textBox.FlipVertical ? -1 : 1));
-                transform.Children.Add(new RotateTransform(textBox.RotationDegrees));
-                text.RenderTransform = transform;
+                text.RenderTransform = new RotateTransform(textBox.RotationDegrees);
             }
             canvas.RegisterLogicalText(instructionIndex, text, instruction.TextSource, instruction.Text);
             if (textBox.BodyClip is { } bodyClip)
