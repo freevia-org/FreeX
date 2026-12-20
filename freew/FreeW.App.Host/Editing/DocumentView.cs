@@ -11806,7 +11806,7 @@ public sealed partial class DocumentView : RichTextBox
                 // Bottom use a Grid+StackPanel wrapper. Exact-height clamping is not enforceable in WPF
                 // FlowDocument (content may overflow the MinHeight), which is a known residual WPF limit.
                 var vAlign = modelCell.VerticalAlignment;
-                if (hasPlannedCellBorders)
+                if (hasPlannedCellBorders || cellBorderPlan.HasVisibleDiagonals)
                 {
                     // Word lays an "at least" row's own border lines outside the authored height
                     // (the plain-cell path gets the same from the WPF cell border thickness).

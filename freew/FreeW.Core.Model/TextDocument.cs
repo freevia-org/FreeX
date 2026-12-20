@@ -2875,6 +2875,11 @@ public sealed record CellBorders
     /// <summary>Right edge border, or null to inherit.</summary>
     public CellBorderEdge? Right { get; init; }
 
+    /// <summary>Diagonal from the top-left to the bottom-right corner (w:tl2br).</summary>
+    public CellBorderEdge? TopLeftToBottomRight { get; init; }
+    /// <summary>Diagonal from the top-right to the bottom-left corner (w:tr2bl).</summary>
+    public CellBorderEdge? TopRightToBottomLeft { get; init; }
+
     /// <summary>The top edge is explicitly removed (<c>w:top w:val="nil"/"none"</c>) rather than inherited.</summary>
     public bool NoTop { get; init; }
     /// <summary>The bottom edge is explicitly removed rather than inherited.</summary>
@@ -2883,10 +2888,16 @@ public sealed record CellBorders
     public bool NoLeft { get; init; }
     /// <summary>The right edge is explicitly removed rather than inherited.</summary>
     public bool NoRight { get; init; }
+    /// <summary>Explicitly removes the top-left to bottom-right diagonal.</summary>
+    public bool NoTopLeftToBottomRight { get; init; }
+    /// <summary>Explicitly removes the top-right to bottom-left diagonal.</summary>
+    public bool NoTopRightToBottomLeft { get; init; }
 
     /// <summary>True when no edge is set or explicitly removed (nothing to emit).</summary>
     public bool IsEmpty => Top is null && Bottom is null && Left is null && Right is null
-        && !NoTop && !NoBottom && !NoLeft && !NoRight;
+        && TopLeftToBottomRight is null && TopRightToBottomLeft is null
+        && !NoTop && !NoBottom && !NoLeft && !NoRight
+        && !NoTopLeftToBottomRight && !NoTopRightToBottomLeft;
 }
 
 /// <summary>

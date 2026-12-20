@@ -5,6 +5,37 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class TableCellBorderVisualPlannerTests
 {
     [Fact]
+    public void Diagonals_UseFullCellBoundsWithoutChangingCardinalExtents()
+    {
+        var plan = TableCellBorderVisualPlanner.Build(new CellBorders
+        {
+            Top = new CellBorderEdge(BorderLineStyle.Double, "#000000", 1),
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#123456", 2),
+            TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Double, "#ABCDEF", 1)
+        }, 2);
+        plan.Edges.Should().HaveCount(4);
+        plan.VerticalBorderExtentDip.Should().Be(6);
+        plan.Diagonals.Should().HaveCount(2);
+        var down = plan.Diagonals[0];
+        down.WidthDip.Should().Be(4);
+        TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(down, 10, 20, 110, 80)
+            .Should().Equal(new TableCellBorderVisualSegment(10, 20, 110, 80));
+        var up = TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(plan.Diagonals[1], 10, 20, 110, 80);
+        up.Should().HaveCount(2);
+        up.Should().OnlyContain(s => s.X1Dip > s.X2Dip && s.Y1Dip < s.Y2Dip);
+        TableCellBorderVisualPlanner.ClipSegment(new(10, 20, 110, 80), 10, 20, 110, 50)
+            .Should().Be(new TableCellBorderVisualSegment(10, 20, 60, 50));
+    }
+
+    [Fact]
+    public void Diagonals_AloneDoNotReserveBorderSpace()
+    {
+        var plan = TableCellBorderVisualPlanner.Build(new CellBorders { TopLeftToBottomRight = new CellBorderEdge() });
+        plan.HasVisibleEdges.Should().BeFalse();
+        plan.HasVisibleDiagonals.Should().BeTrue();
+        plan.VerticalBorderExtentDip.Should().Be(0);
+    }
+    [Fact]
     public void Build_PreservesPerEdgeStyleColorAndScaledWidth()
     {
         var plan = TableCellBorderVisualPlanner.Build(new CellBorders

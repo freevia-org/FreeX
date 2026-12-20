@@ -32,22 +32,25 @@ public sealed class TableCellBorderChrome : FrameworkElement
         get => _planToken;
         set
         {
-            var edges = DeserializePlanToken(value);
-            _plan = new TableCellBorderVisualPlan(edges);
-            _planToken = JsonSerializer.Serialize(edges);
+            _plan = DeserializePlanToken(value);
+            _planToken = JsonSerializer.Serialize(_plan);
             InvalidateVisual();
         }
     }
 
-    private static TableCellBorderEdgeVisualPlan[] DeserializePlanToken(string? token)
+    private static TableCellBorderVisualPlan DeserializePlanToken(string? token)
     {
         if (string.IsNullOrWhiteSpace(token))
             throw new ArgumentException("A table border plan token is required.", nameof(token));
 
-        TableCellBorderEdgeVisualPlan?[] parsedEdges;
+        TableCellBorderVisualPlan plan;
         try
         {
-            parsedEdges = JsonSerializer.Deserialize<TableCellBorderEdgeVisualPlan?[]>(token) ?? [];
+            using var json = JsonDocument.Parse(token);
+            plan = json.RootElement.ValueKind == JsonValueKind.Array
+                ? new TableCellBorderVisualPlan(JsonSerializer.Deserialize<TableCellBorderEdgeVisualPlan[]>(token) ?? [])
+                : JsonSerializer.Deserialize<TableCellBorderVisualPlan>(token)
+                    ?? throw new JsonException("Missing border plan.");
         }
         catch (JsonException ex)
         {
@@ -55,29 +58,34 @@ public sealed class TableCellBorderChrome : FrameworkElement
         }
 
         var expectedEdges = Enum.GetValues<TableCellBorderVisualEdge>();
-        if (parsedEdges.Length != expectedEdges.Length || parsedEdges.Any(edge => edge is null))
+        var parsedEdges = plan.Edges;
+        if (parsedEdges is null || parsedEdges.Count != expectedEdges.Length || parsedEdges.Any(edge => edge is null))
             throw new ArgumentException("The table border plan token must define one valid plan per edge.", nameof(token));
 
-        var edges = parsedEdges.Select(edge => edge!).ToArray();
+        var edges = parsedEdges.ToArray();
         if (edges.Select(edge => edge.Edge).Distinct().Count() != expectedEdges.Length
             || expectedEdges.Any(expected => edges.All(edge => edge.Edge != expected))
             || edges.Any(edge => !Enum.IsDefined(edge.Edge)
                 || !Enum.IsDefined(edge.Style)
                 || !double.IsFinite(edge.WidthDip)
                 || edge.WidthDip < 0
-                || string.IsNullOrWhiteSpace(edge.ColorHex)))
+                || string.IsNullOrWhiteSpace(edge.ColorHex))
+            || plan.Diagonals is null
+            || plan.Diagonals.Any(d => d is null || !Enum.IsDefined(d.Direction) || !Enum.IsDefined(d.Style)
+                || !double.IsFinite(d.WidthDip) || d.WidthDip < 0 || string.IsNullOrWhiteSpace(d.ColorHex))
+            || plan.Diagonals.Select(d => d.Direction).Distinct().Count() != plan.Diagonals.Count)
         {
             throw new ArgumentException("The table border plan token must define one valid plan per edge.", nameof(token));
         }
 
-        return edges;
+        return plan;
     }
 
     private void SetPlan(TableCellBorderVisualPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         _plan = plan;
-        _planToken = JsonSerializer.Serialize(plan.Edges);
+        _planToken = JsonSerializer.Serialize(plan);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -99,6 +107,14 @@ public sealed class TableCellBorderChrome : FrameworkElement
 
         foreach (var edge in _plan.Edges)
             DrawEdge(drawingContext, rect, edge);
+        foreach (var diagonal in _plan.Diagonals)
+        {
+            var pen = CreatePen(diagonal.Style, diagonal.ColorHex, diagonal.WidthDip, diagonal.StrokeOpacity);
+            foreach (var segment in TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(
+                         diagonal, 0, 0, ActualWidth, ActualHeight))
+                drawingContext.DrawLine(pen, new Point(segment.X1Dip, segment.Y1Dip),
+                    new Point(segment.X2Dip, segment.Y2Dip));
+        }
     }
 
     private static void DrawEdge(DrawingContext drawingContext, Rect rect, TableCellBorderEdgeVisualPlan edge)
@@ -124,13 +140,18 @@ public sealed class TableCellBorderChrome : FrameworkElement
 
     private static Pen CreatePen(TableCellBorderEdgeVisualPlan edge)
     {
-        var color = ParseColor(edge.ColorHex, Colors.Black);
-        if (edge.Style == BorderLineStyle.Wave)
-            color = Color.FromArgb((byte)Math.Round(255 * edge.StrokeOpacity), color.R, color.G, color.B);
+        return CreatePen(edge.Style, edge.ColorHex, edge.WidthDip, edge.StrokeOpacity);
+    }
 
-        var pen = new Pen(new SolidColorBrush(color), edge.WidthDip)
+    private static Pen CreatePen(BorderLineStyle style, string colorHex, double width, double opacity)
+    {
+        var color = ParseColor(colorHex, Colors.Black);
+        if (style == BorderLineStyle.Wave)
+            color = Color.FromArgb((byte)Math.Round(255 * opacity), color.R, color.G, color.B);
+
+        var pen = new Pen(new SolidColorBrush(color), width)
         {
-            DashStyle = edge.Style switch
+            DashStyle = style switch
             {
                 BorderLineStyle.Dashed => DashStyles.Dash,
                 BorderLineStyle.Dotted => DashStyles.Dot,

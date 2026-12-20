@@ -4245,6 +4245,23 @@ public sealed partial class DocumentView : Control
                     clippedRect,
                     pageTopDip);
             }
+            foreach (var diagonal in cellBorderPlan.Diagonals)
+            {
+                var color = ParseColor(diagonal.ColorHex);
+                var width = Math.Max(0.1, diagonal.WidthDip / PxPerPoint);
+                foreach (var stroke in TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(
+                             diagonal, sourceRect.Left, sourceRect.Top, sourceRect.Right, sourceRect.Bottom,
+                             expandDashPattern: true))
+                {
+                    var clipped = TableCellBorderVisualPlanner.ClipSegment(stroke,
+                        clippedRect.Left, clippedRect.Top, clippedRect.Right, clippedRect.Bottom);
+                    if (clipped is null) continue;
+                    double X(double x) => (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
+                    double Y(double y) => pageHeightPt - (y - pageTopDip) / PxPerPoint;
+                    ops.Add(new Free.Shared.Pdf.PdfLine(X(clipped.X1Dip), Y(clipped.Y1Dip),
+                        X(clipped.X2Dip), Y(clipped.Y2Dip), color, width));
+                }
+            }
         }
 
         var tableSurfaceCountsByPage = new List<int>();
@@ -11370,7 +11387,8 @@ public sealed partial class DocumentView : Control
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
-                _rects.Add((rect, fill, borders, cellBorderPlan.HasVisibleEdges ? cellBorderPlan : null));
+                _rects.Add((rect, fill, borders,
+                    cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
                 _cellHits.Add((rect, blockIndex, r, startCol));
 
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
@@ -12594,6 +12612,22 @@ public sealed partial class DocumentView : Control
     {
         foreach (var edge in plan.Edges)
             DrawCellEdgeLine(context, edge, rect);
+        foreach (var diagonal in plan.Diagonals)
+        {
+            var stroke = new TableCellBorderEdgeVisualPlan(TableCellBorderVisualEdge.Top, true,
+                diagonal.Style, diagonal.ColorHex, diagonal.WidthDip, null);
+            var brush = diagonal.IsWave ? WaveBorderBrush(stroke) : BrushFor(diagonal.ColorHex);
+            DashStyle? dash = diagonal.Style switch
+            {
+                BorderLineStyle.Dashed => new DashStyle([4, 3], 0),
+                BorderLineStyle.Dotted => new DashStyle([1, 2], 0),
+                _ => null
+            };
+            var pen = dash is null ? new Pen(brush, diagonal.WidthDip) : new Pen(brush, diagonal.WidthDip, dash);
+            foreach (var segment in TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(
+                         diagonal, rect.Left, rect.Top, rect.Right, rect.Bottom))
+                context.DrawLine(pen, new Point(segment.X1Dip, segment.Y1Dip), new Point(segment.X2Dip, segment.Y2Dip));
+        }
     }
 
     private void DrawParagraphDecoration(DrawingContext context, Rect rect, string? shadingHex, ParagraphBorder? border)

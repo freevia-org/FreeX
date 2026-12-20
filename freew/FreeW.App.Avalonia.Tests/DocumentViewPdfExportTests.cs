@@ -20,6 +20,31 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewPdfExportTests
 {
+    [Fact]
+    public Task BuildPdfContent_ExportsBothDiagonalsAcrossMergedCell() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(2, 1);
+            table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+            table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#123456", 1.5),
+                TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Double, "#ABCDEF", 1)
+            };
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var lines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().ToArray();
+            var down = lines.Single(line => line.Color == new PdfColor(0x12, 0x34, 0x56));
+            down.X2.Should().BeGreaterThan(down.X1);
+            down.Y2.Should().BeLessThan(down.Y1);
+            lines.Where(line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF))
+                .Should().HaveCount(2).And.OnlyContain(line => line.X2 < line.X1 && line.Y2 < line.Y1);
+        }, CancellationToken.None);
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

@@ -19,6 +19,45 @@ namespace FreeW.App.Host.Tests;
 public sealed class PrintLayoutTests
 {
     [StaFact]
+    public void BuildPaginatedDocument_MergedCellDiagonalsSurviveChromeCloning()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(2, 1);
+        table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        table.Rows[0].Cells[0].Borders = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5),
+            TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75)
+        };
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var source = Descendants(view.Document).OfType<TableCellBorderChrome>()
+            .Select(c => c.PlanToken).ToArray();
+        var clone = Descendants(PrintLayout.BuildPaginatedDocument(view)).OfType<TableCellBorderChrome>()
+            .Select(c => c.PlanToken).ToArray();
+        Assert.Equal(source, clone);
+        var token = Assert.Single(source);
+        var plan = System.Text.Json.JsonSerializer.Deserialize<TableCellBorderVisualPlan>(token)!;
+        Assert.Equal(2, plan.Diagonals.Count);
+        Assert.Equal(BorderLineStyle.Double, plan.Diagonals[0].Style);
+        var chrome = new TableCellBorderChrome { PlanToken = token };
+        chrome.Measure(new System.Windows.Size(120, 80));
+        chrome.Arrange(new System.Windows.Rect(0, 0, 120, 80));
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var context = visual.RenderOpen())
+            typeof(TableCellBorderChrome).GetMethod("OnRender",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(chrome, [context]);
+        var strokes = System.Windows.Media.VisualTreeHelper.GetDrawing(visual)!
+            .Children.OfType<System.Windows.Media.GeometryDrawing>().ToArray();
+        Assert.Equal(3, strokes.Length);
+        Assert.All(strokes, stroke => Assert.NotNull(stroke.Pen));
+    }
+
+    [StaFact]
     public void BuildPaginator_DocumentWithTaggedParagraphs_DoesNotThrow()
     {
         var doc = TextDocument.CreateEmpty();
