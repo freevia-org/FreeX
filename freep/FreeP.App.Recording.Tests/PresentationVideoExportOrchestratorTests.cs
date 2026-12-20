@@ -78,14 +78,17 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
         return await output;
     }
 
-    [Fact]
-    public async Task ExportAsync_TransitionSamplesHaveDistinctWorkspaceFiles()
+    [Theory]
+    [InlineData(TransitionKind.Fade)]
+    [InlineData(TransitionKind.PageCurlSingle)]
+    [InlineData(TransitionKind.PageCurlDouble)]
+    public async Task ExportAsync_TransitionSamplesHaveDistinctWorkspaceFiles(TransitionKind kind)
     {
         var deck = Presentation.CreateEmpty();
         deck.Slides.Add(new Slide
         {
             Title = "Transition",
-            Transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = 250 }
+            Transition = new SlideTransition { Kind = kind, DurationMs = 250 }
         });
         var sample = 10;
         var package = PresentationVideoFramePackageExecutor.BuildPackage(
