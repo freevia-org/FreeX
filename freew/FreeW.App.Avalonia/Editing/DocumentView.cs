@@ -11029,16 +11029,8 @@ public sealed partial class DocumentView : Control
     private static string TablePlainText(Table table) =>
         string.Join("  |  ", table.Rows.SelectMany(r => r.Cells).Select(c => c.PlainText));
 
-    private static double ApplyAuthoredTableRowHeight(TableRow row, double measuredHeight)
-    {
-        var authoredHeight = row.HeightPt is > 0
-            ? PageLayout.PointsToDip(row.HeightPt.Value)
-            : 0;
-        if (row.HeightRule == TableRowHeightRule.Exact && authoredHeight > 0)
-            return Math.Max(14, authoredHeight);
-
-        return Math.Max(measuredHeight, authoredHeight);
-    }
+    private static double ApplyAuthoredTableRowHeight(TableRow row, double measuredHeight) =>
+        DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, measuredHeight);
 
     private static int ResolveVerticalMergeEndRow(Table table, int restartRow, int gridColumn)
     {

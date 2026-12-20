@@ -12428,7 +12428,8 @@ public sealed partial class DocumentView : RichTextBox
         double cellSpacingDip = 0,
         bool isHeaderRow = false)
     {
-        var pitchDip = ((row.HeightPt ?? 0) + Math.Max(0, margins.TopPt)) * PxPerPoint;
+        var pitchDip = DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, 0)
+            + Math.Max(0, margins.TopPt) * PxPerPoint;
         return Math.Max(0, isHeaderRow || row.IsRepeatingHeader ? pitchDip - cellSpacingDip : pitchDip);
     }
 
