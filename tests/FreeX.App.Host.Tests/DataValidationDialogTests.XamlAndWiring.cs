@@ -80,7 +80,7 @@ public sealed partial class DataValidationDialogTests
             "A_pply these changes to all other cells with the same settings",
             "Show _input message when cell is selected",
             "Show error _alert after invalid data is entered",
-            "C_lear All",
+            "_Clear All",
             "OK",
             "Cancel"
         })
