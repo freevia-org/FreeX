@@ -529,6 +529,8 @@ public sealed partial class DocumentView : Control
     // Number of discrete pages after the last layout pass.
     private int _pageCount = 1;
     private IReadOnlyList<HeaderFooterPageSectionPlan> _pageSectionPlans = [];
+    private readonly Dictionary<int, (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)>
+        _pageColumnGeometry = new();
     private IReadOnlyList<Section> _layoutSections = [];
     // Section page vertical alignment is applied after the body pass, once each page's used height is
     // known. Header/footer and note bands stay anchored to their page regions.
@@ -4028,7 +4030,7 @@ public sealed partial class DocumentView : Control
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
                 && Nullable.Equals(g.PaintClip, runClip)
-                && g.X >= runStartX; // left-to-right on the line
+                && Math.Abs(g.X - runEndX) < 1; // Only join physically adjacent glyphs.
 
             if (!sameRun)
             {
@@ -5323,24 +5325,27 @@ public sealed partial class DocumentView : Control
     private IReadOnlyDictionary<int, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>> BuildPdfColumnRuleOps(
         double pageHeightPt)
     {
-        if (_viewMode != DocumentViewMode.PrintLayout
-            || _colCount <= 1
-            || !_colLineBetween)
+        if (_viewMode != DocumentViewMode.PrintLayout)
         {
             return new Dictionary<int, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>>();
         }
 
         var byPage = new Dictionary<int, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>>();
-        var yBottom = _marginBottomDip / PxPerPoint;
-        var yTop = pageHeightPt - _marginTopDip / PxPerPoint;
         for (var pageIndex = 0; pageIndex < _pageCount; pageIndex++)
         {
-            var ops = new List<Free.Shared.Pdf.PdfDrawOp>(_colCount - 1);
-            for (var columnIndex = 0; columnIndex < _colCount - 1; columnIndex++)
+            var columns = ColumnGeometryForPage(pageIndex);
+            if (columns.Count <= 1 || !columns.Rule)
+                continue;
+            var yBottom = _surfacePlan.PageStack is null ? columns.Bottom / PxPerPoint
+                : pageHeightPt - ExportPaperSizeAt(pageIndex, _doc.Page.WidthPt, pageHeightPt).Height
+                    + columns.Bottom / PxPerPoint;
+            var yTop = pageHeightPt - columns.Top / PxPerPoint;
+            var ops = new List<Free.Shared.Pdf.PdfDrawOp>(columns.Count - 1);
+            for (var columnIndex = 0; columnIndex < columns.Count - 1; columnIndex++)
             {
-                var gapCenterDip = _contentLeft
-                    + (columnIndex + 1) * (_colWidth + _colGap)
-                    - _colGap / 2;
+                var gapCenterDip = columns.Left
+                    + (columnIndex + 1) * (columns.Width + columns.Gap)
+                    - columns.Gap / 2;
                 var pixelCenteredDip = Math.Floor(gapCenterDip) - 0.5;
                 var x = PdfPageX(pixelCenteredDip);
                 ops.Add(new Free.Shared.Pdf.PdfLine(
@@ -7109,6 +7114,7 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
+        _pageColumnGeometry.Clear();
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
         _bodyPageCount = 0;
@@ -7131,11 +7137,14 @@ public sealed partial class DocumentView : Control
         };
         var sections = _layoutSections = _doc.Sections;
         if (_surfacePlan.IsPrintLayout && !_doc.DoNotDisplayPageBoundaries
-            && sections.Count > 1 && sections.All(section => section.Page.ColumnCount <= 1)
+            && sections.Count > 1
             && sections.Take(sections.Count - 1).Select((section, index) =>
                 section.BreakKind != SectionBreakKind.Continuous
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid)
-            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)))
+            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)
+                || section.Page.ColumnCount != _doc.Page.ColumnCount
+                || Math.Abs(section.Page.ColumnSpacingPt - _doc.Page.ColumnSpacingPt) > 0.01
+                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -7218,19 +7227,21 @@ public sealed partial class DocumentView : Control
         }
 
         // Body text layout uses _colWidth as the per-column wrap width.
+        _layoutSlotsPerPage = _surfacePlan.PageStack is null ? Math.Max(1, _colCount)
+            : Math.Max(1, sections.Max(section => section.Page.ColumnCount));
         var textWidth = _colWidth;
         // Available text-area height per page (between top and bottom margin).
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
         var textAreaHeight = _surfacePlan.TextAreaHeightDip;
         _sectionBodyBounds = null;
-        if (_surfacePlan.IsPrintLayout && _colCount == 1
+        if (_surfacePlan.IsPrintLayout && (_colCount == 1 || _surfacePlan.PageStack is not null)
             && (_doc.Footnotes.Count == 0 || _surfacePlan.PageStack is not null))
         {
             if (sections.Count > 1
                 && (sections.Take(sections.Count - 1).All(s => s.BreakKind != SectionBreakKind.Continuous)
                     || _surfacePlan.PageStack is not null)
-                && sections.All(s => s.Page.ColumnCount <= 1
-                    && (_surfacePlan.PageStack is not null || Math.Abs(s.Page.HeightPt - _doc.Page.HeightPt) < 0.01)))
+                && sections.All(s => _surfacePlan.PageStack is not null
+                    || (s.Page.ColumnCount <= 1 && Math.Abs(s.Page.HeightPt - _doc.Page.HeightPt) < 0.01)))
             {
                 var bounds = sections.Select(section =>
                 {
@@ -7371,7 +7382,7 @@ public sealed partial class DocumentView : Control
             var page = Math.Clamp(PageIndexFromPageSpaceY(y), 0, pageCount - 1);
             var candidate = new PageVerticalAlignmentPlanner.BodyFlowStart(
                 block,
-                ColumnIndexFor(x),
+                ColumnIndexForPage(x, page),
                 y);
             if (!bodyBlockStarts[page].TryGetValue(block, out var existing)
                 || candidate.ColumnIndex < existing.ColumnIndex
@@ -7515,7 +7526,7 @@ public sealed partial class DocumentView : Control
         double OffsetFor(double x, double y) =>
             OffsetForFlow(
                 PageIndexFromPageSpaceY(y),
-                ColumnIndexFor(x),
+                ColumnIndexForPage(x, PageIndexFromPageSpaceY(y)),
                 y);
 
         double OffsetForOwnedObject(int block, double x, double y)
@@ -8033,6 +8044,9 @@ public sealed partial class DocumentView : Control
         var savedLeft = _contentLeft;
         var savedWidth = _contentWidth;
         var savedColumnWidth = _colWidth;
+        var savedColumnCount = _colCount;
+        var savedColumnGap = _colGap;
+        var savedColumnRule = _colLineBetween;
         try
         {
             RunBodyLayoutBlocksCore(textWidth, savedLeft, savedWidth, savedColumnWidth);
@@ -8042,6 +8056,9 @@ public sealed partial class DocumentView : Control
             _contentLeft = savedLeft;
             _contentWidth = savedWidth;
             _colWidth = savedColumnWidth;
+            _colCount = savedColumnCount;
+            _colGap = savedColumnGap;
+            _colLineBetween = savedColumnRule;
         }
     }
 
@@ -8068,6 +8085,9 @@ public sealed partial class DocumentView : Control
         var preservedNumberingMarkers = PreservedNumberingMarkerPlanner.Build(_doc);
         var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc.Blocks);
         var sections = _doc.Sections;
+        var baseColumnCount = _colCount;
+        var baseColumnGap = _colGap;
+        var baseColumnRule = _colLineBetween;
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
             _layoutSectionIndex = blockIndex < _bodyBlockSectionAssignments.Length
@@ -8075,15 +8095,18 @@ public sealed partial class DocumentView : Control
             _contentLeft = baseLeft;
             _contentWidth = baseWidth;
             _colWidth = baseColumnWidth;
+            _colCount = baseColumnCount;
+            _colGap = baseColumnGap;
+            _colLineBetween = baseColumnRule;
             var textWidth = baseTextWidth;
-            if (_surfacePlan.IsPrintLayout && _colCount == 1
+            if (_surfacePlan.IsPrintLayout && (_colCount == 1 || _surfacePlan.PageStack is not null)
                 && blockIndex < _bodyBlockSectionAssignments.Length)
             {
                 var sectionIndex = Math.Clamp(_bodyBlockSectionAssignments[blockIndex], 0, sections.Count - 1);
                 var sectionPage = sections[sectionIndex].Page;
                 // A section stack supplies the owning paper width; the uniform surface can
                 // still apply section margins when its paper width agrees.
-                if (sectionPage.ColumnCount <= 1
+                if ((sectionPage.ColumnCount <= 1 || _surfacePlan.PageStack is not null)
                     && (_surfacePlan.PageStack is not null || Math.Abs(sectionPage.WidthPt - _doc.Page.WidthPt) < 0.01))
                 {
                     var (left, _, right, _) = PageLayout.MarginsDip(
@@ -8091,7 +8114,12 @@ public sealed partial class DocumentView : Control
                     var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
                         (_surfacePlan.PageStack is not null ? LayoutPaperSize(sectionPage).Width : _pageWidth) - left - right);
                     _contentLeft = _pageLeft + left;
-                    _contentWidth = _colWidth = textWidth = Math.Max(1, width);
+                    _contentWidth = Math.Max(1, width);
+                    var columns = DocumentViewLayoutPlanner.BuildColumnPlan(sectionPage, _contentWidth, true);
+                    _colCount = columns.Count;
+                    _colGap = columns.GapDip;
+                    _colLineBetween = columns.LineBetween;
+                    _colWidth = textWidth = columns.WidthDip;
                 }
             }
             if (hiddenBlocks.Contains(blockIndex))
@@ -8216,7 +8244,7 @@ public sealed partial class DocumentView : Control
         var lastSlot = _layoutContentY > 0
             ? Math.Max(0, (int)Math.Ceiling(_layoutContentY / textAreaHeight - SlotEpsilon) - 1)
             : 0;
-        return Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / Math.Max(1, _colCount)));
+        return Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / _layoutSlotsPerPage));
     }
 
     private bool HasVisibleBodySectionPagesFields() =>
@@ -9804,6 +9832,7 @@ public sealed partial class DocumentView : Control
     // Layout-pass mutable state for paged layout (reset at start of Relayout).
     private double _layoutContentY;
     private double _layoutTextAreaHeight;
+    private int _layoutSlotsPerPage = 1;
     private (double Top, double Height)[]? _sectionBodyBounds;
     private readonly Dictionary<int, int> _slotBodySections = new();
     private int _layoutSectionIndex;
@@ -9874,7 +9903,8 @@ public sealed partial class DocumentView : Control
     {
         if (_sectionBodyBounds is { Length: > 0 } bounds && _layoutTextAreaHeight > 0)
         {
-            var sectionSlot = Math.Max(0, (int)(contentY / _layoutTextAreaHeight));
+            var sectionFlowSlot = Math.Max(0, (int)(contentY / _layoutTextAreaHeight));
+            var sectionSlot = sectionFlowSlot / _layoutSlotsPerPage;
             var physicalSlot = _surfacePlan.PageStack is null ? sectionSlot : PhysicalPageForBodyPage(sectionSlot);
             if (!_slotBodySections.TryGetValue(sectionSlot, out var section))
             {
@@ -9887,14 +9917,14 @@ public sealed partial class DocumentView : Control
             }
             var top = bounds[Math.Clamp(section, 0, bounds.Length - 1)].Top;
             return _surfacePlan.PageTopDip(physicalSlot)
-                + top + contentY - sectionSlot * _layoutTextAreaHeight;
+                + top + contentY - sectionFlowSlot * _layoutTextAreaHeight;
         }
         if (!_surfacePlan.IsPrintLayout || _footnoteContinuationByBodyPage.Count == 0)
             return _surfacePlan.ContentYToPageSpaceY(contentY, _colCount);
 
         var textAreaHeight = Math.Max(1, _surfacePlan.TextAreaHeightDip);
         var slot = Math.Max(0, (int)(contentY / textAreaHeight));
-        var logicalBodyPage = slot / Math.Max(1, _colCount);
+        var logicalBodyPage = slot / _layoutSlotsPerPage;
         var offsetWithinSlot = contentY - slot * textAreaHeight;
         return _surfacePlan.PageTopDip(PhysicalPageForBodyPage(logicalBodyPage))
             + _surfacePlan.MarginTopDip
@@ -10106,9 +10136,13 @@ public sealed partial class DocumentView : Control
     {
         if (_layoutTextAreaHeight <= 0) return _layoutContentY;
 
+        var currentSlot = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
+        if (currentSlot % _layoutSlotsPerPage >= _colCount)
+            _layoutContentY = NextColumnContentY(_layoutContentY);
+
         // DB1: compute the 0-based page (slot) index and its per-page footnote reservation.
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _colCount;
+        var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         // effectiveHeight = page text area minus footnote band on that page.
         var effectiveHeight = Math.Max(lineHeight + 1, CurrentSectionTextHeight - bandReservation);
@@ -10117,7 +10151,7 @@ public sealed partial class DocumentView : Control
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
         {
             // Push to the top of the next page.
-            _layoutContentY += (_layoutTextAreaHeight - posInPage);
+            _layoutContentY = NextColumnContentY(_layoutContentY);
         }
         return _layoutContentY;
     }
@@ -10127,8 +10161,16 @@ public sealed partial class DocumentView : Control
         if (!_surfacePlan.IsPrintLayout || _layoutTextAreaHeight <= 0)
             return;
 
-        var slot = Math.Max(0, (int)Math.Floor(_layoutContentY / _layoutTextAreaHeight));
-        _layoutContentY = (slot + 1) * _layoutTextAreaHeight;
+        _layoutContentY = NextColumnContentY(_layoutContentY);
+    }
+
+    private double NextColumnContentY(double contentY)
+    {
+        var slot = Math.Max(0, (int)Math.Floor(contentY / _layoutTextAreaHeight));
+        var page = slot / _layoutSlotsPerPage;
+        var column = slot % _layoutSlotsPerPage;
+        var next = column + 1 < _colCount ? slot + 1 : (page + 1) * _layoutSlotsPerPage;
+        return next * _layoutTextAreaHeight;
     }
 
     private void AdvanceToNextPageBoundary(
@@ -10138,7 +10180,7 @@ public sealed partial class DocumentView : Control
         if (!_surfacePlan.IsPrintLayout || _layoutTextAreaHeight <= 0)
             return;
 
-        var slotsPerPage = Math.Max(1, _colCount);
+        var slotsPerPage = _layoutSlotsPerPage;
         var pageSpan = slotsPerPage * _layoutTextAreaHeight;
         var currentPage = Math.Max(0, (int)Math.Floor(_layoutContentY / pageSpan));
         var positionInPage = _layoutContentY % pageSpan;
@@ -10166,15 +10208,19 @@ public sealed partial class DocumentView : Control
         if (_layoutTextAreaHeight <= 0)
             return _layoutContentY;
 
+        var currentSlot = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
+        if (currentSlot % _layoutSlotsPerPage >= _colCount)
+            return NextColumnContentY(_layoutContentY);
+
         // DB1: mirror the per-page reservation used by ReserveContentY.
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _colCount;
+        var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         var effectiveHeight = Math.Max(lineHeight + 1, CurrentSectionTextHeight - bandReservation);
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
-            return _layoutContentY + (_layoutTextAreaHeight - posInPage);
+            return NextColumnContentY(_layoutContentY);
         return _layoutContentY;
     }
 
@@ -10195,13 +10241,13 @@ public sealed partial class DocumentView : Control
         }
 
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _colCount;
+        var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + spaceAfter > effectiveHeight)
         {
-            _layoutContentY += _layoutTextAreaHeight - posInPage;
+            _layoutContentY = NextColumnContentY(_layoutContentY);
             return;
         }
 
@@ -10218,7 +10264,7 @@ public sealed partial class DocumentView : Control
             return;
 
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _colCount;
+        var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
         if (paragraphHeight > effectiveHeight)
@@ -10226,7 +10272,7 @@ public sealed partial class DocumentView : Control
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + paragraphHeight > effectiveHeight)
-            _layoutContentY += _layoutTextAreaHeight - posInPage;
+            _layoutContentY = NextColumnContentY(_layoutContentY);
     }
 
     /// <summary>
@@ -10447,7 +10493,7 @@ public sealed partial class DocumentView : Control
             return -1;
 
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
-        var pageIndex = slot / _colCount;
+        var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
 
@@ -10467,7 +10513,7 @@ public sealed partial class DocumentView : Control
             return -1;
         if (keep == 0)
         {
-            _layoutContentY += _layoutTextAreaHeight - posInPage;
+            _layoutContentY = NextColumnContentY(_layoutContentY);
             return -1;
         }
 
@@ -10482,7 +10528,7 @@ public sealed partial class DocumentView : Control
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0)
-            _layoutContentY += _layoutTextAreaHeight - posInPage;
+            _layoutContentY = NextColumnContentY(_layoutContentY);
     }
 
     internal static bool ShouldUseAutomaticHyphenBreak(
@@ -10667,7 +10713,7 @@ public sealed partial class DocumentView : Control
         int PhysicalPageAtContentY(double y)
         {
             var slot = _layoutTextAreaHeight > 0 ? Math.Max(0, (int)(y / _layoutTextAreaHeight)) : 0;
-            return PhysicalIndentPageForBodyPage(slot / Math.Max(1, _colCount));
+            return PhysicalIndentPageForBodyPage(slot / _layoutSlotsPerPage);
         }
         double MirrorInsetDelta(double y) =>
             (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y),
@@ -10719,7 +10765,7 @@ public sealed partial class DocumentView : Control
             var markerY = ContentYToPageSpaceY(_layoutContentY);
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
-            var markerColIndex = markerSlot % _colCount;
+            var markerColIndex = markerSlot % _layoutSlotsPerPage;
             var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
             _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
         }
@@ -11152,7 +11198,7 @@ public sealed partial class DocumentView : Control
         // AV-COL: compute the left edge of the column this line lands in.
         // slot = which column-slot (0-based across all pages); colIndex = slot % _colCount.
         var lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
-        var colLeft = _contentLeft + (lineSlot % _colCount) * (_colWidth + _colGap);
+        var colLeft = _contentLeft + (lineSlot % _layoutSlotsPerPage) * (_colWidth + _colGap);
 
         DocumentFloatingTextWrapLinePlan? wrapLinePlan = null;
         if (_wrapExclusions.Count > 0)
@@ -11180,7 +11226,7 @@ public sealed partial class DocumentView : Control
         // Resolve after all page advances, including floating-object exclusions. A continuation
         // can land on a different physical page. The total wrapping width is unchanged.
         lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
-        var physicalPage = PhysicalIndentPageForBodyPage(lineSlot / Math.Max(1, _colCount));
+        var physicalPage = PhysicalIndentPageForBodyPage(lineSlot / _layoutSlotsPerPage);
         var indentGeometry = ParagraphIndentPlanner.Resolve(pf, physicalPage,
             swapMirrorIndents: _doc.DoNotFlipMirrorIndents == true);
         leftInset += (indentGeometry.LeftPt - pf.IndentLeftPt) * PxPerPoint;
@@ -11466,7 +11512,7 @@ public sealed partial class DocumentView : Control
         if (_colCount <= 1 || _layoutTextAreaHeight <= 0)
             return _contentLeft;
         var slot     = (int)(contentY / _layoutTextAreaHeight);
-        var colIndex = slot % _colCount;
+        var colIndex = slot % _layoutSlotsPerPage;
         return _contentLeft + colIndex * (_colWidth + _colGap);
     }
 
@@ -11753,7 +11799,7 @@ public sealed partial class DocumentView : Control
             if (_layoutTextAreaHeight <= 0)
                 return _layoutContentY;
 
-            var slotsPerPage = Math.Max(1, _colCount);
+            var slotsPerPage = _layoutSlotsPerPage;
             var currentSlot = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
             var currentPage = currentSlot / slotsPerPage;
             var currentPageStart = currentPage * slotsPerPage * _layoutTextAreaHeight;
@@ -13854,19 +13900,22 @@ public sealed partial class DocumentView : Control
 
         // AV-COL: draw column rules (vertical divider lines in each inter-column gap) when enabled.
         // One rule per gap, centred horizontally, running the full text-area height on each page.
-        if (_viewMode == DocumentViewMode.PrintLayout && _colCount > 1 && _colLineBetween)
+        if (_viewMode == DocumentViewMode.PrintLayout)
         {
             for (var pi = 0; pi < _pageCount; pi++)
             {
+                var columns = ColumnGeometryForPage(pi);
+                if (columns.Count <= 1 || !columns.Rule)
+                    continue;
                 var pageTop = _surfacePlan.RenderedPageTopDip(pi);
-                var ruleTop    = pageTop + _marginTopDip;
-                var ruleBottom = pageTop + _pageHeightPx - _marginBottomDip;
-                for (var ci = 0; ci < _colCount - 1; ci++)
+                var ruleTop = pageTop + columns.Top;
+                var ruleBottom = pageTop + LayoutPaperSizeAt(pi).Height - columns.Bottom;
+                for (var ci = 0; ci < columns.Count - 1; ci++)
                 {
                     // Gap centre X = left edge of next column minus half gap.
                     var gapCentreX = _surfacePlan.RenderedPageLeftDip(pi)
-                        + (_contentLeft - _pageLeft)
-                        + (ci + 1) * (_colWidth + _colGap) - _colGap / 2;
+                        + (columns.Left - _pageLeft)
+                        + (ci + 1) * (columns.Width + columns.Gap) - columns.Gap / 2;
                     var pixelCenteredX = Math.Floor(gapCentreX) - 0.5;
                     context.DrawLine(ColumnRulePen, new Point(pixelCenteredX, ruleTop), new Point(pixelCenteredX, ruleBottom));
                 }
@@ -14426,8 +14475,9 @@ public sealed partial class DocumentView : Control
 
             var line = sourceLines[index];
             var pageLeft = _surfacePlan.RenderedPageLeftDip(line.PageIndex);
-            var columnLeft = pageLeft + (_contentLeft - _pageLeft)
-                + line.ColumnIndex * (_colWidth + _colGap);
+            var columns = ColumnGeometryForPage(line.PageIndex);
+            var columnLeft = pageLeft + (columns.Left - _pageLeft)
+                + line.ColumnIndex * (columns.Width + columns.Gap);
             results.Add(new LineNumberRenderItem(
                 plan.Number,
                 plan.PageIndex,
@@ -14445,13 +14495,41 @@ public sealed partial class DocumentView : Control
             ? 0
             : Math.Clamp((int)Math.Floor((x - _contentLeft) / (_colWidth + _colGap)), 0, _colCount - 1);
 
+    private (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)
+        ColumnGeometryForPage(int page)
+    {
+        if (_surfacePlan.PageStack is null || _pageSectionPlans.Count == 0)
+            return (_contentLeft, _colWidth, _colGap, _colCount, _colLineBetween, _marginTopDip, _marginBottomDip);
+        page = Math.Clamp(page, 0, _pageSectionPlans.Count - 1);
+        if (_pageColumnGeometry.TryGetValue(page, out var cached))
+            return cached;
+        var settings = _pageSectionPlans[page].PageSettings;
+        var (left, top, right, bottom) = PageLayout.MarginsDip(
+            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+        var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+            LayoutPaperSize(settings).Width - left - right);
+        var columns = DocumentViewLayoutPlanner.BuildColumnPlan(settings, width, true);
+        var geometry = (_pageLeft + left, columns.WidthDip, columns.GapDip, columns.Count, columns.LineBetween, top, bottom);
+        _pageColumnGeometry[page] = geometry;
+        return geometry;
+    }
+
+    private int ColumnIndexForPage(double x, int page)
+    {
+        if (_surfacePlan.PageStack is null)
+            return ColumnIndexFor(x);
+        var columns = ColumnGeometryForPage(page);
+        return columns.Count <= 1 ? 0 : Math.Clamp(
+            (int)Math.Floor((x - columns.Left) / (columns.Width + columns.Gap)), 0, columns.Count - 1);
+    }
+
     private int ColumnIndexForRenderedX(double x, int pageIndex)
     {
         if (!_surfacePlan.UsesProjectedPageFlow)
-            return ColumnIndexFor(x);
+            return ColumnIndexForPage(x, pageIndex);
 
         var pageOffset = _surfacePlan.RenderedPageLeftDip(pageIndex) - _surfacePlan.PageLeftDip;
-        return ColumnIndexFor(x - pageOffset);
+        return ColumnIndexForPage(x - pageOffset, pageIndex);
     }
 
     private int RenderedPageIndexForPoint(double x, double y)
