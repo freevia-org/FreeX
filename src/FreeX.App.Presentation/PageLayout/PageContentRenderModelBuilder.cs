@@ -896,55 +896,35 @@ public static class PageContentRenderModelBuilder
             measurement.ColumnOffset(pageColumns.Count) - measurement.ColumnOffset(titleColumnCount),
             measurement.RowOffset(pageRows.Count) - measurement.RowOffset(titleRowCount));
 
-        // Charts anchor at chart.Left/chart.Top/chart.Width/chart.Height, which are absolute pixel
-        // offsets/extents from the sheet's real (non-uniform, hidden-row/column-skipping) origin in
-        // XlsxDrawingAnchorApplier's width-in-chars*8 convention — see ChartAnchorGeometry. That is a
-        // DIFFERENT pixel-per-character convention than the print grid's own column/row measurement
-        // (measurement.ColumnOffset, built from ColumnWidthPixelMapper's width*7+5 convention), so
-        // chart.Left/pageGridLeft (both *8-space) must never be summed directly with
-        // bodyGridLeft/measurement (7x+5-space), and chart.Width/chart.Height must never be used
-        // unconverted alongside a grid-space position either. ShouldPrintChart's intersection test stays
-        // in the anchor's own *8 space (pageGridRect below), but the chart's final on-page bounds are
-        // computed by first converting its anchor position AND extent into the grid's own pixel space via
-        // ChartAnchorGeometry.ConvertColumnOffsetToGridSpace/ConvertRowOffsetToGridSpace and
-        // ConvertColumnExtentToGridSpace/ConvertRowExtentToGridSpace, then translating within that single,
-        // consistent space.
+        // Chart anchors use the sheet's *8 column convention. Convert positions and
+        // extents to grid space before translating them into scaled page coordinates.
         var pageGridLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, bodyColumns[0] - 1);
         var pageGridTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, bodyRows[0] - 1);
-        var pageGridWidth = ChartAnchorGeometry.SumColumnPixels(
-            sheet,
-            bodyColumns[0],
-            bodyColumns[^1] - bodyColumns[0] + 1);
-        var pageGridHeight = ChartAnchorGeometry.SumRowPixels(
-            sheet,
-            bodyRows[0],
-            bodyRows[^1] - bodyRows[0] + 1);
-        // ShouldPrintChart compares the chart's absolute anchor-space rectangle with this page
-        // rectangle. Keep its extent unscaled in the same coordinate system as pageGridLeft/Top;
-        // bodyGridRect has already been shrunk by Fit-to-Pages and cannot be used here.
-        var pageGridRect = new LayoutRect(
-            pageGridLeft,
-            pageGridTop,
-            pageGridWidth,
-            pageGridHeight);
+        var pageGridRight = pageGridLeft + ChartAnchorGeometry.SumColumnPixels(
+            sheet, bodyColumns[0], bodyColumns[^1] - bodyColumns[0] + 1);
+        var pageGridBottom = pageGridTop + ChartAnchorGeometry.SumRowPixels(
+            sheet, bodyRows[0], bodyRows[^1] - bodyRows[0] + 1);
         var pageGridLeftInGridSpace = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, pageGridLeft);
         var pageGridTopInGridSpace = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, pageGridTop);
+        var titleColumns = BuildChartTitleSpans(sheet, pageColumns, titleColumnCount, measurement, columns: true);
+        var titleRows = BuildChartTitleSpans(sheet, pageRows, titleRowCount, measurement, columns: false);
 
-        // A chartsheet has no cell-grid extent to drive worksheet scaling (PrintedObjectExtentPlanner
-        // intentionally excludes its page-filling chart). Its chart is the page content, so anchor
-        // coordinates from the imported drawing must not overflow the printable body; render that
-        // chart in the page body while worksheet charts keep their sheet-relative anchor geometry.
+        // A chartsheet fills the printable body independently of its drawing anchor.
         var printableCharts = sheet.IsChartsheet
             ? sheet.Charts.Where(chart => chart.IsVisible && chart.PrintObject).Take(1).ToArray()
-            : sheet.Charts.Where(chart => ShouldPrintChart(chart, pageGridRect)).ToArray();
+            : sheet.Charts.Where(IsPrintableChart).ToArray();
         if (printableCharts.Length == 0)
             return [];
 
         var blocks = new List<PageChartBlock>();
         foreach (var chart in printableCharts)
         {
-            var chartDataSheet = workbook.GetSheet(chart.DataRange.Start.Sheet);
-            var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, chart);
+            var titleColumn = titleColumns.Find(span => chart.Left >= span.Start && chart.Left < span.End);
+            var titleRow = titleRows.Find(span => chart.Top >= span.Start && chart.Top < span.End);
+            if (!sheet.IsChartsheet &&
+                (titleColumn is null && (chart.Left >= pageGridRight || chart.Left + chart.Width <= pageGridLeft) ||
+                 titleRow is null && (chart.Top >= pageGridBottom || chart.Top + chart.Height <= pageGridTop)))
+                continue;
             var chartGridLeft = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, chart.Left);
             var chartGridTop = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, chart.Top);
             var chartGridWidth = ChartAnchorGeometry.ConvertColumnExtentToGridSpace(sheet, chart.Left, chart.Width);
@@ -957,13 +937,26 @@ public static class PageContentRenderModelBuilder
             // from the body origin and its own extent -- not bodyGridLeft/bodyGridTop themselves,
             // which are already in the scaled coordinate space -- so a chart's position and size shrink
             // or grow in the same proportion as the surrounding grid under Scale%/Fit-to-pages.
+            var left = titleColumn is null
+                ? bodyGridLeft + (chartGridLeft - pageGridLeftInGridSpace) * scaleRatio
+                : gridLeft + titleColumn.PrintOffset + (chartGridLeft - titleColumn.GridStart) * scaleRatio;
+            var top = titleRow is null
+                ? bodyGridTop + (chartGridTop - pageGridTopInGridSpace) * scaleRatio
+                : gridTop + titleRow.PrintOffset + (chartGridTop - titleRow.GridStart) * scaleRatio;
             var bounds = sheet.IsChartsheet
                 ? chartsheetPageBounds
-                : new LayoutRect(
-                    bodyGridLeft + (chartGridLeft - pageGridLeftInGridSpace) * scaleRatio,
-                    bodyGridTop + (chartGridTop - pageGridTopInGridSpace) * scaleRatio,
-                    chartGridWidth * scaleRatio,
-                    chartGridHeight * scaleRatio);
+                : new LayoutRect(left, top, chartGridWidth * scaleRatio, chartGridHeight * scaleRatio);
+            var clip = bodyGridRect;
+            if (titleColumn is not null)
+                clip = clip with { X = gridLeft, Width = measurement.ColumnOffset(
+                    pageColumns[titleColumnCount - 1] + 1 == bodyColumns[0] ? pageColumns.Count : titleColumnCount) };
+            if (titleRow is not null)
+                clip = clip with { Y = gridTop, Height = measurement.RowOffset(
+                    pageRows[titleRowCount - 1] + 1 == bodyRows[0] ? pageRows.Count : titleRowCount) };
+            if (!sheet.IsChartsheet && !Intersects(bounds, clip))
+                continue;
+            var chartDataSheet = workbook.GetSheet(chart.DataRange.Start.Sheet);
+            var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, chart);
             var liveSeries = LiveChartSeriesValueResolver.Create(workbook, chart);
             var liveNames = LiveChartSeriesNameResolver.Create(workbook, chart);
             var overlayChart = chart;
@@ -1003,7 +996,7 @@ public static class PageContentRenderModelBuilder
                 ResolveChartOutlineThickness(chart),
                 overlays)
             {
-                BodyClip = sheet.IsChartsheet || Contains(bodyGridRect, bounds) ? null : bodyGridRect
+                BodyClip = sheet.IsChartsheet || Contains(clip, bounds) ? null : clip
             });
         }
 
@@ -1015,21 +1008,35 @@ public static class PageContentRenderModelBuilder
     // must never be reconstructed by iterating segment.Start..segment.End.
     private static IReadOnlyList<uint> BuildSegmentIndexes(PageAxisSegment segment) => segment.Indexes;
 
-    private static bool ShouldPrintChart(ChartModel chart, LayoutRect pageGridRect)
-    {
-        if (!chart.IsVisible || !chart.PrintObject ||
-            !double.IsFinite(chart.Left) ||
-            !double.IsFinite(chart.Top) ||
-            !double.IsFinite(chart.Width) ||
-            !double.IsFinite(chart.Height) ||
-            chart.Width <= 0 ||
-            chart.Height <= 0)
-        {
-            return false;
-        }
+    private sealed record ChartTitleSpan(double Start, double End, double GridStart, double PrintOffset);
 
-        return Intersects(new LayoutRect(chart.Left, chart.Top, chart.Width, chart.Height), pageGridRect);
+    private static List<ChartTitleSpan> BuildChartTitleSpans(
+        Sheet sheet, IReadOnlyList<uint> indexes, int count, PrintGridMeasurement measurement, bool columns)
+    {
+        var spans = new List<ChartTitleSpan>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var index = indexes[i];
+            var start = columns
+                ? ChartAnchorGeometry.SumColumnPixels(sheet, 1, index - 1)
+                : ChartAnchorGeometry.SumRowPixels(sheet, 1, index - 1);
+            var size = columns
+                ? ChartAnchorGeometry.SumColumnPixels(sheet, index, 1)
+                : ChartAnchorGeometry.SumRowPixels(sheet, index, 1);
+            var gridStart = columns
+                ? ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, start)
+                : ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, start);
+            spans.Add(new ChartTitleSpan(start, start + size, gridStart,
+                columns ? measurement.ColumnOffset(i) : measurement.RowOffset(i)));
+        }
+        return spans;
     }
+
+    private static bool IsPrintableChart(ChartModel chart) =>
+        chart.IsVisible && chart.PrintObject &&
+        double.IsFinite(chart.Left) && double.IsFinite(chart.Top) &&
+        double.IsFinite(chart.Width) && double.IsFinite(chart.Height) &&
+        chart.Width > 0 && chart.Height > 0;
 
     private static bool Intersects(LayoutRect a, LayoutRect b) =>
         a.Left < b.Right &&
