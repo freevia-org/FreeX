@@ -2666,7 +2666,7 @@ public sealed partial class MainWindow
                 if (!transparent && !instruction.ForceBlackText && style.Color is { } color)
                     run.Foreground = PreviewBrush(PresentationRgb.FromCellColor(color));
                 if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
-                if (style.Underline is not null and not "none") run.TextDecorations = TextDecorations.Underline;
+                run.TextDecorations = CreateShapeTextUnderline(style.Underline);
                 if (style.Baseline is { } shift && shift != 0)
                 {
                     run.BaselineAlignment = shift > 0

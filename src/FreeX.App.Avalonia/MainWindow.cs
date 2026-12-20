@@ -6950,6 +6950,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             bounds.ShapeTextWrap, defaultFontSize, defaultBrush, zoomFactor, inset, verticalAlignment);
     }
 
+    private static TextDecorationCollection? CreateShapeTextUnderline(string? underline)
+    {
+        if (underline is null or "none") return null;
+        if (underline != "dbl") return TextDecorations.Underline;
+        return new TextDecorationCollection
+        {
+            new TextDecoration { Location = TextDecorationLocation.Underline, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize, StrokeOffset = 0.10 },
+            new TextDecoration { Location = TextDecorationLocation.Underline, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize, StrokeOffset = 0.22 }
+        };
+    }
+
     private static Control CreateResolvedShapeRichTextOverlay(IReadOnlyList<ResolvedShapeTextParagraph> resolved,
         string defaultFamily, bool wrap, double defaultFontSize, IBrush defaultBrush, double zoomFactor, Thickness inset,
         AvaloniaVerticalAlignment verticalAlignment, bool blackAndWhite = false)
@@ -6992,7 +7003,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
                 if (!blackAndWhite && style.Color is { } color) run.Foreground = Brush(color);
                 if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
-                if (style.Underline is { } underline && underline != "none") run.TextDecorations = TextDecorations.Underline;
+                run.TextDecorations = CreateShapeTextUnderline(style.Underline);
                 if (style.Baseline is { } baseline)
                 {
                     run.BaselineAlignment = baseline > 0 ? BaselineAlignment.Superscript :

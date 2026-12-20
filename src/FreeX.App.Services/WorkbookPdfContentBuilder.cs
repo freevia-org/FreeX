@@ -1463,6 +1463,12 @@ public static partial class WorkbookPdfContentBuilder
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
                         textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
                             color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        if (run.DoubleUnderline)
+                        {
+                            var secondY = underlineY - Math.Max(0.5, run.Font.FontSize * scaleY * 0.12);
+                            textOps.Add(new PdfLine(x * scaleX, secondY, (x + run.Width) * scaleX, secondY,
+                                color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        }
                     }
                 }
                 x += run.Width;
@@ -1876,6 +1882,12 @@ public static partial class WorkbookPdfContentBuilder
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
                         textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
                             color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        if (run.DoubleUnderline)
+                        {
+                            var secondY = underlineY - Math.Max(0.5, run.Font.FontSize * scaleY * 0.12);
+                            textOps.Add(new PdfLine(x * scaleX, secondY, (x + run.Width) * scaleX, secondY,
+                                color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                        }
                     }
                 }
                 x += run.Width;

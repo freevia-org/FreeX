@@ -8,7 +8,10 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.DrawingUI;
 
 public sealed record ShapeTextLayoutRun(string Text, PageTextFont Font, double Width, double BaselineShift,
-    bool Underline, bool Visible);
+    bool Underline, bool Visible)
+{
+    public bool DoubleUnderline { get; init; }
+}
 
 public sealed record ShapeTextLayoutLine(DrawingShapeTextHAlign Alignment, double Height, double Baseline,
     double Width, IReadOnlyList<ShapeTextLayoutRun> Runs);
@@ -57,13 +60,14 @@ public static class ShapeRichTextLayout
                     style.Bold ?? defaultFont.Bold, style.Italic ?? defaultFont.Italic, color);
                 var visible = style.FillOverride?.Kind != DrawingShapeTextFillKind.NoFill;
                 var underline = style.Underline is not null and not "none";
+                var doubleUnderline = style.Underline == "dbl";
 
                 double Measure(string value) => Math.Max(0, measurer.Measure(value, font.FontFamily, font.FontSize, font.Bold, font.Italic).Width);
                 void Add(string value)
                 {
                     if (runs.Count > 0 && runs[^1] is { } previous &&
                         previous.Font == font && previous.BaselineShift == shift &&
-                        previous.Underline == underline && previous.Visible == visible)
+                        previous.Underline == underline && previous.DoubleUnderline == doubleUnderline && previous.Visible == visible)
                     {
                         var combined = previous.Text + value;
                         var combinedWidth = Measure(combined);
@@ -72,7 +76,7 @@ public static class ShapeRichTextLayout
                         return;
                     }
                     var measured = Measure(value);
-                    runs.Add(new ShapeTextLayoutRun(value, font, measured, shift, underline, visible));
+                    runs.Add(new ShapeTextLayoutRun(value, font, measured, shift, underline, visible) { DoubleUnderline = doubleUnderline });
                     lineWidth += measured;
                 }
 
