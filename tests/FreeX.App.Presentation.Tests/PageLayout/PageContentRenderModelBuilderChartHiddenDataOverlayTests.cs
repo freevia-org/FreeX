@@ -73,6 +73,48 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
             laterChart.BodyClip!.Value.Bottom.Should().BeLessThan(laterChart.Bounds.Bottom);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_RepeatsChartInNonuniformTitleBandWithHiddenIndex(bool columns)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.Width = 10;
+        chart.Height = 5;
+        double precedingGridSize;
+        if (columns)
+        {
+            sheet.PrintTitleColumns = new WorksheetRepeatRange(2, 4);
+            sheet.HiddenCols.Add(3);
+            sheet.ColumnWidths[1] = 12;
+            sheet.ColumnWidths[2] = 5;
+            sheet.ColumnWidths[4] = 15;
+            sheet.ColumnPageBreaks.Add(6);
+            chart.Left = ChartAnchorGeometry.SumColumnPixels(sheet, 1, 3) + 2;
+            chart.Top = 24;
+            precedingGridSize = ColumnWidthPixelMapper.ColumnWidthToPixels(12);
+        }
+        else
+        {
+            sheet.PrintTitleRows = new WorksheetRepeatRange(2, 4);
+            sheet.HiddenRows.Add(3);
+            sheet.RowHeights[1] = 31;
+            sheet.RowHeights[2] = 12;
+            sheet.RowHeights[4] = 35;
+            sheet.RowPageBreaks.Add(8);
+            chart.Left = 24;
+            chart.Top = ChartAnchorGeometry.SumRowPixels(sheet, 1, 3) + 2;
+            precedingGridSize = 31;
+        }
+
+        var pagination = Paginate(sheet);
+        var first = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, Measurer)!.Charts.Single();
+        var later = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 1, Measurer)!.Charts.Single();
+        var delta = columns ? first.Bounds.Left - later.Bounds.Left : first.Bounds.Top - later.Bounds.Top;
+        delta.Should().BeApproximately(precedingGridSize, 0.001);
+    }
+
     [Fact]
     public void Build_PrintedChartOverlaysOmitHiddenRowDataWhenChartHidesIt()
     {
