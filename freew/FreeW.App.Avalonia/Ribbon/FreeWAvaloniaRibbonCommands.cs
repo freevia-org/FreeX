@@ -720,8 +720,7 @@ internal static class FreeWAvaloniaRibbonCommands
             new CoverPageRibbonPorts(editor.InsertCoverPage));
 
         // ── Drop Cap ─────────────────────────────────────────────────────────
-        // Dropped / In Margin both enlarge the leading letter (the in-margin float geometry is an
-        // approximation — render-deferred); None clears the paragraph's run formatting.
+        // Dropped wraps the first lines; In Margin places the cap outside the text column.
         DropCapRibbonWorkflow.Register(
             r,
             new DropCapRibbonPorts(

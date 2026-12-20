@@ -23,6 +23,39 @@ public sealed class DocumentViewPdfExportTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(DropCapPosition.Dropped)]
+    [InlineData(DropCapPosition.InMargin)]
+    public Task BuildPdfContent_PositionsDropCapOutsideTheBodyFlow(DropCapPosition position) =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph("Alpha " + string.Join(" ", Enumerable.Repeat("body", 100)));
+            DropCap.ApplyDropCap(paragraph, position);
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            var cap = text.Single(op => op.Text == "A" && op.FontSize == DropCap.DefaultSizePt);
+            var body = text.First(op => op.Text.StartsWith("lpha", StringComparison.Ordinal));
+            cap.X.Should().BeLessThan(body.X);
+            var bodyLines = text.Where(op => op.FontSize == body.FontSize).Select(op => op.Y).Distinct().OrderDescending().ToArray();
+            bodyLines.Should().HaveCountGreaterThan(3);
+            (bodyLines[0] - bodyLines[1]).Should().BeLessThan(30,
+                "the enlarged cap must not increase the first body line's height");
+            if (position == DropCapPosition.InMargin)
+            {
+                cap.X.Should().BeLessThan(document.Page.MarginLeftPt);
+                body.X.Should().BeApproximately(document.Page.MarginLeftPt, 1);
+            }
+            else
+            {
+                cap.X.Should().BeApproximately(document.Page.MarginLeftPt, 1);
+                body.X.Should().BeGreaterThan(document.Page.MarginLeftPt);
+            }
+        }, CancellationToken.None);
+
     [Fact]
     public Task BuildPdfContent_ExportsEquationsInContinuedNotes() =>
         Session.Dispatch(() =>

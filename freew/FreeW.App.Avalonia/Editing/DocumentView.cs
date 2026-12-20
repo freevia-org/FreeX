@@ -10061,6 +10061,10 @@ public sealed partial class DocumentView : Control
             .Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, paragraph, c.StyleId), Ch = DisplayGlyph(c) })
             .ToList();
         PrepareDisplayTextElements(cells);
+        var capRun = paragraph.DropCap is null ? null : paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0);
+        var capText = capRun is null ? null : System.Globalization.StringInfo.GetNextTextElement(capRun.Text);
+        var capStart = capText is null ? -1 : cells.FindIndex(cell =>
+            !cell.IsTextElementContinuation && (cell.TextElement ?? cell.Ch.ToString()) == capText);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
@@ -10103,7 +10107,10 @@ public sealed partial class DocumentView : Control
             if (run.Image is not null || run.Shape is not null) continue; // skip non-text
             var effectiveFormatting = ResolveRunFmt(run, paragraph);
             if (IsTextHiddenInCurrentView(effectiveFormatting)) continue;
-            foreach (var ch in run.Text)
+            var measuredText = capStart >= 0 && ReferenceEquals(run, capRun)
+                ? run.Text[capText!.Length..]
+                : run.Text;
+            foreach (var ch in measuredText)
             {
                 var h = BuildForLayout(ch.ToString(), effectiveFormatting).Height;
                 if (h > firstLineNaturalH) firstLineNaturalH = h;
@@ -10127,6 +10134,28 @@ public sealed partial class DocumentView : Control
             ContentYToPageSpaceY(anchorContentY),
             availableWidth,
             firstLineHeight);
+        if (dropCapPlan is not null && capStart >= 0)
+        {
+            var capWidth = BuildForLayout(dropCapPlan.LeadingGlyph, cells[capStart].Fmt).WidthIncludingTrailingWhitespace;
+            var delta = capWidth - dropCapPlan.CapBox.WidthDip;
+            dropCapPlan = dropCapPlan with
+            {
+                CapBox = dropCapPlan.CapBox with
+                {
+                    XDip = dropCapPlan.CapBox.XDip - (dropCapPlan.IsInMargin ? delta : 0),
+                    WidthDip = capWidth,
+                },
+                TextReservation = dropCapPlan.TextReservation with
+                {
+                    XDip = dropCapPlan.TextReservation.XDip - (dropCapPlan.IsInMargin ? delta : 0),
+                    WidthDip = dropCapPlan.TextReservation.WidthDip + delta,
+                },
+                BodyTextLeftInsetDip = dropCapPlan.BodyTextLeftInsetDip + (dropCapPlan.IsDropped ? delta : 0),
+                BodyTextWidthDip = Math.Max(1, dropCapPlan.BodyTextWidthDip - (dropCapPlan.IsDropped ? delta : 0)),
+            };
+        }
+        else
+            dropCapPlan = null;
         if (dropCapPlan is not null)
             _dropCapLayoutPlans.Add(dropCapPlan);
 
@@ -10160,6 +10189,12 @@ public sealed partial class DocumentView : Control
 
         for (var c = 0; c < cells.Count; c++)
         {
+            if (dropCapPlan is not null && c >= capStart && c < capStart + capText!.Length)
+            {
+                measured[c] = 0;
+                heights[c] = 0;
+                continue;
+            }
             if (cells[c].IsTextElementContinuation)
                 continue;
             if (cells[c].IsPageBreak || cells[c].IsColumnBreak)
@@ -10316,7 +10351,7 @@ public sealed partial class DocumentView : Control
                     EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
                         breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf,
                         naturalLineHeightScale: naturalLineHeightScale,
-                        inlineFlowPlan: flowBreakPlan);
+                        inlineFlowPlan: flowBreakPlan, dropCapPlan: dropCapPlan, dropCapStart: capStart);
                     lineIndex++;
                 }
 
@@ -10415,7 +10450,7 @@ public sealed partial class DocumentView : Control
                     automaticHyphenBreakOffset: useAutomaticHyphen
                         ? flowBreakPlan.SourceOffsetAtBoundary(breakAt)
                         : -1,
-                    inlineFlowPlan: flowBreakPlan);
+                    inlineFlowPlan: flowBreakPlan, dropCapPlan: dropCapPlan, dropCapStart: capStart);
                 consecutiveAutomaticHyphenLines = useAutomaticHyphen
                     ? consecutiveAutomaticHyphenLines + 1
                     : 0;
@@ -10462,7 +10497,7 @@ public sealed partial class DocumentView : Control
             EmitLinePaged(blockIndex, cells, measured, heights, lineStart, cells.Count, alignment,
                 lineAlignWidth, paraLeftInset + lineExtraInset, pf, isLast: true,
                 naturalLineHeightScale: naturalLineHeightScale,
-                inlineFlowPlan: flowBreakPlan);
+                inlineFlowPlan: flowBreakPlan, dropCapPlan: dropCapPlan, dropCapStart: capStart);
         }
         AdvanceAfterParagraphSpacing(spaceAfter);
     }
@@ -10483,7 +10518,9 @@ public sealed partial class DocumentView : Control
         double automaticHyphenWidth = 0,
         Cell? automaticHyphenSourceCell = null,
         int automaticHyphenBreakOffset = -1,
-        InlineFlowBreakSegmentationPlan? inlineFlowPlan = null)
+        InlineFlowBreakSegmentationPlan? inlineFlowPlan = null,
+        DocumentDropCapLayoutPlan? dropCapPlan = null,
+        int dropCapStart = -1)
     {
         int SourceOffsetAt(int cellIndex) => inlineFlowPlan is null
             ? cellIndex
@@ -10494,7 +10531,8 @@ public sealed partial class DocumentView : Control
             : inlineFlowPlan.SourceOffsetAtBoundary(boundaryIndex);
 
         BidiLine? bidiLine = null;
-        if (automaticHyphenWidth == 0 && _wrapExclusions.Count == 0 && alignment != TextAlignment.Justify
+        if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
+            && automaticHyphenWidth == 0 && _wrapExclusions.Count == 0 && alignment != TextAlignment.Justify
             && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
             && CanShapeBidi(cells, from, to, pf.Rtl))
         {
@@ -10699,6 +10737,20 @@ public sealed partial class DocumentView : Control
         {
             if (usesSplitFloatFragments && c == splitAt)
                 x = splitSecondStartX;
+
+            if (dropCapPlan is not null && c >= dropCapStart && c < dropCapStart + dropCapPlan.LeadingGlyph.Length)
+            {
+                var capX = x - (dropCapPlan.IsDropped
+                    ? dropCapPlan.BodyTextLeftInsetDip
+                    : dropCapPlan.CapBox.WidthDip + dropCapPlan.DistanceFromTextDip);
+                _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), capX, pageSpaceY,
+                    c == dropCapStart ? dropCapPlan.CapBox.WidthDip : 0, lineHeight,
+                    cells[c].Fmt, cells[c].Ch, Sentinel: false,
+                    CommentId: cells[c].CommentId, Revision: cells[c].Revision,
+                    RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link,
+                    TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation));
+                continue;
+            }
 
             if (!reviewPolicy.IsRevisionTextVisible(cells[c].Revision))
             {
