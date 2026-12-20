@@ -2545,7 +2545,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ToolTip.SetTip(dropdown, UiText.Get(\"DataValidation_SelectAValueFromList\"));");
         source.Should().Contain("AutomationProperties.SetAutomationId(dropdown, \"WorksheetDataValidationDropdown\");");
         source.Should().Contain("AutomationProperties.SetName(dropdown, UiText.Get(\"DataValidation_List\"));");
-        source.Should().Contain("dropdown.SelectionChanged += DataValidationDropdown_SelectionChanged;");
+        source.Should().Contain("dropdown.SelectionChanged += (sender, args) =>");
+        source.Should().Contain("DataValidationDropdown_SelectionChanged(sender, args);");
+        source.Should().Contain("dropdown.AddHandler(InputElement.KeyDownEvent");
+        source.Should().Contain("CommitDataValidationDropdownSelection(selected);");
         source.Should().Contain("private static bool IsOpenActiveDropdownShortcut(KeyEventArgs args)");
         source.Should().Contain("args.Key == Key.Down && args.KeyModifiers == KeyModifiers.Alt;");
         // Alt+Down mirrors WPF's OpenActiveDropdown fallback chain: try the data-validation dropdown
