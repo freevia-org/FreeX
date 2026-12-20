@@ -128,7 +128,7 @@ public sealed class DialogLifecycleParityTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             window.Show();
             try
             {
@@ -234,7 +234,7 @@ public sealed class DialogLifecycleParityTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var plan = window.ShowReviewCommentsPane();

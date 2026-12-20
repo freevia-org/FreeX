@@ -86,7 +86,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var slideCount = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             slideCount = window.SlideCount;
         });
 
@@ -119,7 +119,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -196,7 +196,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilityDetector: () =>
                 {
                     Interlocked.Increment(ref detectorCalls);
@@ -229,7 +230,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilities: capabilities,
                 videoExportAdapter: new RecordingVideoAdapter(capabilities.Video),
                 printOutputPackageFactory: _ => BuildTestPrintPackage(),
@@ -276,7 +278,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilities: capabilities,
                 videoExportAdapter: new RecordingVideoAdapter(capabilities.Video),
                 printOutputPackageFactory: request =>
@@ -322,7 +325,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilities: capabilities,
                 videoExportAdapter: new RecordingVideoAdapter(capabilities.Video),
                 printOutputPackageFactory: _ => BuildTestPrintPackage() with { Bytes = [1, 2, 3] },
@@ -355,7 +359,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
             {
                 window = new MainWindow(
                     Array.Empty<string>(),
-                    loadRecentFilesStore: null,
+                    loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                     nativeOutputCapabilities: capabilities,
                     videoExportAdapter: videoAdapter,
                     videoFramePackageArtifactFactory: _ => videoArtifact);
@@ -396,7 +401,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var disabledRan = await OnUiThread(() =>
         {
-            var disabled = new MainWindow(Array.Empty<string>());
+            var disabled = HeadlessMainWindow.Create();
             disabled.ShowBackstageForTests();
             disabled.ActivateBackstageEntryForTests("Export").Should().BeTrue();
             disabled.GetLogicalDescendants()
@@ -422,7 +427,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 videoFramePackageArtifactFactory: _ => artifact);
 
             package = window.RefreshVideoFramePackage();
@@ -440,7 +446,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var hasToolbar = false;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             hasToolbar = window.HasToolbar;
         });
 
@@ -458,7 +464,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var outerRoot = window.Content.Should().BeOfType<Grid>().Subject;
             outerRoot.Children.Should().HaveCount(2, "the shared title bar wraps the app client layer");
             outerRoot.Children[0].Should().BeSameAs(window.TitleBarForTests);
@@ -494,7 +500,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             automationIds = window.QuickAccessButtonsForTests
                 .Select(AutomationProperties.GetAutomationId)
                 .ToArray();
@@ -527,7 +533,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     public async Task MainWindow_accepts_the_responsive_750_dip_ribbon_breakpoint()
     {
         var minWidth = 0d;
-        var ran = await OnUiThread(() => minWidth = new MainWindow(Array.Empty<string>()).MinWidth);
+        var ran = await OnUiThread(() => minWidth = HeadlessMainWindow.Create().MinWidth);
 
         if (!ran) return;
         minWidth.Should().Be(750);
@@ -543,7 +549,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var badge = window.TitleBarForTests.GetVisualDescendants().OfType<Border>()
                 .Single(border => AutomationProperties.GetAutomationId(border) == "TitleBarAppBadge");
             badgeId = AutomationProperties.GetAutomationId(badge) ?? string.Empty;
@@ -570,7 +576,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Measure(new Size(750, 720));
             window.Arrange(new Rect(0, 0, 750, 720));
             window.UpdateLayout();
@@ -600,7 +606,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         IReadOnlyList<SisterBackstageEntryPlan<Control>> entries = [];
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             entries = window.BackstageEntries;
         });
 
@@ -628,7 +634,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.ShowBackstageForTests();
             openedHome = window.IsBackstageOpen && window.CurrentBackstagePaneLabel == "Home";
 
@@ -659,7 +665,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var ribbon = window.GetLogicalDescendants().OfType<TabControl>().First();
             var contentIndex = ribbon.SelectedIndex;
 
@@ -758,7 +764,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var idx = -99;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             idx = window.CurrentSlideIndex;
         });
 
@@ -1197,7 +1203,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             insetFound = registry.TryGet(PictureCropAuthoringPlanner.InsetCommandId, out _);
             resetFound = registry.TryGet(PictureCropAuthoringPlanner.ResetCommandId, out _);
@@ -1240,7 +1246,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var after  = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             before = window.SlideCount;
             window.Editor.InsertSlide();
             after = window.SlideCount;
@@ -1264,7 +1270,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             before = window.SlideCount;
             buttonText = window.SlidePaneNewSlideButtonText;
             automationName = window.SlidePaneNewSlideButtonAutomationName;
@@ -1292,7 +1298,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertTextBox("Selection target");
             window.ShowSelectionPane();
             renameToolTips = window.SelectionPaneRenameToolTipsForTests.ToArray();
@@ -1312,7 +1318,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertTextBox("Selection target");
             // Simulate an imported .pptx whose <p:cNvPr name=""/> was empty: the model's real
             // Name is blank even though the pane must still show a display-only fallback label.
@@ -1354,7 +1360,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertTextBox("Selection target");
             shape.Name = "Explicit name";
             window.ShowSelectionPane();
@@ -1401,7 +1407,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             paneItems = window.SlidePaneSlideItemCount;
             firstPlan = window.SlidePaneRenderedThumbnailPlans.FirstOrDefault();
             var itemChrome = window.SelectedSlidePaneItemForTests?.Content as Border;
@@ -1450,7 +1456,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.SetSlideTitle(0, "Opening");
             window.Editor.InsertSlide();
             window.Editor.SetSlideTitle(1, "Agenda");
@@ -1482,7 +1488,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.AddSectionAtSlide(0, "Intro");
             namesExpanded = window.SlidePaneSectionHeaderAutomationNamesForTests.ToArray();
@@ -1507,7 +1513,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.AddSectionAtSlide(0, "Intro");
@@ -1537,7 +1543,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.AddSectionAtSlide(0, "Intro");
             plans = window.SlidePaneRenderedSectionHeaderPlans.ToArray();
@@ -1572,7 +1578,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.AddSectionAtSlide(0, "Intro");
             automationNames = window.SlidePaneSectionHeaderAutomationNamesForTests.ToArray();
@@ -1598,7 +1604,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Intro";
             window.Editor.InsertSlide();
             window.Editor.CurrentSlide!.Title = "Agenda";
@@ -1651,7 +1657,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Agenda";
             window.Editor.InsertSlide();
             window.Editor.CurrentSlide!.Title = "Roadmap";
@@ -1679,7 +1685,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             hidden = window.TryApplySlidePaneContextAction(0, SlidePaneActionKind.ToggleHiddenSlide);
             var hiddenSlide = window.Editor.Presentation.Slides[0];
             var menu = window.BuildSlidePaneContextMenuForTests(0);
@@ -1708,7 +1714,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Keep";
 
             deletedSingleSlide = window.TryApplySlidePaneContextAction(0, SlidePaneActionKind.DeleteSlide);
@@ -1736,7 +1742,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var after  = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             // Ensure there are at least two slides before deleting.
             window.Editor.InsertSlide();
             before = window.SlideCount;
@@ -1755,7 +1761,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var after  = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             before = window.SlideCount;
             window.Editor.DuplicateCurrentSlide();
             after = window.SlideCount;
@@ -1771,7 +1777,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var idx = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.SelectSlide(1);
             idx = window.CurrentSlideIndex;
@@ -1788,7 +1794,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var secondRenderedCount = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "First reviewer",
@@ -1836,7 +1842,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var after  = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             before = window.SlideCount;
             window.Editor.InsertSlide();
             window.Editor.Undo();
@@ -1856,7 +1862,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var redone = -1;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             before = window.SlideCount;
             window.ClickSlidePaneNewSlideAffordanceForTests().Should().BeTrue();
             created = window.SlideCount;
@@ -1879,7 +1885,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var slidePaneTarget = false;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             textEditorTarget = window.IsShellShortcutTargetForTests(new TextBox());
             slidePaneTarget = window.IsShellShortcutTargetForTests(window.SlidePaneNewSlideButtonForTests);
         });
@@ -1942,7 +1948,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -1978,7 +1984,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -2015,7 +2021,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(SlideObjectInsertionPlanner.Table3x3CommandId, out var command);
             found.Should().BeTrue("the large Table command must be registered");
@@ -2085,7 +2091,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -2116,7 +2122,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundCopy = registry.TryGet("freep.copy", out var copy);
             foundPaste = registry.TryGet("freep.paste", out var paste);
@@ -2147,7 +2153,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.cut", out var cut);
 
@@ -2174,7 +2180,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThreadAsync(async () =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -2220,7 +2226,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.format-painter", out var formatPainter);
 
@@ -2257,7 +2263,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -2301,7 +2307,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -2342,7 +2348,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.font-family", out var command);
             found.Should().BeTrue("Font must be registered");
@@ -2371,7 +2377,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.text-autofit", out var command);
             found.Should().BeTrue("Text Autofit must be registered");
@@ -2400,7 +2406,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.table-cell-inset", out var command);
             found.Should().BeTrue("Cell Insets must be registered");
@@ -2429,7 +2435,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -2490,7 +2496,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.table-row-height", out var command);
             found.Should().BeTrue("Row Height must be registered");
@@ -2518,7 +2524,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var foundColumns = false;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundRows = registry.TryGet(TableCellEditPlanner.DistributeRowsCommandId, out var rows);
             foundColumns = registry.TryGet(TableCellEditPlanner.DistributeColumnsCommandId, out var columns);
@@ -2556,7 +2562,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var found = new Dictionary<string, bool>();
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             var commandIds = new[]
             {
@@ -2614,7 +2620,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundMerge = registry.TryGet(TableCellEditPlanner.MergeCellsCommandId, out var merge);
             foundSplit = registry.TryGet(TableCellEditPlanner.SplitCellCommandId, out var split);
@@ -2642,7 +2648,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -2709,7 +2715,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Show();
@@ -2789,7 +2795,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         var undone = false;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(commandId, out var command).Should().BeTrue();
             var shape = window.Editor.InsertTable(2, 2);
@@ -2827,7 +2833,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundSize = registry.TryGet("freep.font-size", out var sizeCommand);
             foundColor = registry.TryGet("freep.font-color", out var colorCommand);
@@ -2864,7 +2870,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundSize = registry.TryGet("freep.font-size", out var sizeCommand);
             foundColor = registry.TryGet("freep.font-color", out var colorCommand);
@@ -2910,7 +2916,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -2953,7 +2959,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundBullets = registry.TryGet("freep.bullets", out var bulletsCommand);
             foundNumbering = registry.TryGet("freep.numbering", out var numberingCommand);
@@ -3025,7 +3031,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundNumbering = registry.TryGet("freep.numbering", out var numberingCommand);
             foundNumbering.Should().BeTrue("Numbering must be registered");
@@ -3063,7 +3069,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             var commandId = PresentationListGalleryPlanner.BuildBulletGalleryPlan()
                 .Items.Single(item => item.ListPreset?.Id == TableCellListPresetCatalog.BulletCheckId)
@@ -3100,7 +3106,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.PictureBulletPayloadProviderForTests = () => Task.FromResult<PresentationPictureBulletPayload?>(
                 PresentationPictureBulletAuthoringPlanner.CreatePayload(
                     [0x89, 0x50, 0x4E, 0x47],
@@ -3153,7 +3159,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(ChartDataDialogPlanner.EditDataCommandId, out var command);
             found.Should().BeTrue("the Avalonia chart-data command must be registered");
@@ -3201,7 +3207,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             foundTheme = registry.TryGet("freep.theme.berlin", out var theme);
             foundThemeVariants = registry.TryGet("freep.theme-variants.office", out var themeVariants);
@@ -3257,7 +3263,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.slide-size-custom", out var customSlideSize);
 
@@ -3313,7 +3319,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Layouts.Add(new SlideLayout
             {
                 Id = "rId2",
@@ -3392,7 +3398,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Slide 1";
             window.Editor.InsertSlide();
             window.Editor.CurrentSlide!.Title = "Slide 2";
@@ -3434,7 +3440,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.CurrentSlide!.Title = "Second";
             window.SlidePaneForAccessibilityTests.SelectedIndex = 0;
@@ -3467,7 +3473,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             var list = window.SlidePaneForAccessibilityTests;
@@ -3501,7 +3507,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Intro";
 
             deletedSingleSlide = window.TryApplySlidePaneKeyboardAction(
@@ -3539,7 +3545,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
@@ -3593,7 +3599,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Opening";
             window.Editor.CurrentSlide.Notes = MakeTextBody("Opening speaker note.");
             window.Editor.InsertSlide();
@@ -3642,7 +3648,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
 
@@ -3707,7 +3713,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
@@ -3737,7 +3743,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
@@ -3764,7 +3770,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
@@ -3791,7 +3797,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Opening";
             window.Editor.CurrentSlide.Notes = MakeTextBody("Opening note");
             window.Editor.InsertSlide();
@@ -3824,7 +3830,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Overflow notes";
             window.Editor.CurrentSlide.Notes = MakeTextBody(
                 Enumerable.Range(1, 60)
@@ -3856,7 +3862,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(PresentationExportPlanner.NotesPagePdfExportCommandId, out _);
         });
@@ -3885,7 +3891,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
             // and the platform dependency; this test is about the frame package, not about detection.
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilities: LinuxNativeOutputCapabilities.Unavailable(
                     PresentationExportPlanner.VideoExportDeferredMessage));
             window.Editor.InsertSlide();
@@ -3966,7 +3973,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 nativeOutputCapabilities: capabilities,
                 videoExportAdapter: new RecordingVideoAdapter(capabilities.Video));
             window.Editor.InsertSlide();
@@ -3988,7 +3996,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
             window.Editor.InsertSlide();
@@ -4022,7 +4030,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.SelectSlide(0);
             var registry = window.BuildCommandRegistry();
@@ -4062,7 +4070,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.InsertSlide();
             window.Editor.SelectSlide(0);
             var registry = window.BuildCommandRegistry();
@@ -4106,7 +4114,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(PresentationEditPointsModePlanner.CommandId, out var command);
             stateful = command is IRibbonStatefulCommand;
@@ -4150,7 +4158,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertDefaultRectangle();
             shape.Name = "Hero box";
             window.Editor.Select(shape.Id);
@@ -4239,7 +4247,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
         {
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 options: null,
                 promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave));
             var shape = window.Editor.InsertDefaultRectangle();
@@ -4272,7 +4281,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertDefaultRectangle();
             window.Editor.Select(shape.Id);
             var registry = window.BuildCommandRegistry();
@@ -4304,7 +4313,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertDefaultRectangle();
             window.Editor.Select(shape.Id);
             var registry = window.BuildCommandRegistry();
@@ -4330,7 +4339,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertDefaultRectangle();
             window.Editor.Select(shape.Id);
             var registry = window.BuildCommandRegistry();
@@ -4366,7 +4375,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
             registry.TryGet("freep.anim.trigger", out var trigger).Should().BeTrue();
@@ -4436,7 +4445,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertTextBox("First paragraph");
             var secondParagraph = new Paragraph();
             secondParagraph.Runs.Add(new Run { Text = "Second paragraph" });
@@ -4479,7 +4488,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
 
@@ -4534,7 +4543,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         IReadOnlyList<string> paneRows = [];
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
 
@@ -4579,7 +4588,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
             registry.TryGet("freep.anim.trigger", out var trigger).Should().BeTrue();
@@ -4656,7 +4665,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
 
@@ -4715,7 +4724,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fade", out var fade).Should().BeTrue();
 
@@ -4753,7 +4762,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.fly-in", out var flyIn).Should().BeTrue();
 
@@ -4805,7 +4814,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.entrance.split", out var split).Should().BeTrue();
 
@@ -4837,7 +4846,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.anim.emphasis.grow-shrink", out var growShrink).Should().BeTrue();
 
@@ -4912,7 +4921,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Reviewer",
@@ -5164,7 +5173,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Title eror";
             window.Editor.CurrentSlide.Shapes.Add(new SlideShape
             {
@@ -5225,7 +5234,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
             // otherwise let a word added by an earlier run suppress the very issue this test expects.
             var window = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
+                suppressStartupRecoveryOffer: true,
                 proofingDictionaryStore: new PresentationCustomDictionaryStore(storePath: null));
             window.Editor.CurrentSlide!.Title = "Title eror";
             window.Editor.CurrentSlide.Shapes.Add(new SlideShape
@@ -5266,7 +5276,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Editor.CurrentSlide!.Shapes.Add(new SlideShape
@@ -5304,7 +5314,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 window.Editor.CurrentSlide!.Shapes.Add(new SlideShape
@@ -5366,7 +5376,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var group = new SlideShape
@@ -5485,7 +5495,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var firstSlide = window.Editor.CurrentSlide!;
             firstSlide.Title = "Intro";
             var shape = new SlideShape
@@ -5643,7 +5653,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = new SlideShape
             {
                 Id = 911,
@@ -5696,7 +5706,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = new SlideShape
             {
                 Id = 912,
@@ -5749,7 +5759,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var table = new SlideShape
             {
                 Id = 778,
@@ -5822,7 +5832,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var table = new SlideShape
             {
                 Id = 779,
@@ -5937,7 +5947,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Title = "Media accessibility";
             var missingCaptions = new SlideShape
             {
@@ -6030,7 +6040,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var mediaShape = new SlideShape
             {
                 Id = 724,
@@ -6118,7 +6128,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var mediaShape = new SlideShape
             {
                 Id = 725,
@@ -6153,7 +6163,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var mediaShape = new SlideShape
             {
                 Id = 726,
@@ -6193,7 +6203,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var mediaShape = new SlideShape
             {
                 Id = 728,
@@ -6234,7 +6244,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var mediaShape = new SlideShape
             {
                 Id = 730,
@@ -6278,7 +6288,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(PresentationReviewWorkflowPlanner.AddCommentCommandId, out var addCommand)
                 .Should().BeTrue();
@@ -6347,7 +6357,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
 
             emptyPlan = window.ShowReviewCommentsPane();
             visibleAfterEmptyOpen = window.IsReviewCommentsPaneVisible;
@@ -6408,7 +6418,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Reviewer",
@@ -6517,7 +6527,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Reviewer",
@@ -6570,7 +6580,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             // r154: the ribbon Reply command used to stamp the "FreeP User" placeholder because it
             // omitted the author argument; the session now resolves it, so pin a known document
             // author rather than letting this fall through to Environment.UserName, which differs
@@ -6629,7 +6639,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.Presentation.Properties.Author = "Alice Writer";
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
@@ -6686,7 +6696,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Alice Writer",
@@ -6725,7 +6735,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Alice Reviewer",
@@ -6797,7 +6807,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.Editor.CurrentSlide!.Comments.Add(new SlideComment
             {
                 Author = "Reviewer",
@@ -6880,7 +6890,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(PresentationReviewWorkflowPlanner.AltTextCommandId, out var altTextCommand)
                 .Should().BeTrue();
@@ -6975,7 +6985,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             window.ShowSmartArtTextPane();
             paneVisibleWithoutSelection = window.IsSmartArtTextPaneVisible;
             missingSelectionMessage = window.SmartArtTextPaneMessage;
@@ -7051,7 +7061,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             smartArt = shape.SmartArt;
             smartArt!.Data!.Family = SmartArtFamily.Hierarchy;
@@ -7106,7 +7116,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             var art = shape.SmartArt!;
             smartArt = art;
@@ -7141,7 +7151,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             smartArt = shape.SmartArt!;
             smartArt.Parts.Remove("ppt/diagrams/colors1.xml");
@@ -7179,7 +7189,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         SmartArtShape? smartArt = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             smartArt = shape.SmartArt!;
             window.Editor.CurrentSlide!.Shapes.Add(shape);
@@ -7251,7 +7261,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
 
             foreach (var commandId in new[]
@@ -7339,7 +7349,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         SmartArtShape? smartArt = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             smartArt = shape.SmartArt!;
             window.Editor.CurrentSlide!.Shapes.Add(shape);
@@ -7368,7 +7378,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             var slide = window.Editor.CurrentSlide!;
             slide.Shapes.Add(shape);
@@ -7398,7 +7408,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var ran = await OnUiThread(() =>
         {
-            var registry = new MainWindow(Array.Empty<string>()).BuildCommandRegistry();
+            var registry = HeadlessMainWindow.Create().BuildCommandRegistry();
             foreach (var commandId in new[]
             {
                 SmartArtAuthoringPlanner.SimpleQuickStyleCommandId,
@@ -7430,7 +7440,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         SmartArtShape? smartArt = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape();
             smartArt = shape.SmartArt!;
             window.Editor.CurrentSlide!.Shapes.Add(shape);
@@ -7461,7 +7471,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/bendingProcess",
@@ -7496,7 +7506,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/segmentedProcess",
@@ -7530,7 +7540,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Matrix,
                 "urn:microsoft.com/office/officeart/2005/8/layout/gridMatrix",
@@ -7560,7 +7570,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/increasingCircleProcess",
@@ -7591,7 +7601,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Matrix,
                 "urn:microsoft.com/office/officeart/2005/8/layout/basicMatrix",
@@ -7624,7 +7634,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/funnelProcess",
@@ -7663,7 +7673,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Matrix,
                 "urn:microsoft.com/office/officeart/2005/8/layout/titledMatrix",
@@ -7692,7 +7702,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.List,
                 "urn:microsoft.com/office/officeart/2005/8/layout/verticalBlockList",
@@ -7722,7 +7732,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Hierarchy,
                 "urn:microsoft.com/office/officeart/2005/8/layout/tableHierarchy",
@@ -7759,7 +7769,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Hierarchy,
                 "urn:microsoft.com/office/officeart/2005/8/layout/hierarchy1",
@@ -7807,7 +7817,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Hierarchy,
                 "urn:microsoft.com/office/officeart/2005/8/layout/orgChart",
@@ -7848,7 +7858,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/circleProcess",
@@ -7887,7 +7897,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/arrowRibbon",
@@ -7922,7 +7932,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Process,
                 "urn:microsoft.com/office/officeart/2005/8/layout/alternatingProcess",
@@ -7961,7 +7971,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.List,
                 "urn:microsoft.com/office/officeart/2005/8/layout/basicPyramid",
@@ -7995,7 +8005,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.List,
                 "urn:microsoft.com/office/officeart/2005/8/layout/invertedPyramid",
@@ -8024,7 +8034,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Relationship,
                 "urn:microsoft.com/office/officeart/2005/8/layout/radialVenn",
@@ -8058,7 +8068,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = MakeSmartArtShape(
                 SmartArtFamily.Relationship,
                 "urn:microsoft.com/office/officeart/2005/8/layout/stackedVenn",
@@ -8104,7 +8114,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var table = new SlideShape
             {
                 Id = 328,
@@ -8182,7 +8192,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             initialPlan = window.LastNotesPagePreviewPlan;
 
             window.Editor.CurrentSlide!.Title = "Roadmap";
@@ -8221,7 +8231,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(PresentationViewModePlanner.NotesPageCommandId, out var notesPage).Should().BeTrue();
             notesPage!.Execute(RibbonCommandContext.Empty);
@@ -8246,7 +8256,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(PresentationViewModePlanner.SlideMasterCommandId, out var master).Should().BeTrue();
             master!.Execute(RibbonCommandContext.Empty);
@@ -8271,7 +8281,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet(PresentationViewModePlanner.SlideMasterCommandId, out var master).Should().BeTrue();
             master!.Execute(RibbonCommandContext.Empty);
@@ -8298,7 +8308,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out _);
         });
@@ -8323,7 +8333,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out var command);
             found.Should().BeTrue($"{commandId} must be registered");
@@ -8356,7 +8366,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertTextBox("Quarterly needle plan");
             shapeId = shape.Id;
 
@@ -8387,7 +8397,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = window.Editor.InsertTextBox("cat cat");
 
             window.OpenFindReplaceDialog();
@@ -8413,7 +8423,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.remove-link", out var command);
             found.Should().BeTrue("Remove Link must be registered");
@@ -8501,7 +8511,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out _);
         });
@@ -8518,7 +8528,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.arrange.bring-to-front", out var command)
                 .Should()
@@ -8549,7 +8559,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -8586,7 +8596,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Scatter);
             window.Editor.Select(chartShape.Id);
 
@@ -8612,7 +8622,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Scatter);
             window.Editor.Select(chartShape.Id);
 
@@ -8636,7 +8646,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Scatter);
             window.Editor.Select(chartShape.Id);
 
@@ -8660,7 +8670,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartDisplayOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             chartShape.Chart!.ChartType = ChartType.Stock;
             chartShape.Chart.IsChartEx = true;
@@ -8735,7 +8745,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartDisplayOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Waterfall);
             chartShape.Chart!.ShowWaterfallConnectorLines = true;
             window.Editor.Select(chartShape.Id);
@@ -8760,7 +8770,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartDisplayOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.LineMarkers);
             chartShape.Chart!.ShowDropLines = true;
             chartShape.Chart.ShowUpDownBars = false;
@@ -8788,7 +8798,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartDisplayOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnStacked);
             chartShape.Chart!.SeriesLinesSpecified = true;
             window.Editor.Select(chartShape.Id);
@@ -8813,7 +8823,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartDataTableOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -8836,7 +8846,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartBubbleOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Bubble);
             window.Editor.Select(chartShape.Id);
 
@@ -8857,7 +8867,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartPieOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Doughnut);
             window.Editor.Select(chartShape.Id);
 
@@ -8877,7 +8887,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartPieOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.OfPie);
             window.Editor.Select(chartShape.Id);
 
@@ -8904,7 +8914,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartPlotStyleOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.Scatter);
             window.Editor.Select(chartShape.Id);
 
@@ -8925,7 +8935,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartTextOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -8950,7 +8960,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartTextOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             chartShape.Chart!.Title = "Revenue";
             chartShape.Chart.TitleStyle = new ChartTextStyle { FontFamily = "Aptos", FontSizePt = 15 };
@@ -8973,7 +8983,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartTextOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             chartShape.Chart!.Legend = LegendPosition.Right;
             chartShape.Chart.LegendTextStyle = new ChartTextStyle { FontFamily = "Aptos", FontSizePt = 12 };
@@ -8996,7 +9006,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         Chart3DViewOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             chartShape.Chart!.ThreeDStyle = ChartThreeDStyle.Column;
             chartShape.Chart.BarGapDepthPercent = 150;
@@ -9019,7 +9029,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAreaOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9043,7 +9053,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAreaOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9063,7 +9073,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAreaOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9091,7 +9101,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartProtectionOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9112,7 +9122,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAxisOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9157,7 +9167,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAxisOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9177,7 +9187,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartAxisOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9209,7 +9219,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartSeriesOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.LineMarkers);
             window.Editor.Select(chartShape.Id);
 
@@ -9270,7 +9280,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartSeriesOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9290,7 +9300,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartPointOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9321,7 +9331,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.LineMarkers);
             window.Editor.Select(chartShape.Id);
 
@@ -9364,7 +9374,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartPointOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9409,7 +9419,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         ChartLayoutOptions? options = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var chartShape = window.Editor.InsertChart(ChartType.ColumnClustered);
             window.Editor.Select(chartShape.Id);
 
@@ -9439,7 +9449,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet("freep.picture", out _);
         });
