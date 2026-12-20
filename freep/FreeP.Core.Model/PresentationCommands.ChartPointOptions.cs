@@ -148,6 +148,7 @@ public sealed class SetChartPointOptionsCommand : IPresentationCommand
         ? null
         : new ChartDataLabels
         {
+            ManualLayout = source.ManualLayout?.Clone(),
             Delete = source.Delete,
             ShowValue = source.ShowValue,
             ShowPercent = source.ShowPercent,
