@@ -103,7 +103,7 @@ internal static class QuickAnalysisCatalog
         Formatting(
             "format.top10",
             "Top 10...",
-            "Top 10%",
+            "Top 10 Items",
             QuickAnalysisCommand.Top10,
             QuickAnalysisFormatKind.Top10,
             CfRuleType.Top10,

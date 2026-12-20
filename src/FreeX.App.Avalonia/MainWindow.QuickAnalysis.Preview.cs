@@ -219,9 +219,12 @@ public sealed partial class MainWindow
                     AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
                     var value = evaluator.Evaluate(formula, sheet, _session.Workbook, destination);
                     var style = _session.Workbook.GetStyle(sheet.GetEffectiveStyleId(row.Row, column.Col));
+                    var numberFormat = route.TotalFormulaKind == QuickAnalysisTotalFormulaKind.PercentTotal
+                        ? QuickAnalysisTotalsPlanner.PercentTotalNumberFormat
+                        : style.NumberFormat;
                     var label = new TextBlock
                     {
-                        Text = NumberFormatter.Format(value, style.NumberFormat),
+                        Text = NumberFormatter.Format(value, numberFormat),
                         Width = width,
                         Height = height,
                         FontSize = Math.Max(1, 11 * zoom),

@@ -7,6 +7,76 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class QuickAnalysisConditionalPreviewTests
 {
     [Fact]
+    public void TextDateAndDuplicatePreviewsUseWorksheetMatching()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        CellAddress At(uint row) => new(sheet.Id, row, 1);
+        sheet.SetCell(At(1), new TextValue("Apple"));
+        sheet.SetCell(At(2), new TextValue("APPLE"));
+        sheet.SetCell(At(3), new TextValue("pear"));
+        sheet.SetCell(At(4), new DateTimeValue(DateTime.Today.ToOADate()));
+        sheet.SetCell(At(5), new NumberValue(DateTime.Today.ToOADate()));
+        var range = new GridRange(At(1), At(6));
+        QuickAnalysisConditionalPreview Preview(QuickAnalysisConditionalFormatCommand command) =>
+            QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight, sheet, range, command)!;
+        var text = Preview(QuickAnalysisConditionalFormatCommand.TextContains);
+        text.Evaluate(new TextValue("Apple")).HighlightMatches.Should().BeTrue();
+        text.Evaluate(new TextValue("pear")).HighlightMatches.Should().BeTrue();
+        text.Evaluate(new TextValue("fig")).HighlightMatches.Should().BeFalse();
+        var date = Preview(QuickAnalysisConditionalFormatCommand.DateOccurring);
+        date.Evaluate(new DateTimeValue(DateTime.Today.ToOADate())).HighlightMatches.Should().BeTrue();
+        date.Evaluate(new NumberValue(DateTime.Today.AddDays(-1).ToOADate())).HighlightMatches.Should().BeFalse();
+        var duplicates = Preview(QuickAnalysisConditionalFormatCommand.DuplicateValues);
+        duplicates.Evaluate(new TextValue("apple")).HighlightMatches.Should().BeTrue();
+        duplicates.Evaluate(new TextValue("pear")).HighlightMatches.Should().BeFalse();
+        duplicates.Evaluate(new NumberValue(DateTime.Today.ToOADate())).HighlightMatches.Should().BeTrue();
+        duplicates.Evaluate(BlankValue.Instance).HighlightMatches.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, -1, false)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, 0, false)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, 1, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.LessThan, -1, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.EqualTo, 0, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Between, 101, false)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Between, 50, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.AboveAverage, 20, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.BelowAverage, -10, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Top10Percent, 20, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Bottom10Percent, -10, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Bottom10Items, 20, true)]
+    [InlineData(QuickAnalysisConditionalFormatCommand.Bottom10Items, 30, false)]
+    public void NumericHighlightsEvaluateThePreset(QuickAnalysisConditionalFormatCommand command, double value, bool matches)
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        var first = new CellAddress(sheet.Id, 1, 1);
+        for (uint row = 1; row <= 4; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue((row - 1) * 10d - 10));
+        var preview = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight,
+            sheet, new GridRange(first, new CellAddress(sheet.Id, 4, 1)), command)!;
+        preview.Evaluate(new NumberValue(value)).HighlightMatches.Should().Be(matches);
+        preview.Evaluate(new TextValue("ignore")).HighlightMatches.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PercentageRanksUseTheFullSelectionAndIncludeTies()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        for (uint row = 1; row <= 20; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(Math.Min(row, 19)));
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 20, 1));
+        var top = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight, sheet, range,
+            QuickAnalysisConditionalFormatCommand.Top10Percent)!;
+        top.Evaluate(new NumberValue(19)).HighlightMatches.Should().BeTrue();
+        top.Evaluate(new NumberValue(18)).HighlightMatches.Should().BeFalse();
+        var bottom = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight, sheet, range,
+            QuickAnalysisConditionalFormatCommand.Bottom10Percent)!;
+        bottom.Evaluate(new NumberValue(2)).HighlightMatches.Should().BeTrue();
+        bottom.Evaluate(new NumberValue(3)).HighlightMatches.Should().BeFalse();
+    }
+
+    [Fact]
     public void ColorScaleAndIconsUseValuesAcrossTheWholeSelection()
     {
         var workbook = new Workbook("Preview");

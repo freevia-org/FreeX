@@ -3158,7 +3158,8 @@ internal static partial class FreeWRibbonCommands
         public void Execute(RibbonCommandContext context)
         {
             editor.Focus();
-            var result = global::FreeW.App.Host.DropCapOptionsDialog.Prompt(Window.GetWindow(editor));
+            var (intent, fontFamily) = editor.GetDropCapOptions();
+            var result = global::FreeW.App.Host.DropCapOptionsDialog.Prompt(Window.GetWindow(editor), intent, fontFamily);
             if (result is null)
                 return;
             if (result.Position == DropCapDialogPosition.None)
@@ -3169,7 +3170,7 @@ internal static partial class FreeWRibbonCommands
             // Map lines-to-drop to an approximate point size (Word default body is 12 pt; each drop
             // line therefore adds ~12 pt to the cap height — a reasonable approximation without live
             // pagination).  Clamp to a sensible range.
-            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt);
+            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt, result.Font);
         }
     }
 

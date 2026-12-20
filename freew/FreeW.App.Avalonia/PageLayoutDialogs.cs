@@ -313,10 +313,10 @@ public sealed class DropCapOptionsDialog : FreeWDialogWindow
     private readonly TextBox _lines;
     private readonly TextBox _distance;
 
-    public DropCapOptionsDialog()
+    public DropCapOptionsDialog(DropCapLayoutIntent? intent = null, string? fontFamily = null)
     {
         var surface = DropCapOptionsDialogPlanner.Surface;
-        _session = new DropCapOptionsDialogSession(DialogCulture);
+        _session = new DropCapOptionsDialogSession(DialogCulture, intent, fontFamily);
         PageLayoutDialogChrome.Configure(this, surface, 340);
         var state = _session.InitialState;
         _none = PositionButton(surface.Field(DropCapOptionsDialogField.None));
@@ -325,6 +325,7 @@ public sealed class DropCapOptionsDialog : FreeWDialogWindow
         new[] { _none, _dropped, _inMargin }[state.PositionIndex].IsChecked = true;
         _font = PageLayoutDialogChrome.Combo(_session.FontNames, state.FontIndex, 170);
         _font.IsEditable = true;
+        _font.Text = state.FontText;
         _lines = PageLayoutDialogChrome.NumberBox(state.LinesToDropText, 70);
         _distance = PageLayoutDialogChrome.NumberBox(state.DistanceFromTextText, 70);
         PageLayoutDialogChrome.ApplySurface(_font, surface.Field(DropCapOptionsDialogField.Font));
@@ -391,12 +392,13 @@ public sealed class DropCapOptionsDialog : FreeWDialogWindow
         if (result.Position == DropCapDialogPosition.None)
             editor.ClearDropCap();
         else
-            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt);
+            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt, result.Font);
     }
 
     public static async Task ShowAndApplyAsync(Window owner, DocumentView editor)
     {
-        var result = await new DropCapOptionsDialog().ShowDialog<DropCapOptionsDialogResult?>(owner);
+        var (intent, fontFamily) = editor.GetDropCapOptions();
+        var result = await new DropCapOptionsDialog(intent, fontFamily).ShowDialog<DropCapOptionsDialogResult?>(owner);
         if (result is not null)
             ApplyResult(editor, result);
         editor.Focus();

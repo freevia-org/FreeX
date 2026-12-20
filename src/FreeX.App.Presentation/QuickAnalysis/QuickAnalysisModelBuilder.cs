@@ -36,21 +36,32 @@ public static class QuickAnalysisModelBuilder
 
     /// <summary>
     /// Builds the renderer-facing menu model, including command-only entries that do not represent a
-    /// data recommendation. The full chart picker belongs beside the data-driven chart suggestions for
-    /// any selection that can produce a chart.
+    /// data recommendation. Additional formatting rules and the full chart picker belong beside
+    /// the data-driven suggestions when the selection supports them.
     /// </summary>
     public static QuickAnalysisDisplayModel BuildDisplayModel(QuickAnalysisSelectionDescription selection)
     {
         ArgumentNullException.ThrowIfNull(selection);
 
         var suggestedModel = Build(selection).ToDisplayModel();
-        if (!suggestedModel.ItemsFor(QuickAnalysisGroup.Charts).Any())
-            return suggestedModel;
-
         var items = new List<QuickAnalysisDisplayItem>();
         foreach (var group in suggestedModel.Groups)
         {
             items.AddRange(group.Items);
+            if (group.Group == QuickAnalysisGroup.Formatting && selection.HasNumericColumn)
+            {
+                var existing = group.Items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var id in new[]
+                         {
+                             "format.lessthan", "format.between", "format.equalto", "format.top10percent",
+                             "format.bottom10", "format.bottom10percent", "format.aboveaverage", "format.belowaverage",
+                             "format.duplicatevalues"
+                         })
+                {
+                    if ((id != "format.duplicatevalues" || selection.HasDataRows) && existing.Add(id))
+                        items.Add(QuickAnalysisCatalog.BuildDisplayItem(id));
+                }
+            }
             if (group.Group == QuickAnalysisGroup.Charts)
                 items.Add(QuickAnalysisCatalog.BuildDisplayItem("chart.more"));
         }
@@ -68,20 +79,21 @@ public static class QuickAnalysisModelBuilder
     }
 
     /// <summary>
-    /// Formatting applies only when the selection has numeric cells (data bars, color scales, icon sets,
-    /// greater-than and top-10 are number-driven). A text-only selection gets no Formatting group.
+    /// Offer numeric rules for numeric data and contextual rules for text and dates.
     /// </summary>
     private static IReadOnlyList<QuickAnalysisSuggestion> BuildFormatting(QuickAnalysisSelectionDescription selection)
     {
-        if (!selection.HasNumericColumn)
-            return [];
-
-        return QuickAnalysisCatalog.BuildSuggestions(
-            QuickAnalysisCommand.DataBar,
-            QuickAnalysisCommand.ColorScale,
-            QuickAnalysisCommand.IconSet,
-            QuickAnalysisCommand.GreaterThan,
-            QuickAnalysisCommand.Top10);
+        var commands = new List<QuickAnalysisCommand>();
+        if (selection.HasNumericColumn)
+            commands.AddRange([QuickAnalysisCommand.DataBar, QuickAnalysisCommand.ColorScale,
+                QuickAnalysisCommand.IconSet, QuickAnalysisCommand.GreaterThan, QuickAnalysisCommand.Top10]);
+        if (selection.HasTextColumn)
+            commands.Add(QuickAnalysisCommand.TextContains);
+        if (selection.HasDateColumn)
+            commands.Add(QuickAnalysisCommand.DateOccurring);
+        if (selection.HasDataRows && (selection.HasTextColumn || selection.HasDateColumn))
+            commands.Add(QuickAnalysisCommand.DuplicateValues);
+        return QuickAnalysisCatalog.BuildSuggestions(commands.ToArray());
     }
 
     /// <summary>

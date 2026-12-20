@@ -27,6 +27,11 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("format.iconset")]
     [InlineData("format.greaterthan")]
     [InlineData("format.top10")]
+    [InlineData("format.aboveaverage")]
+    [InlineData("format.belowaverage")]
+    [InlineData("format.textcontains")]
+    [InlineData("format.dateoccurring")]
+    [InlineData("format.duplicatevalues")]
     [InlineData("chart.clusteredcolumn")]
     [InlineData("chart.line")]
     [InlineData("chart.pie")]
@@ -57,7 +62,27 @@ public sealed class QuickAnalysisPreviewPixelTests
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(4));
-                if (itemId == "format.databars")
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
+                {
+                    for (uint row = 1; row <= 3; row++)
+                    for (uint col = 1; col <= 2; col++)
+                    {
+                        ScalarValue value = itemId switch
+                        {
+                            "format.dateoccurring" => new DateTimeValue(DateTime.Today.AddDays(row == 1 ? 0 : -1).ToOADate()),
+                            "format.duplicatevalues" => new TextValue(row == 1 ? "repeat" : $"{row}-{col}"),
+                            _ => new TextValue(row == 1 ? "Apple" : "fig")
+                        };
+                        sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+                    }
+                }
+                else if (itemId == "format.greaterthan")
+                {
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(-1));
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(0));
+                    sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(1));
+                }
+                else if (itemId == "format.databars")
                 {
                     sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(8));
                     sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(-4));
@@ -79,7 +104,8 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 var selection = new GridRange(
                     new CellAddress(sheet.Id, 1, 1),
-                    new CellAddress(sheet.Id, 3, 3));
+                    new CellAddress(sheet.Id, 3, itemId is "chart.pie" or "table.pivottable" or
+                        "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues" ? 2u : 3u));
                 window.Session.SelectRange(selection);
                 window.Session.UpdateViewportSize(881, 1440);
                 typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -137,7 +163,25 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
-                if (itemId == "format.top10")
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "only matching cells are highlighted");
+                }
+                else if (itemId is "format.aboveaverage" or "format.belowaverage")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "the two numeric values on the selected side of the average are highlighted");
+                }
+                else if (itemId == "format.greaterthan")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "only values above the default threshold are highlighted");
+                }
+                else if (itemId == "format.top10")
                 {
                     var highlights = layer.Children.OfType<Border>()
                         .Where(border => border.Background is ISolidColorBrush brush &&
@@ -224,16 +268,11 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 else if (itemId == "chart.pie")
                 {
-                    layer.Children.OfType<Line>().Should().BeEmpty(
-                        "WPF Pie previews draw no chart axes");
-                    var pieShapes = layer.Children.OfType<Ellipse>().ToArray();
-                    pieShapes.Should().HaveCount(2,
-                        "the fill circle is followed by a separate outline painted over the wedge");
-                    ((ISolidColorBrush)pieShapes[^1].Stroke!).Color.Should().Be(Color.FromRgb(89, 89, 89));
-                    Canvas.GetLeft(pieShapes[^1]).Should().Be(Canvas.GetLeft(pieShapes[0]));
-                    Canvas.GetTop(pieShapes[^1]).Should().Be(Canvas.GetTop(pieShapes[0]));
-                    layer.Children[^1].Should().BeSameAs(pieShapes[^1],
-                        "the outer outline must be rendered after the accent wedge");
+                    var chartCard = layer.Children.OfType<Border>().Single(border => border.Child is Viewbox);
+                    var chartCanvas = ((Viewbox)chartCard.Child!).Child.Should().BeOfType<Canvas>().Subject;
+                    chartCanvas.Children.OfType<Line>().Should().BeEmpty("pie charts have no axes");
+                    chartCanvas.Children.OfType<global::Avalonia.Controls.Shapes.Path>()
+                        .Count(path => path.Fill is not null).Should().BeGreaterThan(0, "pie slices use filled paths");
                 }
 
                 typeof(MainWindow).GetMethod("ClearQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!

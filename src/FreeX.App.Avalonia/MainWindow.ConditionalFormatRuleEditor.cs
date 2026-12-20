@@ -121,7 +121,8 @@ public sealed partial class MainWindow
             string ruleType,
             GridRange range,
             ConditionalFormat? existingRule,
-            string title)
+            string title,
+            ConditionalFormat? initialRule = null)
         {
             _owner = owner;
             _ruleType = ruleType;
@@ -156,6 +157,8 @@ public sealed partial class MainWindow
             BuildDescription(isInitialBuild: true);
             if (existingRule is not null)
                 PopulateFromExistingRule(existingRule);
+            else if (initialRule is not null)
+                PopulateFromExistingRule(initialRule);
 
             Control root = BuildRoot();
             ConfigureDialogTabCycle(_dialog, root);

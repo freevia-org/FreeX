@@ -64,6 +64,40 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task LongLegendLabels_StayInsideTheirAllocatedBounds()
+    {
+        await Session.Dispatch(() =>
+        {
+            var name = string.Concat(Enumerable.Repeat("A\u0301📈", 24));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                ShowLegend = true,
+                LegendPosition = ChartLegendPosition.Right,
+                LegendBold = true,
+                LegendItalic = true
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = name, Values = [1, 2] }],
+                PlotArea = new PlotRect(30, 20, 200, 150),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var layout = ChartLayoutEngine.Layout(request);
+            var entry = layout.Legend.Entries.Should().ContainSingle().Subject;
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 260, 200);
+            var label = canvas.Children.OfType<TextBlock>().Single(item => item.Text == name);
+            label.TextTrimming.Should().Be(TextTrimming.CharacterEllipsis);
+            label.Width.Should().Be(entry.LabelRect.Width);
+            label.ClipToBounds.Should().BeTrue();
+            label.FontWeight.Should().Be(FontWeight.Bold);
+            label.FontStyle.Should().Be(FontStyle.Italic);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AxisTitles_RenderTheirIndividualSizesAndColors()
     {
         await Session.Dispatch(() =>

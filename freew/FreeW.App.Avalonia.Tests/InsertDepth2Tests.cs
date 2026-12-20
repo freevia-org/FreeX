@@ -377,6 +377,36 @@ public sealed class InsertDepth2Tests
     }
 
     [Fact]
+    public void Drop_cap_options_read_the_selected_paragraph_settings()
+    {
+        var view = MakeView("Hello");
+        view.GetDropCapOptions().Intent.Should().BeNull();
+        view.ApplyDropCap(DropCapPosition.InMargin, 72, 5, 7.5, "Custom Serif");
+
+        var options = view.GetDropCapOptions();
+        options.Intent.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 5, 72, 7.5));
+        options.FontFamily.Should().Be("Custom Serif");
+    }
+
+    [Fact]
+    public void Drop_cap_options_apply_the_selected_font_and_undo_together()
+    {
+        var view = MakeView("Hello");
+        var result = new FreeW.App.Presentation.Dialogs.DropCapOptionsDialogResult(
+            FreeW.App.Presentation.Dialogs.DropCapDialogPosition.InMargin, "Georgia", 4, 9);
+        FreeW.App.Avalonia.DropCapOptionsDialog.ApplyResult(view, result);
+
+        var paragraph = (Paragraph)view.Document.Blocks[0];
+        paragraph.Runs[0].Formatting.FontFamily.Should().Be("Georgia");
+        paragraph.Runs[1].Formatting.FontFamily.Should().NotBe("Georgia");
+        paragraph.DropCap!.Position.Should().Be(DropCapPosition.InMargin);
+        view.Undo();
+        paragraph = (Paragraph)view.Document.Blocks[0];
+        paragraph.Runs.Should().HaveCount(1);
+        paragraph.DropCap.Should().BeNull();
+    }
+
+    [Fact]
     public void Drop_cap_is_undoable()
     {
         var view = MakeView("Hello");

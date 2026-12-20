@@ -162,7 +162,7 @@ public sealed class QuickAnalysisModelBuilderTests
     // ── Text-only selection ────────────────────────────────────────────────
 
     [Fact]
-    public void TextOnlyGrid_OffersTablesButNotFormatting()
+    public void TextOnlyGrid_OffersTextFormattingAndTables()
     {
         var selection = Selection(
             1, 1, 5, 3,
@@ -172,7 +172,8 @@ public sealed class QuickAnalysisModelBuilderTests
         var model = QuickAnalysisModelBuilder.Build(selection);
 
         model.HasGroup(QuickAnalysisGroup.Tables).Should().BeTrue();
-        model.HasGroup(QuickAnalysisGroup.Formatting).Should().BeFalse();
+        model.SuggestionsFor(QuickAnalysisGroup.Formatting).Select(s => s.ConditionalFormat!.FormatKind)
+            .Should().Equal(QuickAnalysisFormatKind.TextContains, QuickAnalysisFormatKind.DuplicateValues);
         model.HasGroup(QuickAnalysisGroup.Charts).Should().BeFalse();
         model.HasGroup(QuickAnalysisGroup.Totals).Should().BeFalse();
         model.HasGroup(QuickAnalysisGroup.Sparklines).Should().BeFalse();
@@ -190,7 +191,17 @@ public sealed class QuickAnalysisModelBuilderTests
 
         model.AllSuggestions()
             .Where(s => s.ConditionalFormat is not null)
-            .Should().BeEmpty();
+            .Select(s => s.ConditionalFormat!.FormatKind)
+            .Should().NotContain(QuickAnalysisFormatKind.DataBars);
+    }
+
+    [Fact]
+    public void DateColumnsOfferDateAndDuplicateRules()
+    {
+        var selection = Selection(1, 1, 5, 1, hasHeaderRow: false, QuickAnalysisColumnKind.Date);
+        QuickAnalysisModelBuilder.Build(selection).SuggestionsFor(QuickAnalysisGroup.Formatting)
+            .Select(s => s.ConditionalFormat!.FormatKind)
+            .Should().Equal(QuickAnalysisFormatKind.DateOccurring, QuickAnalysisFormatKind.DuplicateValues);
     }
 
     // ── Single column vs grid ──────────────────────────────────────────────
@@ -474,6 +485,23 @@ public sealed class QuickAnalysisModelBuilderTests
         rowSum.Command.Should().BeNull();
         rowSum.Route.TotalFunction.Should().Be("SUM");
         rowSum.PreviewVisual.Kind.Should().Be(QuickAnalysisPreviewVisualKind.TotalFormula);
+    }
+
+    [Fact]
+    public void BuildDisplayModel_OffersAdditionalNumericRulesWithoutDuplicates()
+    {
+        var selection = Selection(1, 1, 6, 2, hasHeaderRow: false, Numeric(2));
+        var formatting = QuickAnalysisModelBuilder.BuildDisplayModel(selection)
+            .ItemsFor(QuickAnalysisGroup.Formatting);
+
+        formatting.Select(item => item.Id).Should().OnlyHaveUniqueItems()
+            .And.Contain([
+                "format.databars", "format.colorscale", "format.iconset", "format.greaterthan",
+                "format.lessthan", "format.between", "format.equalto", "format.top10",
+                "format.top10percent", "format.bottom10", "format.bottom10percent",
+                "format.aboveaverage", "format.belowaverage", "format.duplicatevalues"
+            ]);
+        formatting.Should().OnlyContain(item => item.Route.Kind == QuickAnalysisCommandKind.ConditionalFormat);
     }
 
     [Fact]

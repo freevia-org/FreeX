@@ -170,6 +170,11 @@ public static class ChartOptionCycler
 
     public static (bool ShowSecondaryAxis, int[] SeriesIndexes) GetNextSecondaryAxisSeries(ChartModel chart, int seriesCount)
     {
+        if (seriesCount <= 0)
+            return (false, []);
+        if (seriesCount == 1)
+            return chart.ShowSecondaryAxis ? (false, []) : (true, [0]);
+
         if (!chart.ShowSecondaryAxis)
             return (true, [1]);
 
