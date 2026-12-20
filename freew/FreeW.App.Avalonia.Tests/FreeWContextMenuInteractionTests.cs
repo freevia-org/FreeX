@@ -67,6 +67,48 @@ public sealed class FreeWContextMenuInteractionTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task EditorGrammarMenu_AppliesAndIgnoresIssuesThroughTheDocument()
+        => Session.Dispatch(() =>
+        {
+            var document = SpellingDocument("The the word.");
+            var view = new DocumentView(new CustomDictionaryStore(null));
+            view.LoadDocument(document);
+            var host = view.CreateProofingReviewHost();
+            var issue = host.CollectIssues().Single(item => item.RuleId == GrammarRuleIds.RepeatedWord);
+            view.MoveCaretToBlockForTest(0, issue.Offset + 1);
+            view.CurrentProofingDiagnostic!.Kind.Should().Be(ProofingDiagnosticKind.Grammar);
+            var window = new Window { Content = view };
+            try
+            {
+                window.Show();
+                window.Measure(new Size(800, 600));
+                window.Arrange(new Rect(0, 0, 800, 600));
+                view.RaiseKeyDownForContextMenuTests(new KeyEventArgs { Key = Key.Apps });
+                var menu = view.ActiveContextMenuForTests!;
+                var label = ProofingReviewPanePlanner.SuggestionLabel(issue, issue.Suggestions[0]);
+                menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, label))
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                ((Paragraph)document.Blocks[0]).PlainText.Should().Be("The word.");
+                view.CanUndo.Should().BeTrue();
+                view.Undo();
+                menu.Close();
+
+                view.MoveCaretToBlockForTest(0, issue.Offset + 1);
+                view.RaiseKeyDownForContextMenuTests(new KeyEventArgs { Key = Key.Apps });
+                menu = view.ActiveContextMenuForTests!;
+                menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, ProofingReviewPanePlanner.IgnoreRuleLabel()))
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                host.CollectIssues().Should().NotContain(item => item.RuleId == GrammarRuleIds.RepeatedWord);
+                view.BuildVisibleProofingDiagnostics().Should().NotContain(item => item.RuleId == GrammarRuleIds.RepeatedWord);
+                menu.Close();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task EditorSpellingMenu_ReplacesWordThroughUndoableDocumentEdit()
         => Session.Dispatch(() =>
         {

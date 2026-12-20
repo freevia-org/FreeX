@@ -170,17 +170,30 @@ public sealed record ArcHitShape(LayoutArc Arc) : ChartHitShape
         get
         {
             var r = Arc.OuterRadius;
-            return new LayoutRect(Arc.Center.X - r, Arc.Center.Y - r, 2 * r, 2 * r);
+            var ry = r * Arc.VerticalScale;
+            return new LayoutRect(Arc.Center.X - r, Arc.Center.Y - ry, 2 * r, 2 * ry + Arc.Depth);
         }
     }
 
     public override bool Contains(LayoutPoint point)
     {
         var dx = point.X - Arc.Center.X;
-        var dy = point.Y - Arc.Center.Y;
+        if (Arc.VerticalScale <= 0)
+            return false;
+        var dy = (point.Y - Arc.Center.Y) / Arc.VerticalScale;
         var radius = Math.Sqrt((dx * dx) + (dy * dy));
         if (radius > Arc.OuterRadius || radius < Arc.InnerRadius)
-            return false;
+        {
+            if (Arc.Depth <= 0 || Math.Abs(dx) > Arc.OuterRadius)
+                return false;
+            var frontY = Math.Sqrt(Math.Max(0, Arc.OuterRadius * Arc.OuterRadius - dx * dx)) * Arc.VerticalScale;
+            var offsetY = point.Y - Arc.Center.Y;
+            if (offsetY < frontY || offsetY > frontY + Arc.Depth)
+                return false;
+            var frontAngle = 180 - Math.Asin(Math.Clamp(dx / Arc.OuterRadius, -1, 1)) * 180 / Math.PI;
+            var frontDelta = (((frontAngle - Arc.StartAngleDegrees) % 360) + 360) % 360;
+            return Arc.SweepAngleDegrees >= 359.999 || frontDelta <= Arc.SweepAngleDegrees;
+        }
 
         if (Arc.SweepAngleDegrees >= 359.999)
             return true;

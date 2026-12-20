@@ -726,6 +726,69 @@ public sealed class ChartClipboardPixelTests
                 "the production chart-copy raster should include outside category labels and their connectors");
         });
 
+    [Fact]
+    public Task CopyThreeDArea_PaintsShadedEndFace() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var chart = AddChart(sheet, sheet);
+            chart.Type = ChartType.ThreeDArea;
+            chart.SeriesFormats[0] = chart.SeriesFormats[0] with { FillAlpha = 1 };
+            await CopyAsync(window, chart);
+            using var projected = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(projected!, new SKColor(11, 59, 99)).Should().BeGreaterThan(10);
+            chart.Type = ChartType.Area;
+            await CopyAsync(window, chart);
+            using var flat = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(flat!, new SKColor(11, 59, 99)).Should().Be(0);
+        });
+
+    [Fact]
+    public Task CopyThreeDLine_PaintsShadedRibbon() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var chart = AddChart(sheet, sheet);
+            for (uint row = 2; row <= 4; row++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(10));
+            chart.Type = ChartType.ThreeDLine;
+            chart.SeriesFormats[0] = new ChartSeriesFormat(0, StrokeColor: new CellColor(150, 90, 60));
+            await CopyAsync(window, chart);
+            using var projected = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(projected!, new SKColor(120, 72, 48)).Should().BeGreaterThan(10);
+            chart.Type = ChartType.Line;
+            await CopyAsync(window, chart);
+            using var flat = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(flat!, new SKColor(120, 72, 48)).Should().Be(0);
+        });
+
+    [Fact]
+    public Task CopyThreeDPie_PaintsProjectedFrontWall() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Product"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Units"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Alpha"));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+            var chart = new ChartModel
+            {
+                Type = ChartType.ThreeDPie, Width = 320, Height = 240, ShowLegend = false,
+                DataRange = GridRange.Parse("A1:B2", sheet.Id),
+                SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(190, 35, 45))]
+            };
+            sheet.Charts.Add(chart);
+            await CopyAsync(window, chart);
+            using var projected = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(projected!, new SKColor(125, 23, 29)).Should().BeGreaterThan(100);
+            CountColorPixels(projected!, new SKColor(190, 35, 45)).Should().BeGreaterThan(1000);
+
+            chart.Type = ChartType.Pie;
+            await CopyAsync(window, chart);
+            using var flat = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(flat!, new SKColor(125, 23, 29)).Should().Be(0);
+        });
+
     [Theory]
     [InlineData(ChartType.Pie)]
     [InlineData(ChartType.Doughnut)]

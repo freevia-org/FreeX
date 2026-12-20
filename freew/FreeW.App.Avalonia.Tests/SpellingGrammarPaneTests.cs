@@ -58,6 +58,33 @@ public sealed class SpellingGrammarPaneTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task Ignored_grammar_occurrences_and_rules_disappear_from_indicators_and_context()
+        => Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("The the word."));
+            document.Blocks.Add(new Paragraph("The the sentence."));
+            var editor = new DocumentView(new CustomDictionaryStore(null));
+            editor.LoadDocument(document);
+            var host = editor.CreateProofingReviewHost();
+            var repeated = host.CollectIssues().Where(issue => issue.RuleId == GrammarRuleIds.RepeatedWord).ToArray();
+            repeated.Should().HaveCount(2);
+
+            host.IgnoreOnce(repeated[0]);
+            editor.BuildVisibleProofingDiagnostics().Where(issue => issue.RuleId == GrammarRuleIds.RepeatedWord)
+                .Should().ContainSingle().Which.BlockIndex.Should().Be(1);
+            editor.MoveCaretToBlockForTest(0, repeated[0].Offset + 1);
+            editor.CurrentProofingDiagnostic?.RuleId.Should().NotBe(GrammarRuleIds.RepeatedWord);
+
+            host.IgnoreGrammarRule(GrammarRuleIds.RepeatedWord);
+            editor.BuildVisibleProofingDiagnostics().Should().NotContain(issue => issue.RuleId == GrammarRuleIds.RepeatedWord);
+            host.CollectIssues().Should().NotContain(issue => issue.RuleId == GrammarRuleIds.RepeatedWord);
+            editor.MoveCaretToBlockForTest(1, repeated[1].Offset + 1);
+            editor.CurrentProofingDiagnostic?.RuleId.Should().NotBe(GrammarRuleIds.RepeatedWord);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task Proofing_navigation_requests_scrolling_to_each_selected_issue()
         => Session.Dispatch(() =>
         {
