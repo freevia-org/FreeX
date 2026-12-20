@@ -136,6 +136,26 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.PageCurlSingle:
+                case TransitionKind.PageCurlDouble:
+                    var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+                    foreach (var polygon in frame.SampleOutgoingPage(to.PixelWidth, to.PixelHeight))
+                    {
+                        if (polygon.Points.Count < 3) continue;
+                        var figure = new PathFigure
+                        {
+                            StartPoint = new Point(polygon.Points[0].X, polygon.Points[0].Y),
+                            IsClosed = true, IsFilled = true
+                        };
+                        foreach (var point in polygon.Points.Skip(1))
+                            figure.Segments.Add(new LineSegment(new Point(point.X, point.Y), true));
+                        geometry.Children.Add(new PathGeometry([figure]));
+                    }
+                    context.DrawImage(to, bounds);
+                    context.PushClip(geometry);
+                    context.DrawImage(from, bounds);
+                    context.Pop();
+                    break;
                 default:
                     throw new NotSupportedException($"Unsupported video transition {frame.Kind}.");
             }

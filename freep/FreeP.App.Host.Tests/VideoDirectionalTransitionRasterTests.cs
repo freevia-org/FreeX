@@ -10,6 +10,37 @@ namespace FreeP.App.Host.Tests;
 
 public sealed class VideoDirectionalTransitionRasterTests
 {
+    [Theory]
+    [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Right)]
+    [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Left)]
+    [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Up)]
+    [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Down)]
+    [InlineData(TransitionKind.PageCurlDouble, TransitionDirection.Right)]
+    [InlineData(TransitionKind.PageCurlDouble, TransitionDirection.Left)]
+    [InlineData(TransitionKind.PageCurlDouble, TransitionDirection.Up)]
+    [InlineData(TransitionKind.PageCurlDouble, TransitionDirection.Down)]
+    public void PageCurlUsesTypedOutgoingGeometry(TransitionKind kind, TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = kind, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0);
+        var incoming = Solid(0, 0, 255);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        var (x, y) = direction switch
+        {
+            TransitionDirection.Right => (1, 4),
+            TransitionDirection.Left => (6, 4),
+            TransitionDirection.Down => (4, 1),
+            _ => (4, 6)
+        };
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, x, y));
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, kind == TransitionKind.PageCurlDouble
+            ? Pixel(middle, 4, 4) : Pixel(middle, 7 - x, 7 - y));
+    }
+
     [Fact]
     public void ThroughBlackReachesBlackAtMidpointAndHonorsCancellation()
     {

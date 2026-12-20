@@ -60,6 +60,29 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushTransform(Matrix.CreateTranslation(state.IncomingOffsetX, state.IncomingOffsetY)))
                         context.DrawImage(to, bounds);
                     break;
+                case TransitionKind.PageCurlSingle:
+                case TransitionKind.PageCurlDouble:
+                    var geometry = new GeometryGroup();
+                    foreach (var polygon in frame.SampleOutgoingPage(to.PixelSize.Width, to.PixelSize.Height))
+                    {
+                        if (polygon.Points.Count < 3) continue;
+                        var figure = new PathFigure
+                        {
+                            StartPoint = new Point(polygon.Points[0].X, polygon.Points[0].Y),
+                            IsClosed = true, IsFilled = true
+                        };
+                        figure.Segments ??= [];
+                        foreach (var point in polygon.Points.Skip(1))
+                            figure.Segments.Add(new LineSegment { Point = new Point(point.X, point.Y) });
+                        var path = new PathGeometry();
+                        path.Figures ??= [];
+                        path.Figures.Add(figure);
+                        geometry.Children.Add(path);
+                    }
+                    context.DrawImage(to, bounds);
+                    using (context.PushGeometryClip(geometry))
+                        context.DrawImage(from, bounds);
+                    break;
                 default:
                     throw new NotSupportedException($"Unsupported video transition {frame.Kind}.");
             }
