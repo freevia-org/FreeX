@@ -679,6 +679,7 @@ public static class PresentationAnimationCommandPlanner
             RepeatCount = animation.RepeatCount,
             RepeatIndefinitely = animation.RepeatIndefinitely,
             AutoReverse = animation.AutoReverse,
+            BehaviorAutoReverse = animation.BehaviorAutoReverse?.ToArray(),
             Acceleration = animation.Acceleration,
             Deceleration = animation.Deceleration,
             Direction = animation.Direction,

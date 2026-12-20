@@ -1,5 +1,7 @@
 namespace FreeP.Core.Model;
 
+public sealed record AnimationBehaviorReverse(string ElementName, int Occurrence, bool Enabled);
+
 /// <summary>
 /// A single animation build step targeting one shape on a slide.
 /// Covers preset entrance/emphasis/exit effects, motion-path animations, and
@@ -37,13 +39,26 @@ public sealed class ShapeAnimation
     /// Number of times the effect plays, including its first pass. Null means no finite count
     /// was authored; use <see cref="RepeatIndefinitely"/> for the explicit indefinite token.
     /// </summary>
-    public int? RepeatCount { get; set; }
+    public const double MaxRepeatCount = uint.MaxValue / 1000.0;
+    private double? _repeatCount;
+    public double? RepeatCount
+    {
+        get => _repeatCount;
+        set
+        {
+            if (value is double count && (!double.IsFinite(count) || count > MaxRepeatCount ||
+                Math.Round(count * 1000) < 1))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            _repeatCount = value;
+        }
+    }
 
     /// <summary>Whether the effect repeats indefinitely in the authored timing.</summary>
     public bool RepeatIndefinitely { get; set; }
 
     /// <summary>Whether each repeat reverses direction before the next pass.</summary>
     public bool AutoReverse { get; set; }
+    public IReadOnlyList<AnimationBehaviorReverse>? BehaviorAutoReverse { get; set; }
 
     /// <summary>Authored OOXML acceleration timing (p:cTn/@accel, 0..100000).</summary>
     public int? Acceleration { get; set; }
@@ -143,14 +158,25 @@ public sealed class ShapeAnimation
     /// <c>p:txEl/p:pRg</c> child).
     /// Maps to <c>p:tgtEl/p:spTgt/p:txEl/p:pRg/@st</c>.
     /// </summary>
-    public int? ParagraphRangeStart { get; set; }
+    public uint? ParagraphRangeStart { get; set; }
 
     /// <summary>
     /// 0-based inclusive end paragraph index for a paragraph-scoped animation target.
     /// Non-null only when <see cref="ParagraphRangeStart"/> is non-null.
     /// Maps to <c>p:tgtEl/p:spTgt/p:txEl/p:pRg/@end</c>.
     /// </summary>
-    public int? ParagraphRangeEnd { get; set; }
+    public uint? ParagraphRangeEnd { get; set; }
+
+    /// <summary>Inclusive OOXML character indices for a p:txEl/p:charRg target.</summary>
+    public uint? CharacterRangeStart { get; set; }
+    public uint? CharacterRangeEnd { get; set; }
+
+    /// <summary>Unrecognized or malformed p:txEl, retained without broadening the target.</summary>
+    public string? PreservedTextTargetXml { get; set; }
+
+    /// <summary>Character and unrecognized text targets cannot be rendered as whole shapes.</summary>
+    public bool HasUnsupportedTextTarget => CharacterRangeStart.HasValue
+        || CharacterRangeEnd.HasValue || PreservedTextTargetXml is not null;
 }
 
 /// <summary>The role of the animation in the build sequence.</summary>
@@ -272,20 +298,36 @@ public sealed class MotionPath
             PtsTypes = source.PtsTypes,
         };
 
+        var contours = new List<List<MotionPathSegment>>();
         var subpath = new List<MotionPathSegment>();
+        MotionPathSegment? anchor = null;
         foreach (var segment in source.Segments)
         {
-            if (segment.Kind == MotionPathSegmentKind.Move && subpath.Count > 0)
+            if (segment.Kind == MotionPathSegmentKind.Move)
             {
-                AppendReversedSubpath(reversed.Segments, subpath);
-                subpath.Clear();
+                if (subpath.Count > 0)
+                    contours.Add(subpath);
+                subpath = new List<MotionPathSegment> { segment };
+                anchor = segment;
+                continue;
             }
-
+            if (anchor is null)
+                continue;
+            if (subpath.Count == 0)
+                subpath.Add(MotionPathSegment.MoveTo(anchor.X, anchor.Y));
             subpath.Add(segment);
+            if (segment.Kind == MotionPathSegmentKind.Close)
+            {
+                contours.Add(subpath);
+                subpath = new List<MotionPathSegment>();
+            }
         }
 
         if (subpath.Count > 0)
-            AppendReversedSubpath(reversed.Segments, subpath);
+            contours.Add(subpath);
+        // Reverse traversal order as well as each contour's segments.
+        for (var index = contours.Count - 1; index >= 0; index--)
+            AppendReversedSubpath(reversed.Segments, contours[index]);
 
         return reversed;
     }
@@ -298,41 +340,57 @@ public sealed class MotionPath
         if (move is null)
             return;
 
-        var drawable = source
-            .Where(segment => segment.Kind is MotionPathSegmentKind.Line or MotionPathSegmentKind.Cubic)
-            .ToList();
-        var endX = drawable.Count == 0 ? move.X : drawable[^1].X;
-        var endY = drawable.Count == 0 ? move.Y : drawable[^1].Y;
-        destination.Add(MotionPathSegment.MoveTo(endX, endY));
-
-        var points = new List<(double X, double Y)> { (move.X, move.Y) };
-        foreach (var segment in drawable)
+        var drawable = new List<MotionPathSegment>();
+        var start = (move.X, move.Y);
+        foreach (var segment in source.Skip(1))
         {
-            points.Add((segment.X, segment.Y));
-        }
-
-        for (var index = drawable.Count - 1; index >= 0; index--)
-        {
-            var segment = drawable[index];
-            var previous = points[index];
-            if (segment.Kind == MotionPathSegmentKind.Line)
+            if (segment.Kind == MotionPathSegmentKind.Close)
             {
-                destination.Add(MotionPathSegment.LineTo(previous.X, previous.Y));
+                AppendContour(true);
+                drawable.Clear();
             }
-            else
+            else if (segment.Kind is MotionPathSegmentKind.Line or MotionPathSegmentKind.Cubic)
             {
-                destination.Add(MotionPathSegment.CubicTo(
-                    segment.X2,
-                    segment.Y2,
-                    segment.X1,
-                    segment.Y1,
-                    previous.X,
-                    previous.Y));
+                drawable.Add(segment);
             }
         }
 
-        if (source[^1].Kind == MotionPathSegmentKind.Close)
-            destination.Add(MotionPathSegment.Close());
+        if (drawable.Count > 0 || source.Count == 1)
+            AppendContour(false);
+
+        void AppendContour(bool closed)
+        {
+            var end = drawable.Count == 0 ? start : (drawable[^1].X, drawable[^1].Y);
+            destination.Add(closed
+                ? MotionPathSegment.MoveTo(start.X, start.Y)
+                : MotionPathSegment.MoveTo(end.X, end.Y));
+            // Reverse the implicit closing edge before reversing the explicit segments.
+            if (closed && end != start)
+                destination.Add(MotionPathSegment.LineTo(end.X, end.Y));
+
+            for (var index = drawable.Count - 1; index >= 0; index--)
+            {
+                var segment = drawable[index];
+                var previous = index == 0 ? start : (drawable[index - 1].X, drawable[index - 1].Y);
+                if (segment.Kind == MotionPathSegmentKind.Line)
+                {
+                    destination.Add(MotionPathSegment.LineTo(previous.X, previous.Y));
+                }
+                else
+                {
+                    destination.Add(MotionPathSegment.CubicTo(
+                        segment.X2,
+                        segment.Y2,
+                        segment.X1,
+                        segment.Y1,
+                        previous.X,
+                        previous.Y));
+                }
+            }
+
+            if (closed)
+                destination.Add(MotionPathSegment.Close());
+        }
     }
 }
 
@@ -503,6 +561,10 @@ public static class MotionPathEvaluator
 
             if (segment.Kind == MotionPathSegmentKind.Close)
             {
+                var closing = MotionPathSegment.LineTo(subpathStartX, subpathStartY);
+                var closingMeasure = CreateMeasure(closing, currentX, currentY);
+                if (closingMeasure.Length > double.Epsilon)
+                    measures.Add(closingMeasure);
                 currentX = subpathStartX;
                 currentY = subpathStartY;
                 continue;
