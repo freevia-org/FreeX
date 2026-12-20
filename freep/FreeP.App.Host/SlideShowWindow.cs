@@ -2035,6 +2035,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var source = _slideCanvas.Slide;
         var w = _slideCanvas.ActualWidth > 0 ? _slideCanvas.ActualWidth : 960;
         var h = _slideCanvas.ActualHeight > 0 ? _slideCanvas.ActualHeight : 540;
+        using var morphMeasure = CreateMorphMeasure(source, slide);
         var rendererPlan = SlideShowMorphPlanner.BuildRendererPlan(
             transition,
             source,
@@ -2042,7 +2043,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             w,
             h,
             _slideDipW,
-            _slideDipH);
+            _slideDipH,
+            morphMeasure.Measure);
         if (!rendererPlan.CanRender)
         {
             PlayFadeTransition(slide, plan.DurationMs);
@@ -2077,6 +2079,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 IsHitTestVisible = false,
                 RenderTransform = new TransformGroup { Children = { scale, translate } }
             };
+            ClipMorphToken(image, overlay);
             Canvas.SetLeft(image, 0);
             Canvas.SetTop(image, 0);
             _animOverlay.Children.Add(image);
@@ -2084,11 +2087,21 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             prepared.Add((image, scale, translate, overlay.ShapeId));
         }
 
+        SlideShape? cachedTokenShape = null;
+        BitmapSource? cachedTokenBitmap = null;
         foreach (var overlay in rendererPlan.Overlays)
         {
-            AddMorphOverlay(
-                RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h),
-                overlay);
+            if (overlay.Kind == SlideShowMorphOverlayKind.TextToken)
+            {
+                if (!ReferenceEquals(cachedTokenShape, overlay.RenderShape))
+                {
+                    cachedTokenShape = overlay.RenderShape;
+                    cachedTokenBitmap = RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h);
+                }
+                AddMorphOverlay(cachedTokenBitmap, overlay);
+            }
+            else
+                AddMorphOverlay(RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h), overlay);
         }
 
         if (prepared.Count == 0)

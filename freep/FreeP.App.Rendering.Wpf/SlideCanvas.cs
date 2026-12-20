@@ -1582,35 +1582,33 @@ public sealed partial class SlideCanvas : FrameworkElement
     {
         if (paragraph.IndentDip > 0 && formatted.MaxTextWidth > 0)
             formatted.MaxTextWidth = placement.MaxWidthDip;
-        bool useImportedAptosDisplayRasterScale = UsesImportedAptosDisplayFont(paragraph);
-        if (useImportedAptosBodyRasterScale)
+        var policy = GetPlainRasterPolicy(paragraph, useImportedAptosRasterScale,
+            useImportedAptosBodyRasterScale, useImportedIncreasingCircleText);
+        if (policy.Light)
             formatted.SetFontWeight(FontWeights.Light, 0, formatted.Text.Length);
         if (useImportedAptosRasterScale)
         {
-            double scaleX = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleX
-                : useImportedAptosBodyRasterScale
-                ? ImportedAptosBodyWpfLightRasterScale
-                : ImportedAptosWpfRasterScale;
             double centerX = paragraph.Align == TextAlign.Center
                 ? bounds.X + bounds.Width * 0.5
                 : placement.X;
-            double scaleY = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleY
-                : useImportedAptosDisplayRasterScale
-                    ? ImportedAptosDisplayWpfRasterScaleY
-                    : 1.0;
-            double pivotY = useImportedIncreasingCircleText
-                ? placement.Y
-                : useImportedAptosDisplayRasterScale
-                ? placement.Y + formatted.Height
-                : placement.Y;
-            dc.PushTransform(new ScaleTransform(scaleX, scaleY, centerX, pivotY));
+            double pivotY = placement.Y + (policy.BottomPivot ? formatted.Height : 0);
+            dc.PushTransform(new ScaleTransform(policy.ScaleX, policy.ScaleY, centerX, pivotY));
         }
 
         dc.DrawText(formatted, new Point(placement.X, placement.Y));
         if (useImportedAptosRasterScale)
             dc.Pop();
+    }
+
+    private static (bool Light, double ScaleX, double ScaleY, bool BottomPivot) GetPlainRasterPolicy(
+        ResolvedParagraph paragraph, bool aptos, bool body, bool increasingCircle)
+    {
+        bool display = UsesImportedAptosDisplayFont(paragraph);
+        return (body, !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleX
+            : body ? ImportedAptosBodyWpfLightRasterScale : ImportedAptosWpfRasterScale,
+            !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleY
+            : display ? ImportedAptosDisplayWpfRasterScaleY : 1,
+            aptos && !increasingCircle && display);
     }
 
     private static bool UsesImportedAptosFont(ResolvedTextLayout text) =>

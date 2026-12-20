@@ -1,4 +1,5 @@
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor;
 
@@ -102,7 +103,8 @@ public static class SlideShowMorphPlanner
         double renderWidth,
         double renderHeight,
         double slideWidthDip,
-        double slideHeightDip)
+        double slideHeightDip,
+        Func<SlideShape, int, int, LayoutRect?>? measureToken = null)
     {
         ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(target);
@@ -143,7 +145,19 @@ public static class SlideShowMorphPlanner
                 && match.Tokens.Count > 0
                 && !string.IsNullOrWhiteSpace(match.Source.PlainText)
                 && !string.IsNullOrWhiteSpace(match.Target.PlainText);
-            if (!tokenMorph)
+            var tokenBounds = new List<(SlideShowMorphRect Source, SlideShowMorphRect Target)>();
+            if (tokenMorph && measureToken is not null)
+            {
+                foreach (var token in match.Tokens)
+                {
+                    var sourceRect = measureToken(match.Source, token.SourceStart, token.SourceLength);
+                    var targetRect = measureToken(match.Target, token.TargetStart, token.TargetLength);
+                    if (sourceRect is not { } s || targetRect is not { } t)
+                        break;
+                    tokenBounds.Add((ToScreen(s), ToScreen(t)));
+                }
+            }
+            if (!tokenMorph || tokenBounds.Count != match.Tokens.Count)
             {
                 AddOverlay(
                     SlideShowMorphOverlayKind.Shape,
@@ -162,15 +176,26 @@ public static class SlideShowMorphPlanner
                 sourceBounds,
                 targetBounds,
                 match.Target.Id);
-            foreach (var token in match.Tokens)
+            var textOnly = SlideCloner.CloneShape(match.Target);
+            textOnly.Fill = null;
+            textOnly.Outline = null;
+            textOnly.Effects = null;
+            foreach (var (sourceRect, targetRect) in tokenBounds)
             {
                 AddOverlay(
                     SlideShowMorphOverlayKind.TextToken,
-                    CreateTokenShape(match.Target, token.TargetStart, token.TargetLength),
-                    TokenScreenRect(match.Source, token, sourceToken: true, transform),
-                    TokenScreenRect(match.Target, token, sourceToken: false, transform),
+                    textOnly,
+                    sourceRect,
+                    targetRect,
                     match.Target.Id);
             }
+        }
+
+        SlideShowMorphRect ToScreen(LayoutRect rect)
+        {
+            var origin = transform.SlideToScreen(rect.X, rect.Y);
+            return new(origin.X, origin.Y, transform.ScaleDipToScreen(rect.Width),
+                transform.ScaleDipToScreen(rect.Height));
         }
 
         return new SlideShowMorphRendererPlan(
@@ -409,36 +434,6 @@ public static class SlideShowMorphPlanner
             transform.ScaleDipToScreen(SlideTransformCore.EmuToDip(shape.ExtentCyEmu)));
     }
 
-    private static SlideShowMorphRect TokenScreenRect(
-        SlideShape shape,
-        SlideShowMorphTokenMatch token,
-        bool sourceToken,
-        SlideTransformCore transform)
-    {
-        var text = shape.PlainText;
-        var start = Math.Clamp(
-            sourceToken ? token.SourceStart : token.TargetStart,
-            0,
-            text.Length);
-        var length = sourceToken ? token.SourceLength : token.TargetLength;
-        var lineStart = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
-        var lineEnd = text.IndexOf('\n', start);
-        if (lineEnd < 0)
-            lineEnd = text.Length;
-
-        var lineLength = Math.Max(1, lineEnd - lineStart);
-        var lineIndex = text[..start].Count(character => character == '\n');
-        var lineCount = Math.Max(1, text.Count(character => character == '\n') + 1);
-        var shapeBounds = ShapeScreenRect(shape, transform);
-        const double horizontalInset = 0.06;
-        var textWidth = shapeBounds.Width * (1 - horizontalInset * 2);
-        var x = shapeBounds.X + shapeBounds.Width * horizontalInset
-            + textWidth * (start - lineStart) / lineLength;
-        var y = shapeBounds.Y + shapeBounds.Height * lineIndex / lineCount;
-        var width = Math.Max(1, textWidth * Math.Max(1, length) / lineLength);
-        var height = Math.Max(1, shapeBounds.Height / lineCount);
-        return new SlideShowMorphRect(x, y, width, height);
-    }
 
     private static string NormalizeOption(string? option) =>
         option?.Trim().ToLowerInvariant() switch
