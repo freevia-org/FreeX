@@ -11,6 +11,90 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewSectionStoryGeometryTests
 {
     [Fact]
+    public async Task Multiple_continuous_sections_balance_each_segment_in_order()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.ColumnCount = 1;
+            doc.Page.ColumnsLineBetween = true;
+            for (var section = 0; section < 3; section++)
+            {
+                for (var index = 0; index < 12; index++)
+                {
+                    var paragraph = new Paragraph($"S{section}Line{index:000}");
+                    if (index == 11 && section < 2)
+                        paragraph.SectionBreak = new Section(new PageSettings
+                        {
+                            WidthPt = doc.Page.WidthPt, HeightPt = doc.Page.HeightPt,
+                            ColumnCount = section == 0 ? 1 : 2, ColumnsLineBetween = true
+                        }, SectionBreakKind.Continuous);
+                    doc.Blocks.Add(paragraph);
+                }
+            }
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(1);
+            var text = pages[0].Ops.OfType<PdfText>().ToArray();
+            var first = text.Where(item => item.Text.StartsWith("S0Line", StringComparison.Ordinal)).ToArray();
+            var middle = text.Where(item => item.Text.StartsWith("S1Line", StringComparison.Ordinal)).ToArray();
+            var last = text.Where(item => item.Text.StartsWith("S2Line", StringComparison.Ordinal)).ToArray();
+            first.Should().HaveCount(12);
+            middle.Should().HaveCount(12);
+            last.Should().HaveCount(12);
+            middle.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(2);
+            middle.Max(item => item.Y).Should().BeLessThan(first.Min(item => item.Y));
+            last.Max(item => item.Y).Should().BeLessThan(middle.Min(item => item.Y));
+            pages[0].Ops.OfType<PdfLine>().Should().HaveCount(1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 1)]
+    public async Task Continuous_column_changes_share_a_page_without_overlapping(int firstColumns, int finalColumns)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.ColumnCount = finalColumns;
+            doc.Page.ColumnSpacingPt = 24;
+            doc.Page.ColumnsLineBetween = true;
+            for (var index = 0; index < 12; index++)
+            {
+                var paragraph = new Paragraph($"First{index:000}");
+                if (index == 11)
+                    paragraph.SectionBreak = new Section(new PageSettings
+                    {
+                        WidthPt = doc.Page.WidthPt, HeightPt = doc.Page.HeightPt,
+                        ColumnCount = firstColumns, ColumnSpacingPt = 24, ColumnsLineBetween = true
+                    }, SectionBreakKind.Continuous);
+                doc.Blocks.Add(paragraph);
+            }
+            for (var index = 0; index < 65; index++)
+                doc.Blocks.Add(new Paragraph($"Final{index:000}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            var firstPage = pages[0].Ops.OfType<PdfText>().ToArray();
+            var first = firstPage.Where(text => text.Text.StartsWith("First", StringComparison.Ordinal)).ToArray();
+            var final = firstPage.Where(text => text.Text.StartsWith("Final", StringComparison.Ordinal)).ToArray();
+            first.Should().HaveCount(12);
+            final.Should().NotBeEmpty();
+            first.Select(text => Math.Round(text.X)).Distinct().Should().HaveCount(firstColumns);
+            final.Max(text => text.Y).Should().BeLessThan(first.Min(text => text.Y));
+            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Count(text => text.Text.StartsWith("Final", StringComparison.Ordinal)).Should().Be(65);
+            pages[0].Ops.OfType<PdfLine>().Should().HaveCount(1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Section_columns_preserve_footnote_continuations()
     {
         var ran = await HeadlessUiThread.Run(() =>

@@ -111,7 +111,8 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e0) return e0;
         if (args.Count > 1 && args[1] is ErrorValue e1) return e1;
-        var baseArg = args.Count > 1 && args[1] is not BlankValue ? args[1] : new NumberValue(10.0);
+        // Only an absent argument defaults to 10. A supplied blank coerces to 0.
+        var baseArg = args.Count > 1 ? args[1] : new NumberValue(10.0);
         return MapBinaryMathArgs(args[0], baseArg, (left, right) => LogScalar(left, ToNumber(right)));
     }
 
