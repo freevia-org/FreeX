@@ -71,6 +71,47 @@ public sealed class DocumentPasswordEncryptionWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task AsyncOpenAndRecovery_RetryWithoutBlockingThePrompt()
+    {
+        var path = WriteEncrypted("async.docx");
+        var requests = new List<DocumentPasswordRequest>();
+        var answers = new Queue<string>(["wrong", Password]);
+        var workflow = new DocumentPersistenceWorkflow
+        {
+            RequestPasswordAsync = async request =>
+            {
+                await Task.Yield();
+                requests.Add(request);
+                return answers.Dequeue();
+            },
+        };
+
+        var opened = await workflow.OpenAsync(path, DocumentTemplateOpenMode.NewDocument);
+        Text(opened.Document).Should().Contain(SecretText);
+        requests.Select(request => request.Attempt).Should().Equal(1, 2);
+        requests.Select(request => request.PreviousPasswordWasIncorrect).Should().Equal(false, true);
+
+        workflow.RequestPasswordAsync = _ => Task.FromResult<string?>(Password);
+        var recovered = await workflow.OpenSnapshotAsync(path, "original.docx");
+        recovered.Document.EncryptionPassword.Should().Be(Password);
+    }
+
+    [Fact]
+    public async Task AsyncOpen_CancelDoesNotLoadTheDocument()
+    {
+        var path = WriteEncrypted("cancel-async.docx");
+        var workflow = new DocumentPersistenceWorkflow { RequestPasswordAsync = _ => Task.FromResult<string?>(null) };
+        var coordinator = new DocumentFileExecutionCoordinator(workflow);
+        var loaded = false;
+        var result = await coordinator.OpenAsync(new DocumentOpenExecutionRequest(
+            path, SuppressRecentFiles: false,
+            LoadDocumentAsync: (_, _) => { loaded = true; return ValueTask.CompletedTask; },
+            CompleteOpenAsync: (_, _, _) => ValueTask.CompletedTask));
+        result.Outcome.Should().Be(DocumentFileExecutionOutcome.Canceled);
+        loaded.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Open_CancellingThePrompt_IsACancelNotAnError()
     {
         var path = WriteEncrypted("cancel.docx");
