@@ -766,3 +766,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF text boxes position styled runs in visual order for right-to-left-only lines and use shaped glyphs when the PDF font backend supports them. Focused service checks cover styled RTL and mixed-direction fallback. Full mixed-direction itemization and native comparison remain open. No WPF tests ran.
 
 - 2026-12-20: PDF shape text uses the same visual ordering and shaped glyphs as text boxes for RTL-only styled lines. Mixed-direction itemization and native comparison remain open. No WPF tests ran.
+
+- 2026-12-20: PDF worksheet cell lines containing only RTL letters use shaped glyphs when the font backend supports them. Mixed-direction text retains the existing fallback. Focused service checks cover RTL, Latin and mixed cell text. Native comparison remains open. No WPF tests ran.
