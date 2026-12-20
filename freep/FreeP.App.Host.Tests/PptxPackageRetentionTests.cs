@@ -2058,6 +2058,39 @@ public sealed class PptxPackageRetentionTests
         xIds[0].Should().Be(xIds[1]);
     }
 
+    [Theory]
+    [InlineData(ChartType.Pie, ChartType.Scatter)]
+    [InlineData(ChartType.Pie, ChartType.Bubble)]
+    [InlineData(ChartType.Doughnut, ChartType.Scatter)]
+    [InlineData(ChartType.Doughnut, ChartType.Bubble)]
+    public void AxislessPrimary_WithNullXyAxes_EmitsReferencedValueAxes(ChartType primary, ChartType xy)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.ChartType = primary;
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = xy });
+        var series = new ChartSeries { OverrideChartType = xy, PlotGroupIndex = 1 };
+        series.XValues.Add(1);
+        series.Values.Add(2);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(
+            a => a.Element(ChartNs + "axId")!.Attribute("val")!.Value);
+        var group = xml.Descendants(ChartNs + (xy == ChartType.Scatter ? "scatterChart" : "bubbleChart")).Single();
+        var ids = group.Elements(ChartNs + "axId").Select(a => a.Attribute("val")!.Value).ToArray();
+        ids.Should().HaveCount(2);
+        ids[0].Should().NotBe(ids[1]);
+        axes.Keys.Should().BeEquivalentTo(ids);
+        axes[ids[0]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[1]);
+        axes[ids[1]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[0]);
+        xml.Descendants(ChartNs + "catAx").Should().BeEmpty();
+    }
+
     [Fact]
     public void CloneSlide_PreservesSharedUnnumberedChartAxes()
     {

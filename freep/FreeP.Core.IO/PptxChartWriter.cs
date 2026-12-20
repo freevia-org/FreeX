@@ -1536,7 +1536,12 @@ internal static class PptxChartWriter
         // A category axis cannot serve as the numeric X axis of an XY group.
         // Reuse one numeric fallback across groups that omit their X axis.
         ChartAxis? fallbackX = null;
-        var emittedAxisIds = new HashSet<long> { PrimaryCatAxId, PrimaryValAxId };
+        var emittedAxisIds = new HashSet<long>();
+        if (!noCatAx)
+        {
+            emittedAxisIds.Add(PrimaryCatAxId);
+            emittedAxisIds.Add(PrimaryValAxId);
+        }
         if (hasSecondary)
         {
             emittedAxisIds.Add(SecondaryCatAxId);
@@ -1561,7 +1566,7 @@ internal static class PptxChartWriter
                     BarOverlapPercent = chart.BarOverlapPercent
                 };
                 bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
-                var xAxis = group.XAxis ?? (scatterLike && !isScatterLike && !noCatAx
+                var xAxis = group.XAxis ?? (scatterLike && !isScatterLike
                     ? fallbackX ??= new ChartAxis()
                     : chart.CategoryAxis);
                 var yAxis = group.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
