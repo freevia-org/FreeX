@@ -7268,32 +7268,32 @@ public sealed partial class DocumentView : Control
             _bodyPageCount = _pageCount;
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
 
-            if (HasVisibleBodySectionPagesFields())
+            var hasSectionPageFields = HasVisibleBodySectionPagesFields();
+            if (_surfacePlan.PageStack is not null && (hasSectionPageFields || _doc.Footnotes.Count > 0))
+            {
+                StabilizeMixedSectionLayout(textWidth, hasSectionPageFields);
+                _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+                _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
+            }
+            else if (hasSectionPageFields)
             {
                 StabilizeBodySectionPageLayout(textWidth);
             }
             // DB1: measure true footnote band heights (needs first-pass placed positions to resolve pages).
             else if (_doc.Footnotes.Count > 0)
             {
-                if (_surfacePlan.PageStack is not null)
-                {
-                    StabilizeMixedSectionFootnotes(textWidth);
-                }
-                else
-                {
-                    ComputeFootnoteContinuationPlans();
-                    RebuildFootnotePhysicalPagePlan();
+                ComputeFootnoteContinuationPlans();
+                RebuildFootnotePhysicalPagePlan();
 
                 // DB1 second pass: re-flow the body with per-page footnote reservations active.
                 // ReserveContentY now consults _footnoteBandHeightByPage to shrink each page's
                 // effective text area so body text breaks before the footnote band.
-                    ResetBodyLayoutArtifacts();
-                    RunBodyLayoutBlocks(textWidth);
+                ResetBodyLayoutArtifacts();
+                RunBodyLayoutBlocks(textWidth);
 
                 // Recompute page count from the second pass.
-                    _bodyPageCount = CalculateBodyPageCount();
-                    RebuildFootnotePhysicalPagePlan();
-                }
+                _bodyPageCount = CalculateBodyPageCount();
+                RebuildFootnotePhysicalPagePlan();
                 _pageCount = _footnotePhysicalPagePlan.PhysicalPageCount;
                 _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             }
@@ -8288,11 +8288,9 @@ public sealed partial class DocumentView : Control
             if (placed.Sentinel || placed.Block < 0 || placed.Block >= _bodyBlockSectionAssignments.Length)
                 continue;
 
-            var logicalPage = Math.Clamp(
-                PageIndexFromPageSpaceY(placed.Y),
-                0,
-                Math.Max(0, _bodyPageCount - 1));
-            var physicalPage = PhysicalPageForBodyPage(logicalPage);
+            var page = PageIndexFromPageSpaceY(placed.Y);
+            var physicalPage = _surfacePlan.PageStack is not null ? Math.Clamp(page, 0, _pageCount - 1)
+                : PhysicalPageForBodyPage(Math.Clamp(page, 0, Math.Max(0, _bodyPageCount - 1)));
             var section = Math.Clamp(_bodyBlockSectionAssignments[placed.Block], 0, sectionCount - 1);
             pagesBySection[section].Add(physicalPage);
         }
@@ -9457,11 +9455,14 @@ public sealed partial class DocumentView : Control
             return (id, page, _slotBodySections.GetValueOrDefault(page, -1));
         }).ToArray();
 
-    private void StabilizeMixedSectionFootnotes(double textWidth)
+    private void StabilizeMixedSectionLayout(double textWidth, bool includeSectionFields)
     {
         var anchors = CaptureFootnoteAnchors();
         ComputeFootnoteContinuationPlans();
         RebuildFootnotePhysicalPagePlan();
+        _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+        if (includeSectionFields)
+            _bodySectionPageCounts = ComputeBodySectionPageCounts();
 
         // Reservations can move a reference or a section boundary. Replan against the
         // resulting logical pages before assigning physical continuation pages again.
@@ -9478,9 +9479,13 @@ public sealed partial class DocumentView : Control
             if (anchorsChanged)
                 ComputeFootnoteContinuationPlans();
             RebuildFootnotePhysicalPagePlan();
+            _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+            var counts = includeSectionFields ? ComputeBodySectionPageCounts() : _bodySectionPageCounts;
+            var countsChanged = !_bodySectionPageCounts.SequenceEqual(counts);
+            _bodySectionPageCounts = counts;
             var mappingChanged = !previousPlan.Pages.Select(page => page.LogicalBodyPageIndex)
                 .SequenceEqual(_footnotePhysicalPagePlan.Pages.Select(page => page.LogicalBodyPageIndex));
-            if (!anchorsChanged && !mappingChanged)
+            if (!anchorsChanged && !mappingChanged && !countsChanged)
                 return;
             anchors = currentAnchors;
         }
