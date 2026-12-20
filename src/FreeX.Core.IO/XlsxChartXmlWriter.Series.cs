@@ -903,7 +903,7 @@ internal static partial class XlsxChartXmlWriter
     private static bool ScatterSeriesRequestsLine(ChartSeriesFormatLookup? formatLookup, int seriesIndex)
     {
         var format = GetSeriesFormat(formatLookup, seriesIndex);
-        return format is not null &&
+        return format is { NoLine: false } &&
             (format.StrokeColor is not null ||
              format.StrokeThemeColor is not null ||
              format.StrokeThickness is not null ||
@@ -1383,8 +1383,10 @@ internal static partial class XlsxChartXmlWriter
         if (format is null)
             return null;
 
-        var fill = ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
-        if (fill is not null && format.StrokeAlpha is { } strokeAlpha)
+        var fill = format.NoLine
+            ? new XElement(drawingNs + "noFill")
+            : ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
+        if (!format.NoLine && fill is not null && format.StrokeAlpha is { } strokeAlpha)
             XlsxDrawingColorAlpha.ApplyTo(fill.Elements().First(), strokeAlpha, drawingNs);
         var hasLineFormatting = fill is not null ||
             format.StrokeThickness is not null ||
@@ -1453,7 +1455,11 @@ internal static partial class XlsxChartXmlWriter
         // verbatim (no dedicated model representation) — re-emit it as-is instead of synthesizing
         // a fill from FillColor/FillThemeColor/NoFill, which would drop it entirely.
         XElement? fill;
-        if (format.RawFillXml is { Length: > 0 } rawFillXml)
+        if (format.NoFill)
+        {
+            fill = new XElement(drawingNs + "noFill");
+        }
+        else if (format.RawFillXml is { Length: > 0 } rawFillXml)
         {
             fill = XElement.Parse(rawFillXml);
             if (format.FillAlpha is { } rawOpacity)
@@ -1475,11 +1481,13 @@ internal static partial class XlsxChartXmlWriter
             // the solid fill's color element so it survives the round trip.
             if (solidFill is not null && format.FillAlpha is { } fillAlpha)
                 XlsxDrawingColorAlpha.ApplyTo(solidFill.Elements().First(), fillAlpha, drawingNs);
-            fill = solidFill ?? (format.NoFill ? new XElement(drawingNs + "noFill") : null);
+            fill = solidFill;
         }
 
-        var lineFill = ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
-        if (lineFill is not null && format.StrokeAlpha is { } strokeAlpha)
+        var lineFill = format.NoLine
+            ? new XElement(drawingNs + "noFill")
+            : ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
+        if (!format.NoLine && lineFill is not null && format.StrokeAlpha is { } strokeAlpha)
             XlsxDrawingColorAlpha.ApplyTo(lineFill.Elements().First(), strokeAlpha, drawingNs);
         var hasLineFormatting = lineFill is not null ||
             format.StrokeThickness is not null ||
@@ -1496,7 +1504,7 @@ internal static partial class XlsxChartXmlWriter
                         format.StrokeThickness is { } strokeThickness
                             ? new XAttribute("w", Math.Max(0, (int)Math.Round(Math.Clamp(strokeThickness, 0.5, 10) * DrawingMlCoordinateUnits.EmuPerPoint)))
                             : null,
-                        lineFill ?? (format.NoLine ? new XElement(drawingNs + "noFill") : null),
+                        lineFill,
                         format.DashStyle is { } dashStyle
                             ? ToPresetDash(dashStyle, drawingNs)
                             : null)

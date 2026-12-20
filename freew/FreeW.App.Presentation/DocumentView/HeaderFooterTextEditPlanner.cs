@@ -51,7 +51,7 @@ public static class HeaderFooterTextEditPlanner
         var atoms = new List<Atom>();
         foreach (var run in paragraph.Runs)
         {
-            if (IsAtomic(run))
+            if (IsAtomicRun(run))
             {
                 atoms.Add(new Atom(run, run.Text, Atomic: true));
                 continue;
@@ -63,7 +63,8 @@ public static class HeaderFooterTextEditPlanner
         return atoms;
     }
 
-    private static bool IsAtomic(Run run) =>
+    /// <summary>Runs whose payload must remain intact when surrounding story text is rebuilt.</summary>
+    public static bool IsAtomicRun(Run run) =>
         run.FieldKind != RunFieldKind.None
         || run.ComplexField is not null
         || run.Image is not null
@@ -74,7 +75,13 @@ public static class HeaderFooterTextEditPlanner
         || run.EmbeddedObject is not null
         || run.SmartArt is not null
         || run.PreservedDrawing is not null
-        || run.DrawingGroup is not null;
+        || run.DrawingGroup is not null
+        || run.Ruby is not null
+        || run.IsPageBreak
+        || run.IsColumnBreak
+        || run.FootnoteId is not null
+        || run.EndnoteId is not null
+        || run.IsCommentReference;
 
     private static int AtomIndexForStart(IReadOnlyList<Atom> atoms, int modelOffset)
     {

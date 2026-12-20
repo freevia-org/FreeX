@@ -2264,38 +2264,38 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// One editable atom of a header/footer paragraph: a single literal character carrying its run
-    /// formatting, OR a whole atomic field run (kept intact across edits so view-only fields like the
-    /// page number are never split or corrupted). Literal atoms occupy one model offset each; a field
-    /// atom occupies <see cref="FieldRun"/>.Text.Length model offsets (its cached resolved text length).
+    /// formatting, OR a whole atomic run for a field or embedded object. Literal atoms occupy one
+    /// model offset each; an atomic run occupies its literal text length.
     /// </summary>
     private readonly record struct HfAtom(
         char Ch,
         RunFormatting Fmt,
-        Run? FieldRun,
+        Run? AtomicRun,
         // AV-CCEDIT: the content control this character belongs to, carried per-atom exactly as a body
         // Cell carries it, so a w:sdt in a header/footer survives the atom round-trip. Without it the
         // rebuild flattened the field into ordinary text on the first keystroke anywhere in the story.
-        ModelContentControl? Control = null)
+        ModelContentControl? Control = null,
+        LinkInfo? Link = null)
     {
-        public bool IsField => FieldRun is not null;
-        public int ModelLength => FieldRun?.Text.Length ?? 1;
+        public bool IsAtomic => AtomicRun is not null;
+        public int ModelLength => AtomicRun?.Text.Length ?? 1;
     }
 
-    /// <summary>Decomposes a header/footer paragraph into editable atoms (literal chars + atomic field runs).</summary>
+    /// <summary>Decomposes a header/footer paragraph into literal characters and atomic runs.</summary>
     private static List<HfAtom> HfAtoms(Paragraph para)
     {
         var atoms = new List<HfAtom>();
         foreach (var run in para.Runs)
         {
-            if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null)
+            if (HeaderFooterTextEditPlanner.IsAtomicRun(run))
             {
-                // Atomic field run — keep whole.
+                // Preserve the full payload, including objects with no literal text.
                 atoms.Add(new HfAtom('\0', run.Formatting, run));
             }
             else
             {
                 foreach (var ch in run.Text)
-                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control));
+                    atoms.Add(new HfAtom(ch, run.Formatting, null, run.Control, HfRunLink(run)));
             }
         }
         return atoms;
@@ -2311,9 +2311,9 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < atoms.Count)
         {
-            if (atoms[i].IsField)
+            if (atoms[i].IsAtomic)
             {
-                para.Runs.Add(atoms[i].FieldRun!);
+                para.Runs.Add(atoms[i].AtomicRun!);
                 i++;
                 continue;
             }
@@ -2323,14 +2323,26 @@ public sealed partial class DocumentView : Control
             var control = atoms[i].Control;
             var start = i;
             while (i < atoms.Count
-                   && !atoms[i].IsField
+                   && !atoms[i].IsAtomic
                    && atoms[i].Fmt.Equals(fmt)
-                   && SameContentControl(atoms[i].Control, control))
+                   && SameContentControl(atoms[i].Control, control)
+                   && atoms[i].Link == atoms[start].Link)
                 i++;
             var text = new string(atoms.Skip(start).Take(i - start).Select(a => a.Ch).ToArray());
-            para.Runs.Add(new Run(text, fmt) { Control = control });
+            var link = atoms[start].Link;
+            para.Runs.Add(new Run(text, fmt)
+            {
+                Control = control,
+                HyperlinkUrl = link?.Url,
+                HyperlinkAnchor = link?.Anchor,
+                HyperlinkTooltip = link?.Tooltip
+            });
         }
     }
+
+    private static LinkInfo? HfRunLink(Run run) =>
+        !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
+            ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
 
     /// <summary>
     /// Maps a model-text offset to an atom-list index and reports whether that index lands inside a field
@@ -2347,7 +2359,7 @@ public sealed partial class DocumentView : Control
                 return (i, false);
             var next = pos + atoms[i].ModelLength;
             if (modelOffset < next)
-                return (i, atoms[i].IsField); // inside this atom; for a field this is "inside the field"
+                return (i, atoms[i].IsAtomic);
             pos = next;
         }
         return (atoms.Count, false);
@@ -2357,13 +2369,13 @@ public sealed partial class DocumentView : Control
     private static RunFormatting HfActiveFormatting(List<HfAtom> atoms, int modelOffset)
     {
         var (idx, _) = HfAtomIndexForOffset(atoms, modelOffset);
-        if (idx > 0 && idx - 1 < atoms.Count && !atoms[idx - 1].IsField)
+        if (idx > 0 && idx - 1 < atoms.Count && !atoms[idx - 1].IsAtomic)
             return atoms[idx - 1].Fmt;
-        if (idx < atoms.Count && !atoms[idx].IsField)
+        if (idx < atoms.Count && !atoms[idx].IsAtomic)
             return atoms[idx].Fmt;
         // Fall back to the first literal atom's formatting, else default.
-        var firstLiteral = atoms.FirstOrDefault(a => !a.IsField);
-        return atoms.Any(a => !a.IsField) ? firstLiteral.Fmt : RunFormatting.Default;
+        var firstLiteral = atoms.FirstOrDefault(a => !a.IsAtomic);
+        return atoms.Any(a => !a.IsAtomic) ? firstLiteral.Fmt : RunFormatting.Default;
     }
 
     /// <summary>
@@ -2373,9 +2385,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private static ModelContentControl? HfActiveContentControl(List<HfAtom> atoms, int atomIndex)
     {
-        if (atomIndex > 0 && atomIndex - 1 < atoms.Count && !atoms[atomIndex - 1].IsField)
+        if (atomIndex > 0 && atomIndex - 1 < atoms.Count && !atoms[atomIndex - 1].IsAtomic)
             return atoms[atomIndex - 1].Control;
-        if (atomIndex >= 0 && atomIndex < atoms.Count && !atoms[atomIndex].IsField)
+        if (atomIndex >= 0 && atomIndex < atoms.Count && !atoms[atomIndex].IsAtomic)
             return atoms[atomIndex].Control;
         return null;
     }
@@ -2518,9 +2530,11 @@ public sealed partial class DocumentView : Control
                 control = cleared;
             }
 
+            LinkInfo? link = idx > 0 && idx < atoms.Count && atoms[idx - 1].Link == atoms[idx].Link
+                ? atoms[idx].Link : null;
             var at = idx;
             foreach (var ch in text)
-                atoms.Insert(at++, new HfAtom(ch, fmt, null, control));
+                atoms.Insert(at++, new HfAtom(ch, fmt, null, control, link));
         }, offset + text.Length);
         if (ownsUndoGroup)
             _bus.CommitUndoGroup("Replace header/footer selection");
@@ -4776,7 +4790,26 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+            var textWidth = string.IsNullOrEmpty(item.Text)
+                ? 0 : Build(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var alignedX = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, textWidth, isLast: true);
+            AddTextRegion(item.Text, item.Fmt, alignedX, item.Y);
+            if (item.Link is { HasTarget: true } link && textWidth > 0)
+            {
+                var pageIndex = PageIndexFromPageSpaceY(item.Y);
+                if (pageIndex < 0)
+                    continue;
+                while (pageLinkOverlays.Count <= pageIndex)
+                    pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
+                pageLinkOverlays[pageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                    Math.Max(0, (alignedX - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt),
+                    Math.Max(0, (item.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint),
+                    textWidth / PxPerPoint,
+                    Math.Max(1, item.LineHeight) / PxPerPoint,
+                    link.IsExternal ? link.Url : null,
+                    link.Tooltip,
+                    link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
+            }
         }
 
         // List labels and nested-cell text are drawn from _markers rather than _placed.
@@ -8365,6 +8398,7 @@ public sealed partial class DocumentView : Control
             // AV-CCEDIT: the content control the buffered text belongs to, so a field in a header renders
             // as its own shaded segment instead of being coalesced into the text around it.
             ModelContentControl? segControl = para.Runs.Count > 0 ? para.Runs[0].Control : null;
+            LinkInfo? segLink = null;
             var stopIndex = 0;
             var modelOffset = 0;       // running literal-model offset across all runs
             var segModelStart = 0;     // model offset at the start of the current (buffered) segment
@@ -8389,6 +8423,7 @@ public sealed partial class DocumentView : Control
                     Fmt = segFmt,
                     ModelStart = segModelStart,
                     Control = segControl,
+                    Link = segLink,
                 });
                 sb.Clear();
                 segModelStart = modelOffset;
@@ -8398,15 +8433,24 @@ public sealed partial class DocumentView : Control
             {
                 var run = para.Runs[runIndex];
                 var effectiveFormatting = ResolveRunFmt(run, para);
+                var link = HfRunLink(run);
+                if (link is not null)
+                    effectiveFormatting = effectiveFormatting with
+                    {
+                        ColorHex = string.IsNullOrWhiteSpace(effectiveFormatting.ColorHex)
+                            ? HyperlinkColorHex : effectiveFormatting.ColorHex,
+                        Underline = true
+                    };
                 // AV-CCEDIT: a control boundary ends the buffered segment, like a formatting change.
                 if (sb.Length > 0
-                    && (effectiveFormatting != segFmt || !SameContentControl(run.Control, segControl)))
+                    && (effectiveFormatting != segFmt || !SameContentControl(run.Control, segControl) || link != segLink))
                 {
                     FlushText();
                 }
 
                 segFmt = effectiveFormatting;
                 segControl = run.Control;
+                segLink = link;
                 if (IsTextHiddenInCurrentView(effectiveFormatting))
                 {
                     FlushText();
@@ -8590,6 +8634,7 @@ public sealed partial class DocumentView : Control
                     EquationPlan     = segment.EquationPlan,
                     RunIndex         = segment.RunIndex,
                     Control          = segment.Control,
+                    Link             = segment.Link,
                     Slot             = slot,
                     Width            = width,
                     Height           = segment.IsVisual
@@ -8606,7 +8651,7 @@ public sealed partial class DocumentView : Control
                 });
             }
 
-            if (!hasAnyTab && !hasVisualObjects)
+            if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
             {
                 // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
                 // header/footer line is still clickable for editing (the caret needs a region to land in).
@@ -8615,6 +8660,7 @@ public sealed partial class DocumentView : Control
                 {
                     Text             = seg.Text,
                     Control          = seg.Control,
+                    Link             = seg.Link,
                     Fmt              = seg.Fmt,
                     Slot             = slot,
                     X                = _contentLeft,
@@ -18716,14 +18762,14 @@ public sealed partial class DocumentView : Control
 
         var atoms = HfAtoms(paragraph);
         var (index, _) = HfAtomIndexForOffset(atoms, caret.Offset);
-        if (index < 0 || index >= atoms.Count || atoms[index].IsField || atoms[index].Control is not { } control)
+        if (index < 0 || index >= atoms.Count || atoms[index].IsAtomic || atoms[index].Control is not { } control)
             return false;
 
         var start = index;
-        while (start > 0 && !atoms[start - 1].IsField && SameContentControl(atoms[start - 1].Control, control))
+        while (start > 0 && !atoms[start - 1].IsAtomic && SameContentControl(atoms[start - 1].Control, control))
             start--;
         var end = index;
-        while (end + 1 < atoms.Count && !atoms[end + 1].IsField && SameContentControl(atoms[end + 1].Control, control))
+        while (end + 1 < atoms.Count && !atoms[end + 1].IsAtomic && SameContentControl(atoms[end + 1].Control, control))
             end++;
 
         var modelStart = 0;
@@ -25025,6 +25071,18 @@ public sealed partial class DocumentView : Control
     private bool TryHitTestHyperlink(Point point, out LinkInfo link)
     {
         link = default;
+        foreach (var item in _headerFooterItems)
+        {
+            if (item.Link is not { HasTarget: true } storyLink || string.IsNullOrEmpty(item.Text))
+                continue;
+            var width = Build(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var x = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, width, isLast: true);
+            if (point.X >= x && point.X <= x + width && point.Y >= item.Y && point.Y <= item.Y + item.LineHeight)
+            {
+                link = storyLink;
+                return true;
+            }
+        }
         if (_placed.Count == 0)
             return false;
 
@@ -29737,6 +29795,7 @@ public sealed partial class DocumentView : Control
         public int RunIndex = -1;
         /// <summary>AV-CCEDIT: the content control this segment belongs to (null = ordinary text).</summary>
         public ModelContentControl? Control;
+        public LinkInfo? Link;
         public double Width;
         public double Height;
     }
@@ -29764,6 +29823,7 @@ public sealed partial class DocumentView : Control
         public int RunIndex = -1;
         /// <summary>AV-CCEDIT: the content control this segment renders, so the band can shade it.</summary>
         public ModelContentControl? Control;
+        public LinkInfo? Link;
         public HeaderFooterSlotKind Slot;
         public double Width;
         public double Height;
