@@ -18725,31 +18725,41 @@ public sealed partial class DocumentView : Control
 
     private void OpenEditorContextMenu()
     {
-        var spellingDiagnostic = CurrentProofingDiagnostic;
-        var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
-            FreeWContextMenuPlanner.BuildEditor(new FreeWEditorContextMenuState(
+        var diagnostic = CurrentProofingDiagnostic;
+        var grammarIssue = diagnostic is { Kind: ProofingDiagnosticKind.Grammar }
+            ? ProofingReviewIssue.FromDiagnostic(diagnostic)
+            : null;
+        var editorMenu = FreeWContextMenuPlanner.BuildEditor(new FreeWEditorContextMenuState(
                 CanUndo,
                 CanRedo,
                 HasSelection: SelectedText.Length > 0,
                 CanPaste: CanPasteProvider?.Invoke() == true,
                 CanEdit: !IsEditingLocked),
-                spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic
+                diagnostic is { Kind: ProofingDiagnosticKind.Spelling } spelling
                     ? new FreeWSpellingContextMenuState(
-                        diagnostic,
+                        spelling,
                         CanEdit: !IsEditingLocked,
                         CanIgnore: true,
                         CanAddToDictionary: true)
-                    : null),
+                    : null);
+        if (grammarIssue is not null)
+            editorMenu = new RibbonMenu(ProofingContextMenuPlanner.BuildGrammar(grammarIssue, !IsEditingLocked)
+                .Items.Concat(editorMenu.Items).ToArray());
+
+        var menu = AvaloniaContextMenuRenderer.BuildContextMenu(editorMenu,
             commandId =>
             {
-                if (spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic)
+                if (grammarIssue is not null && ExecuteGrammarContextMenuCommand(grammarIssue, commandId))
+                    return;
+
+                if (diagnostic is { Kind: ProofingDiagnosticKind.Spelling } spelling)
                 {
                     if (FreeWContextMenuPlanner.TryParseIndex(
                         commandId,
                         FreeWContextMenuPlanner.EditorSpellingReplacementPrefix,
                         out var replacementIndex))
                     {
-                        var suggestions = ProofingCorrectionCatalog.SuggestionsFor(diagnostic.Word);
+                        var suggestions = ProofingCorrectionCatalog.SuggestionsFor(spelling.Word);
                         if (replacementIndex < suggestions.Count)
                             ReplaceCurrentProofingWord(suggestions[replacementIndex]);
                         return;

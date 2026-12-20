@@ -10,8 +10,8 @@ public sealed class FreeWContextMenuPlannerTests
     public void Inventory_CoversEightExplicitWpfFamiliesAndPortableEditorCore()
     {
         FreeWContextMenuPlanner.Inventory.Count(entry => entry.IsExplicitWpfContextMenu).Should().Be(8);
-        FreeWContextMenuPlanner.Inventory.Count(entry => entry.Coverage == FreeWContextMenuCoverage.Paired).Should().Be(9);
-        FreeWContextMenuPlanner.Inventory.Count(entry => entry.Coverage == FreeWContextMenuCoverage.ExternalOnly).Should().Be(2);
+        FreeWContextMenuPlanner.Inventory.Count(entry => entry.Coverage == FreeWContextMenuCoverage.Paired).Should().Be(10);
+        FreeWContextMenuPlanner.Inventory.Count(entry => entry.Coverage == FreeWContextMenuCoverage.ExternalOnly).Should().Be(1);
         FreeWContextMenuPlanner.Inventory.Select(entry => entry.Id).Should().OnlyHaveUniqueItems();
     }
 

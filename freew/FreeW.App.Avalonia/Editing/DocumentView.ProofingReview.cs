@@ -1,3 +1,4 @@
+using Free.Shared.Ribbon;
 using FreeW.App.Presentation.Proofing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -165,6 +166,32 @@ public sealed partial class DocumentView
         _proofingReviewIgnoredRules.Add(ruleId);
         _proofingReviewIgnoredOccurrences.RemoveWhere(item => item.RuleId == ruleId);
         InvalidateVisual();
+    }
+
+    private bool ExecuteGrammarContextMenuCommand(ProofingReviewIssue issue, RibbonCommandId commandId)
+    {
+        if (ProofingContextMenuPlanner.TryParseReplacement(commandId, out var index))
+        {
+            if (index < issue.Suggestions.Count)
+            {
+                var suggestion = issue.Suggestions[index];
+                ApplyProofingReviewReplacements([new ProofingReviewReplacement(
+                    issue.BlockIndex, suggestion.Offset, suggestion.Length, suggestion.Replacement)]);
+            }
+            return true;
+        }
+
+        switch (commandId.Value)
+        {
+            case ProofingContextMenuPlanner.GrammarIgnoreOnce:
+                IgnoreProofingReviewOnce(issue);
+                return true;
+            case ProofingContextMenuPlanner.GrammarIgnoreRule when issue.RuleId is { } ruleId:
+                IgnoreProofingReviewRule(ruleId);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private sealed class ProofingReviewHost(DocumentView editor) : IProofingReviewHost
