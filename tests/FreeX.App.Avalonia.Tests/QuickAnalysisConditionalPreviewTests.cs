@@ -33,6 +33,24 @@ public sealed class QuickAnalysisConditionalPreviewTests
         duplicates.Evaluate(BlankValue.Instance).HighlightMatches.Should().BeFalse();
     }
 
+    [Fact]
+    public void HighlightStyleMatchesTheAppliedPresetAndReturnsACopy()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new NumberValue(1));
+        var range = new GridRange(address, address);
+        var preview = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.Highlight,
+            sheet, range, QuickAnalysisConditionalFormatCommand.GreaterThan)!;
+        var expected = ConditionalFormatPresetFactory.BuildRule(ConditionalFormatPreset.HighlightGreaterThan, range).FormatIfTrue!;
+        var style = preview.HighlightStyle!;
+        style.FillColor.Should().Be(expected.FillColor);
+        style.FontColor.Should().Be(expected.FontColor);
+        style.Bold.Should().Be(expected.Bold);
+        style.FillColor = null;
+        preview.HighlightStyle!.FillColor.Should().Be(expected.FillColor);
+    }
+
     [Theory]
     [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, -1, false)]
     [InlineData(QuickAnalysisConditionalFormatCommand.GreaterThan, 0, false)]

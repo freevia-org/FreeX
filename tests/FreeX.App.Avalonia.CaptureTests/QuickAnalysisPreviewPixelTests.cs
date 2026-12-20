@@ -164,29 +164,40 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues" or
+                    "format.aboveaverage" or "format.belowaverage" or "format.greaterthan" or "format.top10")
+                {
+                    var highlighted = layer.Children.OfType<Border>().Where(border =>
+                        border.Background is ISolidColorBrush brush && brush.Color == Color.FromRgb(255, 199, 206)).ToArray();
+                    highlighted.Should().NotBeEmpty();
+                    highlighted.All(border => border.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.FontWeight == FontWeight.Bold &&
+                            text.Foreground is ISolidColorBrush foreground && foreground.Color == Color.FromRgb(156, 0, 6)))
+                        .Should().BeTrue("the preview uses the preset's dark red bold text");
+                }
                 if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "only matching cells are highlighted");
                 }
                 else if (itemId is "format.aboveaverage" or "format.belowaverage")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "the two numeric values on the selected side of the average are highlighted");
                 }
                 else if (itemId == "format.greaterthan")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "only values above the default threshold are highlighted");
                 }
                 else if (itemId == "format.top10")
                 {
                     var highlights = layer.Children.OfType<Border>()
                         .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(96, 255, 235, 156))
+                            brush.Color == Color.FromRgb(255, 199, 206))
                         .ToArray();
                     highlights.Should().HaveCount(3, "only numeric cells receive the top-ten highlight");
                 }

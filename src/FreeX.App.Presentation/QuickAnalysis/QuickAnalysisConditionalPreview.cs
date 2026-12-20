@@ -64,6 +64,9 @@ public sealed class QuickAnalysisConditionalPreview
         return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts, sheet.IsRightToLeft);
     }
 
+    /// <summary>The formatting applied to matching cells by the selected highlight preset.</summary>
+    public CellStyle? HighlightStyle => _rule.FormatIfTrue?.Clone();
+
     public QuickAnalysisConditionalPreviewResult Evaluate(ScalarValue? value)
     {
         if (value is not null)
