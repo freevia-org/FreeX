@@ -86,6 +86,7 @@ internal sealed class WpfMediaPlaybackSession : IMediaPlaybackSession
 
     public MediaPlaybackCapabilities Capabilities => WpfCapabilities;
     public MediaPlaybackState State => _state;
+    public bool IsSeekQueued => _pendingPosition is not null;
     public TimeSpan Position => _pendingPosition ?? ReadPosition();
     public TimeSpan Duration => _element.NaturalDuration.HasTimeSpan
         ? _element.NaturalDuration.TimeSpan
@@ -184,7 +185,11 @@ internal sealed class WpfMediaPlaybackSession : IMediaPlaybackSession
         }
         catch (InvalidOperationException)
         {
-            _pendingPosition = position;
+            if (_state == MediaPlaybackState.Opening)
+            {
+                _pendingPosition = position;
+                return true;
+            }
             return false;
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
@@ -201,8 +206,17 @@ internal sealed class WpfMediaPlaybackSession : IMediaPlaybackSession
 
         if (_pendingPosition is { } position)
         {
-            _element.Position = position;
-            _pendingPosition = null;
+            try
+            {
+                _element.Position = position;
+                _pendingPosition = null;
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+            {
+                _pendingPosition = null;
+                Fail(MediaPlaybackFailureKind.EngineError, "WPF could not apply the queued media seek.", ex);
+                return;
+            }
         }
 
         if (_state == MediaPlaybackState.Opening)
