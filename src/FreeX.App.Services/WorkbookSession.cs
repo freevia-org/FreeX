@@ -1610,7 +1610,7 @@ public sealed partial class WorkbookSession : IDisposable
             {
                 var styleId = ActiveSheet.GetEffectiveStyleId(address.Row, address.Col);
                 var style = Workbook.GetStyle(styleId).Clone();
-                style.NumberFormat = "0%";
+                style.NumberFormat = QuickAnalysisTotalsPlanner.PercentTotalNumberFormat;
                 cell.StyleId = Workbook.RegisterStyle(style);
             }
         }
