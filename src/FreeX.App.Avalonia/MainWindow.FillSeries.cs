@@ -232,7 +232,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
+                var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options, _session.Workbook.Uses1904DateSystem);
                 if (edits.Count == 0)
                 {
                     ShowWarning(FillSeriesPlanner.DescribeNoSeed().Resolve(UiText.Get, UiText.Format));
