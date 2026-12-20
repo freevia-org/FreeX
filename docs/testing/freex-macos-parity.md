@@ -720,3 +720,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Quick Analysis numeric highlight previews evaluate the preset thresholds, ranks and averages across the selected values. The Top 10 Items caption distinguishes it from Top 10%. Focused Avalonia checks passed 49/49 and capture checks passed 21/21. Text and date rule previews still need dedicated evaluation. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Quick Analysis offers contextual text, date and duplicate rules for matching selections. Previews reuse worksheet matching for text and dates and the worksheet duplicate keys. Rule dialogs start with the preview preset. Focused shared, Avalonia and capture checks passed 246/246, 55/55 and 24/24. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Print preview pointer selection respects text and page clipping, including rotated runs. Focused Avalonia rotation checks passed 8/8. Native comparison remains open. No WPF tests ran.

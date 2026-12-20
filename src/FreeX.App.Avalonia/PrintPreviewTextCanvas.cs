@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 using FreeX.App.Presentation.PageLayout;
 
@@ -178,6 +179,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         for (var index = 0; index < _runs.Count; index++)
         {
             var block = _runs[index].Block;
+            if (exact && !IsVisibleAt(block, point)) continue;
             var local = this.TranslatePoint(point, block);
             if (local is not { } p) continue;
             var bounds = block.Bounds;
@@ -198,6 +200,25 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (relativePoint is null) return null;
         var hit = run.TextLayout.HitTestPoint(relativePoint.Value);
         return new TextPosition(bestRun, hit.TextPosition);
+    }
+
+    private bool IsVisibleAt(Visual visual, Point point)
+    {
+        // Printed runs can be clipped by their own text box or by a page-body layer.
+        // Translate into each visual's coordinates so rotated text follows the same clips.
+        for (Visual? current = visual; current is not null; current = current.GetVisualParent())
+        {
+            if (this.TranslatePoint(point, current) is not { } local || !current.IsVisible)
+                return false;
+            if (current.Clip is { } clip && !clip.FillContains(local))
+                return false;
+            if (current.ClipToBounds && !new Rect(current.Bounds.Size).Contains(local))
+                return false;
+            if (ReferenceEquals(current, this))
+                return true;
+        }
+
+        return false;
     }
 
     private void SetSelection(TextPosition? anchor, TextPosition? end)
