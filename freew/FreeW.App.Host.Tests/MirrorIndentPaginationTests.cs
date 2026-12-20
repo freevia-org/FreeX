@@ -31,7 +31,7 @@ public sealed class MirrorIndentPaginationTests
     }
 
     [StaFact]
-    public void MirroredListItemSpanningPagesCannotProducePrintPages()
+    public void MirroredListItemSpanningPagesUsesOrdinaryPrintableFlowWithWarning()
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
@@ -45,11 +45,15 @@ public sealed class MirrorIndentPaginationTests
         var editor = new DocumentView();
         editor.LoadModel(doc);
         var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
-        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
-        var unsupported = Assert.Single(segments);
-        Assert.Contains("spans physical pages", unsupported.UnsupportedReason);
-        Assert.Throws<NotSupportedException>(() => unsupported.Paginator.GetPage(0));
-        Assert.NotNull(PaginationEngine.GetUnsupportedMirrorPrintReason(editor));
+        string? warning = null;
+        PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, segments,
+            mirrorWarning: reason => warning = reason);
+        Assert.Contains("spans physical pages", warning);
+        Assert.True(pages > 1);
+        Assert.NotEmpty(segments);
+        Assert.Equal(warning, segments[0].MirrorWarning);
+        Assert.NotSame(System.Windows.Documents.DocumentPage.Missing, segments[0].Paginator.GetPage(0));
+        Assert.True(((FreeW.Core.Model.Paragraph)doc.Blocks[0]).Formatting.MirrorIndents == true);
     }
 
     [StaFact]

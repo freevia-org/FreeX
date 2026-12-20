@@ -3650,21 +3650,20 @@ public sealed partial class MainWindow : Window
 
     private void Print() => PrintDocument(_editor, "FreeW Document");
 
-    private bool CanProceedWithMirrorPrint(DocumentView editor)
+    private void WarnAboutMirrorPrintLayout(DocumentView editor)
     {
-        if (PaginationEngine.GetUnsupportedMirrorPrintReason(editor) is { } reason)
+        if (PaginationEngine.GetMirrorPrintWarning(editor) is { } reason)
         {
             DialogMessageHelper.ShowInfo(this,
-                reason + " Print and export were stopped to avoid incorrect page geometry. " +
+                reason + " Printing and export will use ordinary flow without page-specific mirrored edges. " +
                 "The document has not been changed.", "Print layout");
-            return false;
+            return;
         }
         if (PaginationEngine.HasOverlappingMirrorColumns(editor.Model))
             DialogMessageHelper.ShowInfo(this,
                 "Some mirrored indents extend beyond the available column gaps or page margins. " +
                 "Print and export will continue, but the affected column edges may differ from Word.",
                 "Print layout");
-        return true;
     }
 
     private void PrintMailMergeDocument(TextDocument document)
@@ -3676,8 +3675,7 @@ public sealed partial class MainWindow : Window
 
     private void PrintDocument(DocumentView editor, string description)
     {
-        if (!CanProceedWithMirrorPrint(editor))
-            return;
+        WarnAboutMirrorPrintLayout(editor);
         // Compose the same physical sequence used by Print Preview before opening the dialog. This
         // gives the native range control exact bounds that include section parity blanks and note
         // continuation pages.
@@ -3719,8 +3717,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenPrintPreview()
     {
-        if (!CanProceedWithMirrorPrint(_editor))
-            return;
+        WarnAboutMirrorPrintLayout(_editor);
         var preview = new PrintPreviewWindow(_editor, _file.DisplayName) { Owner = this };
         preview.Show();
     }
@@ -3734,8 +3731,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToPdf()
     {
-        if (!CanProceedWithMirrorPrint(_editor))
-            return;
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
@@ -3793,8 +3789,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToXps()
     {
-        if (!CanProceedWithMirrorPrint(_editor))
-            return;
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,

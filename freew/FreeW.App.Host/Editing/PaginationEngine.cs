@@ -443,7 +443,9 @@ internal static class PaginationEngine
         DocumentView editor,
         out int totalPageCount,
         List<SegmentPagination>? segmentPaginations,
-        bool layoutOnly = false)
+        bool layoutOnly = false,
+        bool mirrorPrintFallback = false,
+        Action<string>? mirrorWarning = null)
     {
         totalPageCount = 1;
         var modelBlocks = editor.Model.Blocks;
@@ -478,8 +480,8 @@ internal static class PaginationEngine
         }
         catch
         {
-            if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
-                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+            if (!mirrorPrintFallback && segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
+                return FallbackMirrorPrint(editor, segmentPaginations, out totalPageCount, mirrorWarning,
                     "The mirrored print layout could not be established safely.");
             // If pagination fails, assign all blocks to page 0.
             return new int[modelBlocks.Count];
@@ -494,11 +496,11 @@ internal static class PaginationEngine
         // early -- on the previous section's (empty) section-break paragraph, which then sits alone on
         // a blank page ahead of the BreakPageBefore that opens the real section.
         var renderedStart = MapModelBlocksToRenderedBlocks(editor.Model, scratchBlocks.Length);
-        if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model)
+        if (!mirrorPrintFallback && segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model)
             && (renderedStart is null || !IsSafeMirrorListMapping(scratchBlocks, renderedStart, modelBlocks)))
-            return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+            return FallbackMirrorPrint(editor, segmentPaginations, out totalPageCount, mirrorWarning,
                 "The rendered list items cannot be matched reliably to their source paragraphs.");
-        if (UsesPagewiseMirrorIndents(editor.Model) && renderedStart is not null)
+        if (!mirrorPrintFallback && UsesPagewiseMirrorIndents(editor.Model) && renderedStart is not null)
         {
             try
             {
@@ -506,7 +508,7 @@ internal static class PaginationEngine
             }
             catch when (segmentPaginations is not null)
             {
-                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+                return FallbackMirrorPrint(editor, segmentPaginations, out totalPageCount, mirrorWarning,
                     "The rendered list items could not be prepared safely for mirrored printing.");
             }
         }
@@ -552,7 +554,7 @@ internal static class PaginationEngine
                 }
                 var segmentPages = ComputeSegmentPageAssignment(
                     flow, scratchBlocks, segmentBlocks, editor.Model, segment, pageOffset, segmentAssignment,
-                    segmentPaginations, physicalPageOffset);
+                    segmentPaginations, physicalPageOffset, mirrorPrintFallback);
                 pageOffset += segmentPages;
                 physicalPageOffset += segmentPages;
             }
@@ -581,14 +583,14 @@ internal static class PaginationEngine
                     segmentPaginations[i] = segmentPaginations[i] with { TextEffectPlans = effectPlans };
             }
         }
-        catch (UnsupportedMirrorPrintException ex) when (segmentPaginations is not null)
+        catch (UnsupportedMirrorPrintException ex) when (!mirrorPrintFallback && segmentPaginations is not null)
         {
-            return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount, ex.Message);
+            return FallbackMirrorPrint(editor, segmentPaginations, out totalPageCount, mirrorWarning, ex.Message);
         }
         catch
         {
-            if (segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
-                return UnsupportedMirrorPrint(editor.Model, segmentPaginations, out totalPageCount,
+            if (!mirrorPrintFallback && segmentPaginations is not null && UsesPagewiseMirrorIndents(editor.Model))
+                return FallbackMirrorPrint(editor, segmentPaginations, out totalPageCount, mirrorWarning,
                     "The mirrored print layout could not be established safely.");
             // If pagination fails, assign all blocks to page 0.
             segmentPaginations?.Clear();
@@ -634,34 +636,28 @@ internal static class PaginationEngine
 
     private sealed class UnsupportedMirrorPrintException(string message) : Exception(message) { }
 
-    private sealed class UnsupportedMirrorPrintPaginator(string reason) : DocumentPaginator
+    private static int[] FallbackMirrorPrint(DocumentView editor, List<SegmentPagination>? segments,
+        out int totalPageCount, Action<string>? warning, string reason)
     {
-        public override bool IsPageCountValid => true;
-        public override int PageCount => 1;
-        public override Size PageSize { get; set; }
-        public override IDocumentPaginatorSource Source => throw new NotSupportedException(reason);
-        public override DocumentPage GetPage(int pageNumber) => throw new NotSupportedException(reason);
+        // A reliable per-item boundary is unavailable. Re-render a fresh ordinary WPF flow
+        // rather than reusing partially projected blocks or modifying the source document.
+        warning?.Invoke(reason);
+        segments?.Clear();
+        var assignment = ComputeBlockPageAssignment(editor, out totalPageCount, segments,
+            mirrorPrintFallback: true, mirrorWarning: warning);
+        if (segments is { Count: > 0 })
+            segments[0] = segments[0] with { MirrorWarning = reason };
+        return assignment;
     }
 
-    private static int[] UnsupportedMirrorPrint(TextDocument document, List<SegmentPagination> segments,
-        out int totalPageCount, string reason)
-    {
-        // The panel catches exceptions during layout. Carry a non-renderable segment instead so
-        // a caller cannot accidentally print its fallback page shards as a successful layout.
-        segments.Clear();
-        segments.Add(new SegmentPagination(0, 1, document.Page, new UnsupportedMirrorPrintPaginator(reason), 0, 0, 0)
-        { UnsupportedReason = reason });
-        totalPageCount = 1;
-        return new int[document.Blocks.Count];
-    }
-
-    internal static string? GetUnsupportedMirrorPrintReason(DocumentView editor)
+    internal static string? GetMirrorPrintWarning(DocumentView editor)
     {
         if (!UsesPagewiseMirrorIndents(editor.Model))
             return null;
         var segments = new List<SegmentPagination>();
-        ComputeBlockPageAssignment(editor, out _, segments);
-        return segments.Select(segment => segment.UnsupportedReason).FirstOrDefault(reason => reason is not null);
+        string? warning = null;
+        ComputeBlockPageAssignment(editor, out _, segments, mirrorWarning: reason => warning = reason);
+        return warning;
     }
 
     // The renderer coalesces consecutive list paragraphs into one WPF List. The pagewise
@@ -822,7 +818,7 @@ internal static class PaginationEngine
     {
         /// <summary>Text-effect plans keyed by the effect brushes in this segment's runs (print path).</summary>
         public IReadOnlyDictionary<System.Windows.Media.Brush, FreeW.App.Presentation.DocumentView.RunTextEffectVisualPlan>? TextEffectPlans { get; init; }
-        public string? UnsupportedReason { get; init; }
+        public string? MirrorWarning { get; init; }
     }
 
     /// <summary>
@@ -874,7 +870,8 @@ internal static class PaginationEngine
         int pageOffset,
         int[] assignment,
         List<SegmentPagination>? segmentPaginations = null,
-        int physicalPageOffset = 0)
+        int physicalPageOffset = 0,
+        bool mirrorPrintFallback = false)
     {
         var end = Math.Min(segment.End, Math.Min(scratchBlocks.Length, modelBlocks.Count));
         if (segment.Start >= end)
@@ -975,12 +972,14 @@ internal static class PaginationEngine
 
         // A single-column section with footnotes is paginated one page at a time, each page reserving
         // only its own notes -- see PaginateWithPerPageFootnoteReserve.
-        if ((footnoteReserveDip > 0 && segment.Page.ColumnCount <= 1) || UsesPagewiseMirrorIndents(document))
+        if ((footnoteReserveDip > 0 && segment.Page.ColumnCount <= 1)
+            || (!mirrorPrintFallback && UsesPagewiseMirrorIndents(document)))
         {
             return PaginateWithPerPageFootnoteReserve(
                 sourceFlow, scratchBlocks, modelBlocks, document, segment, end,
                 new Size(pageWidth, pageHeight), new Thickness(left, top, right, bottom),
-                pageOffset, assignment, segmentPaginations, topInsetDip, bottomInsetDip, physicalPageOffset);
+                pageOffset, assignment, segmentPaginations, topInsetDip, bottomInsetDip, physicalPageOffset,
+                mirrorPrintFallback);
         }
 
         var segmentFlow = new FlowDocument
@@ -1075,7 +1074,8 @@ internal static class PaginationEngine
         List<SegmentPagination>? segmentPaginations,
         double topInsetDip,
         double bottomInsetDip,
-        int physicalPageOffset)
+        int physicalPageOffset,
+        bool mirrorPrintFallback)
     {
         // The note plan already includes Word's separator line box, which is the only clearance Word keeps
         // between the last body line and the notes.
@@ -1083,7 +1083,7 @@ internal static class PaginationEngine
         var (contentWidthDip, _) = PageLayout.ContentAreaDip(segment.Page);
         // WPF block margins cannot be negative. Expand the page's content box into its margins
         // and compensate every top-level block, preserving its original physical text edges.
-        var negativeEdgeDip = MirrorExpansionDip(modelBlocks.Skip(segment.Start).Take(end - segment.Start)
+        var negativeEdgeDip = mirrorPrintFallback ? 0 : MirrorExpansionDip(modelBlocks.Skip(segment.Start).Take(end - segment.Start)
                 .OfType<FreeW.Core.Model.Paragraph>()
                 .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
         var columns = Math.Max(1, segment.Page.ColumnCount);
@@ -1316,7 +1316,7 @@ internal static class PaginationEngine
             return Math.Floor(low);
         }
 
-        var mirrorIndents = UsesPagewiseMirrorIndents(document);
+        var mirrorIndents = !mirrorPrintFallback && UsesPagewiseMirrorIndents(document);
         var localPage = 0;
         while (pending.Count > 0)
         {
