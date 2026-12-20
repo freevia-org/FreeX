@@ -462,10 +462,13 @@ public sealed class SlideShowMediaPlaybackSession
 
         try
         {
+            var origin = handle.Port.Position;
             var didSeek = handle.Port.Seek(bounded);
             if (didSeek)
             {
-                handle.PendingTrimSeek = null;
+                handle.PendingTrimSeek = handle.Port.IsSeekQueued || handle.Port.Position != bounded ? bounded : null;
+                handle.TrimSeekOrigin = origin;
+                handle.TrimSeekTimestamp = _clock.GetTimestamp();
                 handle.TrimSeekFailed = false;
                 ApplyFade(handle, bounded);
             }
@@ -521,9 +524,10 @@ public sealed class SlideShowMediaPlaybackSession
             handle.Media,
             handle.Port.Duration);
         start = window.Start;
-        if (!force && handle.PendingTrimSeek == start)
+        if (!force && handle.PendingTrimSeek is { } pending)
         {
-            if (TrimSeekObserved(handle, start) || !TrimSeekExpired(handle))
+            // A user seek may still be queued while the native position remains before the trim start.
+            if (TrimSeekObserved(handle, pending) || !TrimSeekExpired(handle))
                 return true;
             FailTrimSeek(handle);
             return false;

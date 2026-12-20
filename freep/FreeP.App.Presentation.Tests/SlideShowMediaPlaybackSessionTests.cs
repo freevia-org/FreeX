@@ -518,6 +518,27 @@ public sealed class SlideShowMediaPlaybackSessionTests
         session.EnforcePlaybackState().Should().BeEmpty();
     }
 
+    [Fact]
+    public void SeekBeforePlay_WithTrim_PreservesTargetUntilNativePositionUpdates()
+    {
+        var session = new SlideShowMediaPlaybackSession(new ManualClock());
+        var port = new FakePlaybackPort { QueueSeek = true, DelaySeek = true };
+        var handle = session.Register(1, new MediaInfo { TrimStartMilliseconds = 1000 }, port);
+
+        session.TrySeek(1, TimeSpan.FromSeconds(4), out _).Should().BeTrue();
+        port.IsSeekQueued = false; // Native submission precedes the position update.
+        var seeks = port.SeekCount;
+        session.TryHandleClick(1, out _).Should().BeTrue();
+        port.SeekCount.Should().Be(seeks);
+        port.LastSeek.Should().Be(TimeSpan.FromSeconds(4));
+        session.EnforcePlaybackState().Should().BeEmpty();
+        port.SeekCount.Should().Be(seeks);
+
+        port.Position = TimeSpan.FromSeconds(4);
+        session.Synchronize(handle, out _).Should().BeTrue();
+        port.SeekCount.Should().Be(seeks);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
