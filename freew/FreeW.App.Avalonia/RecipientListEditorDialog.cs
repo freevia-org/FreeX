@@ -118,9 +118,16 @@ internal static class RecipientListEditorDialog
         deleteRow.Click += (_, _) => { session.RemoveRow(selectedRow); Rebuild(); };
         removeColumn.Click += async (_, _) =>
         {
-            var change = session.RemoveColumn(selectedColumn);
-            if (!change.Success) await FreeWInfoDialog.ShowAsync(dialog, change.Message ?? string.Empty, session.Title);
-            Rebuild();
+            try
+            {
+                var change = session.RemoveColumn(selectedColumn);
+                if (!change.Success) await FreeWInfoDialog.ShowAsync(dialog, change.Message ?? string.Empty, session.Title);
+                Rebuild();
+            }
+            catch (Exception exception)
+            {
+                await ShowUnexpectedFailureAsync(dialog, exception, session.Title);
+            }
         };
         async Task ChangeColumn(bool rename)
         {
@@ -137,8 +144,16 @@ internal static class RecipientListEditorDialog
                 Rebuild();
             }
         }
-        addColumn.Click += async (_, _) => await ChangeColumn(false);
-        renameColumn.Click += async (_, _) => await ChangeColumn(true);
+        addColumn.Click += async (_, _) =>
+        {
+            try { await ChangeColumn(false); }
+            catch (Exception exception) { await ShowUnexpectedFailureAsync(dialog, exception, session.Title); }
+        };
+        renameColumn.Click += async (_, _) =>
+        {
+            try { await ChangeColumn(true); }
+            catch (Exception exception) { await ShowUnexpectedFailureAsync(dialog, exception, session.Title); }
+        };
 
         var ok = new Button { Content = MailMergeDialogMetadata.OkLabel, IsDefault = true };
         var cancel = new Button { Content = MailMergeDialogMetadata.CancelLabel, IsCancel = true };
@@ -149,6 +164,10 @@ internal static class RecipientListEditorDialog
             {
                 var data = session.Build();
                 if (await save(dialog, data)) { accept(data); dialog.Close(); }
+            }
+            catch (Exception exception)
+            {
+                await ShowUnexpectedFailureAsync(dialog, exception, session.Title);
             }
             finally { ok.IsEnabled = true; }
         };
@@ -166,6 +185,10 @@ internal static class RecipientListEditorDialog
         Rebuild();
         return dialog;
     }
+
+    // Async click handlers return void, so an escaping exception would terminate the app (r606).
+    private static Task ShowUnexpectedFailureAsync(Window owner, Exception exception, string title) =>
+        FreeWInfoDialog.ShowAsync(owner, exception.Message, title);
 
     private static async Task<bool> SaveAsync(Window owner, MergeData data)
     {
