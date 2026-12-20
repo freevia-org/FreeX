@@ -1,10 +1,89 @@
 using FreeP.App.Compositor;
 using FreeP.Core.Model;
+using FreeP.Core.IO;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderCommandPlannerTests
 {
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
+    public void AxislessPrimary_DoesNotReserveXyAxisIds_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { AxisId = 41, Min = 0, Max = 10, MajorUnit = 5 },
+            ValueAxis = new ChartAxis { AxisId = 42, Min = 0, Max = 10, MajorUnit = 5 }
+        };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter, XAxis = chart.CategoryAxis, YAxis = chart.ValueAxis
+        });
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.Add(2);
+        series.Values.Add(7);
+        chart.Series.Add(series);
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            scene.ComboXyAxes.Single().Labels.Select(l => l.Text).Should().Equal("0", "5", "10", "0", "5", "10");
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.ColumnClustered)]
+    public void NullXyXAxis_UsesNumericFallbackRatherThanCategoryScale_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = type,
+            CategoryAxis = new ChartAxis { Min = 100, Max = 200, ReverseOrder = true },
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5 }
+        };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        series.XValues.AddRange([2, 8]);
+        series.Values.AddRange([3, 7]);
+        chart.Series.Add(series);
+
+        double[] Fractions(ChartShape candidate)
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            return scene.ComboScatterSeries.Single().Points.Select(p => (p!.Value.X - plot.X) / plot.Width).ToArray();
+        }
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var fractions = Fractions(candidate);
+            fractions[0].Should().BeLessThan(fractions[1]);
+            fractions[0].Should().BeInRange(0, 1);
+            fractions[1].Should().BeInRange(0, 1);
+        }
+    }
+
+    private static ChartShape RoundTripChart(ChartShape chart)
+    {
+        var presentation = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 1, Kind = SlideShapeKind.Chart, Chart = chart });
+        presentation.Slides.Add(slide);
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        return PptxPackageReader.Read(stream).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+    }
+
     [Fact]
     public void SharedUnnumberedAxes_AccumulateAcrossGroups()
     {

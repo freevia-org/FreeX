@@ -9953,20 +9953,29 @@ public static partial class ChartRenderPlanner
         var seen = new HashSet<(int Group, ChartType Type, bool Secondary)>();
         var seenAxisIds = new HashSet<uint>();
         var seenAxes = new HashSet<ChartAxis>();
-        if (chart.CategoryAxis.AxisId is uint primaryX)
-            seenAxisIds.Add(primaryX);
-        if (chart.ValueAxis.AxisId is uint primaryY)
-            seenAxisIds.Add(primaryY);
-        if (chart.SecondaryValueAxis?.AxisId is uint secondaryY &&
-            chart.Series.Any(s => s.OnSecondaryAxis && s.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble)))
-            seenAxisIds.Add(secondaryY);
+        bool axislessPrimary = chart.ChartType is ChartType.Pie or ChartType.Doughnut or ChartType.OfPie or ChartType.Funnel or ChartType.Unknown;
+        if (!axislessPrimary)
+        {
+            foreach (var axis in new[] { chart.CategoryAxis, chart.ValueAxis })
+            {
+                if (axis.AxisId is uint id) seenAxisIds.Add(id);
+                else seenAxes.Add(axis);
+            }
+            if (chart.SecondaryValueAxis is { } secondary &&
+                chart.Series.Any(s => s.OnSecondaryAxis && s.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble)))
+            {
+                if (secondary.AxisId is uint id) seenAxisIds.Add(id);
+                else seenAxes.Add(secondary);
+            }
+        }
+        var fallbackX = new ChartAxis();
         foreach (var series in chart.Series)
         {
             if (series.OverrideChartType is not { } type || type is not (ChartType.Scatter or ChartType.Bubble) ||
                 !seen.Add((series.PlotGroupIndex, type, series.OnSecondaryAxis)))
                 continue;
             var group = AdditionalGroup(chart, series);
-            var xAxis = group?.XAxis ?? chart.CategoryAxis;
+            var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
             var yAxis = group?.YAxis ?? (series.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
             var (xScale, yScale) = ResolveComboXyScales(chart, series, type);
             var ticks = new List<ChartGridLinePlan>();
@@ -10035,10 +10044,15 @@ public static partial class ChartRenderPlanner
             ? s.PlotGroupIndex == series.PlotGroupIndex
             : s.OverrideChartType == type && s.OnSecondaryAxis == series.OnSecondaryAxis).ToList();
 
+    // Match the writer: a category axis is not a numeric X axis for a mixed chart.
+    private static ChartAxis ResolveComboXyXAxis(ChartShape chart, ChartPlotGroup? group, ChartAxis fallback) =>
+        group?.XAxis ?? (chart.ChartType is ChartType.Scatter or ChartType.Bubble ? chart.CategoryAxis : fallback);
+
     private static (XyScale X, XyScale Y) ResolveComboXyScales(ChartShape chart, ChartSeries series, ChartType type)
     {
         var group = AdditionalGroup(chart, series);
-        var xAxis = group?.XAxis ?? chart.CategoryAxis;
+        var fallbackX = new ChartAxis();
+        var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
         var yAxis = group?.YAxis ?? (series.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
         double xMin = 0, xMax = 0, yMin = 0, yMax = 0;
         foreach (var member in chart.Series)
@@ -10047,7 +10061,7 @@ public static partial class ChartRenderPlanner
                 member.OverrideChartType is not { } memberType)
                 continue;
             var memberGroup = AdditionalGroup(chart, member);
-            var memberX = memberGroup?.XAxis ?? chart.CategoryAxis;
+            var memberX = ResolveComboXyXAxis(chart, memberGroup, fallbackX);
             var memberY = memberGroup?.YAxis ?? (member.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
             bool sameGroup = series.PlotGroupIndex > 0
                 ? member.PlotGroupIndex == series.PlotGroupIndex
