@@ -564,6 +564,28 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task KeyTipPath_ActivatesAuthoredHomeFontDialogLauncher() => RunOnUiThread(() =>
+    {
+        var definition = HomeRibbonDefinition.Build();
+        var catalog = FreeX.App.Presentation.Ribbon.FreeXRibbonKeyTipRoutePlanner.Build(definition);
+        Assert.True(catalog.TryResolveExact("HFN", out var route));
+        Assert.Equal(new RibbonCommandId("Format Cells Font"), route.CommandId);
+
+        var executed = 0;
+        var registry = new RibbonCommandRegistry();
+        registry.Register("Format Cells Font", new RecordingCommand(() => executed++));
+        var ribbon = AvaloniaRibbonRenderer.BuildRibbon(definition, registry);
+        var window = new Window { Width = 1280, Height = 180, Content = ribbon };
+        window.Show();
+        window.Measure(new Size(1280, 180));
+        window.Arrange(new Rect(0, 0, 1280, 180));
+
+        Assert.True(AvaloniaRibbonRenderer.TryActivateKeyTip(ribbon, route.Input));
+        Assert.Equal(1, executed);
+        window.Close();
+    });
+
+    [Fact]
     public Task KeyTipPath_DisabledRenderedCommandDoesNotOpenOrExecute() => RunOnUiThread(() =>
     {
         var definition = new RibbonDefinitionBuilder()

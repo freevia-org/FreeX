@@ -22,7 +22,7 @@ namespace FreeX.App.Avalonia.Pdf;
 /// that same independence instead of adding a new one.
 /// </para>
 /// </summary>
-public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IPdfBidirectionalTextShaper, IDisposable
+public sealed class SkiaPdfTextMeasurer : IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper, IDisposable
 {
     private readonly Dictionary<(string Family, bool Bold, bool Italic), SKTypeface> _typefaceCache = new();
 
@@ -46,6 +46,9 @@ public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IPdfBidirectionalTextSh
         var italic = face is PdfFontFace.Italic or PdfFontFace.BoldItalic;
         return SkiaTextClusterShaper.Shape(text, ResolveTypeface(family, bold, italic), size);
     }
+
+    public IReadOnlyList<TextBidiRun>? GetBidiRuns(string text, bool rightToLeft) =>
+        GetVisualRuns(text, rightToLeft)?.Select(run => new TextBidiRun(run.Start, run.Length, run.RightToLeft)).ToArray();
 
     public IReadOnlyList<PdfBidiRun>? GetVisualRuns(string text, bool rightToLeft) =>
         MacOsBidiLayout.TryGetVisualRuns(text, rightToLeft);

@@ -32,6 +32,10 @@ public sealed class FreeXRibbonKeyTipRoutePlannerTests
         home.RouteName.Should().Be("tab:HomeTab");
         catalog.TryResolveExact("HX", out var command).Should().BeTrue();
         command.CommandId.Should().Be(new RibbonCommandId("Direct Command"));
+        catalog.TryResolveExact("HFN", out var launcher).Should().BeTrue();
+        launcher.Kind.Should().Be(FreeXRibbonKeyTipRouteKind.RibbonCommand);
+        launcher.CommandId.Should().Be(new RibbonCommandId("Launcher Command"));
+        catalog.Match("HF").HasLongerRoute.Should().BeTrue();
         catalog.TryResolveExact("HBS", out var menuScope).Should().BeTrue();
         menuScope.Kind.Should().Be(FreeXRibbonKeyTipRouteKind.Scope);
         catalog.TryResolveExact("HBSD", out var menuCommand).Should().BeTrue();
@@ -153,7 +157,10 @@ public sealed class FreeXRibbonKeyTipRoutePlannerTests
                 new RibbonButton("Direct Command", "Direct") { KeyTip = "X" },
                 new RibbonSplitButton("Menu Command", "Menu", nestedMenu) { KeyTip = "B" },
             ],
-            RibbonGroupSizing.Default);
+            RibbonGroupSizing.Default)
+        {
+            Launcher = new RibbonGroupLauncher(new RibbonCommandId("Launcher Command"), "Launcher", KeyTip: "FN")
+        };
 
         return new RibbonDefinition(
         [
