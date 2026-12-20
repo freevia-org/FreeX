@@ -87,7 +87,7 @@ public sealed class InlineOleInPlaceCommitEndToEndTests
         {
             var ran = await OnUiThread(() =>
             {
-                var window = new MainWindow(Array.Empty<string>());
+                var window = HeadlessMainWindow.Create();
                 var shape = CreateInlineOleShape([1, 2, 3]);
                 var slide = window.Editor.CurrentSlide!;
                 slide.Shapes.Clear();
@@ -142,7 +142,7 @@ public sealed class InlineOleInPlaceCommitEndToEndTests
         WindowsOleInPlaceEngine.PayloadCreatedObserver = null;
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var shape = CreateInlineOleShape([1, 2, 3]);
             var slide = window.Editor.CurrentSlide!;
             slide.Shapes.Clear();

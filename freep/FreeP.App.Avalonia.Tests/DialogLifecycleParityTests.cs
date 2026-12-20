@@ -23,7 +23,7 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task SlideSize_modal_dialog_has_default_cancel_and_validation_lifecycle()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var editor = MakeSession();
             var dialog = new SlideSizeDialog(editor);
@@ -55,7 +55,7 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task HeaderFooter_modal_dialog_has_apply_cancel_and_shared_result_lifecycle()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var editor = MakeSession();
             var dialog = new HeaderFooterDialog(editor, HeaderFooterCommandFocus.DateTime);
@@ -81,7 +81,7 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task SlideShowSettings_modal_dialog_applies_shared_playback_options()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var editor = MakeSession();
             var dialog = new SlideShowSettingsDialog(editor);
@@ -126,9 +126,9 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task FindReplace_modeless_dialog_reuses_instance_switches_mode_and_escape_closes()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             window.Show();
             try
             {
@@ -165,7 +165,7 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task FindReplace_modeless_dialog_applies_shared_navigation_and_replace_results()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var editor = MakeSession();
             var shape = editor.InsertTextBox("cat cat");
@@ -187,7 +187,7 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task FindReplace_compact_surface_keeps_shared_field_and_option_row_metrics()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
             var dialog = new FindReplaceDialog(MakeSession(), showReplace: false);
 
@@ -232,9 +232,9 @@ public sealed class DialogLifecycleParityTests
     [Fact]
     public async Task Comments_command_reveals_empty_pane_for_first_comment_creation()
     {
-        await Session.Dispatch(() =>
+        await HeadlessUiThread.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             try
             {
                 var plan = window.ShowReviewCommentsPane();

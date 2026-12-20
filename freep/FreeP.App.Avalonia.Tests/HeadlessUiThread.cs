@@ -65,7 +65,7 @@ internal static class HeadlessUiThread
         if (!BackendAvailableValue)
             return false;
 
-        await Session.Dispatch(action, CancellationToken.None);
+        await Dispatch(action, CancellationToken.None);
         return true;
     }
 
@@ -83,10 +83,47 @@ internal static class HeadlessUiThread
         await Session.Dispatch(
             async () =>
             {
-                await action();
+                using var scope = new HeadlessMainWindow.WindowScope();
+                try
+                {
+                    await action();
+                }
+                finally
+                {
+                    await scope.CloseAsync();
+                }
                 return true;
             },
             CancellationToken.None);
         return true;
     }
+
+    internal static Task Dispatch(Action action, CancellationToken cancellationToken) =>
+        Session.Dispatch(async () =>
+        {
+            using var scope = new HeadlessMainWindow.WindowScope();
+            try
+            {
+                action();
+            }
+            finally
+            {
+                await scope.CloseAsync();
+            }
+            return true;
+        }, cancellationToken);
+
+    internal static Task<T> Dispatch<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
+        Session.Dispatch(async () =>
+        {
+            using var scope = new HeadlessMainWindow.WindowScope();
+            try
+            {
+                return await action();
+            }
+            finally
+            {
+                await scope.CloseAsync();
+            }
+        }, cancellationToken);
 }

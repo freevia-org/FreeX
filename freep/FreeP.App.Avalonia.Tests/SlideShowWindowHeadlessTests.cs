@@ -1065,7 +1065,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             // Clear slides.
             while (window.Editor.Presentation.Slides.Count > 0)
                 window.Editor.DeleteCurrentSlide();
@@ -1084,9 +1084,17 @@ public sealed class SlideShowWindowHeadlessTests
         // We just verify StartSlideShow does not throw on a presentation with slides.
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
-            var act = () => window.StartSlideShow(fromStart: true);
-            act.Should().NotThrow();
+            var window = HeadlessMainWindow.Create();
+            try
+            {
+                var act = () => window.StartSlideShow(fromStart: true);
+                act.Should().NotThrow();
+            }
+            finally
+            {
+                foreach (var slideShow in window.OwnedWindows.OfType<SlideShowWindow>().ToArray())
+                    slideShow.Close();
+            }
         });
 
         if (!ran) return;
@@ -1097,7 +1105,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var owner = new MainWindow(Array.Empty<string>());
+            var owner = HeadlessMainWindow.Create();
             try
             {
                 owner.Show();
@@ -1142,7 +1150,7 @@ public sealed class SlideShowWindowHeadlessTests
         {
             var owner = new MainWindow(
                 Array.Empty<string>(),
-                loadRecentFilesStore: null,
+                loadRecentFilesStore: HeadlessMainWindow.IsolatedRecentStore(),
                 suppressStartupRecoveryOffer: true);
             owner.Editor.SelectSlide(0);
             owner.Show();
@@ -1185,7 +1193,7 @@ public sealed class SlideShowWindowHeadlessTests
         var focusRestoreCount = -1;
         var ran = await OnUiThread(() =>
         {
-            var owner = new MainWindow(Array.Empty<string>());
+            var owner = HeadlessMainWindow.Create();
             owner.Editor.SelectSlide(0);
             owner.Show();
             owner.StartSlideShow(fromStart: true);
@@ -1220,7 +1228,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var presentation = window.Editor.Presentation;
             presentation.Slides.Clear();
             presentation.Slides.Add(new Slide { Title = "Intro" });
@@ -1251,7 +1259,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var presentation = window.Editor.Presentation;
             presentation.Slides.Clear();
             presentation.Slides.Add(new Slide { Title = "Intro" });
@@ -1287,7 +1295,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             var presentation = window.Editor.Presentation;
             presentation.Slides.Clear();
             presentation.Slides.Add(new Slide { Title = "Intro" });
@@ -1334,7 +1342,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             CustomShowDialog? dialog = null;
             try
             {
@@ -1393,7 +1401,7 @@ public sealed class SlideShowWindowHeadlessTests
     {
         var ran = await OnUiThread(() =>
         {
-            var window = new MainWindow(Array.Empty<string>());
+            var window = HeadlessMainWindow.Create();
             CustomShowDialog? dialog = null;
             try
             {

@@ -8015,9 +8015,11 @@ public static class PptxPackageReader
         int count = tokens.Count;
 
         int i = 0;
+        double currentX = 0, currentY = 0, startX = 0, startY = 0;
         while (i < count)
         {
             var cmd = tokens[i++];
+            bool relative = cmd.Length == 1 && char.IsLower(cmd[0]);
             switch (cmd.ToUpperInvariant())
             {
                 case "M":
@@ -8025,6 +8027,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = startX = x;
+                    currentY = startY = y;
                     mp.Segments.Add(MotionPathSegment.MoveTo(x, y));
                     break;
                 }
@@ -8033,6 +8038,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.LineTo(x, y));
                     break;
                 }
@@ -8045,13 +8053,24 @@ public static class PptxPackageReader
                     double y2 = ParsePathDouble(tokens[i++]);
                     double x  = ParsePathDouble(tokens[i++]);
                     double y  = ParsePathDouble(tokens[i++]);
+                    if (relative)
+                    {
+                        x1 += currentX; y1 += currentY;
+                        x2 += currentX; y2 += currentY;
+                        x += currentX; y += currentY;
+                    }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.CubicTo(x1, y1, x2, y2, x, y));
                     break;
                 }
                 case "Z":
-                case "E":
                     mp.Segments.Add(MotionPathSegment.Close());
+                    currentX = startX;
+                    currentY = startY;
                     break;
+                case "E":
+                    return mp;
                 // Silently skip unknown commands.
             }
         }

@@ -25,7 +25,7 @@ public sealed class PresentationPaneAccessibilityTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             window.PaneAccessibilitySnapshotSerializationForTests.Should().Be(ExpectedInitialSnapshot());
             var initial = window.PaneAccessibilitySnapshotForTests;
             initial.Select(entry => entry.PaneId).Should().Equal(
@@ -180,7 +180,7 @@ public sealed class PresentationPaneAccessibilityTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = HeadlessMainWindow.Create();
             window.ShowReviewCommentsPane();
             window.ShowSelectionPane();
             window.ShowAnimationPane();
