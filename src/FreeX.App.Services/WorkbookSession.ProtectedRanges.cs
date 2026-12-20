@@ -85,7 +85,7 @@ public sealed partial class WorkbookSession
     private IWorkbookCommand CreateAuthorizedSortCommand(GridRange range, Func<IWorkbookCommand> createCommand)
     {
         if (AuthorizeSort(range) is { } failure)
-            return new RejectedSortCommand(failure.ErrorMessage ?? "The sort was canceled.");
+            return new RejectedFilterCommand(failure.ErrorMessage ?? "The sort was canceled.");
         return createCommand();
     }
 
@@ -99,14 +99,14 @@ public sealed partial class WorkbookSession
         var dataRange = WorksheetFilterWorkflowSession.GetSortDataRange(sheet, RemapRangeToSheet(range, sheetId));
         if (SheetRangeScope.ClampEndToPopulated(sheet, dataRange) is { } populated &&
             AuthorizeProtectedEdit([populated], grouped: false) is { } failure)
-            return new RejectedSortCommand(failure.ErrorMessage ?? "The sort was canceled.");
+            return new RejectedFilterCommand(failure.ErrorMessage ?? "The sort was canceled.");
 
         return createCommand();
     }
 
-    private sealed class RejectedSortCommand(string message) : IWorkbookCommand
+    private sealed class RejectedFilterCommand(string message, string label = "Sort") : IWorkbookCommand
     {
-        public string Label => "Sort";
+        public string Label => label;
         public CommandOutcome Apply(ICommandContext ctx) => new(false, message);
         public void Revert(ICommandContext ctx) { }
     }
