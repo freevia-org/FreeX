@@ -7190,6 +7190,33 @@ public sealed partial class DocumentView : Control
         // Available text-area height per page (between top and bottom margin).
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
         var textAreaHeight = _surfacePlan.TextAreaHeightDip;
+        _sectionBodyBounds = null;
+        if (_surfacePlan.IsPrintLayout && _colCount == 1 && _doc.Footnotes.Count == 0
+            && _doc.Endnotes.Count == 0)
+        {
+            var sections = _doc.Sections;
+            if (sections.Count > 1
+                && sections.Take(sections.Count - 1).All(s => s.BreakKind != SectionBreakKind.Continuous)
+                && sections.All(s => s.Page.ColumnCount <= 1
+                    && Math.Abs(s.Page.HeightPt - _doc.Page.HeightPt) < 0.01
+                    && s.Page.VerticalAlignment == PageVerticalAlignment.Top))
+            {
+                var bounds = sections.Select(section =>
+                {
+                    var (_, top, _, bottom) = PageLayout.MarginsDip(
+                        section.Page, mirrorMargins: _doc.Page.MirrorMargins || section.Page.MirrorMargins);
+                    return (Top: top, Height: Math.Max(
+                        DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
+                        _pageHeightPx - top - bottom));
+                }).ToArray();
+                if (bounds.Any(b => Math.Abs(b.Top - _marginTopDip) > 0.01
+                    || Math.Abs(b.Height - textAreaHeight) > 0.01))
+                {
+                    _sectionBodyBounds = bounds;
+                    textAreaHeight = Math.Max(textAreaHeight, bounds.Max(b => b.Height));
+                }
+            }
+        }
 
         // _layoutContentY tracks the "content Y" — the offset within the flowing text area
         // (0 = start of the first text area). This gets converted to page-space Y via
@@ -7965,6 +7992,7 @@ public sealed partial class DocumentView : Control
     private void RunBodyLayoutBlocksCore(
         double baseTextWidth, double baseLeft, double baseWidth, double baseColumnWidth)
     {
+        _slotBodySections.Clear();
         void FinishParagraph(Paragraph paragraph)
         {
             if (paragraph.SectionBreak is { BreakKind: not SectionBreakKind.Continuous } sectionBreak)
@@ -7980,6 +8008,8 @@ public sealed partial class DocumentView : Control
         var sections = _doc.Sections;
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
+            _layoutSectionIndex = blockIndex < _bodyBlockSectionAssignments.Length
+                ? _bodyBlockSectionAssignments[blockIndex] : 0;
             _contentLeft = baseLeft;
             _contentWidth = baseWidth;
             _colWidth = baseColumnWidth;
@@ -9647,6 +9677,13 @@ public sealed partial class DocumentView : Control
     // Layout-pass mutable state for paged layout (reset at start of Relayout).
     private double _layoutContentY;
     private double _layoutTextAreaHeight;
+    private (double Top, double Height)[]? _sectionBodyBounds;
+    private readonly Dictionary<int, int> _slotBodySections = new();
+    private int _layoutSectionIndex;
+
+    private double CurrentSectionTextHeight => _sectionBodyBounds is { Length: > 0 } bounds
+        ? bounds[Math.Clamp(_layoutSectionIndex, 0, bounds.Length - 1)].Height
+        : _layoutTextAreaHeight;
 
     /// <summary>
     /// Converts a content-space Y (0 = first line of text area, increasing downward) to a
@@ -9661,6 +9698,14 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private double ContentYToPageSpaceY(double contentY)
     {
+        if (_sectionBodyBounds is { Length: > 0 } bounds && _layoutTextAreaHeight > 0)
+        {
+            var sectionSlot = Math.Max(0, (int)(contentY / _layoutTextAreaHeight));
+            if (!_slotBodySections.TryGetValue(sectionSlot, out var section))
+                _slotBodySections[sectionSlot] = section = _layoutSectionIndex;
+            var top = bounds[Math.Clamp(section, 0, bounds.Length - 1)].Top;
+            return _surfacePlan.PageTopDip(sectionSlot) + top + contentY - sectionSlot * _layoutTextAreaHeight;
+        }
         if (!_surfacePlan.IsPrintLayout || _footnoteContinuationByBodyPage.Count == 0)
             return _surfacePlan.ContentYToPageSpaceY(contentY, _colCount);
 
@@ -9857,7 +9902,7 @@ public sealed partial class DocumentView : Control
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         // effectiveHeight = page text area minus footnote band on that page.
-        var effectiveHeight = Math.Max(lineHeight + 1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(lineHeight + 1, CurrentSectionTextHeight - bandReservation);
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
@@ -9916,7 +9961,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(lineHeight + 1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(lineHeight + 1, CurrentSectionTextHeight - bandReservation);
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
@@ -9943,7 +9988,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + spaceAfter > effectiveHeight)
         {
@@ -9966,7 +10011,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
         if (paragraphHeight > effectiveHeight)
             return;
 
@@ -10195,7 +10240,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, CurrentSectionTextHeight - bandReservation);
 
         var linesThatFit = 0;
         var used = posInPage;
