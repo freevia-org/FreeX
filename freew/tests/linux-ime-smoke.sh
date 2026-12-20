@@ -32,6 +32,14 @@ for _ in {1..50}; do
 done
 [[ "$ready" == true ]] || { echo 'IBus transliteration engine unavailable'; ibus address; ibus list-engine | grep m17n:hi || true; ibus engine || true; exit 1; }
 
+# The D-Bus engine can be ready before ibus-x11 registers its XIM selection.
+ready=false
+for _ in {1..100}; do
+  if xprop -root XIM_SERVERS 2>/dev/null | grep -q '@server=ibus'; then ready=true; break; fi
+  sleep 0.1
+done
+[[ "$ready" == true ]] || { echo 'IBus XIM server did not register'; exit 1; }
+
 "$app" >"$tmp/app.log" 2>&1 &
 app_pid=$!
 window=$(timeout 30 xdotool search --sync --onlyvisible --name 'FreeW' | head -n 1)
