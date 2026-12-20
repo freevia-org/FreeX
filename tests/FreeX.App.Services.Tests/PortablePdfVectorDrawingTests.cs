@@ -11,13 +11,20 @@ public sealed class PortablePdfVectorDrawingTests
     [Fact]
     public void WordArtPdfUsesShapedArabicClusters()
     {
-        using var typeface = SkiaTypefaceResolver.Resolve("Arial", SKFontStyleWeight.Normal, SKFontStyleSlant.Upright);
+        const string arabic = "سلام";
+        // Arial is not installed on all runners. Ask the platform for a face that
+        // covers Arabic instead of allowing an arbitrary Latin-only default.
+        using var typeface = SKFontManager.Default.MatchCharacter("Arial", 'س')
+            ?? throw new InvalidOperationException("An Arabic-capable system font is required for this shaping test.");
         using var font = new SKFont(typeface, 24);
-        var clusters = SkiaTextClusterShaper.Shape("سلام", typeface, 24);
+        var nominalGlyphs = font.GetGlyphs(arabic);
+        nominalGlyphs.Should().OnlyContain(glyph => glyph != 0,
+            "the selected font must cover every Arabic character");
+        var clusters = SkiaTextClusterShaper.Shape(arabic, typeface, 24);
         clusters.Should().NotBeEmpty();
         var shaped = clusters.SelectMany(cluster => cluster.Glyphs).Select(glyph => glyph.GlyphId).ToArray();
         shaped.Should().NotBeEmpty();
-        shaped.SequenceEqual(font.GetGlyphs("سلام").Reverse()).Should().BeFalse(
+        shaped.SequenceEqual(nominalGlyphs.Reverse()).Should().BeFalse(
             "Arabic joining requires contextual glyphs");
         clusters.Sum(cluster => cluster.Width).Should().BeGreaterThan(0);
 
@@ -28,12 +35,12 @@ public sealed class PortablePdfVectorDrawingTests
         sheet.DrawingShapes.Add(new DrawingShapeModel
         {
             Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
-            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "سلام",
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = arabic,
             WarpPreset = "textWave1", ShapeTextColor = new CellColor(230, 0, 0),
             ShapeTextDocument = new DrawingShapeTextDocument([
                 new DrawingShapeTextParagraph([
-                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "سلام",
-                        style: new DrawingShapeTextRunStyle(FontFamily: "Arial"))
+                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, arabic,
+                        style: new DrawingShapeTextRunStyle(FontFamily: typeface.FamilyName))
                 ])
             ])
         });
