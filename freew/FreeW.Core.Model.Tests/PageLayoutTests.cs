@@ -64,6 +64,21 @@ public class PageLayoutTests
     }
 
     [Fact]
+    public void MarginsDip_MirrorsInsideAndOutsideMarginsWithBindingGutter()
+    {
+        var page = new PageSettings
+        {
+            MarginLeftPt = 90, MarginRightPt = 54, GutterPt = 12,
+            MirrorMargins = true, GutterAtTop = true
+        };
+
+        PageLayout.MarginsDip(page, 0).Should().Be((136, 96, 72, 96));
+        PageLayout.MarginsDip(page, 1).Should().Be((72, 96, 136, 96));
+        PageLayout.MarginsDip(page, 2).Should().Be((136, 96, 72, 96));
+        PageLayout.ContentAreaDip(page, 1).Should().Be(PageLayout.ContentAreaDip(page, 0));
+    }
+
+    [Fact]
     public void ContentAreaDip_ClampsToZeroWhenMarginsExceedPage()
     {
         var page = new PageSettings
