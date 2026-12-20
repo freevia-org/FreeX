@@ -255,6 +255,10 @@ public sealed partial class Sheet
     /// <summary>Column widths override (1-based column index → width in characters).</summary>
     public Dictionary<uint, double> ColumnWidths { get; } = [];
 
+    /// <summary>Columns widened automatically on entry in this editing session. Explicit sizing
+    /// clears this state, so later entries never override a user-selected width.</summary>
+    public HashSet<uint> EntryWidenedColumns { get; } = [];
+
     /// <summary>Row heights override (1-based row index → height in pixels).</summary>
     public Dictionary<uint, double> RowHeights { get; } = [];
 
