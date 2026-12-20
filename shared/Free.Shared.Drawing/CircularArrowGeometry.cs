@@ -92,6 +92,18 @@ public static class CircularArrowGeometry
 
     public sealed record Handle(string Name, LayoutPoint Position, double Value, double Minimum, double Maximum);
 
+    /// <summary>Returns the preset's connection sites in DrawingML index order.</summary>
+    public static IReadOnlyList<LayoutPoint> GetConnectionSites(LayoutRect bounds,
+        IReadOnlyDictionary<string, double>? adjustments)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return [];
+
+        var g = Evaluate(bounds, adjustments);
+        LayoutPoint Point(string suffix) => new(bounds.Left + g["x" + suffix], bounds.Top + g["y" + suffix]);
+        return [Point("I"), Point("Gp"), Point("A"), Point("Bp")];
+    }
+
     public static IReadOnlyList<Handle> GetHandles(LayoutRect bounds, IReadOnlyDictionary<string, double>? adjustments)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0)
