@@ -166,7 +166,7 @@ public sealed partial class MainWindow
                 var top = cellTop + 3;
                 var width = Math.Max(0, cellWidth - 6);
                 var height = Math.Max(0, cellHeight - 6);
-                if (width <= 0 || height <= 0)
+                if ((width <= 0 || height <= 0) && kind != QuickAnalysisPreviewVisualKind.DataBars)
                     continue;
 
                 var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
@@ -177,12 +177,17 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.DataBars && result.DataBar is { } bar)
                 {
-                    AddPreviewRectangle(layer, left + width * bar.StartFraction, cellTop + 4, width * bar.Length,
-                        Math.Max(0, cellHeight - 8), Brush(156, bar.FillColor.R, bar.FillColor.G, bar.FillColor.B),
-                        Brushes.Transparent, borderThickness: 0);
-                    if (bar.AxisFraction > 0 && bar.AxisFraction < 1)
-                        AddPreviewLine(layer, new Point(left + width * bar.AxisFraction, cellTop + 4),
-                            new Point(left + width * bar.AxisFraction, cellTop + cellHeight - 4), Brush(160, 89, 89, 89), 1);
+                    var instruction = new CfDataBarRenderInstruction(
+                        bar.StartFraction, bar.EndFraction, bar.FillColor, bar.Gradient, bar.Border,
+                        ConditionalFormatCellRenderPlanner.DataBarHorizontalInset,
+                        ConditionalFormatCellRenderPlanner.DataBarVerticalInset,
+                        bar.IsNegative, bar.AxisFraction, bar.AxisColor, bar.BorderColor, bar.IsRightToLeft, bar.ShowValue);
+                    var visual = CreateConditionalDataBarLayer(instruction, zoom);
+                    visual.Width = cellWidth;
+                    visual.Height = cellHeight;
+                    Canvas.SetLeft(visual, cellLeft);
+                    Canvas.SetTop(visual, cellTop);
+                    layer.Children.Add(visual);
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.ColorScale && result.ColorScale is { } scale)
                 {

@@ -193,21 +193,26 @@ public sealed class QuickAnalysisPreviewPixelTests
                 {
                     blueDataBarPixels.Should().BeGreaterThan(100,
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");
-                    var dataBars = layer.Children.OfType<Border>()
-                        .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(156, 99, 142, 198))
-                        .OrderBy(border => Canvas.GetTop(border))
-                        .ThenBy(border => Canvas.GetLeft(border))
+                    var dataBars = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "ConditionalDataBarPanel")
+                        .OrderBy(panel => Canvas.GetTop(panel))
+                        .ThenBy(panel => Canvas.GetLeft(panel))
                         .ToArray();
-                    dataBars.Should().HaveCount(2,
-                        "the two positive values use the preset's blue fill");
-                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(156, 255, 0, 0)).Should().Be(2,
-                        "negative values use red bars on the other side of zero");
-                    var positiveBars = dataBars.OrderBy(border => Canvas.GetTop(border)).ToArray();
-                    Canvas.GetLeft(positiveBars[0]).Should().BeApproximately(Canvas.GetLeft(positiveBars[1]), 0.01,
-                        "positive values in the same column share the left inset");
-                    positiveBars[0].Width.Should().BeApproximately(positiveBars[1].Width * 2, 0.01,
+                    dataBars.Should().HaveCount(4, "each numeric cell receives a data bar");
+                    var positiveBars = dataBars.Where(panel => panel.Children[0] is Rectangle
+                        { Fill: LinearGradientBrush gradient } &&
+                        gradient.GradientStops.Any(stop => stop.Color == Color.FromRgb(99, 142, 198)))
+                        .ToArray();
+                    positiveBars.Should().HaveCount(2, "positive values use the preset's blue gradient");
+                    dataBars.Count(panel => panel.Children[0] is Rectangle
+                        { Fill: LinearGradientBrush gradient } &&
+                        gradient.GradientStops.Any(stop => stop.Color == Color.FromRgb(255, 0, 0)))
+                        .Should().Be(2, "negative values use red gradients");
+                    positiveBars[0].Children[0].Bounds.X.Should().BeApproximately(
+                        positiveBars[1].Children[0].Bounds.X, 0.01,
+                        "positive values share the zero-axis position");
+                    positiveBars[0].Children[0].Bounds.Width.Should().BeApproximately(
+                        positiveBars[1].Children[0].Bounds.Width * 2, 0.01,
                         "a positive value at half the maximum receives half the available width");
                 }
                 else if (itemId == "format.colorscale")

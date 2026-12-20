@@ -117,6 +117,31 @@ public sealed class QuickAnalysisConditionalPreviewTests
         preview.Evaluate(new TextValue("ignore")).DataBar.Should().BeNull();
     }
     [Fact]
+    public void DataBarsFollowRightToLeftSheetDirection()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(first, new NumberValue(-10));
+        sheet.SetCell(last, new NumberValue(30));
+        var range = new GridRange(first, last);
+        var left = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.DataBars, sheet, range)!;
+        sheet.IsRightToLeft = true;
+        var right = QuickAnalysisConditionalPreview.Create(QuickAnalysisPreviewVisualKind.DataBars, sheet, range)!;
+        foreach (var value in new[] { -10d, 30d })
+        {
+            var a = left.Evaluate(new NumberValue(value)).DataBar!.Value;
+            var b = right.Evaluate(new NumberValue(value)).DataBar!.Value;
+            b.IsRightToLeft.Should().BeTrue();
+            b.StartFraction.Should().BeApproximately(1 - a.EndFraction, .001);
+            b.EndFraction.Should().BeApproximately(1 - a.StartFraction, .001);
+            b.AxisFraction.Should().BeApproximately(1 - a.AxisFraction, .001);
+            b.Gradient.Should().Be(a.Gradient);
+            b.FillColor.Should().Be(a.FillColor);
+        }
+    }
+
+    [Fact]
     public void TopTenHighlightsIncludeTiesAcrossTheWholeSelection()
     {
         var sheet = new Workbook("Preview").AddSheet("Data");

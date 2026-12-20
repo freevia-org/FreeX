@@ -740,3 +740,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF output includes shape shadows, glow, soft-edge approximations, reflections, bevels and 3-D faces. Focused PDF drawing checks passed 60/60, including raster differences and portable PDF writing. Effects use the shared vector PDF approximations. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Quick Analysis buttons, popups and previews use the grid’s sequential display dimensions, including minimum cell sizes and split panes. Focused Avalonia checks passed 39/39. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis data-bar previews use the worksheet renderer for gradients, insets, axes and right-to-left positioning. Focused Avalonia and pixel checks passed 58/58 and 26/26. Native comparison remains open. No WPF tests ran.

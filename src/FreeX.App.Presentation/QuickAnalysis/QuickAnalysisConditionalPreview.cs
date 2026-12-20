@@ -10,10 +10,12 @@ public sealed class QuickAnalysisConditionalPreview
     private readonly ConditionalFormat _rule;
     private readonly ConditionalFormatStatistics _statistics;
     private readonly Dictionary<string, ulong>? _valueCounts;
+    private readonly bool _sheetRightToLeft;
 
     private QuickAnalysisConditionalPreview(ConditionalFormat rule, ConditionalFormatStatistics statistics,
-        Dictionary<string, ulong>? valueCounts)
+        Dictionary<string, ulong>? valueCounts, bool sheetRightToLeft)
     {
+        _sheetRightToLeft = sheetRightToLeft;
         _rule = rule;
         _statistics = statistics;
         _valueCounts = valueCounts;
@@ -59,7 +61,7 @@ public sealed class QuickAnalysisConditionalPreview
             var key = ViewportConditionalFormatEvaluator.GetDuplicateValueKey(new TextValue(string.Empty));
             counts[key] = counts.GetValueOrDefault(key) + emptyCount;
         }
-        return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts);
+        return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts, sheet.IsRightToLeft);
     }
 
     public QuickAnalysisConditionalPreviewResult Evaluate(ScalarValue? value)
@@ -78,7 +80,7 @@ public sealed class QuickAnalysisConditionalPreview
             return default;
         return _rule.RuleType switch
         {
-            CfRuleType.DataBar => new(DataBar: ConditionalFormatEvaluator.EvaluateDataBar(_rule, number, _statistics)),
+            CfRuleType.DataBar => new(DataBar: ConditionalFormatEvaluator.EvaluateDataBar(_rule, number, _statistics, sheetRightToLeft: _sheetRightToLeft)),
             CfRuleType.ColorScale => new(ColorScale: ConditionalFormatEvaluator.EvaluateColorScale(_rule, number, _statistics)),
             CfRuleType.IconSet => new(IconSet: ConditionalFormatEvaluator.EvaluateIconSet(_rule, number, _statistics)),
             CfRuleType.CellValue => new(HighlightMatches: ConditionalFormatEvaluator.MatchesCellValueNumeric(_rule, number)),
