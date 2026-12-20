@@ -35,7 +35,7 @@ done
 # The D-Bus engine can be ready before ibus-x11 registers its XIM selection.
 ready=false
 for _ in {1..100}; do
-  if xprop -root _XIM_SERVERS 2>/dev/null | grep -q '@server=ibus'; then ready=true; break; fi
+  if xprop -root XIM_SERVERS 2>/dev/null | grep -q '@server=ibus'; then ready=true; break; fi
   sleep 0.1
 done
 [[ "$ready" == true ]] || { echo 'IBus XIM server did not register'; exit 1; }
