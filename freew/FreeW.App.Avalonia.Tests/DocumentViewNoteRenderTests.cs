@@ -345,6 +345,68 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task NestedDiagonalSurface_RetainsOriginalGeometryAndInheritsExactRowClip()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#123456", 1)
+            };
+            inner.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run(string.Join("\n", Enumerable.Repeat("overflow", 12))));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            outer.Rows[0].HeightPt = 24;
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var surface = view.TableSurfacesForTest.Single(s => s.Diagonals == 1);
+            surface.ClipTop.Should().NotBeNull();
+            surface.ClipBottom.Should().NotBeNull();
+            surface.Rect.Bottom.Should().BeGreaterThan(surface.ClipBottom!.Value);
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text.Contains("overflow")).ToArray();
+            stops.Should().NotBeEmpty();
+            stops.Should().OnlyContain(s => s.Point.Y < surface.ClipBottom.Value);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NestedWrappedField_ExposesOnlyAuthoredOffsetsOnEveryVisibleLine()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var field = Run.ComplexFieldRun(" MERGEFIELD Example ", string.Join(" ", Enumerable.Repeat("field", 100)));
+            field.ComplexField = field.ComplexField!.WithLock(true);
+            var paragraph = new Paragraph { Runs = { new Run("prefix "), field, new Run(" suffix") } };
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var stops = view.NestedCaretStopsForTest.Where(s => s.Text == paragraph.PlainText).ToArray();
+            var start = "prefix ".Length;
+            var end = start + field.Text.Length;
+            stops.Select(s => s.Point.Y).Distinct().Count().Should().BeGreaterThan(2);
+            stops.Should().NotContain(s => s.Offset > start && s.Offset < end);
+            stops.Where(s => s.Offset == start).Select(s => s.Point.Y).Distinct().Count().Should().BeGreaterThan(1);
+            stops.Should().Contain(s => s.Offset == end);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task NestedEmptyHardBreakLine_UsesItsOwnAuthoredBoundary()
     {
         var ran = await OnUiThread(() =>

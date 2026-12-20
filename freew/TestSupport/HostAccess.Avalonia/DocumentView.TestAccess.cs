@@ -27,7 +27,12 @@ public sealed partial class DocumentView
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
-    internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
+    internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest =>
+        _markers.Select(marker => (marker.X, marker.Y, marker.Text, marker.Fmt)).ToArray();
+    internal IReadOnlyList<(Rect Rect, double? ClipTop, double? ClipBottom, int Diagonals)> TableSurfacesForTest =>
+        _rects.Select(surface => (surface.Rect, surface.Clip is { } clip ? surface.Rect.Top + clip.Top : (double?)null,
+            surface.Clip is { } bounds ? surface.Rect.Top + bounds.Bottom : (double?)null,
+            surface.CellBorderPlan?.Diagonals.Count ?? 0)).ToArray();
     internal IReadOnlyList<(char Glyph, Rect Bounds)> FormattingMarksForTest =>
         VisibleFormattingMarks().Select(mark =>
             (mark.Glyph, new Rect(mark.Char.X, mark.Char.Y, mark.Char.W, mark.Char.LineHeight))).ToArray();

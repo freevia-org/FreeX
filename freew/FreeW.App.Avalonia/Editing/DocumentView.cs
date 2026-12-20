@@ -136,7 +136,15 @@ public sealed partial class DocumentView : Control
     // AV-TBL4: extended to carry per-cell shading brush and shared per-edge border plans.
     // Fill: IBrush? combines table-style fills (header/band) with per-cell ShadingColorHex.
     // Border: bool = table-level outer border; CellBorderPlan: per-edge override planned from the model.
-    private readonly List<(Rect Rect, IBrush? Fill, bool Border, TableCellBorderVisualPlan? CellBorderPlan)> _rects = new();
+    private readonly record struct TableSurface(Rect Rect, IBrush? Fill, bool Border,
+        TableCellBorderVisualPlan? CellBorderPlan, (double Top, double Bottom)? Clip = null)
+    {
+        public static implicit operator TableSurface((Rect Rect, IBrush? Fill, bool Border, TableCellBorderVisualPlan? CellBorderPlan) value) =>
+            new(value.Rect, value.Fill, value.Border, value.CellBorderPlan);
+        public void Deconstruct(out Rect rect, out IBrush? fill, out bool border, out TableCellBorderVisualPlan? plan) =>
+            (rect, fill, border, plan) = (Rect, Fill, Border, CellBorderPlan);
+    }
+    private readonly List<TableSurface> _rects = new();
     private readonly List<(Rect Rect, string? ShadingHex, ParagraphBorder? Border)> _paragraphDecorations = new();
     private readonly List<(Rect Rect, AvaloniaRenderedImage? Image, InlineImage Model, int ReflectionPreset, int BlockIndex)> _images = new();
     // Floating images collected during layout; rendered separately from inline images with z-order.
@@ -4303,15 +4311,27 @@ public sealed partial class DocumentView : Control
         for (var pageIndex = 0; pageIndex < tablePageCount; pageIndex++)
         {
             EnsureTablePage(pageIndex);
-            foreach (var (rect, fill, border, cellBorderPlan) in _rects)
+            foreach (var surface in _rects)
             {
+                var (rect, fill, border, cellBorderPlan) = surface;
                 var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
                 var pageBottomDip = pageTopDip + _pageHeightPx;
                 if (rect.Bottom <= pageTopDip || rect.Top >= pageBottomDip
                     || rect.Right <= _pageLeft || rect.Left >= _pageLeft + _pageWidth)
                     continue;
 
+                var firstOp = tableOpsByPage[pageIndex].Count;
                 AddTableOpsForPage(pageIndex, rect, fill, border, cellBorderPlan);
+                if (surface.Clip is { } clip && tableOpsByPage[pageIndex].Count > firstOp)
+                {
+                    var ops = tableOpsByPage[pageIndex];
+                    var children = ops.GetRange(firstOp, ops.Count - firstOp);
+                    ops.RemoveRange(firstOp, children.Count);
+                    var top = (rect.Top + clip.Top - pageTopDip) / PxPerPoint;
+                    var bottom = (rect.Top + clip.Bottom - pageTopDip) / PxPerPoint;
+                    ops.Add(new Free.Shared.Pdf.PdfClipGroup(0, pageHeightPt - bottom,
+                        _doc.Page.WidthPt, Math.Max(0, bottom - top), children));
+                }
             }
 
             if (tableOpsByPage[pageIndex].Count > 0)
@@ -7502,7 +7522,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _rects.Count; i++)
         {
             var item = _rects[i];
-            _rects[i] = (MoveRect(item.Rect), item.Fill, item.Border, item.CellBorderPlan);
+            _rects[i] = item with { Rect = MoveRect(item.Rect) };
         }
 
         for (var i = 0; i < _paragraphDecorations.Count; i++)
@@ -7705,8 +7725,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _rects.Count; i++)
         {
             var item = _rects[i];
-            _rects[i] = (ShiftRect(item.Rect, offsetFor), item.Fill,
-                item.Border, item.CellBorderPlan);
+            _rects[i] = item with { Rect = ShiftRect(item.Rect, offsetFor) };
         }
 
         for (var i = 0; i < _paragraphDecorations.Count; i++)
@@ -11474,6 +11493,9 @@ public sealed partial class DocumentView : Control
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
                 var firstCellHyphen = _automaticHyphenGlyphs.Count;
+                (double Top, double Bottom)? nestedClip = row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0
+                    ? (rect.Top + topPad, Math.Max(rect.Top + topPad, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint))
+                    : null;
                 var nestedTables = OrderedCellTables(cellModel);
                 var nestedIndex = 0;
                 var nestedWidth = Math.Max(10, cellWidth - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint);
@@ -11487,7 +11509,7 @@ public sealed partial class DocumentView : Control
                     {
                         var nested = nestedTables[nestedIndex++];
                         ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
-                            paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
+                            paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)], clip: nestedClip);
                     }
                     var paraLines = cellParas[pIdx];
                     var paraCharOffset = 0;
@@ -11628,7 +11650,7 @@ public sealed partial class DocumentView : Control
                 {
                     var nested = nestedTables[nestedIndex++];
                     ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
-                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
+                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)], clip: nestedClip);
                 }
                 if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
                 {
@@ -13412,8 +13434,12 @@ public sealed partial class DocumentView : Control
             DrawParagraphDecoration(context, rect, shadingHex, border);
 
         // Table fills + borders sit beneath the text.
-        foreach (var (rect, fill, border, cellBorderPlan) in _rects)
+        foreach (var surface in _rects)
         {
+            var (rect, fill, border, cellBorderPlan) = surface;
+            using var clip = surface.Clip is { } bounds
+                ? (IDisposable)context.PushClip(new Rect(0, rect.Top + bounds.Top, Bounds.Width,
+                    Math.Max(0, bounds.Bottom - bounds.Top))) : null;
             if (fill is not null)
                 context.FillRectangle(fill, rect);
             if (border)

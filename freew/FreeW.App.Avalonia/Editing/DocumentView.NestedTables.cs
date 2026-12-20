@@ -151,9 +151,10 @@ public sealed partial class DocumentView
                     var rect = new Rect(cell.X, y, cell.Width, rowHeight);
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
-                    _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
+                    _rects.Add(new TableSurface(rect, ParseSolidBrush(fill.EffectiveFillHex),
                         table.Formatting.Borders || _showTableGridlines,
-                        border.HasVisibleEdges || border.HasVisibleDiagonals ? border : null));
+                        border.HasVisibleEdges || border.HasVisibleDiagonals ? border : null,
+                        clip is { } inherited ? (inherited.Top - rect.Top, inherited.Bottom - rect.Top) : null));
                     var contentHeight = LayoutNestedCell(cell.Cell, blockIndex, 0, 0, cell.InnerWidth, false, depth);
                     var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                     var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
@@ -209,6 +210,9 @@ public sealed partial class DocumentView
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
                 var line = lines[lineIndex];
+                var caretTop = clip is { } bounds ? Math.Max(y, bounds.Top) : y;
+                var caretBottom = clip is { } limit ? Math.Min(y + line.Height, limit.Bottom) : y + line.Height;
+                var visibleCaretHeight = Math.Max(0, caretBottom - caretTop);
                 var remaining = Math.Max(0, width - line.Items.Sum(item => item.Width));
                 var x = left + (spacing.Alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
                     : spacing.Alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
@@ -224,8 +228,8 @@ public sealed partial class DocumentView
                     var start = caret.Start;
                     if (start >= 0)
                         offset = start;
-                    if (address is not null && start >= 0)
-                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
+                    if (address is not null && start >= 0 && visibleCaretHeight > 0)
+                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
@@ -237,8 +241,8 @@ public sealed partial class DocumentView
                     x += item.Width;
                 }
                 // Empty lines own the boundary at their hard break, not the preceding line's end.
-                if (address is not null && offset >= 0)
-                    _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
+                if (address is not null && offset >= 0 && visibleCaretHeight > 0)
+                    _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, caretTop, 0, visibleCaretHeight), cellRect));
                 y += line.Height;
             }
             if (spacing.SpaceAfterIsSet)
