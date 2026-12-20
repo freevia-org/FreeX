@@ -3828,6 +3828,20 @@ public static partial class WorkbookPdfContentBuilder
         var format = ChartStylePlanner.FindSeriesFormat(chart, series.SeriesIndex);
         var strokeWidth = Math.Max(0.25, (format?.StrokeThickness ?? 2.0) * Math.Min(scaleX, scaleY));
 
+        if (format?.NoFill != true)
+        {
+            foreach (var face in ThreeDAreaProjection.Faces(series))
+            {
+                var factor = face.EndFace ? 0.66 : 0.85;
+                var fill = paint.FillColor;
+                var shade = new CellColor((byte)(fill.R * factor), (byte)(fill.G * factor), (byte)(fill.B * factor));
+                var contour = BuildSeriesContour(chartBounds, face.Points, scaleX, scaleY, pageHeightPoints);
+                ops.Add(new PdfOpacityGroup(
+                    ResolveSeriesFillOpacity(chart, series.SeriesIndex, ChartAreaFillOpacity),
+                    [new PdfPath([contour], ToPdfColor(shade), null, 0)]));
+            }
+        }
+
         // A missing value breaks an area into separate closed runs. Keep invalid coordinates
         // out of PDF paths and close each run against its corresponding baseline.
         var start = 0;
