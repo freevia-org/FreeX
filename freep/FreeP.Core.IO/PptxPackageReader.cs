@@ -7574,7 +7574,7 @@ public static class PptxPackageReader
         if (animMotion is not null)
         {
             var motionRepeat = ReadRepeat(cTn);
-            return ReadMotionBuildItem(
+            var motion = ReadMotionBuildItem(
                 animMotion,
                 buildPar,
                 durationMs,
@@ -7583,6 +7583,16 @@ public static class PptxPackageReader
                 motionRepeat.Count,
                 motionRepeat.Indefinite,
                 ReadBoolean(cTn.Attribute("autoRev")?.Value));
+            if (motion is not null && cTn.Attribute("autoRev") is null && FindSpTgt(buildPar) is { } motionTarget
+                && uint.TryParse(motionTarget.Attribute("spid")?.Value, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var motionShapeId)
+                && ReadBehaviorAutoReverse(buildPar, motionShapeId) is { Count: 1 } motionFlags
+                && motionFlags[0] is { ElementName: "animMotion", Enabled: true })
+            {
+                motion.AutoReverse = true;
+                motion.BehaviorAutoReverse = motionFlags;
+            }
+            return motion;
         }
 
         // Preset entrance/emphasis/exit animation.
@@ -7673,7 +7683,8 @@ public static class PptxPackageReader
         var spTgt = FindSpTgt(buildPar);
         if (spTgt is null) return null;
         if (!uint.TryParse(spTgt.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId)) return null;
-        var (paragraphRangeStart, paragraphRangeEnd) = ReadParagraphRange(spTgt);
+        var (paragraphRangeStart, paragraphRangeEnd, characterRangeStart, characterRangeEnd, preservedTextTarget) =
+            ReadTextTarget(spTgt);
 
         var (kind, preset) = PptxAnimationMap.OoxmlToAnimationPreset(presetClass, presetId);
         if (isNativeFillColor)
@@ -7710,6 +7721,9 @@ public static class PptxPackageReader
             && PptxAnimationMap.IsKnownOoxmlPreset(presetClass, presetId);
         if (preset == AnimationPreset.Grow)
             preset = AnimationAmountSemantics.ResolvePreset(preset, scaleBehavior);
+        var behaviorAutoReverse = cTn.Attribute("autoRev") is null
+            ? ReadBehaviorAutoReverse(buildPar, shapeId) : null;
+        autoReverse |= behaviorAutoReverse is not null && behaviorAutoReverse.All(flag => flag.Enabled);
         var direction = AnimationAmountSemantics.IsGrowShrink(preset)
             ? null
             : PptxAnimationMap.SubtypeToAnimationDirection(presetSubtype, preset);
@@ -7735,6 +7749,7 @@ public static class PptxPackageReader
             RepeatCount    = repeatInfo.Count,
             RepeatIndefinitely = repeatInfo.Indefinite,
             AutoReverse    = autoReverse,
+            BehaviorAutoReverse = behaviorAutoReverse,
             Acceleration   = acceleration,
             Deceleration   = deceleration,
             Direction      = direction,
@@ -7753,26 +7768,41 @@ public static class PptxPackageReader
             RawPresetSubtype = knownPreset ? null : presetSubtype,
             ParagraphRangeStart = paragraphRangeStart,
             ParagraphRangeEnd = paragraphRangeEnd,
+            CharacterRangeStart = characterRangeStart,
+            CharacterRangeEnd = characterRangeEnd,
+            PreservedTextTargetXml = preservedTextTarget,
         };
     }
 
-    /// <summary>
-    /// Reads a paragraph-range target from <c>p:spTgt/p:txEl/p:pRg</c> (0-based inclusive
-    /// start/end paragraph indices). PowerPoint emits this when an animation build item
-    /// targets a specific paragraph rather than the whole shape — most commonly one entry
-    /// per paragraph for a "By 1st Level Paragraphs" entrance/emphasis/exit build. Returns
-    /// (null, null) when <paramref name="spTgt"/> has no <c>p:txEl/p:pRg</c> child, meaning
-    /// the animation targets the whole shape.
-    /// </summary>
-    private static (int? Start, int? End) ReadParagraphRange(XElement spTgt)
+    private static (uint? ParagraphStart, uint? ParagraphEnd, uint? CharacterStart, uint? CharacterEnd, string? Preserved)
+        ReadTextTarget(XElement spTgt)
     {
-        var pRg = spTgt.Element(P + "txEl")?.Element(P + "pRg");
-        if (pRg is null) return (null, null);
-        if (!int.TryParse(pRg.Attribute("st")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var start) || start < 0)
-            return (null, null);
-        var end = int.TryParse(pRg.Attribute("end")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var e) && e >= start ? e : start;
-        return (start, end);
+        var txEl = spTgt.Element(P + "txEl");
+        if (txEl is null) return (null, null, null, null, null);
+        var children = txEl.Elements().ToArray();
+        if (children.Length == 1 && txEl.Attributes().All(a => a.IsNamespaceDeclaration)
+            && txEl.Nodes().OfType<XText>().All(t => string.IsNullOrWhiteSpace(t.Value))
+            && children[0].Attributes().All(a => a.IsNamespaceDeclaration || a.Name == "st" || a.Name == "end")
+            && !children[0].HasElements && string.IsNullOrWhiteSpace(children[0].Value))
+        {
+            var range = children[0];
+            var startText = range.Attribute("st")?.Value;
+            var endText = range.Attribute("end")?.Value;
+            if (range.Name == P + "pRg"
+                && TryReadTextIndex(startText, out var ps)
+                && TryReadTextIndex(endText, out var pe) && pe >= ps)
+                return (ps, pe, null, null, null);
+            if (range.Name == P + "charRg"
+                && TryReadTextIndex(startText, out var cs)
+                && TryReadTextIndex(endText, out var ce) && ce >= cs)
+                return (null, null, cs, ce, null);
+        }
+
+        return (null, null, null, null, txEl.ToString(SaveOptions.DisableFormatting));
     }
+
+    private static bool TryReadTextIndex(string? text, out uint value) =>
+        uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
 
     private static string? BuildPreservedFillBehaviorXml(XElement colorBehavior)
     {
@@ -7784,6 +7814,28 @@ public static class PptxPackageReader
             P + "childTnLst",
             behaviorList.Elements().Select(element => new XElement(element)))
             .ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static IReadOnlyList<AnimationBehaviorReverse>? ReadBehaviorAutoReverse(XElement buildPar, uint shapeId)
+    {
+        // Keep individual flags for mixed groups; promote only uniformly reversed groups.
+        var behaviors = buildPar.Descendants(P + "cBhvr")
+            .Where(behavior => behavior.Parent?.Name.LocalName is "animScale" or "animMotion"
+                or "animRot" or "animClr" or "anim" or "animEffect")
+            .Where(behavior => uint.TryParse(behavior.Element(P + "tgtEl")?.Element(P + "spTgt")
+                ?.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+                && id == shapeId)
+            .ToArray();
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var flags = behaviors.Select(behavior =>
+        {
+            var name = behavior.Parent!.Name.LocalName;
+            var occurrence = occurrences.GetValueOrDefault(name);
+            occurrences[name] = occurrence + 1;
+            return new AnimationBehaviorReverse(name, occurrence,
+                ReadBoolean(behavior.Element(P + "cTn")?.Attribute("autoRev")?.Value));
+        }).ToArray();
+        return flags.Any(flag => flag.Enabled) ? flags : null;
     }
 
     private static AnimationScaleBehavior? ReadScaleBehavior(XElement? animScale)
@@ -7831,20 +7883,17 @@ public static class PptxPackageReader
             .FirstOrDefault(spokes => spokes is not null);
     }
 
-    private static (int? Count, bool Indefinite) ReadRepeat(XElement cTn)
+    private static (double? Count, bool Indefinite) ReadRepeat(XElement cTn)
     {
         var value = cTn.Attribute("repeatCount")?.Value;
         if (string.Equals(value, "indefinite", StringComparison.OrdinalIgnoreCase))
             return (null, true);
 
-        // ST_TLTimeNodeRepeatCount is a percentage scaled by 1000: 100000 == 100% == one
-        // pass, so a genuine 3x repeat is authored as repeatCount="300000". This mirrors
-        // the accel/decel scaling on the same p:cTn element (see ReadTimingPercentage).
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var scaled))
+        // Repeat counts are thousandths of a pass, unlike accel/decel percentages.
+        if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var scaled))
             return (null, false);
 
-        var count = (int)Math.Round(scaled / 100000.0, MidpointRounding.AwayFromZero);
-        return count > 1 ? (count, false) : (null, false);
+        return scaled > 0 ? (scaled / 1000.0, false) : (null, false);
     }
 
     private static bool ReadBoolean(string? value) =>
@@ -7889,7 +7938,7 @@ public static class PptxPackageReader
     private static ShapeAnimation? ReadMotionBuildItem(
         XElement animMotion, XElement buildPar,
         int durationMs, AnimationTrigger trigger, uint? triggerShapeId,
-        int? repeatCount, bool repeatIndefinitely, bool autoReverse)
+        double? repeatCount, bool repeatIndefinitely, bool autoReverse)
     {
         // p:animMotion has: path attr (mini-language), origin attr, cBhvr child with spTgt.
         var pathStr = animMotion.Attribute("path")?.Value ?? string.Empty;
@@ -7902,6 +7951,7 @@ public static class PptxPackageReader
                  ?? FindSpTgt(buildPar);
         if (spTgt is null) return null;
         if (!uint.TryParse(spTgt.Attribute("spid")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shapeId)) return null;
+        var (paragraphStart, paragraphEnd, characterStart, characterEnd, preservedTarget) = ReadTextTarget(spTgt);
 
         // Duration from animMotion/cBhvr/cTn
         var cTnDur = cBhvr?.Element(P + "cTn")?.Attribute("dur")?.Value;
@@ -7949,6 +7999,11 @@ public static class PptxPackageReader
             Deceleration   = ReadTimingPercentage(buildPar.Element(P + "cTn")?.Attribute("decel")?.Value),
             Motion         = motion,
             TriggerShapeId = triggerShapeId,
+            ParagraphRangeStart = paragraphStart,
+            ParagraphRangeEnd = paragraphEnd,
+            CharacterRangeStart = characterStart,
+            CharacterRangeEnd = characterEnd,
+            PreservedTextTargetXml = preservedTarget,
         };
     }
 
@@ -8015,9 +8070,11 @@ public static class PptxPackageReader
         int count = tokens.Count;
 
         int i = 0;
+        double currentX = 0, currentY = 0, startX = 0, startY = 0;
         while (i < count)
         {
             var cmd = tokens[i++];
+            bool relative = cmd.Length == 1 && char.IsLower(cmd[0]);
             switch (cmd.ToUpperInvariant())
             {
                 case "M":
@@ -8025,6 +8082,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = startX = x;
+                    currentY = startY = y;
                     mp.Segments.Add(MotionPathSegment.MoveTo(x, y));
                     break;
                 }
@@ -8033,6 +8093,9 @@ public static class PptxPackageReader
                     if (i + 1 >= count) break;
                     double x = ParsePathDouble(tokens[i++]);
                     double y = ParsePathDouble(tokens[i++]);
+                    if (relative) { x += currentX; y += currentY; }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.LineTo(x, y));
                     break;
                 }
@@ -8045,13 +8108,24 @@ public static class PptxPackageReader
                     double y2 = ParsePathDouble(tokens[i++]);
                     double x  = ParsePathDouble(tokens[i++]);
                     double y  = ParsePathDouble(tokens[i++]);
+                    if (relative)
+                    {
+                        x1 += currentX; y1 += currentY;
+                        x2 += currentX; y2 += currentY;
+                        x += currentX; y += currentY;
+                    }
+                    currentX = x;
+                    currentY = y;
                     mp.Segments.Add(MotionPathSegment.CubicTo(x1, y1, x2, y2, x, y));
                     break;
                 }
                 case "Z":
-                case "E":
                     mp.Segments.Add(MotionPathSegment.Close());
+                    currentX = startX;
+                    currentY = startY;
                     break;
+                case "E":
+                    return mp;
                 // Silently skip unknown commands.
             }
         }

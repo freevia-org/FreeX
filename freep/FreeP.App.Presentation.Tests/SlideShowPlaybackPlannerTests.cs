@@ -1520,6 +1520,25 @@ public sealed class SlideShowPlaybackPlannerTests
         }
     }
 
+    [Theory]
+    [InlineData(0.5, false, 50, 0.5)]
+    [InlineData(1.5, false, 150, 0.5)]
+    [InlineData(1.5, true, 150, 0.5)]
+    [InlineData(2.25, true, 225, 0.25)]
+    public void PlanFrame_StopsAtFractionalPassEndpoint(double count, bool reverse, int endMs, double progress)
+    {
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            ShapeId = 17, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 100, RepeatCount = count, AutoReverse = reverse
+        }, startDelayMs: 25);
+        SlideShowPlaybackFramePlanner.PlanFrame(plan, 25 + endMs - 1, 960, 540).IsComplete.Should().BeFalse();
+        var end = SlideShowPlaybackFramePlanner.PlanFrame(plan, 25 + endMs, 960, 540);
+        end.IsComplete.Should().BeTrue();
+        end.Progress.Should().BeApproximately(progress, 0.0001);
+        SlideShowAnimationStepRendererPlanner.BuildRepeatPlan(plan).PassCount.Should().Be(count);
+    }
+
     [Fact]
     public void PlanFrame_ProjectsFiniteRepeatAndAutoReversePasses()
     {

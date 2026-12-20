@@ -742,7 +742,7 @@ public static class SlideShowHostPlanner
         ArgumentNullException.ThrowIfNull(slidePoint);
 
         var triggerShapeIds = slide.Animations
-            .Where(a => a.TriggerShapeId is not null)
+            .Where(a => a.TriggerShapeId is not null && !a.HasUnsupportedTextTarget)
             .Select(a => a.TriggerShapeId!.Value)
             .Distinct();
 
