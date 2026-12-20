@@ -8,6 +8,20 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class SecondaryAxisLabelGutterTests
 {
     [Fact]
+    public void ExplicitFirstSeriesUsesSecondaryScaleEvenWhenItIsTheOnlySeries()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [0];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Only", 100, 200)]));
+        layout.SecondaryValueAxis.Should().NotBeNull();
+        layout.Series.Single().UsesSecondaryAxis.Should().BeTrue();
+    }
+
+    [Fact]
     public void LargeSecondaryLabelsReserveTheirOwnWidth()
     {
         static ChartLayout Layout(double secondaryFontSize)
