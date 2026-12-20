@@ -95,6 +95,58 @@ public sealed class ChartStockDataTableTests
         Assert.Equal(2, request.DataTableRows.Count);
     }
 
+    [Theory]
+    [InlineData(StockChartDimension.Volume)]
+    [InlineData(StockChartDimension.Open)]
+    [InlineData(StockChartDimension.High)]
+    public void HiddenReferencedDimensionsPreserveRemainingPriceData(StockChartDimension hidden)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Prices");
+        for (uint col = 1; col <= 5; col++)
+            for (uint row = 1; row <= 3; row++)
+                sheet.SetCell(new(sheet.Id, row, col), new NumberValue(col * 10 + row));
+        sheet.HiddenCols.Add((uint)hidden + 1);
+        sheet.HiddenRows.Add(2);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock, StockSubtype = StockChartSubtype.VolumeOpenHighLowClose,
+            DataRange = GridRange.Parse("A1:E3", sheet.Id),
+            DataTable = new ChartDataTableModel(),
+            StockDataReferences = Enum.GetValues<StockChartDimension>().Select(dimension =>
+                new ChartStockDataReference(dimension, (int)dimension,
+                    $"{(char)('A' + (int)dimension)}1:{(char)('A' + (int)dimension)}3")).ToList()
+        };
+
+        ChartLayoutRequest Build() => ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new Measurer(), sheet,
+            seriesValues: LiveChartSeriesValueResolver.Create(workbook, chart))!;
+
+        var request = Build();
+        if (hidden == StockChartDimension.High)
+        {
+            Assert.Empty(request.Series);
+            Assert.Null(request.DataTableRows);
+        }
+        else
+        {
+            var series = Assert.Single(request.Series);
+            Assert.Equal(new double?[] { 51, 53 }, series.Values);
+            Assert.Equal(hidden == StockChartDimension.Volume, series.VolumeValues is null);
+            Assert.Equal(hidden == StockChartDimension.Open, series.OpenValues is null);
+            Assert.Equal(5, request.DataTableRows![0].Count);
+            var legend = ChartLayoutEngine.Layout(request).Legend.Entries;
+            Assert.Equal(hidden != StockChartDimension.Volume, legend.Any(entry => entry.IsStockVolume));
+            Assert.Equal(new[] { 0, 2 }, request.SourcePointIndexes);
+        }
+
+        chart.ShowDataInHiddenRowsAndColumns = true;
+        var all = Assert.Single(Build().Series);
+        Assert.NotNull(all.VolumeValues);
+        Assert.NotNull(all.OpenValues);
+        Assert.Equal(3, all.Values.Count);
+    }
+
     [Fact]
     public void CachedHighLowCloseUsesAuthoredNamesAndBlankValues()
     {

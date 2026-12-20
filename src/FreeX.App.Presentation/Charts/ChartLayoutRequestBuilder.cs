@@ -143,9 +143,11 @@ public static class ChartLayoutRequestBuilder
             var close = Dimension(StockChartDimension.Close);
             if (high?.Values is { } highs && low?.Values is { } lows && close?.Values is { } closes)
             {
-                var open = Dimension(StockChartDimension.Open);
-                var volume = Dimension(StockChartDimension.Volume);
-                var stockCategories = seriesValues.Values.Select(value => value.Categories)
+                // Optional dimensions can be hidden independently of the price series.
+                var open = Dimension(StockChartDimension.Open) is { SourceVisible: true } visibleOpen ? visibleOpen : null;
+                var volume = Dimension(StockChartDimension.Volume) is { SourceVisible: true } visibleVolume ? visibleVolume : null;
+                var requiredVisible = high.SourceVisible && low.SourceVisible && close.SourceVisible;
+                var stockCategories = new[] { close, high, low, open, volume }.Select(value => value?.Categories)
                     .FirstOrDefault(labels => labels is { Count: > 0 })
                     ?? Enumerable.Range(1, closes.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)).ToArray();
                 var stockDates = CompleteDates(seriesValues.Values.Select(value => value.CategoryDatePositions)
@@ -163,7 +165,7 @@ public static class ChartLayoutRequestBuilder
                     OpenDisplayValues = open?.DisplayValues, VolumeDisplayValues = volume?.DisplayValues,
                     StockVolumeName = volume?.Name ?? (volume is null ? null : "Volume"), StockLegendNames = names
                 };
-                var visibility = seriesValues.Values.ToArray();
+                var visibility = new[] { high, low, close, open, volume }.OfType<ChartSeriesValueData>().ToArray();
                 var pointLists = visibility.Where(value => value.VisiblePointIndexes is not null)
                     .Select(value => value.VisiblePointIndexes!).ToArray();
                 IReadOnlyList<int>? visiblePoints = null;
@@ -188,8 +190,8 @@ public static class ChartLayoutRequestBuilder
                     Categories = stockCategories, PlotArea = plotArea, TextMeasurer = textMeasurer,
                     CategoryDatePositions = stockDates,
                     SourcePointIndexes = visiblePoints,
-                    Series = visibility.All(value => value.SourceVisible) ? [stockSeries] : [],
-                    DataTableRows = chart.DataTable is not null && visibility.All(value => value.SourceVisible)
+                    Series = requiredVisible ? [stockSeries] : [],
+                    DataTableRows = chart.DataTable is not null && requiredVisible
                         ? ChartStockDataTablePlanner.Build(chart, stockSeries, stockCategories) : null
                 };
             }

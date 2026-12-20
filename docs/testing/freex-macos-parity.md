@@ -798,3 +798,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
 
 - 2026-12-20: Charts with independently referenced series now honor each source range’s hidden rows and columns. Shared hidden positions are removed, individual hidden points become gaps, and point formatting follows the remaining positions. Show Data in Hidden Rows and Columns restores all values. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Stock charts retain price data when an independently referenced volume or open column is hidden. Hidden optional dimensions are omitted from the legend and data table. Hiding a required price dimension removes the stock series. Show Data in Hidden Rows and Columns restores all dimensions. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
