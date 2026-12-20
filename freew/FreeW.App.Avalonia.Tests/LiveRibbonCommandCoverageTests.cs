@@ -14,6 +14,32 @@ public sealed class LiveRibbonCommandCoverageTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task Editing_recipients_can_restore_excluded_records_without_losing_source_identity() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            var engine = window.MailMergeForTests;
+            engine.LoadRecipientsCsv("Name\nAda\nGrace\nLin");
+            var selection = engine.CreateRecipientSelection()!;
+            selection.SetIncluded(1, false);
+            engine.ApplyRecipientSelection(selection.BuildSelection());
+            engine.Session.Data!.Count.Should().Be(2);
+            var reopened = engine.CreateRecipientSelection()!;
+            reopened.VisibleRows.Single(row => row.SourceIndex == 1).IsIncluded.Should().BeFalse();
+            reopened.SetIncluded(1, true);
+            engine.ApplyRecipientSelection(reopened.BuildSelection());
+            engine.Session.Data.Count.Should().Be(3);
+            engine.CreateRecipientSelection()!.VisibleRows.Single(row => row.SourceIndex == 1).IsIncluded.Should().BeTrue();
+            engine.Session.Data.Rows.Should().Contain(row => row["Name"] == "Grace");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Visible_ribbon_menu_commands_have_host_implementations() => Session.Dispatch(() =>
     {
         var window = new MainWindow([]);

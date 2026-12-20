@@ -96,6 +96,16 @@ internal sealed class MailMergeEngine
         return transition;
     }
 
+    public RecipientListSelectionSession? CreateRecipientSelection() =>
+        Session.SourceData is { } source ? new(source, _workflow.ActiveSourceIndexes()) : null;
+
+    public MailMergeSessionTransition ApplyRecipientSelection(IReadOnlyList<int> indexes)
+    {
+        var transition = _workflow.ApplyRecipientSelection(indexes);
+        Realize(transition);
+        return transition;
+    }
+
     private (MergeData Data, MailMergeSessionTransition Transition) LoadRecipientsCsvCore(string csv)
     {
         ArgumentNullException.ThrowIfNull(csv);
