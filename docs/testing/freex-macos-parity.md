@@ -722,3 +722,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Quick Analysis offers contextual text, date and duplicate rules for matching selections. Previews reuse worksheet matching for text and dates and the worksheet duplicate keys. Rule dialogs start with the preview preset. Focused shared, Avalonia and capture checks passed 246/246, 55/55 and 24/24. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Print preview pointer selection respects text and page clipping, including rotated runs. Focused Avalonia rotation checks passed 8/8. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Date-filter group expansion and selection preserve keyboard focus when the checklist is rebuilt. Focused Avalonia flyout checks passed 14/14. Native interaction remains open. No WPF tests ran.
