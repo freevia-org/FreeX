@@ -26,6 +26,26 @@ namespace FreeX.App.Host.Tests;
 public sealed class R31_ViewportSelectionLogicTests
 {
     [Fact]
+    public void ScrollActiveCellIntoView_RevealsActiveCellWithoutChangingSelection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = ViewportSelectionHarness.Create();
+            var sheetId = harness.SheetId;
+            var range = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 100, 4));
+            var active = new CellAddress(sheetId, 100, 4);
+            harness.SelectRangeWithAnchor(range, active);
+            harness.Viewport.RowMetrics.Any(row => row.Row == active.Row).Should().BeFalse();
+
+            harness.ScrollActiveCellIntoView();
+
+            harness.Viewport.RowMetrics.Any(row => row.Row == active.Row).Should().BeTrue();
+            harness.SelectedRange.Should().Be(range);
+            harness.ActiveCellAddress.Should().Be(active);
+        });
+    }
+
+    [Fact]
     public void PageDown_WithFrozenRows_AdvancesByScrollableRowCountOnly_NotCombinedRowMetricsCount()
     {
         StaTestRunner.Run(() =>
@@ -207,6 +227,15 @@ public sealed class R31_ViewportSelectionLogicTests
         public void RefreshViewport()
         {
             _window.UpdateViewport();
+            PumpDispatcher();
+        }
+
+        public void ScrollActiveCellIntoView()
+        {
+            var method = typeof(MainWindow).GetMethod(
+                "ScrollActiveCellIntoView", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMethodException(nameof(MainWindow), "ScrollActiveCellIntoView");
+            method.Invoke(_window, []);
             PumpDispatcher();
         }
 
