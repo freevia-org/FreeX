@@ -198,14 +198,14 @@ public sealed partial class MainWindow
                 {
                     var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(
                         new ConditionalFormatIcon(iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue));
-                    var layout = ConditionalIconCellLayoutPlanner.CalculateCellLayout(
-                        cellLeft, cellTop, cellWidth, cellHeight, iconSet.ShowValue, sheet.IsRightToLeft);
-                    if (instruction is { } glyph && layout.IconSize > 0)
+                    if (instruction is { } glyph)
                     {
-                        var icon = ConditionalFormatIconGlyphFactory.Create(glyph, layout.IconSize);
-                        Canvas.SetLeft(icon, layout.IconLeft);
-                        Canvas.SetTop(icon, layout.IconTop);
-                        layer.Children.Add(icon);
+                        var visual = CreateConditionalIconLayer(glyph, zoom, sheet.IsRightToLeft);
+                        visual.Width = cellWidth;
+                        visual.Height = cellHeight;
+                        Canvas.SetLeft(visual, cellLeft);
+                        Canvas.SetTop(visual, cellTop);
+                        layer.Children.Add(visual);
                     }
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.Table)

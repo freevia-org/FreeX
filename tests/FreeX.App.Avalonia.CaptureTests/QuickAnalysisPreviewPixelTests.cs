@@ -238,16 +238,19 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var icons = layer.Children.OfType<Canvas>().ToArray();
+                    var icons = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "ConditionalIconCellPanel")
+                        .Select(panel => (Viewbox)panel.Children[0])
+                        .ToArray();
                     icons.Should().HaveCount(4, "text and blank cells do not receive icons");
-                    var iconColors = icons.Select(icon => icon.Children.OfType<Ellipse>()
+                    var iconColors = icons.Select(icon => ((Canvas)icon.Child!).Children.OfType<Ellipse>()
                         .Select(shape => (shape.Fill as ISolidColorBrush)?.Color)
                         .First(color => color is not null))
                         .ToArray();
                     iconColors.Should().Equal(
                         Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
-                    icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
+                    icons.Should().OnlyContain(icon => icon.Bounds.Width > 0 && icon.Bounds.Height == icon.Bounds.Width);
                 }
                 else if (itemId is "total.sum.row" or "total.average.row")
                 {
