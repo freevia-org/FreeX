@@ -9809,7 +9809,7 @@ public static partial class DocxWriter
         if (named is null) return;
         var compat = settings.Element(W + "compat");
         var existing = compat?.Elements(W + "compatSetting")
-            .Where(element => !ReadNamedCompatibilitySetting(element).IsWordSetting("compatibilityMode")).ToList() ?? [];
+            .Where(element => !ReadNamedCompatibilitySetting(element).IsCompatibilityMode).ToList() ?? [];
         if (existing.Select(ReadNamedCompatibilitySetting).SequenceEqual(named)) return;
         if (compat is null)
         {

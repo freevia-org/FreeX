@@ -463,7 +463,7 @@ public static partial class DocxReader
                         child.Attribute(W + "uri")?.Value, child.Attribute(W + "val")?.Value);
                     if (setting.IsWordSetting("doNotFlipMirrorIndents"))
                         continue;
-                    if (!setting.IsWordSetting("compatibilityMode"))
+                    if (!setting.IsCompatibilityMode)
                         document.CompatibilitySettings.Add(setting);
                     else if (int.TryParse(child.Attribute(W + "val")?.Value,
                             System.Globalization.NumberStyles.Integer,

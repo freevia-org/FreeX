@@ -36,6 +36,35 @@ public sealed class CompatibilityModeRoundTripTests
     }
 
     [Fact]
+    public void CompatibilityModeWithoutUri_RetainsLegacyInterpretationAndRoundTrips()
+    {
+        var source = BuildPackage(new XElement(W + "compat",
+            new XElement(W + "compatSetting", new XAttribute(W + "name", "compatibilityMode"),
+                new XAttribute(W + "val", "15")),
+            new XElement(W + "compatSetting", new XAttribute(W + "name", "compatibilityMode"),
+                new XAttribute(W + "uri", "urn:other-vendor"), new XAttribute(W + "val", "11"))));
+        var document = Read(source);
+        document.CompatibilityMode.Should().Be(15);
+        document.CompatibilitySettings.Should().Equal(new WordCompatibilitySetting("compatibilityMode", "urn:other-vendor", "11"));
+        var saved = Write(document);
+        XNode.DeepEquals(ReadSettings(source).Element(W + "compat"), ReadSettings(saved).Element(W + "compat")).Should().BeTrue();
+        Read(saved).CompatibilityMode.Should().Be(15);
+        Read(saved).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+    }
+
+    [Fact]
+    public void ForeignCompatibilityMode_DoesNotSetWordMode()
+    {
+        var document = Read(BuildPackage(new XElement(W + "compat",
+            new XElement(W + "compatSetting", new XAttribute(W + "name", "compatibilityMode"),
+                new XAttribute(W + "uri", "urn:other-vendor"), new XAttribute(W + "val", "15")))));
+        document.CompatibilityMode.Should().Be(12);
+        var reopened = Read(Write(document));
+        reopened.CompatibilityMode.Should().Be(12);
+        reopened.CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+    }
+
+    [Fact]
     public void CompatWithoutCompatibilityMode_IsWord2007()
     {
         var document = Read(BuildPackage(new XElement(W + "compat")));
