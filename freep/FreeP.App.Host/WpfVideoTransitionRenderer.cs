@@ -136,6 +136,28 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.Cover:
+                case TransitionKind.Uncover:
+                case TransitionKind.Split:
+                    var directional = (frame.CoverUncoverSplitPlan
+                        ?? throw new InvalidDataException("Missing Cover/Uncover/Split plan."))
+                        .Sample(frame.Progress, bounds.Width, bounds.Height);
+                    if (frame.Kind == TransitionKind.Cover)
+                    {
+                        context.DrawImage(from, bounds);
+                        context.PushTransform(new TranslateTransform(directional.IncomingX, directional.IncomingY));
+                        context.DrawImage(to, bounds);
+                        context.Pop();
+                        break;
+                    }
+                    var mask = new GeometryGroup { FillRule = FillRule.Nonzero };
+                    foreach (var rect in directional.Clips)
+                        mask.Children.Add(new RectangleGeometry(new Rect(rect.X, rect.Y, rect.Width, rect.Height)));
+                    context.DrawImage(directional.ClipOutgoing ? to : from, bounds);
+                    context.PushClip(mask);
+                    context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
+                    context.Pop();
+                    break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
                     var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
