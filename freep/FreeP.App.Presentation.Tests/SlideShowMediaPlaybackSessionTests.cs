@@ -539,10 +539,8 @@ public sealed class SlideShowMediaPlaybackSessionTests
         port.SeekCount.Should().Be(seeks);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void QueuedPositionIsNotCompletion_TimeoutOrObserveAfterSubmission(bool submit)
+    [Fact]
+    public void QueuedPositionIsNotCompletion_ObserveAfterSubmission()
     {
         var clock = new ManualClock();
         var session = new SlideShowMediaPlaybackSession(clock);
@@ -556,21 +554,42 @@ public sealed class SlideShowMediaPlaybackSessionTests
         session.RequiresPeriodicUpdate(handle).Should().BeTrue();
         var seeks = port.SeekCount;
 
-        if (submit)
-            port.IsSeekQueued = false;
         clock.Advance(TimeSpan.FromSeconds(3));
-        var updates = session.EnforcePlaybackState();
-        if (submit)
+        session.EnforcePlaybackState().Should().BeEmpty();
+        port.IsSeekQueued = false;
+        session.EnforcePlaybackState().Should().BeEmpty();
+        session.Synchronize(handle, out _).Should().BeTrue();
+        port.SeekCount.Should().Be(seeks + 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DelayedPlay_UserSeekDeadlineStartsAfterSubmission(bool completes)
+    {
+        var clock = new ManualClock();
+        var session = new SlideShowMediaPlaybackSession(clock);
+        var port = new FakePlaybackPort { QueueSeek = true, DelaySeek = true, DeferPlay = true };
+        var handle = session.Register(1, new MediaInfo { TrimStartMilliseconds = 1000 }, port);
+        session.TrySeek(1, TimeSpan.FromSeconds(4), out _).Should().BeTrue();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        session.EnforcePlaybackState().Should().BeEmpty();
+        session.TryHandleClick(1, out _).Should().BeTrue();
+        var seeks = port.SeekCount;
+        port.IsSeekQueued = false;
+        session.Synchronize(handle, out _).Should().BeTrue();
+        clock.Advance(TimeSpan.FromSeconds(3));
+        if (completes)
         {
-            updates.Should().BeEmpty();
+            port.Position = TimeSpan.FromSeconds(4);
             session.Synchronize(handle, out _).Should().BeTrue();
         }
         else
         {
-            updates.Should().ContainSingle().Which.EndAction.Should().Be(SlideShowMediaEndAction.Stop);
-            session.Synchronize(handle, out _).Should().BeFalse();
+            session.Synchronize(handle, out var snapshot).Should().BeFalse();
+            snapshot!.EndAction.Should().Be(SlideShowMediaEndAction.Stop);
         }
-        port.SeekCount.Should().Be(seeks + (submit ? 1 : 0));
+        port.SeekCount.Should().Be(seeks);
     }
 
     [Fact]

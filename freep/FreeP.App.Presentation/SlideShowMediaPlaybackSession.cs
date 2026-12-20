@@ -59,6 +59,7 @@ public sealed class SlideShowMediaPlaybackHandle
     public int RemainingSlides { get; internal set; }
     internal TimeSpan? PendingTrimSeek { get; set; }
     internal long TrimSeekTimestamp { get; set; }
+    internal bool SeekAwaitingSubmission { get; set; }
     internal TimeSpan TrimSeekOrigin { get; set; }
     internal bool TrimSeekFailed { get; set; }
 }
@@ -469,6 +470,7 @@ public sealed class SlideShowMediaPlaybackSession
                 handle.PendingTrimSeek = handle.Port.IsSeekQueued || handle.Port.Position != bounded ? bounded : null;
                 handle.TrimSeekOrigin = origin;
                 handle.TrimSeekTimestamp = _clock.GetTimestamp();
+                handle.SeekAwaitingSubmission = handle.Port.IsSeekQueued;
                 handle.TrimSeekFailed = false;
                 ApplyFade(handle, bounded);
             }
@@ -493,7 +495,16 @@ public sealed class SlideShowMediaPlaybackSession
     private bool TrimSeekObserved(SlideShowMediaPlaybackHandle handle, TimeSpan target)
     {
         if (handle.Port.IsSeekQueued)
+        {
+            handle.SeekAwaitingSubmission = true;
             return false;
+        }
+        if (handle.SeekAwaitingSubmission)
+        {
+            // Queued seeks cannot complete until the native player submits them.
+            handle.SeekAwaitingSubmission = false;
+            handle.TrimSeekTimestamp = _clock.GetTimestamp();
+        }
         var position = handle.Port.Position;
         if (handle.TrimSeekOrigin > target && position >= handle.TrimSeekOrigin ||
             position == handle.TrimSeekOrigin && position != target ||
@@ -505,7 +516,7 @@ public sealed class SlideShowMediaPlaybackSession
     }
 
     private bool TrimSeekExpired(SlideShowMediaPlaybackHandle handle) =>
-        _clock.GetElapsedTime(handle.TrimSeekTimestamp) >= TimeSpan.FromSeconds(2);
+        !handle.SeekAwaitingSubmission && _clock.GetElapsedTime(handle.TrimSeekTimestamp) >= TimeSpan.FromSeconds(2);
 
     private static void FailTrimSeek(SlideShowMediaPlaybackHandle handle)
     {
@@ -542,6 +553,7 @@ public sealed class SlideShowMediaPlaybackSession
             handle.TrimSeekFailed = false;
             handle.TrimSeekOrigin = position;
             handle.TrimSeekTimestamp = _clock.GetTimestamp();
+            handle.SeekAwaitingSubmission = handle.Port.IsSeekQueued;
             if (!handle.Port.IsSeekQueued && handle.Port.Position == start)
                 handle.PendingTrimSeek = null;
         }
