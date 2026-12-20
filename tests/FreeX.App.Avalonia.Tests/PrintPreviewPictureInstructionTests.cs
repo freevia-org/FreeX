@@ -384,8 +384,7 @@ public sealed class PrintPreviewPictureInstructionTests
             text.TextAlignment.Should().Be(TextAlignment.Right);
             text.FontSize.Should().Be(18);
             text.FontWeight.Should().Be(FontWeight.Bold);
-            var textTransform = (TransformGroup)text.RenderTransform!;
-            textTransform.Children.OfType<RotateTransform>().Single().Angle.Should().Be(45);
+            text.RenderTransform.Should().BeOfType<RotateTransform>().Which.Angle.Should().Be(45);
             Canvas.GetTop(text).Should().BeGreaterThan(box.TextBounds.Top);
             var frame = canvas.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>()
                 .Single(r => r.Width == box.Bounds.Width && r.Height == box.Bounds.Height);

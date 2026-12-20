@@ -486,7 +486,7 @@ public sealed class PrintPreviewInstructionBuilderTests
     [InlineData(true, false, 0)]
     [InlineData(false, true, 0)]
     [InlineData(true, true, 90)]
-    public void Build_FlipsRichTextAndUnderlinesAroundBoxCenter(bool horizontal, bool vertical, double rotation)
+    public void Build_KeepsRichTextUnderlinesReadableWhenBoxFlips(bool horizontal, bool vertical, double rotation)
     {
         var document = new DrawingShapeTextDocument([
             new DrawingShapeTextParagraph([
@@ -510,8 +510,8 @@ public sealed class PrintPreviewInstructionBuilderTests
         var line = transformed.Single(i => i.Kind == PrintPreviewPaintKind.Line);
         (double x, double y) Transform(double x, double y)
         {
-            var dx = (x - 110) * (horizontal ? -1 : 1);
-            var dy = (y - 60) * (vertical ? -1 : 1);
+            var dx = x - 110;
+            var dy = y - 60;
             var radians = rotation * Math.PI / 180;
             return (110 + dx * Math.Cos(radians) - dy * Math.Sin(radians),
                 60 + dx * Math.Sin(radians) + dy * Math.Cos(radians));
