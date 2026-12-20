@@ -27,6 +27,8 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("format.iconset")]
     [InlineData("format.greaterthan")]
     [InlineData("format.top10")]
+    [InlineData("format.aboveaverage")]
+    [InlineData("format.belowaverage")]
     [InlineData("format.textcontains")]
     [InlineData("format.dateoccurring")]
     [InlineData("format.duplicatevalues")]
@@ -166,6 +168,12 @@ public sealed class QuickAnalysisPreviewPixelTests
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
                         brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
                         "only matching cells are highlighted");
+                }
+                else if (itemId is "format.aboveaverage" or "format.belowaverage")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "the two numeric values on the selected side of the average are highlighted");
                 }
                 else if (itemId == "format.greaterthan")
                 {

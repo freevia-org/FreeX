@@ -871,6 +871,8 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     [InlineData("format.textcontains", CfRuleType.ContainsText)]
     [InlineData("format.dateoccurring", CfRuleType.DateOccurring)]
     [InlineData("format.duplicatevalues", CfRuleType.DuplicateValues)]
+    [InlineData("format.aboveaverage", CfRuleType.AboveAverage)]
+    [InlineData("format.belowaverage", CfRuleType.AboveAverage)]
     public async Task QuickAnalysisContextualRulesUsePreviewDefaults(string itemId, CfRuleType expectedType)
     {
         await Session.Dispatch(async () =>
@@ -883,8 +885,12 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var first = new CellAddress(sheet.Id, 1, 1);
                 var last = new CellAddress(sheet.Id, 3, 1);
                 for (uint row = 1; row <= 3; row++)
-                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), expectedType == CfRuleType.DateOccurring
-                        ? new DateTimeValue(DateTime.Today.ToOADate()) : new TextValue("Apple"));
+                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), expectedType switch
+                    {
+                        CfRuleType.DateOccurring => new DateTimeValue(DateTime.Today.ToOADate()),
+                        CfRuleType.AboveAverage => new NumberValue(row),
+                        _ => new TextValue("Apple")
+                    });
                 window.Session.SelectRange(new GridRange(first, last));
                 await window.ApplyQuickAnalysisConditionalFormatItemForTestAsync(itemId, probe =>
                 {
@@ -897,6 +903,8 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 rule.RuleType.Should().Be(expectedType);
                 if (expectedType == CfRuleType.DateOccurring)
                     rule.DateOccurringPeriod.Should().Be("today");
+                if (expectedType == CfRuleType.AboveAverage)
+                    rule.AboveAverage.Should().Be(itemId == "format.aboveaverage");
             }
             finally
             {
