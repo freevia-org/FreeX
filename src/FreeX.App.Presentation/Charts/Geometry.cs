@@ -121,3 +121,41 @@ public static class ThreeDAreaProjection
         }
     }
 }
+
+/// <summary>Projects line segments into ribbons, preserving gaps in the source line.</summary>
+public static class ThreeDLineProjection
+{
+    public static IEnumerable<IReadOnlyList<LayoutPoint>> Ribbons(SeriesLayout series)
+    {
+        var offset = series.LineDepthOffset;
+        if (offset.X <= 0 || offset.Y >= 0)
+            yield break;
+
+        var points = series.CurvePoints.Count > 1
+            ? series.CurvePoints
+            : series.Points.Select(point => point.Position).ToArray();
+        var run = new List<LayoutPoint>();
+        IReadOnlyList<LayoutPoint> Ribbon()
+        {
+            var polygon = new List<LayoutPoint>(run.Count * 2);
+            polygon.AddRange(run);
+            for (var i = run.Count - 1; i >= 0; i--)
+                polygon.Add(new LayoutPoint(run[i].X + offset.X, run[i].Y + offset.Y));
+            return polygon;
+        }
+
+        foreach (var point in points)
+        {
+            if (double.IsFinite(point.X) && double.IsFinite(point.Y))
+            {
+                run.Add(point);
+                continue;
+            }
+            if (run.Count >= 2)
+                yield return Ribbon();
+            run.Clear();
+        }
+        if (run.Count >= 2)
+            yield return Ribbon();
+    }
+}

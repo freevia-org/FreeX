@@ -30,6 +30,27 @@ namespace FreeX.App.Services.Tests;
 public sealed class R128_PdfChartPlotAllKindsTests
 {
     [Theory]
+    [InlineData(ChartType.Line, false)]
+    [InlineData(ChartType.ThreeDLine, true)]
+    public void BuildWithPageSetup_ThreeDLineEmitsShadedRibbon(ChartType type, bool hasRibbon)
+    {
+        var workbook = new Workbook { Name = "LineRibbon.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            SeriesFormats = [new ChartSeriesFormat(0, StrokeColor: new CellColor(150, 90, 60))]
+        });
+        var paths = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).OfType<PdfPath>();
+        paths.Any(path => path.FillColor == new PdfColor(120, 72, 48)).Should().Be(hasRibbon);
+    }
+
+    [Theory]
     [InlineData(ChartType.Area, false)]
     [InlineData(ChartType.ThreeDArea, true)]
     public void BuildWithPageSetup_ThreeDAreaEmitsShadedFaces(ChartType type, bool hasFaces)

@@ -300,6 +300,9 @@ public sealed record SeriesLayout
     /// <summary>True for the volume columns paired with a stock chart's OHLC price series.</summary>
     public bool IsStockVolumeSeries { get; init; }
 
+    /// <summary>Screen offset of the back edge of a 3-D line ribbon.</summary>
+    public LayoutPoint LineDepthOffset { get; init; }
+
     /// <summary>Screen offset of the back edge of a 3-D area.</summary>
     public LayoutPoint AreaDepthOffset { get; init; }
 

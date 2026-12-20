@@ -696,6 +696,18 @@ public sealed class AvaloniaChartRenderer
         var markerStyle = format?.MarkerStyle ?? ChartMarkerStyle.None;
         // F19: honor the series' persisted StrokeThickness, falling back to 2 only when unset.
         var strokeThickness = format?.StrokeThickness ?? DefaultSeriesStrokeThickness;
+        if (format?.NoLine != true && stroke is ISolidColorBrush solid)
+        {
+            var c = solid.Color;
+            var fill = new SolidColorBrush(Color.FromArgb(c.A, (byte)(c.R * 0.8), (byte)(c.G * 0.8), (byte)(c.B * 0.8)));
+            foreach (var ribbon in ThreeDLineProjection.Ribbons(series))
+            {
+                var points = new Points();
+                foreach (var point in ribbon)
+                    points.Add(new AvaloniaPoint(point.X, point.Y));
+                canvas.Children.Add(new AvaloniaPolygon { Points = points, Fill = fill });
+            }
+        }
         // An explicit <a:ln><a:noFill/> (Excel "markers only") draws no connecting line at all.
         if (format?.NoLine != true)
             AddSeriesLine(canvas, series, stroke, dashStyle, strokeThickness);

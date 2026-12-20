@@ -744,6 +744,25 @@ public sealed class ChartClipboardPixelTests
         });
 
     [Fact]
+    public Task CopyThreeDLine_PaintsShadedRibbon() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var chart = AddChart(sheet, sheet);
+            for (uint row = 2; row <= 4; row++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(10));
+            chart.Type = ChartType.ThreeDLine;
+            chart.SeriesFormats[0] = new ChartSeriesFormat(0, StrokeColor: new CellColor(150, 90, 60));
+            await CopyAsync(window, chart);
+            using var projected = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(projected!, new SKColor(120, 72, 48)).Should().BeGreaterThan(10);
+            chart.Type = ChartType.Line;
+            await CopyAsync(window, chart);
+            using var flat = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(flat!, new SKColor(120, 72, 48)).Should().Be(0);
+        });
+
+    [Fact]
     public Task CopyThreeDPie_PaintsProjectedFrontWall() =>
         Run(async (window, clipboard) =>
         {
