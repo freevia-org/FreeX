@@ -46,6 +46,27 @@ public static class WorksheetContextMenuPlanner
         };
     }
 
+    public static WorksheetContextMenuState ResolveWorksheetState(
+        Workbook workbook, Sheet sheet, CellAddress address, IReadOnlyList<GridRange> selections)
+    {
+        var state = ResolveWorksheetState(sheet, address);
+        if (!sheet.IsProtected)
+            return state;
+
+        // Match ClearContentsCommand's populated scope, including each disjoint selection.
+        // An empty selection still uses the clicked cell's protection state.
+        var ranges = selections.Count > 0 ? selections : [new GridRange(address, address)];
+        var canClear = ranges.All(range =>
+        {
+            var scope = SheetRangeScope.ClampToPopulated(sheet, range);
+            if (scope is null)
+                return CommandGuards.CanEditCell(workbook, sheet, range.Start);
+
+            return scope.Value.AllCells().All(cell => CommandGuards.CanEditCell(workbook, sheet, cell));
+        });
+        return state with { CanClearContents = canClear };
+    }
+
     private static readonly IReadOnlyList<WorksheetContextMenuCommand> ChartCommands =
         BuildChartCommands();
 
@@ -71,10 +92,10 @@ public static class WorksheetContextMenuPlanner
             WorksheetContextMenuTargetKind.TextBox => TextBoxCommands,
             WorksheetContextMenuTargetKind.Chart => ChartCommands,
             WorksheetContextMenuTargetKind.RowSelection => state.Protection is { } rowProtection
-                ? ApplySheetProtection(RowSelectionCommands, rowProtection)
+                ? ApplySheetProtection(RowSelectionCommands, rowProtection, state.CanClearContents)
                 : RowSelectionCommands,
             WorksheetContextMenuTargetKind.ColumnSelection => state.Protection is { } columnProtection
-                ? ApplySheetProtection(ColumnSelectionCommands, columnProtection)
+                ? ApplySheetProtection(ColumnSelectionCommands, columnProtection, state.CanClearContents)
                 : ColumnSelectionCommands,
             _ => GetWorksheetCommands(state)
         };
@@ -95,7 +116,7 @@ public static class WorksheetContextMenuPlanner
         var commands = state.PivotFieldExpandCollapseTarget is null
             ? GetClipboardAwareCommands(state)
             : ApplyClipboardState(BuildWorksheetCommands(state), state.Clipboard);
-        return state.Protection is { } protection ? ApplySheetProtection(commands, protection) : commands;
+        return state.Protection is { } protection ? ApplySheetProtection(commands, protection, state.CanClearContents) : commands;
     }
 
     private static IReadOnlyList<WorksheetContextMenuCommand> GetClipboardAwareCommands(WorksheetContextMenuState state)
@@ -134,7 +155,7 @@ public static class WorksheetContextMenuPlanner
         WorksheetContextMenuAction.DeleteComment, WorksheetContextMenuAction.NewNote,
         WorksheetContextMenuAction.EditNote, WorksheetContextMenuAction.DeleteNote,
         WorksheetContextMenuAction.ShowHideNote, WorksheetContextMenuAction.ClearAll,
-        WorksheetContextMenuAction.ClearComments, WorksheetContextMenuAction.ClearContents,
+        WorksheetContextMenuAction.ClearComments,
         WorksheetContextMenuAction.ConvertTableToRange,
         WorksheetContextMenuAction.InsertTableRowAbove, WorksheetContextMenuAction.InsertTableRowBelow,
         WorksheetContextMenuAction.InsertTableColumnLeft, WorksheetContextMenuAction.InsertTableColumnRight,
@@ -177,7 +198,8 @@ public static class WorksheetContextMenuPlanner
     // Excel greys out what a protected sheet refuses, and a submenu whose every entry is greyed out.
     private static IReadOnlyList<WorksheetContextMenuCommand> ApplySheetProtection(
         IReadOnlyList<WorksheetContextMenuCommand> commands,
-        IReadOnlySet<SheetProtectionPermission> allowed)
+        IReadOnlySet<SheetProtectionPermission> allowed,
+        bool canClearContents)
     {
         WorksheetContextMenuCommand Adjust(WorksheetContextMenuCommand command)
         {
@@ -197,6 +219,7 @@ public static class WorksheetContextMenuPlanner
 
             var blocked =
                 AlwaysDisabledOnProtectedSheet.Contains(command.Action) ||
+                (command.Action == WorksheetContextMenuAction.ClearContents && !canClearContents) ||
                 (ProtectedSheetPermissions.TryGetValue(command.Action, out var permission) && !allowed.Contains(permission));
             return blocked ? command with { IsEnabled = false } : command;
         }
@@ -656,6 +679,9 @@ public sealed record WorksheetContextMenuState(
 
     /// <summary>Whether cells are currently outlined after Copy or Cut (marching ants).</summary>
     public WorksheetContextMenuClipboardState Clipboard { get; init; } = WorksheetContextMenuClipboardState.None;
+
+    /// <summary>Whether the current selection can be cleared on a protected sheet.</summary>
+    public bool CanClearContents { get; init; }
 
     /// <summary>True when the clicked cell is inside a structured table.</summary>
     public bool HasTableTarget { get; init; }

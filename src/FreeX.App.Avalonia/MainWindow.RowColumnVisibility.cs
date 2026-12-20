@@ -257,7 +257,8 @@ public sealed partial class MainWindow
     /// </summary>
     private void OpenRowHeaderContextMenu(Control anchor)
     {
-        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(_session.ActiveSheet, _session.ActiveCell);
+        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(
+            _session.Workbook, _session.ActiveSheet, _session.ActiveCell, _session.SelectedRanges);
         var commands = WorksheetContextMenuPlanner.BuildCommands(WorksheetContextMenuTargetKind.RowSelection, state);
         var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
         BuildWorksheetContextMenu(ribbonMenu, DispatchWorksheetContextMenuCommand).Open(anchor);
@@ -269,7 +270,8 @@ public sealed partial class MainWindow
     /// </summary>
     private void OpenColumnHeaderContextMenu(Control anchor)
     {
-        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(_session.ActiveSheet, _session.ActiveCell);
+        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(
+            _session.Workbook, _session.ActiveSheet, _session.ActiveCell, _session.SelectedRanges);
         var commands = WorksheetContextMenuPlanner.BuildCommands(WorksheetContextMenuTargetKind.ColumnSelection, state);
         var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
         BuildWorksheetContextMenu(ribbonMenu, DispatchWorksheetContextMenuCommand).Open(anchor);

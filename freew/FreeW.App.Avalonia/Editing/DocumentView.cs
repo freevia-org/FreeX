@@ -7135,9 +7135,7 @@ public sealed partial class DocumentView : Control
             && sections.Take(sections.Count - 1).Select((section, index) =>
                 section.BreakKind != SectionBreakKind.Continuous
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid)
-            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page))
-            && (_doc.Footnotes.Count == 0 || FootnotesFitMixedSectionPages(sections)
-                || FootnotesBelongToFinalSection(sections.Count - 1)))
+            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -7270,7 +7268,14 @@ public sealed partial class DocumentView : Control
             _bodyPageCount = _pageCount;
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
 
-            if (HasVisibleBodySectionPagesFields())
+            var hasSectionPageFields = HasVisibleBodySectionPagesFields();
+            if (_surfacePlan.PageStack is not null && (hasSectionPageFields || _doc.Footnotes.Count > 0))
+            {
+                StabilizeMixedSectionLayout(textWidth, hasSectionPageFields);
+                _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+                _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
+            }
+            else if (hasSectionPageFields)
             {
                 StabilizeBodySectionPageLayout(textWidth);
             }
@@ -7289,14 +7294,6 @@ public sealed partial class DocumentView : Control
                 // Recompute page count from the second pass.
                 _bodyPageCount = CalculateBodyPageCount();
                 RebuildFootnotePhysicalPagePlan();
-                if (_surfacePlan.PageStack is not null && _footnoteContinuationByBodyPage.Count > 0)
-                {
-                    // Reposition body pages using the updated insertion map after reflow.
-                    ResetBodyLayoutArtifacts();
-                    RunBodyLayoutBlocks(textWidth);
-                    _bodyPageCount = CalculateBodyPageCount();
-                    RebuildFootnotePhysicalPagePlan();
-                }
                 _pageCount = _footnotePhysicalPagePlan.PhysicalPageCount;
                 _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             }
@@ -8291,11 +8288,9 @@ public sealed partial class DocumentView : Control
             if (placed.Sentinel || placed.Block < 0 || placed.Block >= _bodyBlockSectionAssignments.Length)
                 continue;
 
-            var logicalPage = Math.Clamp(
-                PageIndexFromPageSpaceY(placed.Y),
-                0,
-                Math.Max(0, _bodyPageCount - 1));
-            var physicalPage = PhysicalPageForBodyPage(logicalPage);
+            var page = PageIndexFromPageSpaceY(placed.Y);
+            var physicalPage = _surfacePlan.PageStack is not null ? Math.Clamp(page, 0, _pageCount - 1)
+                : PhysicalPageForBodyPage(Math.Clamp(page, 0, Math.Max(0, _bodyPageCount - 1)));
             var section = Math.Clamp(_bodyBlockSectionAssignments[placed.Block], 0, sectionCount - 1);
             pagesBySection[section].Add(physicalPage);
         }
@@ -9453,6 +9448,55 @@ public sealed partial class DocumentView : Control
     /// fragments onto inserted physical pages. This avoids the old global-height reservation, which could
     /// leave every following body page with only one line of usable content.
     /// </summary>
+    private (int Id, int BodyPage, int Section)[] CaptureFootnoteAnchors() =>
+        _doc.Footnotes.Keys.OrderBy(id => id).Select(id =>
+        {
+            var page = LogicalBodyPageForPhysicalPage(ResolveNoteReferencePage(id, footnote: true));
+            return (id, page, _slotBodySections.GetValueOrDefault(page, -1));
+        }).ToArray();
+
+    private void StabilizeMixedSectionLayout(double textWidth, bool includeSectionFields)
+    {
+        var anchors = CaptureFootnoteAnchors();
+        ComputeFootnoteContinuationPlans();
+        RebuildFootnotePhysicalPagePlan();
+        _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+        if (includeSectionFields)
+            _bodySectionPageCounts = ComputeBodySectionPageCounts();
+
+        // Reservations can move a reference or a section boundary. Replan against the
+        // resulting logical pages before assigning physical continuation pages again.
+        for (var pass = 0; pass < 8; pass++)
+        {
+            var previousPlan = _footnotePhysicalPagePlan;
+            ResetBodyLayoutArtifacts();
+            RunBodyLayoutBlocks(textWidth);
+            _bodyPageCount = CalculateBodyPageCount();
+            _pageCount = Math.Max(_bodyPageCount, previousPlan.PhysicalPageCount
+                + Math.Max(0, _bodyPageCount - previousPlan.BodyPageCount));
+            var currentAnchors = CaptureFootnoteAnchors();
+            var anchorsChanged = !anchors.SequenceEqual(currentAnchors);
+            if (anchorsChanged)
+                ComputeFootnoteContinuationPlans();
+            RebuildFootnotePhysicalPagePlan();
+            _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
+            var counts = includeSectionFields ? ComputeBodySectionPageCounts() : _bodySectionPageCounts;
+            var countsChanged = !_bodySectionPageCounts.SequenceEqual(counts);
+            _bodySectionPageCounts = counts;
+            var mappingChanged = !previousPlan.Pages.Select(page => page.LogicalBodyPageIndex)
+                .SequenceEqual(_footnotePhysicalPagePlan.Pages.Select(page => page.LogicalBodyPageIndex));
+            if (!anchorsChanged && !mappingChanged && !countsChanged)
+                return;
+            anchors = currentAnchors;
+        }
+
+        // Keep the displayed body aligned with the last physical-page plan.
+        ResetBodyLayoutArtifacts();
+        RunBodyLayoutBlocks(textWidth);
+        _bodyPageCount = CalculateBodyPageCount();
+        RebuildFootnotePhysicalPagePlan();
+    }
+
     private void ComputeFootnoteContinuationPlans()
     {
         _footnoteBandHeightByPage.Clear();
@@ -9463,7 +9507,9 @@ public sealed partial class DocumentView : Control
         var byPage = new Dictionary<int, List<int>>();
         foreach (var id in _doc.Footnotes.Keys.OrderBy(k => k))
         {
-            var pg = ResolveNoteReferencePage(id, footnote: true);
+            var referencePage = ResolveNoteReferencePage(id, footnote: true);
+            var pg = _surfacePlan.PageStack is null ? referencePage
+                : LogicalBodyPageForPhysicalPage(referencePage);
             if (!byPage.TryGetValue(pg, out var list))
                 byPage[pg] = list = new List<int>();
             list.Add(id);
@@ -9766,45 +9812,6 @@ public sealed partial class DocumentView : Control
         ? bounds[Math.Clamp(_layoutSectionIndex, 0, bounds.Length - 1)].Height
         : _layoutTextAreaHeight;
 
-    private bool FootnotesBelongToFinalSection(int finalSection)
-    {
-        var found = new HashSet<int>();
-        for (var block = 0; block < _doc.Blocks.Count; block++)
-        {
-            foreach (var anchor in DocumentNoteAnchorPlanner.ReferencesInBlock(_doc.Blocks[block], block, footnote: true))
-            {
-                if (!_doc.Footnotes.ContainsKey(anchor.Id))
-                    continue;
-                if (block >= _bodyBlockSectionAssignments.Length || _bodyBlockSectionAssignments[block] != finalSection)
-                    return false;
-                found.Add(anchor.Id);
-            }
-        }
-        return found.Count == _doc.Footnotes.Count;
-    }
-
-    private bool FootnotesFitMixedSectionPages(IReadOnlyList<Section> sections)
-    {
-        // Short notes can also be handled when references span section boundaries.
-        var minWidth = double.PositiveInfinity;
-        var minHeight = double.PositiveInfinity;
-        foreach (var section in sections)
-        {
-            var (left, top, right, bottom) = PageLayout.MarginsDip(
-                section.Page, mirrorMargins: _doc.Page.MirrorMargins || section.Page.MirrorMargins);
-            var size = LayoutPaperSize(section.Page);
-            minWidth = Math.Min(minWidth, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
-                size.Width - left - right));
-            minHeight = Math.Min(minHeight, Math.Max(
-                DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip, size.Height - top - bottom));
-        }
-        var firstBand = minHeight * 0.75;
-        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc,
-            _doc.Footnotes.Keys.OrderBy(id => id).ToArray(), 1, minWidth, firstBand,
-            Math.Max(firstBand, minHeight - FootnoteTopPadding), atomicEquations: true);
-        return !plan.HasContinuation;
-    }
-
     private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
         FootnotePageGeometry(int logicalPage)
     {
@@ -10035,6 +10042,15 @@ public sealed partial class DocumentView : Control
         if (!_footnoteContinuationByBodyPage.TryGetValue(logicalBodyPage, out var continuation))
             return PhysicalPageForBodyPage(logicalBodyPage);
 
+        if (_surfacePlan.PageStack is not null && fragmentPageIndex < continuation.Pages.Count)
+        {
+            var fragmentPage = continuation.Pages[fragmentPageIndex];
+            var physical = _footnotePhysicalPagePlan.Pages
+                .FirstOrDefault(page => ReferenceEquals(page.FootnotePage, fragmentPage));
+            if (physical is not null)
+                return physical.PhysicalPageIndex;
+        }
+
         var isFinalFragment = fragmentPageIndex == continuation.Pages.Count - 1;
         var nextBodyPage = logicalBodyPage + 1;
         var canResumeOnNextBodyPage = isFinalFragment
@@ -10056,6 +10072,9 @@ public sealed partial class DocumentView : Control
         // Continuation-only pages belong to the preceding body page's section.
         if (_surfacePlan.PageStack is null)
             return Math.Clamp(physicalPage, 0, Math.Max(0, _bodyPageCount - 1));
+        if (physicalPage >= _footnotePhysicalPagePlan.PhysicalPageCount)
+            return Math.Max(0, physicalPage - _footnotePhysicalPagePlan.PhysicalPageCount
+                + _footnotePhysicalPagePlan.BodyPageCount);
         return _footnotePhysicalPagePlan.Pages
             .Where(candidate => candidate.PhysicalPageIndex < physicalPage && candidate.LogicalBodyPageIndex.HasValue)
             .Select(candidate => candidate.LogicalBodyPageIndex!.Value)
@@ -10067,7 +10086,11 @@ public sealed partial class DocumentView : Control
     {
         _footnotePhysicalPagePlan = DocumentNoteRegionPlanner.BuildFootnotePhysicalPagePlan(
             _bodyPageCount,
-            _footnoteContinuationByBodyPage);
+            _footnoteContinuationByBodyPage,
+            _surfacePlan.PageStack is null ? null : (source, target) =>
+                _slotBodySections.TryGetValue(source, out var sourceSection)
+                && _slotBodySections.TryGetValue(target, out var targetSection)
+                && sourceSection == targetSection);
     }
 
     /// <summary>
