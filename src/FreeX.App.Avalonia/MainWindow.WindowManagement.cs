@@ -172,7 +172,10 @@ public sealed partial class MainWindow : Window
         // indirection is needed here -- only ever raises the new session to read-only, matching
         // WorkbookReadOnlySession's own default.
         if (_workbookReadOnlySession.IsReadOnly)
+        {
             window._workbookReadOnlySession.ApplyPromptDecision(openReadOnly: true);
+            window.Title = window.FormatWindowWorkbookTitle();
+        }
         var snapshotStore = AutosaveSnapshotStore.CreateDefault(
             PlatformApplicationDataPathProvider.LocalInstance);
         var autosaveCoordinator = new AvaloniaAutosaveCoordinator(window, snapshotStore);

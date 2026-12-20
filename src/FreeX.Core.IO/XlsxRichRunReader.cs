@@ -51,6 +51,7 @@ internal static class XlsxRichRunReader
             bool?  italic        = null;
             bool?  underline     = null;
             bool?  doubleUnderline = null;
+            bool?  accountingUnderline = null;
             bool?  strikethrough = null;
             string? fontName     = null;
             double? fontSize     = null;
@@ -87,8 +88,13 @@ internal static class XlsxRichRunReader
                     var uVal = uEl.Attribute("val")?.Value;
                     underline = !string.Equals(uVal, "none", StringComparison.OrdinalIgnoreCase);
                     if (underline == true)
+                    {
                         doubleUnderline = string.Equals(uVal, "double", StringComparison.OrdinalIgnoreCase) ||
-                                           string.Equals(uVal, "doubleAccounting", StringComparison.OrdinalIgnoreCase);
+                                          string.Equals(uVal, "doubleAccounting", StringComparison.OrdinalIgnoreCase);
+                        if (string.Equals(uVal, "singleAccounting", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(uVal, "doubleAccounting", StringComparison.OrdinalIgnoreCase))
+                            accountingUnderline = true;
+                    }
                     anyFormatting = true;
                 }
 
@@ -178,7 +184,7 @@ internal static class XlsxRichRunReader
             }
 
             runs.Add(new CellTextRun(text, bold, italic, underline, strikethrough, fontName, fontSize, fontColor, vertAlign,
-                doubleUnderline, charset, family, scheme));
+                doubleUnderline, charset, family, scheme, accountingUnderline));
         }
 
         // Single unstyled run → no need to populate the parallel map.
