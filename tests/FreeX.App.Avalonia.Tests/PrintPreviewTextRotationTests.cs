@@ -8,6 +8,8 @@ using Avalonia.Media;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.PageLayout;
 using FreeX.Core.Model;
+using Free.Shared.Pdf;
+using FreeX.App.Services;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -41,16 +43,67 @@ public sealed class PrintPreviewTextRotationTests
         };
         main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, [canvas, new[] { instruction }, null]);
-        var host = Assert.Single(canvas.Children.OfType<Canvas>());
-        Assert.NotNull(host.Clip);
-        var text = Assert.Single(host.Children.OfType<SelectableTextBlock>());
-        var transforms = Assert.IsType<TransformGroup>(text.RenderTransform);
-        var scale = Assert.IsType<ScaleTransform>(transforms.Children[0]);
-        Assert.Equal(horizontal ? -1 : 1, scale.ScaleX);
-        Assert.Equal(vertical ? -1 : 1, scale.ScaleY);
-        Assert.Equal(rotation, Assert.IsType<RotateTransform>(transforms.Children[1]).Angle);
+        SelectableTextBlock text;
+        if (rotation == 0)
+        {
+            text = Assert.Single(canvas.Children.OfType<SelectableTextBlock>());
+            Assert.Null(text.RenderTransform);
+        }
+        else
+        {
+            var host = Assert.Single(canvas.Children.OfType<Canvas>());
+            Assert.NotNull(host.Clip);
+            text = Assert.Single(host.Children.OfType<SelectableTextBlock>());
+            Assert.Equal(rotation, Assert.IsType<RotateTransform>(text.RenderTransform).Angle);
+        }
         Assert.NotNull(text.Clip);
     }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, 45)]
+    [InlineData(true, 0)]
+    [InlineData(true, 45)]
+    public void PdfTextBoxFlipsKeepTextReadable(bool rich, double rotation)
+    {
+        var workbook = new Workbook("Text box");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var box = new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 180, Height = 80,
+            Text = "Readable note", RotationDegrees = rotation, FlipHorizontal = true, FlipVertical = true
+        };
+        if (rich)
+        {
+            var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Readable note", style: new(Bold: true, Underline: "sng"))
+            ])]);
+            typeof(TextBoxModel).GetProperty("SourceTextDocument", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(box, document);
+        }
+        sheet.TextBoxes.Add(box);
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, ActiveSheetIndex: 0));
+        Assert.True(print.IsReady);
+        var pdf = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook));
+
+        static IEnumerable<(PdfText Text, bool Flipped)> Texts(IEnumerable<PdfDrawOp> ops, bool flipped = false)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return (text, flipped);
+                if (op is PdfClipGroup clip)
+                    foreach (var item in Texts(clip.Ops, flipped)) yield return item;
+                if (op is PdfRotationGroup group)
+                    foreach (var item in Texts(group.Ops, flipped || group.FlipH || group.FlipV)) yield return item;
+            }
+        }
+
+        var note = Assert.Single(Texts(pdf.Pages.Single().Ops), t => t.Text.Text == "Readable note");
+        Assert.False(note.Flipped);
+    }
 
     [Theory]
     [InlineData(true)]
