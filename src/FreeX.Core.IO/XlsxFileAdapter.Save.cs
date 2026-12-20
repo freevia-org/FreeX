@@ -1269,12 +1269,10 @@ public sealed partial class XlsxFileAdapter
                 xlRun.Italic = italic;
 
             if (run.Underline is { } underline)
-                // R32: preserve double/double-accounting underline instead of always
-                // downgrading to Single (mirrors CellStyle.DoubleUnderline for whole-cell fonts).
                 xlRun.Underline = underline
                     ? run.DoubleUnderline == true
-                        ? XLFontUnderlineValues.Double
-                        : XLFontUnderlineValues.Single
+                        ? run.AccountingUnderline == true ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
+                        : run.AccountingUnderline == true ? XLFontUnderlineValues.SingleAccounting : XLFontUnderlineValues.Single
                     : XLFontUnderlineValues.None;
 
             if (run.Strikethrough is { } strike)

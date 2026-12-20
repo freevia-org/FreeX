@@ -590,7 +590,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         double mediaCanvasH = _slideCanvas.ActualHeight > 0 ? _slideCanvas.ActualHeight : _slideDipH;
         _mediaController.EnterSlide(
             SlideShowMediaNativeEntryRequest.FromDisplayPlan(plan, mediaCanvasW, mediaCanvasH),
-            plan.CaptionSlideIndex);
+            plan.MediaEntry);
     }
 
     void ISlideShowDisplayRenderer.CancelVisualOperations()

@@ -90,6 +90,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private const string ApplicationTitle = "FreeX";
     private const string GroupTitleSuffix = " [Group]";
+    private const string ReadOnlyTitleSuffix = " [Read-Only]";
     private const string DirtyTitleSuffix = " *";
     private const string TitleSeparator = " - ";
 
@@ -4543,7 +4544,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             dirtyMarker: DirtyTitleSuffix,
             separator: TitleSeparator,
             windowSuffix: _windowTitleSuffix,
-            groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : "",
+            groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : "") +
+                (_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : ""),
             applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication);
 
     private void RefreshShell(string status)
@@ -9815,8 +9817,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// with zero indication until the first Save failed, round 149).
     /// </para>
     /// </summary>
-    private WorkbookReadOnlyOpenOutcome ApplyWorkbookReadOnlyOpenPolicy(Workbook workbook, string? filePath = null) =>
-        _workbookReadOnlySession.RunOpen(workbook, new AvaloniaWorkbookReadOnlyOpenPromptPort(this), filePath);
+    private WorkbookReadOnlyOpenOutcome ApplyWorkbookReadOnlyOpenPolicy(Workbook workbook, string? filePath = null)
+    {
+        var outcome = _workbookReadOnlySession.RunOpen(workbook, new AvaloniaWorkbookReadOnlyOpenPromptPort(this), filePath);
+        Title = FormatWindowWorkbookTitle();
+        return outcome;
+    }
 
     private sealed class AvaloniaWorkbookReadOnlyOpenPromptPort(MainWindow owner) : IWorkbookReadOnlyOpenPromptPort
     {

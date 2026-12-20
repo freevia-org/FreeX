@@ -93,13 +93,11 @@ internal static class XlsxRichRunWriter
                     var uEl = new XElement(worksheetNs + "u");
                     if (!u)
                         uEl.SetAttributeValue("val", "none");
+                    else if (run.AccountingUnderline == true)
+                        uEl.SetAttributeValue("val", run.DoubleUnderline == true ? "doubleAccounting" : "singleAccounting");
                     else if (run.DoubleUnderline == true)
-                        // R32: preserve double/double-accounting underline (read back as "double";
-                        // OOXML re-reads this identically to Excel's own doubleAccounting on most
-                        // consumers, and matches CellStyle's DoubleUnderline collapse behavior).
                         uEl.SetAttributeValue("val", "double");
-                    // When u=true (single) and DoubleUnderline is not true, omit val attribute —
-                    // OOXML default is "single".
+                    // An omitted value means ordinary single underline.
                     rPr.Add(uEl);
                 }
 
