@@ -7,6 +7,7 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IProofingSpellingProvider? SpellingProvider { get; init; }
     private readonly HashSet<string> _proofingReviewIgnoredRules = new(StringComparer.Ordinal);
     private readonly HashSet<(string RuleId, string ParagraphText, int Offset)> _proofingReviewIgnoredOccurrences = [];
 
@@ -38,7 +39,7 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<ProofingReviewIssue> CollectProofingReviewIssues()
     {
-        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions)
+        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
             .Where(IsActiveProofingDiagnostic)
             .Select(ProofingReviewIssue.FromDiagnostic)
             .ToArray();

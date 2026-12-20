@@ -18759,7 +18759,9 @@ public sealed partial class DocumentView : Control
                         FreeWContextMenuPlanner.EditorSpellingReplacementPrefix,
                         out var replacementIndex))
                     {
-                        var suggestions = ProofingCorrectionCatalog.SuggestionsFor(spelling.Word);
+                        var suggestions = spelling.SuggestionsOrEmpty.Count > 0
+                            ? spelling.SuggestionsOrEmpty.Select(suggestion => suggestion.Replacement).ToArray()
+                            : ProofingCorrectionCatalog.SuggestionsFor(spelling.Word);
                         if (replacementIndex < suggestions.Count)
                             ReplaceCurrentProofingWord(suggestions[replacementIndex]);
                         return;
@@ -22691,12 +22693,12 @@ public sealed partial class DocumentView : Control
     public ProofingDiagnostic? CurrentProofingDiagnostic => CurrentProofingDiagnosticAtCaret();
 
     private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions)
+        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
     internal IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions)
+        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 

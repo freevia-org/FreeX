@@ -119,7 +119,9 @@ public static class FreeWContextMenuPlanner
             return RibbonMenu.Empty;
 
         var items = new List<RibbonMenuItem>();
-        var suggestions = ProofingCorrectionCatalog.SuggestionsFor(state.Diagnostic.Word);
+        var suggestions = state.Diagnostic.SuggestionsOrEmpty.Count > 0
+            ? state.Diagnostic.SuggestionsOrEmpty.Select(suggestion => suggestion.Replacement).ToArray()
+            : ProofingCorrectionCatalog.SuggestionsFor(state.Diagnostic.Word);
         for (var index = 0; index < suggestions.Count; index++)
         {
             items.Add(Command(
