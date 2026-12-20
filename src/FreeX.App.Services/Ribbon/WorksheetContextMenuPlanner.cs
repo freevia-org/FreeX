@@ -70,8 +70,12 @@ public static class WorksheetContextMenuPlanner
             WorksheetContextMenuTargetKind.Shape => ShapeCommands,
             WorksheetContextMenuTargetKind.TextBox => TextBoxCommands,
             WorksheetContextMenuTargetKind.Chart => ChartCommands,
-            WorksheetContextMenuTargetKind.RowSelection => RowSelectionCommands,
-            WorksheetContextMenuTargetKind.ColumnSelection => ColumnSelectionCommands,
+            WorksheetContextMenuTargetKind.RowSelection => state.Protection is { } rowProtection
+                ? ApplySheetProtection(RowSelectionCommands, rowProtection)
+                : RowSelectionCommands,
+            WorksheetContextMenuTargetKind.ColumnSelection => state.Protection is { } columnProtection
+                ? ApplySheetProtection(ColumnSelectionCommands, columnProtection)
+                : ColumnSelectionCommands,
             _ => GetWorksheetCommands(state)
         };
     }
