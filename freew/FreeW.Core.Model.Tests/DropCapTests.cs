@@ -3,6 +3,22 @@ namespace FreeW.Core.Model.Tests;
 public class DropCapTests
 {
     [Fact]
+    public void ApplyDropCap_ChangesOnlyTheCapFont()
+    {
+        var original = RunFormatting.Default with { FontFamily = "Arial", Italic = true };
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Hello", original));
+
+        DropCap.ApplyDropCap(paragraph, fontFamily: " Georgia ");
+
+        paragraph.Runs[0].Formatting.FontFamily.Should().Be("Georgia");
+        paragraph.Runs[0].Formatting.Italic.Should().BeTrue();
+        paragraph.Runs[1].Formatting.Should().Be(original);
+        DropCap.ApplyDropCap(paragraph);
+        paragraph.Runs[0].Formatting.FontFamily.Should().Be("Georgia");
+    }
+
+    [Fact]
     public void ApplyDropCap_SplitsFirstCharacterIntoEnlargedBoldRun_RestUnchanged()
     {
         var doc = new TextDocument();

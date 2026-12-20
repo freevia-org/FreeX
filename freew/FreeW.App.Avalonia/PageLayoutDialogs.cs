@@ -391,7 +391,7 @@ public sealed class DropCapOptionsDialog : FreeWDialogWindow
         if (result.Position == DropCapDialogPosition.None)
             editor.ClearDropCap();
         else
-            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt);
+            editor.ApplyDropCap(result.ModelPosition, result.SizePt, result.LinesToDrop, result.DistanceFromTextPt, result.Font);
     }
 
     public static async Task ShowAndApplyAsync(Window owner, DocumentView editor)

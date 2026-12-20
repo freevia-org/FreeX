@@ -4698,14 +4698,15 @@ public sealed partial class DocumentView : RichTextBox
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DropCap.DefaultSizePt,
         int lineSpan = DropCap.DefaultLineSpan,
-        double distanceFromTextPt = DropCap.DefaultDistanceFromTextPt)
+        double distanceFromTextPt = DropCap.DefaultDistanceFromTextPt,
+        string? fontFamily = null)
     {
         Focus();
         CommitToModel();
         var index = SelectedModelParagraphIndices().FirstOrDefault(-1);
         if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph)
             return;
-        _editingSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt);
+        _editingSession.ApplyDropCap(index, position, sizePt, lineSpan, distanceFromTextPt, fontFamily);
     }
 
     /// <summary>
