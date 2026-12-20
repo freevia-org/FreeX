@@ -47,6 +47,32 @@ public sealed class PageLayoutDialogSessionTests
     }
 
     [Fact]
+    public void DropCapSession_seeds_existing_position_font_and_measurements()
+    {
+        var culture = CultureInfo.GetCultureInfo("fr-FR");
+        var session = new DropCapOptionsDialogSession(
+            culture, new DropCapLayoutIntent(DropCapPosition.InMargin, 5, 72, 7.5), "Custom Serif");
+
+        session.InitialState.PositionIndex.Should().Be((int)DropCapDialogPosition.InMargin);
+        session.InitialState.FontIndex.Should().Be(-1);
+        session.InitialState.FontText.Should().Be("Custom Serif");
+        session.InitialState.LinesToDropText.Should().Be("5");
+        session.InitialState.DistanceFromTextText.Should().Be("7,5");
+        var result = session.PlanAcceptance(new DropCapOptionsDialogInput(
+            session.InitialState.PositionIndex, session.InitialState.FontText,
+            session.InitialState.LinesToDropText, session.InitialState.DistanceFromTextText))
+            .Result;
+        result.Should().Be(new DropCapOptionsDialogResult(DropCapDialogPosition.InMargin, "Custom Serif", 5, 7.5)
+        {
+            PreservedSizePt = 72,
+        });
+        result!.SizePt.Should().Be(72);
+        session.PlanAcceptance(new DropCapOptionsDialogInput(
+            session.InitialState.PositionIndex, session.InitialState.FontText, "4", "7,5"))
+            .Result!.SizePt.Should().Be(4 * 14.4);
+    }
+
+    [Fact]
     public void DropCapSession_owns_catalog_and_normalized_result()
     {
         var session = new DropCapOptionsDialogSession(CultureInfo.InvariantCulture);

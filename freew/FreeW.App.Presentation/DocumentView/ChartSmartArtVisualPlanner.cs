@@ -413,7 +413,41 @@ public sealed record SmartArtVisualPlan(
     SmartArtStyle Style,
     IReadOnlyList<SmartArtNodeVisualPlan> Nodes,
     SmartArtHierarchyGeometryPlan? HierarchyGeometry = null,
-    SmartArtLayoutGeometryPlan? LayoutGeometry = null);
+    SmartArtLayoutGeometryPlan? LayoutGeometry = null)
+{
+    public bool IsWordColorfulProcess { get; init; }
+}
+
+public static class WordColorfulProcessGeometry
+{
+    public const double Width = 288;
+    public const double Height = 120;
+    public const double NodeWidth = 76;
+    public const double NodeHeight = 46;
+    public const double NodeTop = 22.4;
+    public const double NodeStride = 106;
+    public const double FontSize = 16;
+    public const string ConnectorHex = "#B2C1DB";
+
+    public static bool Matches(SmartArt smartArt, SmartArtVisualPlan plan) =>
+        Matches(smartArt, plan.LayoutId, plan.Nodes.Count);
+
+    public static bool Matches(SmartArt smartArt, string layoutId, int nodeCount) =>
+        string.Equals(layoutId, "process1", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(smartArt.ColorSchemeId, "colorful1", StringComparison.OrdinalIgnoreCase)
+        && (string.Equals(smartArt.StyleId, "simple1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(smartArt.StyleId, "subtle1", StringComparison.OrdinalIgnoreCase))
+        && nodeCount == 3;
+
+    public static double NodeLeft(int index) => index * NodeStride;
+
+    public static IReadOnlyList<SmartArtLayoutPoint> Arrow(int index) =>
+    [
+        new(NodeLeft(index) + NodeWidth + 8, NodeTop + 16),
+        new(NodeLeft(index) + NodeWidth + 24, NodeTop + 23),
+        new(NodeLeft(index) + NodeWidth + 8, NodeTop + 30)
+    ];
+}
 
 public static partial class ChartSmartArtVisualPlanner
 {
@@ -1149,7 +1183,10 @@ public static partial class ChartSmartArtVisualPlanner
             style,
             nodes,
             hierarchyGeometry,
-            layoutGeometry);
+            layoutGeometry)
+        {
+            IsWordColorfulProcess = WordColorfulProcessGeometry.Matches(smartArt, layout.Id, nodes.Count)
+        };
     }
 
     public static IReadOnlyList<string> BuildSmartArtVisualSignatures(IEnumerable<SmartArtVisualPlan> smartArts)

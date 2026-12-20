@@ -25,7 +25,10 @@ public sealed record DropCapOptionsInitialState(
     int PositionIndex,
     int FontIndex,
     string LinesToDropText,
-    string DistanceFromTextText);
+    string DistanceFromTextText)
+{
+    public string FontText { get; init; } = DropCapOptionsDialogPlanner.CurrentFontLabel;
+}
 
 public sealed record DropCapOptionsDialogInput(
     int PositionIndex,
@@ -39,10 +42,12 @@ public sealed record DropCapOptionsDialogResult(
     int LinesToDrop,
     double DistanceFromTextPt)
 {
+    public double? PreservedSizePt { get; init; }
+
     public DropCapPosition ModelPosition =>
         Position == DropCapDialogPosition.InMargin ? DropCapPosition.InMargin : DropCapPosition.Dropped;
 
-    public double SizePt => Math.Max(14, LinesToDrop * 14.4);
+    public double SizePt => PreservedSizePt ?? Math.Max(14, LinesToDrop * 14.4);
 }
 
 /// <summary>Shared state, normalization, and result mapping for Insert &gt; Drop Cap &gt; Options.</summary>
@@ -87,14 +92,21 @@ public static class DropCapOptionsDialogPlanner
     public static readonly IReadOnlyList<string> FontNames =
         [CurrentFontLabel, "Arial", "Calibri", "Times New Roman", "Georgia", "Cambria"];
 
-    public static DropCapOptionsInitialState BuildInitialState(CultureInfo culture)
+    public static DropCapOptionsInitialState BuildInitialState(
+        CultureInfo culture, DropCapLayoutIntent? intent = null, string? fontFamily = null)
     {
         ArgumentNullException.ThrowIfNull(culture);
+        var font = string.IsNullOrWhiteSpace(fontFamily) ? CurrentFontLabel : fontFamily;
+        var fontIndex = FontNames.ToList().FindIndex(name => string.Equals(name, font, StringComparison.OrdinalIgnoreCase));
         return new DropCapOptionsInitialState(
-            PositionIndex: (int)DropCapDialogPosition.Dropped,
-            FontIndex: 0,
-            LinesToDropText: DropCap.DefaultLineSpan.ToString(culture),
-            DistanceFromTextText: "0");
+            PositionIndex: intent?.Position == DropCapPosition.InMargin
+                ? (int)DropCapDialogPosition.InMargin : (int)DropCapDialogPosition.Dropped,
+            FontIndex: fontIndex,
+            LinesToDropText: (intent?.LineSpan ?? DropCap.DefaultLineSpan).ToString(culture),
+            DistanceFromTextText: (intent?.DistanceFromTextPt ?? 0).ToString(culture))
+        {
+            FontText = font,
+        };
     }
 
     public const string ValidationMessage =

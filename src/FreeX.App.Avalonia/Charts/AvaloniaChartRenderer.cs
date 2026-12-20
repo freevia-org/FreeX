@@ -2539,14 +2539,10 @@ public sealed class AvaloniaChartRenderer
             Foreground = ChartLegendTextStyle.Color(_chart, _theme, format) is { } color ? SolidBrush(color) : AxisLabelBrush,
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Width = Math.Max(0, entry.LabelRect.Width),
+            ClipToBounds = true,
         };
-        label.Measure(Size.Infinity);
-        if (label.DesiredSize.Width > entry.LabelRect.Width)
-        {
-            label.Width = Math.Max(0, entry.LabelRect.Width);
-            label.TextTrimming = TextTrimming.CharacterEllipsis;
-            label.ClipToBounds = true;
-        }
         Canvas.SetLeft(label, entry.LabelRect.Left);
         Canvas.SetTop(label, entry.LabelRect.Top);
         canvas.Children.Add(label);

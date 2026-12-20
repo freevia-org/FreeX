@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Avalonia chart legend labels are clipped to their allocated layout rectangles and use character ellipses when space is limited. The full label remains available in the text control. Focused Avalonia layout and Skia clipboard checks passed 35/35 and 39/39. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Quick Analysis exposes the additional numeric comparison, rank, average and duplicate formatting rules in the scrollable gallery. Above and below average previews and dialogs use their corresponding presets. Focused shared, Avalonia and raster checks passed 247/247, 68/68 and 26/26. Native comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Linked pictures retain spilled values and inherited cell formatting after edits, recalculation, spill shrinkage and anchor replacement. Snapshot refresh after structural edits uses the same value and style resolution. Focused service checks passed 13/13. Refresh currently covers linked pictures on each changed source sheet. No WPF tests ran.
 
 - 2026-12-19: Copying a cell-range picture produces a PNG from the worksheet snapshot renderer, retaining cell fills and rotation on LTR and RTL sheets. Production Skia clipboard checks passed 12/12. Native clipboard comparison remains open. No WPF tests ran.

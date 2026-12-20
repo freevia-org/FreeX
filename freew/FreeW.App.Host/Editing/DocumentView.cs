@@ -4694,6 +4694,15 @@ public sealed partial class DocumentView : RichTextBox
     /// through the undo/redo bus (reversible) and re-renders so the enlarged letter shows immediately.
     /// No-op outside a paragraph or on a paragraph with no leading text run.
     /// </summary>
+    public (DropCapLayoutIntent? Intent, string? FontFamily) GetDropCapOptions()
+    {
+        CommitToModel();
+        var index = SelectedModelParagraphIndices().FirstOrDefault(-1);
+        if (index < 0 || index >= _model.Blocks.Count || _model.Blocks[index] is not ModelParagraph { DropCap: { } intent } paragraph)
+            return (null, null);
+        return (intent, paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0)?.Formatting.FontFamily);
+    }
+
     public void ApplyDropCap(
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DropCap.DefaultSizePt,
