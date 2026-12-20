@@ -105,7 +105,7 @@ public sealed class DocumentViewTextInputMethodTests
     }
 
     [Fact]
-    public async Task Text_box_composition_uses_the_active_run()
+    public async Task Text_box_composition_spans_formatted_runs()
     {
         await Session.Dispatch(() =>
         {
@@ -114,7 +114,10 @@ public sealed class DocumentViewTextInputMethodTests
             {
                 Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
             };
-            shape.TextParagraphs.Add(new Paragraph("shape text"));
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("shape ", RunFormatting.Default with { Bold = true }));
+            paragraph.Runs.Add(new Run("text"));
+            shape.TextParagraphs.Add(paragraph);
             view.Document.Paragraphs.Single().Runs.Add(Run.FromShape(shape));
             view.Measure(new global::Avalonia.Size(816, 2000));
             view.SelectFloating(0, 1);
@@ -123,9 +126,12 @@ public sealed class DocumentViewTextInputMethodTests
             var client = RequestClient(view);
             client.SurroundingText.Should().Be("shape text");
             client.Selection.Should().Be(new TextSelection(1, 5));
-            client.Selection = new TextSelection(0, 5);
+            client.Selection = new TextSelection(3, 8);
+            client.Selection.Should().Be(new TextSelection(3, 8));
             view.InsertText("X");
-            shape.TextParagraphs[0].PlainText.Should().Be("X text");
+            shape.TextParagraphs[0].PlainText.Should().Be("shaXxt");
+            view.Undo();
+            shape.TextParagraphs[0].PlainText.Should().Be("shape text");
         }, CancellationToken.None);
     }
 

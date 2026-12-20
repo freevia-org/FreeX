@@ -99,12 +99,14 @@ public sealed partial class DocumentView
         {
             var start = _shapeSelectionAnchor ?? shape;
             if (start.BlockIndex != shape.BlockIndex || start.RunIndex != shape.RunIndex
-                || start.TextParagraphIndex != shape.TextParagraphIndex || start.TextRunIndex != shape.TextRunIndex
-                || !TryGetShapeTextRun(shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, out var run)
-                || !IsShapeTextRunEditable(run))
+                || start.TextParagraphIndex != shape.TextParagraphIndex
+                || !TryGetShapeImeParagraph(shape, out _, out var shapeParagraph)
+                || start.TextRunIndex < 0 || start.TextRunIndex >= shapeParagraph.Runs.Count
+                || shape.TextRunIndex < 0 || shape.TextRunIndex >= shapeParagraph.Runs.Count)
                 return false;
-            text = run.Text;
-            selection = new TextSelection(Math.Clamp(start.Offset, 0, text.Length), Math.Clamp(shape.Offset, 0, text.Length));
+            text = shapeParagraph.PlainText;
+            selection = new TextSelection(ShapeImeOffset(shapeParagraph, start.TextRunIndex, start.Offset),
+                ShapeImeOffset(shapeParagraph, shape.TextRunIndex, shape.Offset));
             return true;
         }
         else if (_cellCaret is { } cell)
@@ -135,6 +137,24 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private bool TryGetShapeImeParagraph(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret,
+        out Shape shape, out Paragraph paragraph)
+    {
+        paragraph = null!;
+        if (!TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out shape)
+            || caret.TextParagraphIndex < 0 || caret.TextParagraphIndex >= shape.TextParagraphs.Count)
+            return false;
+        paragraph = shape.TextParagraphs[caret.TextParagraphIndex];
+        return paragraph.Runs.Count > 0 && paragraph.Runs.All(run => IsShapeTextRunEditable(run)
+            && run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.Image is null
+            && run.Shape is null);
+    }
+
+    private static int ShapeImeOffset(Paragraph paragraph, int runIndex, int offset) =>
+        paragraph.Runs.Take(runIndex).Sum(run => run.Text.Length)
+        + Math.Clamp(offset, 0, paragraph.Runs[runIndex].Text.Length);
+
     private void SetImeSelection(TextSelection selection)
     {
         if (!TryGetImeContext(out var text, out _))
@@ -159,8 +179,10 @@ public sealed partial class DocumentView
             }
             else if (_shapeCaret is { } shape)
             {
-                _shapeSelectionAnchor = (shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, anchor);
-                _shapeCaret = (shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, caret);
+                if (!TryGetShapeImeParagraph(shape, out var target, out _))
+                    return;
+                _shapeSelectionAnchor = ShapeTextPositionAtOffset(target, shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, anchor);
+                _shapeCaret = ShapeTextPositionAtOffset(target, shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, caret);
             }
             else if (_cellCaret is { } cell)
             {
