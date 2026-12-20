@@ -317,7 +317,7 @@ public static partial class WorkbookPdfContentBuilder
                 ops.Add(new PdfFillRect(x, y, w, h, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
             if (!bw && cell.ConditionalFillColor is null)
                 AddCellPatternFill(ops, style, fill, x, y, w, h,
-                    PixelToPointRatio * effectiveScaleRatio, PixelToPointRatio * effectiveScaleRatio, workbook.Theme);
+                    PixelToPointRatio * effectiveScaleRatio, PixelToPointRatio * effectiveScaleRatio, workbook.Theme, hasGradient);
 
             // R127-services-pdf-cell-borders-1: Format Cells > Border (style.BorderTop/Right/Bottom/
             // Left) was never drawn on this page-setup-aware PDF export path -- fills, gridlines
@@ -707,7 +707,7 @@ public static partial class WorkbookPdfContentBuilder
                 ops.Add(new PdfFillRect(x, y, columnWidth, options.RowHeightPoints, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
             if (cell.ConditionalFillColor is null)
                 AddCellPatternFill(ops, style, fill, x, y, columnWidth, options.RowHeightPoints,
-                    PixelToPointRatio, PixelToPointRatio, workbook.Theme);
+                    PixelToPointRatio, PixelToPointRatio, workbook.Theme, hasGradient);
 
             ops.Add(new PdfStrokeRect(x, y, columnWidth, options.RowHeightPoints, GridStrokeColor, 0.5));
 
@@ -4930,9 +4930,12 @@ public static partial class WorkbookPdfContentBuilder
             var pdfHeight = cellHeight * scaleY;
             var style = cell.Style ?? CellStyle.Default;
             var fill = style.ResolveFillColor(theme);
-            if (fill is { } solidFill)
+            // Camera cells use the same gradient-first background and pattern overlay
+            // policy as the live Avalonia worksheet and camera visual.
+            var hasGradient = AddCellGradientFill(ops, style, pdfX, pdfY, pdfWidth, pdfHeight);
+            if (!hasGradient && fill is { } solidFill)
                 ops.Add(new PdfFillRect(pdfX, pdfY, pdfWidth, pdfHeight, ToPdfColor(solidFill)));
-            AddCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme);
+            AddCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme, hasGradient);
             DrawCellBorders(ops, style, null, pdfX, pdfY, pdfWidth, pdfHeight, blackAndWhite: false, theme: theme);
 
             if (cell.ConditionalDataBar is { } bar)
@@ -5052,7 +5055,8 @@ public static partial class WorkbookPdfContentBuilder
         double height,
         double scaleX,
         double scaleY,
-        WorkbookTheme theme)
+        WorkbookTheme theme,
+        bool overlayGradient = false)
     {
         if (style.FillPatternStyle is CellFillPatternStyle.None or CellFillPatternStyle.Solid)
             return;
@@ -5067,6 +5071,13 @@ public static partial class WorkbookPdfContentBuilder
 
         if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
         {
+            if (overlayGradient)
+            {
+                ops.Add(new PdfOpacityGroup(fill.Pattern.Opacity,
+                    [new PdfFillRect(x, y, width, height, ToPdfColor(foreground))]));
+                return;
+            }
+
             var baseColor = background ?? CellColor.White;
             var blended = CellFillPatternPlanner.Blend(baseColor, foreground, fill.Pattern.Opacity);
             ops.Add(new PdfFillRect(x, y, width, height, ToPdfColor(blended)));

@@ -106,6 +106,7 @@ public static class PageLayoutCommandPlanner
             presetIndex,
             ColumnsDialogPlanner.ContentWidthFor(page),
             page.ColumnSpacingPt);
+        page.ColumnGapsPt = null;
     }
 
     public static void ApplyColumnsResult(PageSettings page, ColumnsDialogResult result)
@@ -117,6 +118,7 @@ public static class PageLayoutCommandPlanner
         page.ColumnSpacingPt = result.SpacingPt;
         page.ColumnsLineBetween = result.LineBetween;
         page.ColumnWidthsPt = result.WidthsPt;
+        page.ColumnGapsPt = null;
     }
 
     public static bool IsColumnPresetChecked(PageSettings page, PageColumnPreset preset)

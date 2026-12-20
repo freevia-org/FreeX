@@ -8931,7 +8931,9 @@ public static partial class DocxWriter
             {
                 var col = new XElement(W + "col", new XAttribute(W + "w", PointsToDxa(widths[i])));
                 if (i < widths.Count - 1)
-                    col.Add(new XAttribute(W + "space", PointsToDxa(page.ColumnSpacingPt)));
+                    col.Add(new XAttribute(W + "space", PointsToDxa(
+                        page.ColumnGapsPt is { } gaps && gaps.Count == widths.Count - 1
+                            ? gaps[i] : page.ColumnSpacingPt)));
                 cols.Add(col);
             }
         }

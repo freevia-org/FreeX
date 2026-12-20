@@ -7215,13 +7215,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 cellWidth,
                 cellHeight);
 
-            if (cellStyle.ResolveFillColor(theme) is { } fillColor)
+            // Match the worksheet's fill precedence and pattern policy. The picture's
+            // white background supplies the fallback for cells without a fill.
+            var fillPlan = CellFillMaterializationPlanner.Plan(
+                cellStyle, theme, CellFillMaterializationProfile.Avalonia, CellFillFallbackKind.Transparent);
+            IBrush? fill = fillPlan.BackgroundKind switch
+            {
+                CellFillBackgroundKind.Solid when fillPlan.SolidColor is { } color => Brush(color),
+                CellFillBackgroundKind.LinearGradient or CellFillBackgroundKind.RadialGradient
+                    when fillPlan.Gradient is { } gradient => CellGradientBrush.Build(gradient),
+                _ => null,
+            };
+            if (fill is not null)
             {
                 var fillRect = new AvaloniaRectangle
                 {
                     Width = cellRect.Width,
                     Height = cellRect.Height,
-                    Fill = Brush(fillColor),
+                    Fill = fill,
                     IsHitTestVisible = false,
                 };
                 Canvas.SetLeft(fillRect, cellRect.X);
@@ -7229,7 +7240,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 canvas.Children.Add(fillRect);
             }
 
-            if (CellPatternFill.Build(cellStyle, theme) is { } patternBrush)
+            if (CellPatternFill.Build(fillPlan) is { } patternBrush)
             {
                 var patternRect = new AvaloniaRectangle
                 {

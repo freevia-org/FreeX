@@ -4426,7 +4426,9 @@ public sealed class AvaloniaShellSourceTests
         smokeSource.Should().Contain("var nativeFillColorSwatchCount = CountNativeColorPaletteSwatches(_fillColorMenuItem.Menu);");
         smokeSource.Should().Contain("var nativeFontColorSwatchCount = CountNativeColorPaletteSwatches(_fontColorMenuItem.Menu);");
         smokeSource.Should().Contain("private static int CountNativeColorPaletteSwatches(NativeMenu? menu)");
-        source.Should().Contain("if (cellStyle.ResolveFillColor(theme) is { } fillColor)");
+        source.Should().Contain("cellStyle, theme, CellFillMaterializationProfile.Avalonia, CellFillFallbackKind.Transparent");
+        source.Should().Contain("CellGradientBrush.Build(gradient)");
+        source.Should().Contain("CellPatternFill.Build(fillPlan)");
         source.Should().Contain(": Brush(style.ResolveFontColor(_session.Workbook.Theme));");
     }
 
@@ -5261,7 +5263,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private string FormatWindowWorkbookTitle()");
         source.Should().Contain("WindowTitlePlanner.Compose(");
         source.Should().Contain("applicationName: ApplicationTitle");
-        source.Should().Contain("groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : \"\"");
+        source.Should().Contain("groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : \"\") +");
+        source.Should().Contain("(_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : \"\")");
         source.Should().Contain("applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication");
         source.Should().Contain("Title = FormatWindowWorkbookTitle();");
         source.Should().Contain("var isGroupedTab = tab.IsGrouped && _session.IsWorkbookGrouped;");
