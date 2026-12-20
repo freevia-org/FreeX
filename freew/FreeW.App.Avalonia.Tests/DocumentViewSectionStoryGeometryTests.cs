@@ -1,4 +1,5 @@
 using System.Linq;
+using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Free.Shared.Pdf;
@@ -9,6 +10,126 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSectionStoryGeometryTests
 {
+    [Fact]
+    public async Task Mirrored_margins_use_the_owning_section_on_facing_pages()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 80;
+            doc.Page.MarginRightPt = 60;
+            var firstPage = new PageSettings { MarginLeftPt = 110, MarginRightPt = 45 };
+            var section = new Section(firstPage, SectionBreakKind.NextPage)
+            {
+                HeadersFooters = new SectionHeadersFooters { Header = new HeaderFooter("First header") }
+            };
+            doc.Blocks.Add(new Paragraph("First") { SectionBreak = section });
+            doc.Blocks.Add(new Paragraph("Second"));
+            doc.Blocks.Add(new Paragraph("Third")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Final header");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            var labels = new[] { "First", "Second", "Third" };
+            var expected = new[] { 110.0, 60.0, 80.0 };
+            for (var index = 0; index < pages.Count; index++)
+            {
+                var text = pages[index].Ops.OfType<PdfText>().ToArray();
+                text.Single(item => item.Text == labels[index]).X.Should().BeApproximately(expected[index], 0.1);
+                text.Single(item => item.Text == (index == 0 ? "First header" : "Final header"))
+                    .X.Should().BeApproximately(expected[index], 0.1);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Mirrored_margins_preserve_page_anchored_images()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 90;
+            doc.Page.MarginRightPt = 54;
+            doc.Blocks.Add(new Paragraph("First"));
+            var second = new Paragraph("Second")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=");
+            foreach (var anchor in new[] { HorizontalAnchor.Page, HorizontalAnchor.Margin })
+            {
+                var image = new InlineImage(png, 24, 24)
+                {
+                    Wrapping = ImageWrapping.InFront,
+                    HorizontalAnchor = anchor,
+                    HorizontalOffsetPt = 24,
+                    VerticalAnchor = VerticalAnchor.Page,
+                    VerticalOffsetPt = 120
+                };
+                second.Runs.Add(Run.FromImage(image));
+            }
+            doc.Blocks.Add(second);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var images = view.BuildPdfContent().Pages[1].Ops.OfType<PdfImage>().OrderBy(image => image.X).ToArray();
+            images.Should().HaveCount(2);
+            images[0].X.Should().BeApproximately(24, 0.1);
+            images[1].X.Should().BeApproximately(78, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Mirrored_margins_move_body_and_header_on_facing_pages()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 90;
+            doc.Page.MarginRightPt = 54;
+            doc.Page.GutterPt = 12;
+            doc.FinalSectionHeadersFooters.Header = new HeaderFooter("Header");
+            doc.Blocks.Add(new Paragraph("First"));
+            doc.Blocks.Add(new Paragraph("Second")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            doc.Blocks.Add(new Paragraph("Third")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            var labels = new[] { "First", "Second", "Third" };
+            var expected = new[] { 102.0, 54.0, 102.0 };
+            for (var index = 0; index < pages.Count; index++)
+            {
+                var text = pages[index].Ops.OfType<PdfText>().ToArray();
+                text.Single(item => item.Text == labels[index]).X.Should().BeApproximately(expected[index], 0.1);
+                text.Single(item => item.Text == "Header").X.Should().BeApproximately(expected[index], 0.1);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Body_wraps_and_positions_using_each_sections_horizontal_margins()
     {
