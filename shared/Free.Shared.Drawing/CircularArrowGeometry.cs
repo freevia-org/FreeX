@@ -74,7 +74,7 @@ public static class CircularArrowGeometry
         return selected.ToArray();
     }
 
-    private static LayoutPoint HandlePosition(LayoutRect bounds, IReadOnlyDictionary<string, double> values, string name)
+    private static LayoutPoint HandlePosition(LayoutRect bounds, IReadOnlyDictionary<string, double> values, string name, double[] scratch)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0 || !HandleFormulas.ContainsKey(name))
             throw new InvalidOperationException("Sequence contains no matching element");
@@ -86,7 +86,7 @@ public static class CircularArrowGeometry
             "adj5" => "B",
             _ => throw new ArgumentOutOfRangeException(nameof(name))
         };
-        var guides = EvaluateSlots(bounds, values, HandlePrograms[name]);
+        var guides = EvaluateSlots(bounds, values, HandlePrograms[name], scratch);
         return new LayoutPoint(bounds.Left + guides[Slots["x" + suffix]], bounds.Top + guides[Slots["y" + suffix]]);
     }
 
@@ -112,13 +112,14 @@ public static class CircularArrowGeometry
         IReadOnlyDictionary<string, double> adjustments, Handle handle, LayoutPoint pointer)
     {
         var values = new Dictionary<string, double>(adjustments);
+        var scratch = new double[InitialValues.Length];
         var angle = values.GetValueOrDefault("adj3", 20457681);
         var radius = handle.Value;
         double Error()
         {
             values["adj1"] = radius;
             values["adj3"] = angle;
-            var p = HandlePosition(bounds, values, "adj1");
+            var p = HandlePosition(bounds, values, "adj1", scratch);
             return (p.X - pointer.X) * (p.X - pointer.X) + (p.Y - pointer.Y) * (p.Y - pointer.Y);
         }
 
@@ -158,10 +159,11 @@ public static class CircularArrowGeometry
         Handle handle, LayoutPoint pointer)
     {
         var values = new Dictionary<string, double>(adjustments);
+        var scratch = new double[InitialValues.Length];
         double Error(double value)
         {
             values[handle.Name] = value;
-            var candidate = HandlePosition(bounds, values, handle.Name);
+            var candidate = HandlePosition(bounds, values, handle.Name, scratch);
             var dx = candidate.X - pointer.X;
             var dy = candidate.Y - pointer.Y;
             return dx * dx + dy * dy;
@@ -264,9 +266,10 @@ public static class CircularArrowGeometry
     }
 
     private static double[] EvaluateSlots(LayoutRect bounds, IReadOnlyDictionary<string, double>? adjustments,
-        Instruction[] instructions)
+        Instruction[] instructions, double[]? scratch = null)
     {
-        var g = (double[])InitialValues.Clone();
+        var g = scratch ?? new double[InitialValues.Length];
+        Array.Copy(InitialValues, g, InitialValues.Length);
         var w = bounds.Width;
         var h = bounds.Height;
         g[Slots["w"]] = w;

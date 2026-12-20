@@ -67,6 +67,47 @@ public sealed class CircularArrowGeometryTests
     [InlineData("adj2")]
     [InlineData("adj4")]
     [InlineData("adj5")]
+    public void SingleHandleSearchMatchesFullGuides(string name)
+    {
+        var bounds = new LayoutRect(12, 24, 317, 143);
+        var values = new Dictionary<string, double> { ["adj1"] = 18000, ["adj3"] = 19000000 };
+        var handle = CircularArrowGeometry.GetHandles(bounds, values).Single(h => h.Name == name);
+        var pointer = new LayoutPoint(173, 41);
+        var candidate = new Dictionary<string, double>(values);
+        var expected = ReferenceSearch(handle.Value, handle.Minimum, handle.Maximum, v =>
+        {
+            candidate[name] = v;
+            var p = CircularArrowGeometry.GetHandles(bounds, candidate).Single(h => h.Name == name).Position;
+            var dx = p.X - pointer.X;
+            var dy = p.Y - pointer.Y;
+            return dx * dx + dy * dy;
+        });
+        CircularArrowGeometry.FindHandleValue(bounds, values, handle, pointer).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ConcurrentInversionsMatchSequentialResults()
+    {
+        var bounds = new LayoutRect(12, 24, 317, 143);
+        (double Radius, double Angle) Invert(int index)
+        {
+            var values = new Dictionary<string, double>
+            {
+                ["adj1"] = 10000 + index * 100, ["adj3"] = 17000000 + index * 10000
+            };
+            var handle = CircularArrowGeometry.GetHandles(bounds, values).Single(h => h.Name == "adj1");
+            return CircularArrowGeometry.FindHeadHandleValues(bounds, values, handle, new LayoutPoint(100 + index, 41));
+        }
+        var expected = Enumerable.Range(0, 12).Select(Invert).ToArray();
+        var actual = new (double Radius, double Angle)[expected.Length];
+        Parallel.For(0, actual.Length, i => actual[i] = Invert(i));
+        actual.Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData("adj2")]
+    [InlineData("adj4")]
+    [InlineData("adj5")]
     public void SingleHandleInversionReachesFullGuidePosition(string name)
     {
         var bounds = new LayoutRect(10, 20, 200, 100);
