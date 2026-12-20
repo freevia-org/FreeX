@@ -37,6 +37,7 @@ public sealed class DocumentPersistenceWorkflow
     /// <see cref="DocumentPasswordRequiredException"/>'s truthful message.
     /// </summary>
     public Func<DocumentPasswordRequest, string?>? RequestPassword { get; set; }
+    public Func<DocumentPasswordRequest, Task<string?>>? RequestPasswordAsync { get; set; }
 
     public IReadOnlyList<IDocumentFileAdapter> PdfImportAdapters => _pdfImportAdapters;
 
@@ -54,6 +55,23 @@ public sealed class DocumentPersistenceWorkflow
             _adapters,
             FilePathPolicy.GetExtensionOrEmpty(path),
             out _) is not null;
+
+    public bool IsPasswordProtected(string path)
+    {
+        try
+        {
+            var adapter = DocumentFileFormatResolver.FindOpenAdapter(
+                _adapters, FilePathPolicy.GetExtensionOrEmpty(path), out _);
+            if (adapter is not IPasswordProtectedDocumentFileAdapter passwordAdapter)
+                return false;
+            using var stream = File.OpenRead(path);
+            return passwordAdapter.IsPasswordProtected(stream);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     public bool TryGetSaveFormat(string extension, out FileFormatDescriptor? format) =>
         DocumentFileFormatResolver.FindSaveAdapter(_adapters, extension, out format) is not null;
@@ -119,7 +137,17 @@ public sealed class DocumentPersistenceWorkflow
     /// </summary>
     public DocumentOpenResult Open(
         string path,
-        DocumentTemplateOpenMode templateMode = DocumentTemplateOpenMode.NewDocument)
+        DocumentTemplateOpenMode templateMode = DocumentTemplateOpenMode.NewDocument) =>
+        OpenCore(path, templateMode, RequestPassword);
+
+    public Task<DocumentOpenResult> OpenAsync(string path, DocumentTemplateOpenMode templateMode,
+        CancellationToken cancellationToken = default) => RequestPasswordAsync is { } prompt
+        ? DocumentPasswordOpenPolicy.WithPromptAsync(
+            request => OpenCore(path, templateMode, request), prompt, cancellationToken)
+        : Task.FromResult(Open(path, templateMode));
+
+    private DocumentOpenResult OpenCore(string path, DocumentTemplateOpenMode templateMode,
+        Func<DocumentPasswordRequest, string?>? requestPassword)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -140,7 +168,7 @@ public sealed class DocumentPersistenceWorkflow
         var isFileSystemReadOnly = IsFileWriteRestricted(path);
 
         using var stream = File.OpenRead(path);
-        var document = DocumentPasswordOpenPolicy.Load(adapter, stream, Path.GetFileName(path), RequestPassword);
+        var document = DocumentPasswordOpenPolicy.Load(adapter, stream, Path.GetFileName(path), requestPassword);
         LinkedImagePreviewResolver.ResolveLocalPreviews(document, path);
         var opensAsTemplate = format?.OpensAsTemplate == true
             && templateMode == DocumentTemplateOpenMode.NewDocument;
@@ -168,7 +196,17 @@ public sealed class DocumentPersistenceWorkflow
     private static bool IsFileWriteRestricted(string filePath) =>
         FileWriteRestrictionProbe.IsWriteRestricted(filePath);
 
-    public DocumentSnapshotOpenResult OpenSnapshot(string snapshotPath, string? originalPath)
+    public DocumentSnapshotOpenResult OpenSnapshot(string snapshotPath, string? originalPath) =>
+        OpenSnapshotCore(snapshotPath, originalPath, RequestPassword);
+
+    public Task<DocumentSnapshotOpenResult> OpenSnapshotAsync(string snapshotPath, string? originalPath,
+        CancellationToken cancellationToken = default) => RequestPasswordAsync is { } prompt
+        ? DocumentPasswordOpenPolicy.WithPromptAsync(
+            request => OpenSnapshotCore(snapshotPath, originalPath, request), prompt, cancellationToken)
+        : Task.FromResult(OpenSnapshot(snapshotPath, originalPath));
+
+    private DocumentSnapshotOpenResult OpenSnapshotCore(string snapshotPath, string? originalPath,
+        Func<DocumentPasswordRequest, string?>? requestPassword)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPath);
 
@@ -179,7 +217,7 @@ public sealed class DocumentPersistenceWorkflow
             new DocxFileAdapter(),
             stream,
             Path.GetFileName(string.IsNullOrEmpty(originalPath) ? snapshotPath : originalPath),
-            RequestPassword);
+            requestPassword);
         LinkedImagePreviewResolver.ResolveLocalPreviews(document, originalPath ?? snapshotPath);
         // r174 remediation: recovery adopts originalPath as the save target (the caller wires it
         // straight into MarkDirtyWithPath), so the same write-restriction check Open performs

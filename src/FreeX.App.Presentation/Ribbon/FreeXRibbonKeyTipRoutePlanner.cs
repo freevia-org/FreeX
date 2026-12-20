@@ -152,6 +152,20 @@ public static class FreeXRibbonKeyTipRoutePlanner
                 FreeXRibbonKeyTipRouteKind.RibbonTab,
                 TabKeyTip: tab.KeyTip));
 
+            // Dialog launchers are separate from Controls so collapsed group menus omit them.
+            foreach (var launcher in tab.Groups.Select(group => group.Launcher).OfType<RibbonGroupLauncher>())
+            {
+                var launcherKeyTip = RibbonKeyTipText.Normalize(launcher.KeyTip);
+                if (launcherKeyTip is null)
+                    continue;
+
+                Add(new(
+                    tabInput + launcherKeyTip,
+                    $"command:{launcher.CommandId.Value}",
+                    FreeXRibbonKeyTipRouteKind.RibbonCommand,
+                    CommandId: launcher.CommandId));
+            }
+
             foreach (var control in tab.Groups.SelectMany(group => group.Controls))
             {
                 var controlKeyTip = RibbonKeyTipText.Normalize(control.KeyTip);

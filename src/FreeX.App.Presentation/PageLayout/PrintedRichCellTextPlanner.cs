@@ -12,6 +12,8 @@ public sealed record PrintedRichCellTextSpan(
 {
     public int SourceOffset { get; init; }
     public bool DoubleUnderline { get; init; }
+    public bool RightToLeft { get; init; }
+    public bool DirectionResolved { get; init; }
 }
 
 public sealed record PrintedRichCellTextLayout(
@@ -279,8 +281,61 @@ public static class PrintedRichCellTextPlanner
             }
             else
                 linePieces.AddRange(Pieces(line.Start, line.Length));
+            // Resolve mixed-direction lines before splitting them into styled spans.
+            // Keep source offsets in logical order for preview selection and search.
+            if (extraSpace == 0 && measurer is IBidirectionalTextMeasurer bidi &&
+                bidi.GetBidiRuns(displayText.Substring(line.Start, line.Length), rightToLeft) is { Count: > 1 } visualRuns)
+            {
+                var positioned = new List<PrintedRichCellTextSpan>();
+                var cursor = line.X;
+                foreach (var visual in visualRuns)
+                {
+                    if (visual.Start < 0 || visual.Length <= 0 || visual.Start > line.Length - visual.Length)
+                    {
+                        positioned.Clear();
+                        break;
+                    }
+                    var offset = line.Start + visual.Start;
+                    var pieces = Pieces(offset, visual.Length);
+                    var indexed = new List<(Piece Piece, int Offset)>();
+                    foreach (var piece in pieces)
+                    {
+                        indexed.Add((piece, offset));
+                        offset += piece.Text.Length;
+                    }
+                    if (visual.RightToLeft) indexed.Reverse();
+                    foreach (var (piece, source) in indexed)
+                    {
+                        var shift = piece.Run.VertAlign switch
+                        {
+                            CellTextRunVertAlign.Superscript => -piece.Run.BaseFontSize * scale * 0.33,
+                            CellTextRunVertAlign.Subscript => piece.Run.BaseFontSize * scale * 0.14,
+                            _ => 0
+                        };
+                        positioned.Add(new(piece.Text, cursor, line.Baseline + shift, piece.Width, piece.Font,
+                            piece.Run.Underline || conditionalStyle?.Underline == true, piece.Run.Strikethrough)
+                        {
+                            SourceOffset = source,
+                            DoubleUnderline = piece.Run.DoubleUnderline,
+                            RightToLeft = visual.RightToLeft,
+                            DirectionResolved = true
+                        });
+                        cursor += piece.Width;
+                    }
+                }
+                if (positioned.Sum(span => span.Text.Length) == line.Length)
+                {
+                    spans.AddRange(positioned.OrderBy(span => span.SourceOffset));
+                    continue;
+                }
+            }
+            // Keep spans in logical order for selection and search while positioning
+            // RTL-only styled pieces from the right edge of the line.
+            var rtl = extraSpace == 0 && TextDirection.IsRightToLeftOnly(displayText.Substring(line.Start, line.Length));
+            if (rtl) x += line.Width;
             foreach (var piece in linePieces)
             {
+                if (rtl) x -= piece.Width;
                 var shift = piece.Run.VertAlign switch
                 {
                     CellTextRunVertAlign.Superscript => -piece.Run.BaseFontSize * scale * 0.33,
@@ -291,10 +346,11 @@ public static class PrintedRichCellTextPlanner
                     piece.Run.Underline || conditionalStyle?.Underline == true, piece.Run.Strikethrough)
                 {
                     SourceOffset = sourceOffset,
-                    DoubleUnderline = piece.Run.DoubleUnderline
+                    DoubleUnderline = piece.Run.DoubleUnderline,
+                    RightToLeft = rtl
                 });
                 sourceOffset += piece.Text.Length;
-                x += piece.Width;
+                if (!rtl) x += piece.Width;
             }
         }
         return spans.Count == 0 ? null : new(spans, clip) { Rotation = rotation, SourceText = displayText };
