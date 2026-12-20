@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Fill-handle month and year series use the workbook’s 1904 calendar, preserving month ends and time fractions in both directions. Focused autofill checks passed 116/116. No WPF tests ran.
+
+- 2026-12-20: Fill Series uses the workbook’s 1904 calendar for month, year and weekday steps, including numeric date seeds and month-end preservation. Focused Fill Series checks passed 144/144 and the Avalonia build passed. No WPF tests ran.
+
 - 2026-12-20: Text to Columns converts explicit and automatically recognized dates using the workbook’s 1900 or 1904 date system. Grouped sheets, shifted date values and time-only entries retain their meaning. Focused Text to Columns checks passed 157/157 and the Avalonia build passed. No WPF tests ran.
 
 - 2026-12-20: Linked pictures refresh after explicit workbook, sheet and dirty-cell calculation, including pictures on other sheets. Direct changes also refresh pictures in manual calculation mode. Five regression cases failed on the previous code and passed with the fix. Focused service checks passed 14/14. No WPF tests ran.
