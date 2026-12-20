@@ -8526,18 +8526,21 @@ public sealed partial class DocumentView : Control
 
             double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
             {
+                var segments = group.ToArray();
+                var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
+                    string.Concat(segments.Where(s => !s.IsVisual).Select(s => s.Text)));
+                if (separator < 0)
+                    return totalWidth;
+
                 var width = 0.0;
-                foreach (var segment in group)
+                var offset = 0;
+                foreach (var segment in segments)
                 {
                     if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
                     {
-                        var measured = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                            0, text.Length, index => text[index], _ => 0);
-                        if (measured.DecimalOffsetDip is not null)
-                        {
-                            var separator = text.IndexOfAny(['.', ',']);
-                            return width + (separator == 0 ? 0 : Build(text[..separator], segment.Fmt).WidthIncludingTrailingWhitespace);
-                        }
+                        if (separator < offset + text.Length)
+                            return width + (separator == offset ? 0 : Build(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
+                        offset += text.Length;
                     }
                     width += SegmentWidth(segment);
                 }

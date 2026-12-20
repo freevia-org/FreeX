@@ -13288,6 +13288,7 @@ public sealed partial class DocumentView : RichTextBox
     {
         var width = 0.0;
         double? decimalAlignmentOffset = null;
+        var segments = new List<(string Text, ModelRun Run)>();
 
         for (var i = runIndex; i < runs.Count; i++)
         {
@@ -13300,24 +13301,24 @@ public sealed partial class DocumentView : RichTextBox
             if (start >= text.Length)
                 continue;
 
-            var bounds = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                start, text.Length, index => text[index], _ => 0);
-            var nextTabIndex = bounds.EndIndex < text.Length ? bounds.EndIndex : -1;
-            var segment = text[start..bounds.EndIndex];
+            var nextTabIndex = text.IndexOf('\t', start);
+            var segment = nextTabIndex < 0 ? text[start..] : text[start..nextTabIndex];
             if (segment.Length > 0)
-            {
-                var separatorIndex = decimalAlignmentOffset is null && bounds.DecimalOffsetDip is not null
-                    ? segment.IndexOfAny(['.', ',']) : -1;
-                if (separatorIndex >= 0)
-                    decimalAlignmentOffset = width + MeasureRunText(segment[..separatorIndex], run, paragraph, document);
-
-                width += MeasureRunText(segment, run, paragraph, document);
-            }
+                segments.Add((segment, run));
 
             if (nextTabIndex >= 0)
                 break;
         }
 
+        var separatorIndex = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(string.Concat(segments.Select(s => s.Text)));
+        var offset = 0;
+        foreach (var (text, run) in segments)
+        {
+            if (separatorIndex >= offset && separatorIndex < offset + text.Length)
+                decimalAlignmentOffset = width + MeasureRunText(text[..(separatorIndex - offset)], run, paragraph, document);
+            width += MeasureRunText(text, run, paragraph, document);
+            offset += text.Length;
+        }
         return new TabFollowingSegmentMetrics(width, decimalAlignmentOffset);
     }
 

@@ -11,6 +11,10 @@ public sealed class ParagraphTabStopLayoutPlannerTests
     [InlineData("123.45", 3, 97)]
     [InlineData("7,8", 1, 99)]
     [InlineData("123", null, 97)]
+    [InlineData("1,234.56 kg.", 5, 95)]
+    [InlineData("1.234,56 EUR", 5, 95)]
+    [InlineData(".5", 0, 100)]
+    [InlineData("123 kg.", null, 93)]
     public void DecimalPlacement_UsesMeasuredPrefixOrRightEdge(string text, int? separator, double expectedStart)
     {
         var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
@@ -32,6 +36,17 @@ public sealed class ParagraphTabStopLayoutPlannerTests
         segment.EndIndex.Should().Be(5);
         segment.WidthDip.Should().Be(28);
         segment.DecimalOffsetDip.Should().Be(11);
+    }
+
+    [Fact]
+    public void DecimalPlacement_UsesMeasuredAdvancesAcrossFormattingBoundaries()
+    {
+        const string text = "1,234.56 kg.\tother";
+        var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+            0, text.Length, i => text[i], i => i < 2 ? 3 : 7);
+
+        segment.DecimalOffsetDip.Should().Be(27);
+        segment.EndIndex.Should().Be(12);
     }
 
     [Fact]
