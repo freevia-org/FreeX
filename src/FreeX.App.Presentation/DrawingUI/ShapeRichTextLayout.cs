@@ -14,12 +14,65 @@ public sealed record ShapeTextLayoutRun(string Text, PageTextFont Font, double W
 }
 
 public sealed record ShapeTextLayoutLine(DrawingShapeTextHAlign Alignment, double Height, double Baseline,
-    double Width, IReadOnlyList<ShapeTextLayoutRun> Runs);
+    double Width, IReadOnlyList<ShapeTextLayoutRun> Runs)
+{
+    public bool RightToLeft { get; init; }
+}
+
+public readonly record struct ShapeVisualTextRun(ShapeTextLayoutRun Run, bool? RightToLeft);
 
 /// <summary>Measures resolved shape text for positioned output, retaining formatting across line breaks.</summary>
 public static class ShapeRichTextLayout
 {
     private static readonly Regex Tokens = new(@"\r\n|[\r\n]|[^\S\r\n]+|[^\s]+", RegexOptions.Compiled);
+
+    /// <summary>Splits styled runs at bidi boundaries and returns them in visual order.</summary>
+    public static IReadOnlyList<ShapeVisualTextRun> VisualRuns(ShapeTextLayoutLine line, ITextMeasurer measurer)
+    {
+        var text = string.Concat(line.Runs.Select(run => run.Text));
+        if (measurer is IBidirectionalTextMeasurer bidi &&
+            bidi.GetBidiRuns(text, line.RightToLeft) is { Count: > 1 } directions)
+        {
+            var result = new List<ShapeVisualTextRun>();
+            var covered = new bool[text.Length];
+            foreach (var direction in directions)
+            {
+                if (direction.Start < 0 || direction.Length <= 0 || direction.Start > text.Length - direction.Length)
+                    return Fallback();
+                var pieces = new List<ShapeTextLayoutRun>();
+                var offset = 0;
+                foreach (var run in line.Runs)
+                {
+                    var start = Math.Max(offset, direction.Start);
+                    var end = Math.Min(offset + run.Text.Length, direction.Start + direction.Length);
+                    if (end > start)
+                    {
+                        for (var i = start; i < end; i++)
+                        {
+                            if (covered[i]) return Fallback();
+                            covered[i] = true;
+                        }
+                        var part = run.Text.Substring(start - offset, end - start);
+                        var width = Math.Max(0, measurer.Measure(part, run.Font.FontFamily, run.Font.FontSize,
+                            run.Font.Bold, run.Font.Italic).Width);
+                        pieces.Add(run with { Text = part, Width = width });
+                    }
+                    offset += run.Text.Length;
+                }
+                if (direction.RightToLeft) pieces.Reverse();
+                result.AddRange(pieces.Select(piece => new ShapeVisualTextRun(piece, direction.RightToLeft)));
+            }
+            if (covered.All(value => value)) return result;
+        }
+        return Fallback();
+
+        IReadOnlyList<ShapeVisualTextRun> Fallback()
+        {
+            var rtl = TextDirection.IsRightToLeftOnly(text);
+            var ordered = rtl ? line.Runs.Reverse() : line.Runs;
+            return ordered.Select(run => new ShapeVisualTextRun(run, rtl ? true : null)).ToArray();
+        }
+    }
 
     public static IReadOnlyList<ShapeTextLayoutLine> Layout(IReadOnlyList<ResolvedShapeTextParagraph> paragraphs,
         PageTextFont defaultFont, double textScale, double width, bool wrap, ITextMeasurer measurer)
@@ -42,7 +95,10 @@ public static class ShapeRichTextLayout
                     if (!double.IsFinite(height) || height <= 0) height = run.Font.FontSize * 1.2;
                     descent = Math.Max(descent, height - run.Font.FontSize - run.BaselineShift);
                 }
-                lines.Add(new ShapeTextLayoutLine(alignment, baseline + descent, baseline, lineWidth, runs.ToArray()));
+                lines.Add(new ShapeTextLayoutLine(alignment, baseline + descent, baseline, lineWidth, runs.ToArray())
+                {
+                    RightToLeft = paragraph.RightToLeft
+                });
                 runs.Clear();
                 lineWidth = 0;
             }
