@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Text to Columns converts explicit and automatically recognized dates using the workbook’s 1900 or 1904 date system. Grouped sheets, shifted date values and time-only entries retain their meaning. Focused Text to Columns checks passed 157/157 and the Avalonia build passed. No WPF tests ran.
+
 - 2026-12-20: Linked pictures refresh after explicit workbook, sheet and dirty-cell calculation, including pictures on other sheets. Direct changes also refresh pictures in manual calculation mode. Five regression cases failed on the previous code and passed with the fix. Focused service checks passed 14/14. No WPF tests ran.
 
 - 2026-12-20: At `4b9332370d`, the default Avalonia suite passed 4,146 cases in 20 isolated class batches on macOS. The single-process run was stopped under heavy garbage collection and swap pressure. The shared presentation suite passed 7,066 cases with two benchmark skips. Separately routed capture tests and native Windows comparison remain open for this revision. The optional local batch runner is `python3 tools/test_avalonia_in_batches.py`. No WPF tests ran.
