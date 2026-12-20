@@ -138,7 +138,16 @@ public static partial class WorkbookPdfContentBuilder
                     var spanColor = ToPdfColor(span.Font.Color);
                     var text = new PdfText(span.X, -span.Baseline, span.Font.FontSize,
                         ToPdfFontFace(span.Font.Bold, span.Font.Italic), spanColor, span.Text, span.Font.FontFamily);
-                    richOps.Add(span.RightToLeft ? ShapePdfText(text, span.Font.FontSize, 1, measurer) : text);
+                    if (span.DirectionResolved && measurer is IPdfDirectionalTextClusterShaper directional)
+                    {
+                        var clusters = directional.ShapeDirectionalClusters(span.Text, span.Font.FontFamily, text.Face,
+                            span.Font.FontSize, span.RightToLeft);
+                        if (clusters.Count > 0 && clusters.All(cluster => cluster.Glyphs.Count > 0))
+                            text = PositionPdfGlyphs(text, clusters, span.Font.FontSize, 1);
+                    }
+                    else if (span.RightToLeft)
+                        text = ShapePdfText(text, span.Font.FontSize, 1, measurer);
+                    richOps.Add(text);
                     var thickness = Math.Max(0.5, span.Font.FontSize / 16);
                     if (span.Underline || span.DoubleUnderline)
                         richOps.Add(new PdfLine(span.X, -span.Baseline - span.Font.FontSize * 0.1,
@@ -162,6 +171,8 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var line in layout.Lines)
         {
             var text = new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName);
+            if (TryAddBidiCellText(lineOps, text, isEffectivelyRightToLeft, measurer))
+                continue;
             lineOps.Add(TextDirection.IsRightToLeftOnly(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
         }
         foreach (var decoration in layout.Decorations)
@@ -172,6 +183,31 @@ public static partial class WorkbookPdfContentBuilder
         AppendTextOps(lineOps, layout.Rotation, layout.Clip);
         AddAccountingUnderline();
         return layout;
+    }
+
+    private static bool TryAddBidiCellText(List<PdfDrawOp> output, PdfText text, bool rightToLeft, ITextMeasurer measurer)
+    {
+        if (measurer is not IPdfBidirectionalTextShaper shaper || text.FontSize <= 0 ||
+            shaper.GetVisualRuns(text.Text, rightToLeft) is not { Count: > 1 } runs)
+            return false;
+
+        // Finish shaping every run before emitting anything so an unavailable font backend
+        // leaves the original line intact.
+        var positioned = new List<PdfText>(runs.Count);
+        var x = text.X;
+        foreach (var run in runs)
+        {
+            var content = text.Text.Substring(run.Start, run.Length);
+            var clusters = shaper.ShapeDirectionalClusters(content, text.FontFamily, text.Face, text.FontSize, run.RightToLeft);
+            if (clusters.Count == 0 || clusters.Any(cluster => cluster.Glyphs.Count == 0))
+                return false;
+            var width = clusters.Sum(cluster => cluster.Width);
+            if (!double.IsFinite(width) || width < 0) return false;
+            positioned.Add(PositionPdfGlyphs(text with { X = x, Text = content }, clusters, text.FontSize, 1));
+            x += width;
+        }
+        output.AddRange(positioned);
+        return true;
     }
 
     /// <summary>
