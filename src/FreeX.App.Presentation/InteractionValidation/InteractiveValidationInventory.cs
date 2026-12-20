@@ -114,6 +114,7 @@ public static class InteractiveValidationInventory
         Shortcut("shortcut.selection.notes-comments", "Selection", "WorksheetSelection", "Ctrl+Shift+O", "Selects cells containing notes or comments in the current selection."),
         Shortcut("shortcut.selection.extend-or-add-mode", "Selection", "WorksheetSelection", "F8 / Shift+F8", "Toggles Extend Selection or Add to Selection mode.", ["Shift+F8"]),
         Shortcut("shortcut.selection.cycle-active-corner", "Selection", "WorksheetSelection", "Ctrl+.", "Cycles the active corner of the selection clockwise."),
+        Shortcut("shortcut.selection.adjacent-area", "Selection", "WorksheetSelection", "Ctrl+Alt+Right", "Moves to the next or previous selected area.", ["Ctrl+Alt+Left"]),
 
         Shortcut("shortcut.editing.cell-editor", "Editing", "WorksheetEditing", "F2", "Enters cell edit mode."),
         Shortcut("shortcut.editing.clear-contents", "Editing", "WorksheetEditing", "Delete", "Clears the selected cells' contents."),
@@ -321,6 +322,7 @@ public static class InteractiveValidationInventory
         "shortcut.selection.notes-comments" => [K("Ctrl+Shift+O", WorksheetSelection, "O", CtrlShift)],
         "shortcut.selection.extend-or-add-mode" => [K("F8", WorksheetSelection, "F8"), K("Shift+F8", WorksheetSelection, "F8", Shift)],
         "shortcut.selection.cycle-active-corner" => [K("Ctrl+.", WorksheetSelection, "Period", Ctrl), K("Ctrl+Numpad Decimal", WorksheetSelection, "Decimal", Ctrl)],
+        "shortcut.selection.adjacent-area" => [K("Ctrl+Alt+Right", WorksheetSelection, "Right", CtrlAlt), K("Ctrl+Alt+Left", WorksheetSelection, "Left", CtrlAlt)],
 
         "shortcut.editing.cell-editor" => [K("F2", Worksheet, "F2")],
         "shortcut.editing.clear-contents" => [K("Delete", WorksheetSelection, "Delete")],

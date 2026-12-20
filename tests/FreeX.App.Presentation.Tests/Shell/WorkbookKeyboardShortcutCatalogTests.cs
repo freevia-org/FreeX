@@ -44,6 +44,8 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
         KeyboardCommandShortcut.CopyValueFromAbove,
         KeyboardCommandShortcut.ScrollActiveCellIntoView,
         KeyboardCommandShortcut.CycleSelectionCorner,
+        KeyboardCommandShortcut.NextSelectionArea,
+        KeyboardCommandShortcut.PreviousSelectionArea,
         KeyboardCommandShortcut.SelectDirectPrecedents,
         KeyboardCommandShortcut.SelectDirectDependents,
         KeyboardCommandShortcut.SelectAllPrecedents,
@@ -125,9 +127,9 @@ public sealed class WorkbookKeyboardShortcutCatalogTests
     }
 
     [Fact]
-    public void ApplicationCommandCatalog_OwnsAllFortyTwoCrossRendererRoutes()
+    public void ApplicationCommandCatalog_OwnsAllCrossRendererRoutes()
     {
-        WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts.Should().HaveCount(48);
+        WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts.Should().HaveCount(50);
         WorkbookKeyboardShortcutCatalog.ApplicationCommandShortcuts
             .Select(shortcut => shortcut.Command)
             .Distinct()

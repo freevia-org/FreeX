@@ -51,6 +51,8 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
     [InlineData(Key.Add, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.ZoomIn)]
     [InlineData(Key.Subtract, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.ZoomOut)]
     [InlineData(Key.Decimal, KeyModifiers.Control, KeyboardCommandShortcut.CycleSelectionCorner)]
+    [InlineData(Key.Right, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.NextSelectionArea)]
+    [InlineData(Key.Left, KeyModifiers.Control | KeyModifiers.Alt, KeyboardCommandShortcut.PreviousSelectionArea)]
     public void ApplicationMatcher_PreservesNativeKeyAliases(
         Key key,
         KeyModifiers modifiers,
