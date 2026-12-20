@@ -206,7 +206,7 @@ public sealed partial class ViewportService
     // Projects the authored shape effect preset into the render plan using the same parameter
     // values the WPF grid uses (shadow offset/alpha, glow color/radius, soft-edge radius). Kept here
     // so every shell renders the same approximation without re-reading the source model.
-    private static DrawingObjectEffect? BuildShapeEffect(DrawingShapeModel shape, WorkbookTheme theme)
+    public static DrawingObjectEffect? BuildShapeEffect(DrawingShapeModel shape, WorkbookTheme theme)
     {
         var themeEffect = shape.ResolveThemeEffectStyle(theme);
         var authored = BuildAuthoredShapeEffect(shape.GetEffectiveEffectPreset());
