@@ -62,7 +62,7 @@ public sealed class MirrorIndentPaginationTests
     [StaFact]
     public void PdfExtractionHonorsClipWithoutDroppingCrossingGlyphRuns()
     {
-        var flow = new FlowDocument(new System.Windows.Documents.Paragraph(new Run("selectable")));
+        var flow = new FlowDocument(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run("selectable")));
         var paginator = ((IDocumentPaginatorSource)flow).DocumentPaginator;
         paginator.PageSize = new Size(400, 400);
         var page = paginator.GetPage(0);
