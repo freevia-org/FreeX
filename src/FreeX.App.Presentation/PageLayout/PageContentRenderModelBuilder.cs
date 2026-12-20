@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Globalization;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;

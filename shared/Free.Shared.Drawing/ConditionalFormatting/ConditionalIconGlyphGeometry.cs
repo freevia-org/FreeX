@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 
-using FreeX.App.Presentation.Charts;
+using Free.Shared.Drawing;
 
-namespace FreeX.App.Presentation.ConditionalFormatting;
+namespace Free.Shared.Drawing.ConditionalFormatting;
 
 /// <summary>
 /// Which fill a single glyph primitive uses. The renderer maps these to its own brushes.

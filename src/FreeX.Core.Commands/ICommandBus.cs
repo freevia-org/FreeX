@@ -221,4 +221,5 @@ public sealed record CommandOutcome(
     public IReadOnlyList<SheetId>? RestoredCustomViewSheetIds { get; init; }
     /// <summary>History changed cell coordinates used by formula trace arrows.</summary>
     public bool InvalidatesFormulaTraceArrows { get; init; }
+    public bool ConditionalFormattingChanged { get; init; }
 }

@@ -8,7 +8,7 @@ namespace FreeX.Core.IO;
 
 internal static class XlsxStylesheetMetadataPreserver
 {
-    public static void Preserve(ZipArchive sourceArchive, ZipArchive targetArchive)
+    public static void Preserve(ZipArchive sourceArchive, ZipArchive targetArchive, bool restoreGradientPlaceholders = true)
     {
         XNamespace workbookNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
@@ -32,7 +32,7 @@ internal static class XlsxStylesheetMetadataPreserver
         var changed = false;
         if (MergeStylesheetColors(sourceStylesXml.Root?.Element(workbookNs + "colors"), targetRoot, workbookNs))
             changed = true;
-        if (MergeStylesheetGradientFills(sourceStylesXml, targetRoot, sourceArchive, workbookNs))
+        if (restoreGradientPlaceholders && MergeStylesheetGradientFills(sourceStylesXml, targetRoot, sourceArchive, workbookNs))
             changed = true;
         var liveTrailingIndexes = ComputeLiveTrailingDifferentialStyleIndexes(
             sourceArchive,

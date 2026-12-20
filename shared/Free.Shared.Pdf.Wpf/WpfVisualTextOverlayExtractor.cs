@@ -38,13 +38,14 @@ public static class WpfVisualTextOverlayExtractor
         ArgumentNullException.ThrowIfNull(visual);
 
         var overlays = new List<PdfTextOverlay>();
-        WalkVisual(visual, Matrix.Identity, dipToPointScale, overlays);
+        WalkVisual(visual, Matrix.Identity, null, dipToPointScale, overlays);
         return overlays;
     }
 
     private static void WalkVisual(
         Visual visual,
         Matrix inherited,
+        Rect? inheritedClip,
         double dipToPointScale,
         List<PdfTextOverlay> overlays)
     {
@@ -57,20 +58,27 @@ public static class WpfVisualTextOverlayExtractor
         if (VisualTreeHelper.GetTransform(visual) is { } visualTransform)
             transform = Matrix.Multiply(visualTransform.Value, transform);
 
+        if (VisualTreeHelper.GetOpacity(visual) <= 0)
+            return;
+        var clip = IntersectClip(inheritedClip, VisualTreeHelper.GetClip(visual), transform);
+        if (clip is { IsEmpty: true })
+            return;
+
         if (VisualTreeHelper.GetDrawing(visual) is { } drawing)
-            WalkDrawing(drawing, transform, dipToPointScale, overlays);
+            WalkDrawing(drawing, transform, clip, dipToPointScale, overlays);
 
         var childCount = VisualTreeHelper.GetChildrenCount(visual);
         for (var index = 0; index < childCount; index++)
         {
             if (VisualTreeHelper.GetChild(visual, index) is Visual child)
-                WalkVisual(child, transform, dipToPointScale, overlays);
+                WalkVisual(child, transform, clip, dipToPointScale, overlays);
         }
     }
 
     private static void WalkDrawing(
         System.Windows.Media.Drawing drawing,
         Matrix inherited,
+        Rect? inheritedClip,
         double dipToPointScale,
         List<PdfTextOverlay> overlays)
     {
@@ -78,12 +86,17 @@ public static class WpfVisualTextOverlayExtractor
         {
             case DrawingGroup group:
             {
+                if (group.Opacity <= 0)
+                    break;
                 var transform = inherited;
                 if (group.Transform is { } groupTransform)
                     transform = Matrix.Multiply(groupTransform.Value, transform);
+                var clip = IntersectClip(inheritedClip, group.ClipGeometry, transform);
+                if (clip is { IsEmpty: true })
+                    break;
 
                 foreach (var child in group.Children)
-                    WalkDrawing(child, transform, dipToPointScale, overlays);
+                    WalkDrawing(child, transform, clip, dipToPointScale, overlays);
                 break;
             }
 
@@ -102,12 +115,35 @@ public static class WpfVisualTextOverlayExtractor
                 if (IsDeliberatelyInvisible(foreground, run))
                     break;
 
+                // Retain a run that crosses the clip: its visible ink is still selectable.
+                // Bounds are conservative for non-rectangular clips and complex glyph clusters.
+                if (inheritedClip is { } bounds)
+                {
+                    var ink = run.ComputeInkBoundingBox();
+                    if (!ink.IsEmpty)
+                    {
+                        ink.Offset((Vector)run.BaselineOrigin);
+                        if (!new MatrixTransform(inherited).TransformBounds(ink).IntersectsWith(bounds))
+                            break;
+                    }
+                }
+
                 var text = ReadText(run);
                 if (!string.IsNullOrEmpty(text))
                     overlays.Add(BuildOverlay(run, text, foreground, inherited, dipToPointScale));
                 break;
             }
         }
+    }
+
+    private static Rect? IntersectClip(Rect? inherited, Geometry? geometry, Matrix transform)
+    {
+        if (geometry is null)
+            return inherited;
+        var bounds = new MatrixTransform(transform).TransformBounds(geometry.Bounds);
+        if (inherited is { } previous)
+            bounds.Intersect(previous);
+        return bounds;
     }
 
     private static string ReadText(GlyphRun run)

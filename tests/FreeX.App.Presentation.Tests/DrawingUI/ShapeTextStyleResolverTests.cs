@@ -8,6 +8,48 @@ namespace FreeX.App.Presentation.Tests.DrawingUI;
 
 public sealed class ShapeTextStyleResolverTests
 {
+    [Fact]
+    public void WordArtLineDirectionsRetainParagraphDefaultsAcrossBreaks()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new(DrawingShapeTextInlineKind.Run, "First"),
+                new(DrawingShapeTextInlineKind.Break),
+                new(DrawingShapeTextInlineKind.Run, "Second")
+            ], rightToLeft: true),
+            new DrawingShapeTextParagraph([new(DrawingShapeTextInlineKind.Run, "Third")], rightToLeft: false)
+        ], new DrawingShapeTextParagraphDefaults(RightToLeft: true));
+
+        ShapeTextStyleResolver.WordArtLineDirections(document, WorkbookTheme.Office)
+            .Should().Equal(true, true, false);
+    }
+
+    [Fact]
+    public void VisualRunsSplitStylesAtBidiBoundariesAndRetainFormatting()
+    {
+        var measurer = new BidiMeasurer();
+        var font = new FreeX.App.Presentation.PageLayout.PageTextFont("Arial", 12, false, false, new(0, 0, 0));
+        var runs = new ShapeTextLayoutRun[]
+        {
+            new("abc שלום ", font with { Bold = true }, 54, 0, false, true),
+            new("123", font with { Italic = true }, 18, 0, true, true)
+        };
+        var line = new ShapeTextLayoutLine(DrawingShapeTextHAlign.Left, 15, 12, 72, runs);
+        var visual = ShapeRichTextLayout.VisualRuns(line, measurer);
+        visual.Select(v => v.Run.Text).Should().Equal("abc ", "123", "שלום ");
+        visual.Select(v => v.RightToLeft).Should().Equal(false, false, true);
+        visual[1].Run.Font.Italic.Should().BeTrue();
+        visual[2].Run.Font.Bold.Should().BeTrue();
+    }
+
+    private sealed class BidiMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer
+    {
+        public IReadOnlyList<FreeX.App.Presentation.Text.TextBidiRun>? GetBidiRuns(string text, bool rightToLeft) =>
+            text == "abc שלום 123" ? [new(0, 4, false), new(9, 3, false), new(4, 5, true)] : null;
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic)
+            => new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
+    }
+
     [Theory]
     [InlineData("tint", 30, 80, 160)]
     [InlineData("shade", 240, 160, 80)]

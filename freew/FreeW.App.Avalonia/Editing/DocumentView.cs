@@ -564,6 +564,7 @@ public sealed partial class DocumentView : Control
         CaretMoved += () => { if (_selectedEquation is not null && SelectedEquation() is null) _selectedEquation = null; };
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
+        InitializeTextInputMethod();
     }
 
     internal Func<bool>? CanPasteProvider { get; set; }
@@ -9551,6 +9552,16 @@ public sealed partial class DocumentView : Control
         return _footnotePhysicalPagePlan.PhysicalPageForBodyPage(logicalBodyPage);
     }
 
+    private int PhysicalIndentPageForBodyPage(int logicalBodyPage)
+    {
+        // During the first pagination pass the note plan may not yet cover the new body page.
+        // Extrapolate rather than clamping it to the last known page (which changes parity).
+        if (logicalBodyPage >= _footnotePhysicalPagePlan.BodyPageCount)
+            return Math.Max(0, logicalBodyPage + _footnotePhysicalPagePlan.PhysicalPageCount
+                - _footnotePhysicalPagePlan.BodyPageCount) + 1;
+        return PhysicalPageForBodyPage(logicalBodyPage) + 1;
+    }
+
     private int PhysicalPageForFootnoteFragment(int logicalBodyPage, int fragmentPageIndex)
     {
         if (!_footnoteContinuationByBodyPage.TryGetValue(logicalBodyPage, out var continuation))
@@ -10157,11 +10168,19 @@ public sealed partial class DocumentView : Control
 
         var firstLineHeight = ApplyLineSpacing(firstLineNaturalH * naturalLineHeightScale, pf);
         var anchorContentY = PeekFirstLineContentY(firstLineHeight);
+        int PhysicalPageAtContentY(double y)
+        {
+            var slot = _layoutTextAreaHeight > 0 ? Math.Max(0, (int)(y / _layoutTextAreaHeight)) : 0;
+            return PhysicalIndentPageForBodyPage(slot / Math.Max(1, _colCount));
+        }
+        double MirrorInsetDelta(double y) =>
+            (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y)).LeftPt - pf.IndentLeftPt) * PxPerPoint;
+        var anchorLeftInset = paraLeftInset + MirrorInsetDelta(anchorContentY);
         CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
             paragraph,
             blockIndex,
-            _contentLeft + paraLeftInset,
+            _contentLeft + anchorLeftInset,
             ContentYToPageSpaceY(anchorContentY),
             availableWidth,
             firstLineHeight);
@@ -10205,7 +10224,7 @@ public sealed partial class DocumentView : Control
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = markerSlot % _colCount;
             var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
-            _markers.Add((markerColLeft + paraLeftInset - markerWidth - 6, markerY, marker, markerFmt));
+            _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
         }
 
         // Break the cell stream into wrapped lines.
@@ -10437,8 +10456,11 @@ public sealed partial class DocumentView : Control
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
             // compare against OOXML positions (margin-relative), not the indented text origin.
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
-                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + lineExtraInset,
-                    availableWidth + paraLeftInset);
+            {
+                var delta = MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight));
+                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + delta + lineExtraInset,
+                    availableWidth + paraLeftInset + delta);
+            }
 
             if (cells[i].Ch == ' ')
                 lastBreak = i;
@@ -10498,8 +10520,11 @@ public sealed partial class DocumentView : Control
                 for (var k = lineStart; k < i; k++)
                 {
                     if (cells[k].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[k].Revision))
-                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + newLineExtraInset,
-                            availableWidth + paraLeftInset);
+                    {
+                        var delta = MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight));
+                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + delta + newLineExtraInset,
+                            availableWidth + paraLeftInset + delta);
+                    }
                     if (cells[k].Ch == ' ')
                         lastBreak = k;
                     lineWidth += measured[k];
@@ -10654,6 +10679,13 @@ public sealed partial class DocumentView : Control
             pageSpaceY = wrapLinePlan.PageSpaceYDip;
             colLeft = wrapLinePlan.ColumnLeftDip;
         }
+
+        // Resolve after all page advances, including floating-object exclusions. A continuation
+        // can land on a different physical page. The total wrapping width is unchanged.
+        lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
+        var physicalPage = PhysicalIndentPageForBodyPage(lineSlot / Math.Max(1, _colCount));
+        var indentGeometry = ParagraphIndentPlanner.Resolve(pf, physicalPage);
+        leftInset += (indentGeometry.LeftPt - pf.IndentLeftPt) * PxPerPoint;
 
         // AV-TAB: detect whether this line contains any tab characters.
         var lineHasTabs = false;
@@ -13248,7 +13280,7 @@ public sealed partial class DocumentView : Control
         }
 
         // AV-VIEW: horizontal + vertical ruler strips on the first page (Print Layout only).
-        if (_showRuler && _viewMode == DocumentViewMode.PrintLayout)
+        if (_showRuler && !_viewportRulerHosted && _viewMode == DocumentViewMode.PrintLayout)
             DrawRuler(context);
 
         foreach (var (rect, shadingHex, border) in _paragraphDecorations)
@@ -13588,17 +13620,17 @@ public sealed partial class DocumentView : Control
         DrawCommentAnchors(context);
         DrawSimpleMarkupChangeBars(context);
 
-        // Paragraph marks (¶) rendered faintly at the end-sentinel of each block when enabled.
+        // Formatting marks are overlays: they never participate in layout, selection or document text.
         if (_showParagraphMarks)
         {
-            var pilcrowFmt = new RunFormatting { FontSizePt = 8, ColorHex = "#999999" };
-            foreach (var pc in _placed)
+            var markFmt = new RunFormatting { FontSizePt = 8, ColorHex = "#999999" };
+            foreach (var (pc, glyph) in VisibleFormattingMarks())
             {
-                if (pc.Sentinel)
-                {
-                    var ft = Build("¶", pilcrowFmt);
-                    context.DrawText(ft, new Point(pc.X + 1, pc.Y + pc.LineHeight - ft.Height));
-                }
+                var ft = Build(glyph.ToString(), markFmt);
+                var x = glyph == FormattingMarks.SpaceDot
+                    ? pc.X + Math.Max(0, (pc.W - ft.Width) / 2)
+                    : pc.X + 1;
+                context.DrawText(ft, new Point(x, pc.Y + pc.LineHeight - ft.Height));
             }
         }
 
@@ -13736,6 +13768,7 @@ public sealed partial class DocumentView : Control
         else if (IsFocused && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null
             && TryGetCaretRect(out var caretRect))
             context.FillRectangle(Brushes.Black, caretRect);
+        DrawImePreedit(context);
     }
 
     private void DrawPageBordersForLayer(DrawingContext context, PageBorderRenderLayer layer)
@@ -14504,6 +14537,10 @@ public sealed partial class DocumentView : Control
                 {
                     context.FillRectangle(Brushes.Black, new Rect(caretStop.X, caretStop.Y, 1.5, caretStop.Height));
                 }
+                if (IsFocused && TryGetActiveShapeCaretStop(out var imeStop)
+                    && imeStop.BlockIndex == sd.BlockIndex && imeStop.RunIndex == sd.RunIndex
+                    && ShapeChildPathsEqual(imeStop.ChildPath, sd.ChildPath))
+                    DrawImePreeditAt(context, new Rect(imeStop.X, imeStop.Y, 1.5, imeStop.Height));
                 rotation?.Dispose();
             }
         }
@@ -18832,7 +18869,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryBeginRulerInteraction(Point point, IPointer pointer)
     {
-        if (!_showRuler || _viewMode != DocumentViewMode.PrintLayout)
+        if (!_showRuler || _viewportRulerHosted || _viewMode != DocumentViewMode.PrintLayout)
             return false;
 
         var pageTop = _surfacePlan.PageTopDip(0);
@@ -18911,7 +18948,7 @@ public sealed partial class DocumentView : Control
 
     private bool UpdateRulerHoverCursor(Point point)
     {
-        if (!_showRuler || _viewMode != DocumentViewMode.PrintLayout)
+        if (!_showRuler || _viewportRulerHosted || _viewMode != DocumentViewMode.PrintLayout)
             return false;
 
         if (HorizontalRulerRect().Contains(point) && RulerHorizontalMetrics() is { } horizontal)
@@ -19585,6 +19622,7 @@ public sealed partial class DocumentView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
+        ClearImePreedit();
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret())
         {
@@ -23431,8 +23469,33 @@ public sealed partial class DocumentView : Control
                 formatting => formatting with { IndentLeftPt = Math.Max(formatting.IndentLeftPt - 36, 0) });
     }
 
+    private IEnumerable<(PlacedChar Char, char Glyph)> VisibleFormattingMarks()
+    {
+        if (!_showParagraphMarks)
+            yield break;
+
+        var reviewPolicy = CurrentReviewDisplayPolicy;
+        foreach (var pc in _placed)
+        {
+            if (pc.Sentinel)
+            {
+                yield return (pc, FormattingMarks.Pilcrow);
+                continue;
+            }
+
+            if (pc.IsTextElementContinuation || IsTextHiddenInCurrentView(pc.Fmt)
+                || !reviewPolicy.RevisionDecision(pc.Revision).IsTextVisible)
+                continue;
+
+            if (pc.Ch == ' ')
+                yield return (pc, FormattingMarks.SpaceDot);
+            else if (pc.Ch == '\t')
+                yield return (pc, FormattingMarks.TabArrow);
+        }
+    }
+
     /// <summary>
-    /// Toggle display of paragraph marks (¶) and other formatting symbols.
+    /// Toggle display of paragraph marks and other formatting symbols.
     /// The marks are drawn as faint decorations that do not affect layout.
     /// </summary>
     public bool ShowParagraphMarks
@@ -23494,6 +23557,7 @@ public sealed partial class DocumentView : Control
             if (_showRuler == value)
                 return;
             _showRuler = value;
+            RulerVisibilityChanged?.Invoke();
             if (!value && _rulerDrag is not null)
                 CancelRulerInteraction();
             InvalidateVisual();

@@ -45,6 +45,7 @@ public sealed record PageShapeBlock(
     public double TextScale { get; init; } = 1;
     public string? DefaultTextFamily { get; init; }
     public PageWordArtTextStyle? WordArt { get; init; }
+    public IReadOnlyList<bool> WordArtParagraphDirections { get; init; } = [];
     public string? WordArtWarpPreset { get; init; }
     public IReadOnlyList<DrawingShapeAdjustValue>? WordArtWarpAdjustValues { get; init; }
 }
@@ -183,6 +184,8 @@ public static class PageShapeLayoutPlanner
                     ? ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: shape.ShapeTextHAlign) : null,
                 TextScale = scaleRatio,
                 DefaultTextFamily = theme.MinorFontName,
+                WordArtParagraphDirections = shape.IsWordArt && shape.ShapeTextDocument is { } wordArtDocument
+                    ? ShapeTextStyleResolver.WordArtLineDirections(wordArtDocument, theme) : [],
                 WordArtWarpPreset = shape.WarpPreset,
                 WordArtWarpAdjustValues = shape.WarpAdjustValues,
                 WordArt = shape.IsWordArt ? new PageWordArtTextStyle(

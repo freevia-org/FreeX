@@ -454,6 +454,9 @@ public static partial class DocxReader
             {
                 if (child.Name == W + "compatSetting")
                 {
+                    if (child.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
+                        && child.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word")
+                        document.DoNotFlipMirrorIndents = ReadOnOffValue(child.Attribute(W + "val")?.Value, defaultValue: true);
                     if (child.Attribute(W + "name")?.Value == "compatibilityMode"
                         && int.TryParse(child.Attribute(W + "val")?.Value,
                             System.Globalization.NumberStyles.Integer,
@@ -3106,6 +3109,7 @@ public static partial class DocxReader
             BeforeAutoSpacing = direct.SpaceBeforeIsSet ? direct.BeforeAutoSpacing : inherited.BeforeAutoSpacing,
             AfterAutoSpacing = direct.SpaceAfterIsSet ? direct.AfterAutoSpacing : inherited.AfterAutoSpacing,
             ContextualSpacing = direct.ContextualSpacing ?? inherited.ContextualSpacing,
+            MirrorIndents = direct.MirrorIndents ?? inherited.MirrorIndents,
             SpaceBeforeIsSet = direct.SpaceBeforeIsSet || inherited.SpaceBeforeIsSet,
             SpaceAfterIsSet = direct.SpaceAfterIsSet || inherited.SpaceAfterIsSet,
             LineSpacing = line.LineSpacing,
@@ -7840,6 +7844,7 @@ public static partial class DocxReader
         }
         return ParagraphFormatting.Default with
         {
+            MirrorIndents = ddPr.Element(W + "mirrorIndents") is null ? null : ReadToggle(ddPr, "mirrorIndents"),
             SpaceBeforePt = before,
             SpaceAfterPt = after,
             BeforeAutoSpacing = beforeAuto,
@@ -7988,6 +7993,7 @@ public static partial class DocxReader
             SuppressLineNumbers = suppressLineNumbers,
             SuppressLineNumbersIsSet = suppressLineNumbersIsSet,
             Rtl = rtl,
+            MirrorIndents = pPr.Element(W + "mirrorIndents") is null ? null : ReadToggle(pPr, "mirrorIndents"),
             LineRule = lineRule,
             LineSpacing = lineSpacing,
             LineHeightPt = lineHeightPt,

@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Globalization;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
@@ -1450,17 +1451,14 @@ public static partial class WorkbookPdfContentBuilder
                 DrawingShapeTextHAlign.Right => Math.Max(0, bounds.Width - line.Width),
                 _ => 0
             });
-            // Layout retains logical run order. Reverse styled runs on lines
-            // containing only right-to-left letters before positioning them.
-            var rtl = IsRightToLeftOnlyLine(line.Runs);
-            var visualRuns = rtl ? line.Runs.Reverse() : line.Runs;
-            foreach (var run in visualRuns)
+            foreach (var visual in ShapeRichTextLayout.VisualRuns(line, measurer))
             {
+                var run = visual.Run;
                 var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
                 var color = box.ForceBlackText ? PdfColor.Black : ToPdfColor(run.Font.Color);
                 if (run.Visible)
                 {
-                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, rtl, scaleX, scaleY, measurer));
+                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, visual.RightToLeft, scaleX, scaleY, measurer));
                     if (run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
@@ -1487,13 +1485,51 @@ public static partial class WorkbookPdfContentBuilder
         else output.Add(clip);
     }
 
+    private static List<PdfTextCluster> ShapeWordArtLine(string text, string? family, PdfFontFace face,
+        double size, bool rightToLeft, ITextMeasurer measurer)
+    {
+        if (measurer is IPdfBidirectionalTextShaper bidi &&
+            bidi.GetVisualRuns(text, rightToLeft) is { Count: > 0 } runs)
+        {
+            var result = new List<PdfTextCluster>();
+            var covered = new bool[text.Length];
+            foreach (var run in runs)
+            {
+                if (run.Start < 0 || run.Length <= 0 || run.Start > text.Length - run.Length)
+                    return Fallback();
+                for (var i = run.Start; i < run.Start + run.Length; i++)
+                {
+                    if (covered[i]) return Fallback();
+                    covered[i] = true;
+                }
+                var clusters = bidi.ShapeDirectionalClusters(text.Substring(run.Start, run.Length),
+                    family, face, size, run.RightToLeft);
+                if (clusters.Count == 0) return Fallback();
+                result.AddRange(clusters);
+            }
+            if (covered.All(value => value)) return result;
+        }
+        return Fallback();
+
+        List<PdfTextCluster> Fallback() => measurer is IPdfTextClusterShaper shaper
+            ? shaper.ShapeClusters(text, family, face, size).ToList() : [];
+    }
+
     private static PdfText CreateRichTextPdfText(ShapeTextLayoutRun run, double x, double baseline, PdfColor color,
-        bool rightToLeft, double scaleX, double scaleY, ITextMeasurer measurer)
+        bool? rightToLeft, double scaleX, double scaleY, ITextMeasurer measurer)
     {
         var fontSize = Math.Max(1, run.Font.FontSize * scaleY);
         var face = ToPdfFontFace(run.Font.Bold, run.Font.Italic);
         var text = new PdfText(x * scaleX, baseline, fontSize, face, color, run.Text, run.Font.FontFamily);
-        return rightToLeft ? ShapePdfText(text, run.Font.FontSize, scaleX / scaleY, measurer) : text;
+        var ratio = scaleX / scaleY;
+        if (rightToLeft is { } direction && measurer is IPdfDirectionalTextClusterShaper shaper &&
+            run.Font.FontSize > 0 && double.IsFinite(ratio) && ratio > 0)
+        {
+            var clusters = shaper.ShapeDirectionalClusters(run.Text, run.Font.FontFamily, face, run.Font.FontSize, direction);
+            if (clusters.Count > 0 && clusters.All(cluster => cluster.Glyphs.Count > 0))
+                return PositionPdfGlyphs(text, clusters, run.Font.FontSize, ratio);
+        }
+        return rightToLeft == true ? ShapePdfText(text, run.Font.FontSize, ratio, measurer) : text;
     }
 
     private static PdfText ShapePdfText(PdfText text, double layoutFontSize, double horizontalRatio, ITextMeasurer measurer)
@@ -1522,9 +1558,6 @@ public static partial class WorkbookPdfContentBuilder
         }
         return text with { Glyphs = glyphs };
     }
-
-    private static bool IsRightToLeftOnlyLine(IReadOnlyList<ShapeTextLayoutRun> runs) =>
-        TextDirection.IsRightToLeftOnly(string.Concat(runs.Select(run => run.Text)));
 
     private static void AddShapeOps(List<PdfDrawOp> output, PageShapeBlock shape, double pageHeight, double scaleX, double scaleY, ITextMeasurer textMeasurer)
     {
@@ -1650,9 +1683,10 @@ public static partial class WorkbookPdfContentBuilder
                 for (var lineIndex = 0; lineIndex < warpLines.Length; lineIndex++)
                 {
                     var face = ToPdfFontFace(shape.TextFont.Bold, shape.TextFont.Italic);
-                    var glyphs = textMeasurer is IPdfTextClusterShaper shaper
-                        ? shaper.ShapeClusters(warpLines[lineIndex], shape.TextFont.FontFamily, face, size).ToList()
-                        : [];
+                    var rightToLeft = lineIndex < shape.WordArtParagraphDirections.Count &&
+                        shape.WordArtParagraphDirections[lineIndex];
+                    var glyphs = ShapeWordArtLine(warpLines[lineIndex], shape.TextFont.FontFamily, face, size,
+                        rightToLeft, textMeasurer);
                     if (glyphs.Count == 0)
                     {
                         var elements = StringInfo.GetTextElementEnumerator(warpLines[lineIndex]);
@@ -1911,15 +1945,14 @@ public static partial class WorkbookPdfContentBuilder
                 DrawingShapeTextHAlign.Right => Math.Max(0, width - line.Width),
                 _ => 0
             });
-            var rtl = IsRightToLeftOnlyLine(line.Runs);
-            var visualRuns = rtl ? line.Runs.Reverse() : line.Runs;
-            foreach (var run in visualRuns)
+            foreach (var visual in ShapeRichTextLayout.VisualRuns(line, measurer))
             {
+                var run = visual.Run;
                 var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
                 var color = shape.BlackAndWhite ? PdfColor.Black : ToPdfColor(run.Font.Color);
                 if (run.Visible)
                 {
-                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, rtl, scaleX, scaleY, measurer));
+                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, visual.RightToLeft, scaleX, scaleY, measurer));
                     if (run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
@@ -4875,13 +4908,31 @@ public static partial class WorkbookPdfContentBuilder
             AddCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme);
             DrawCellBorders(ops, style, null, pdfX, pdfY, pdfWidth, pdfHeight, blackAndWhite: false, theme: theme);
 
-            if (string.IsNullOrEmpty(cell.Text))
+            if (cell.ConditionalDataBar is { } bar)
+            {
+                var layout = new DataBarLayout(bar.StartFraction, bar.EndFraction, bar.AxisFraction, bar.IsNegative,
+                    PresentationRgb.FromRgbColor(bar.FillColor), bar.Gradient, bar.Border, bar.ShowValue,
+                    bar.AxisColor is { } axis ? PresentationRgb.FromRgbColor(axis) : null,
+                    bar.BorderColor is { } border ? PresentationRgb.FromRgbColor(border) : null, bar.IsRightToLeft);
+                DrawConditionalDataBar(ops, layout, pdfX, pdfY, pdfWidth, pdfHeight,
+                    fill is { } background ? ToPdfColor(background) : new PdfColor(255, 255, 255));
+            }
+            var gutter = 0d;
+            if (cell.ConditionalIcon is { } icon)
+                gutter = DrawConditionalIconSet(ops, new IconSetResult(icon.Style, icon.IconIndex, icon.IconCount, icon.ShowValue),
+                    pdfX, pdfY, pdfWidth, pdfHeight, picture.IsRightToLeft);
+
+            if (string.IsNullOrEmpty(cell.Text) || cell.ConditionalDataBar is { ShowValue: false } ||
+                cell.ConditionalIcon is { ShowValue: false })
                 continue;
 
             var fontSize = style.FontSize > 0 ? style.FontSize : CellStyle.Default.FontSize;
             var fontFamily = style.ResolveEffectiveFontName(theme);
-            var textWidth = textMeasurer.Measure(cell.Text, fontFamily, fontSize, style.Bold, style.Italic).Width * scaleX;
+            var displayText = PdfWinAnsiTextCapability.Truncate(cell.Text, 128);
+            var textWidth = textMeasurer.Measure(displayText, fontFamily, fontSize, style.Bold, style.Italic).Width * scaleX;
             var padding = 3 * scaleX;
+            var contentX = pdfX + (picture.IsRightToLeft ? 0 : gutter);
+            var contentWidth = Math.Max(0, pdfWidth - gutter);
             var alignment = style.HorizontalAlignment switch
             {
                 HorizontalAlignment.Center => PageTextAlignment.Center,
@@ -4889,31 +4940,34 @@ public static partial class WorkbookPdfContentBuilder
                 HorizontalAlignment.General when cell.IsNumericOrDate => PageTextAlignment.Right,
                 _ => PageTextAlignment.Left,
             };
-            var textX = alignment switch
-            {
-                PageTextAlignment.Center => pdfX + Math.Max(0, (pdfWidth - textWidth) / 2),
-                PageTextAlignment.Right => pdfX + Math.Max(padding, pdfWidth - textWidth - padding),
-                _ => pdfX + padding,
-            };
             var baseline = pdfY + Math.Max(0, (pdfHeight - (fontSize * scaleY)) / 2) + (fontSize * scaleY * 0.25);
             var isRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
-                style.ReadingOrder,
-                picture.IsRightToLeft);
+                style.ReadingOrder, picture.IsRightToLeft);
+            var text = new PdfText(0, baseline, fontSize * scaleY, ToPdfFontFace(style.Bold, style.Italic),
+                ToPdfColor(style.ResolveFontColor(theme)), displayText, fontFamily);
+            var visualRuns = new List<PdfDrawOp>();
+            var hasVisualRuns = TryAddBidiCellText(visualRuns, text, isRightToLeft, textMeasurer, out var shapedWidth);
+            if (hasVisualRuns)
+                textWidth = shapedWidth;
+            var textX = alignment switch
+            {
+                PageTextAlignment.Center => contentX + Math.Max(0, (contentWidth - textWidth) / 2),
+                PageTextAlignment.Right => contentX + Math.Max(padding, contentWidth - textWidth - padding),
+                _ => contentX + padding,
+            };
             if (isRightToLeft && alignment == PageTextAlignment.Left)
-                textX = pdfX + Math.Max(padding, pdfWidth - textWidth - padding);
-            ops.Add(new PdfClipGroup(
-                pdfX,
-                pdfY,
-                pdfWidth,
-                pdfHeight,
-                [new PdfText(
-                    textX,
-                    baseline,
-                    fontSize * scaleY,
-                    ToPdfFontFace(style.Bold, style.Italic),
-                    ToPdfColor(style.ResolveFontColor(theme)),
-                    PdfWinAnsiTextCapability.Truncate(cell.Text, 128),
-                    fontFamily)]));
+                textX = contentX + Math.Max(padding, contentWidth - textWidth - padding);
+            IReadOnlyList<PdfDrawOp> textOps;
+            if (hasVisualRuns)
+                textOps = visualRuns.Cast<PdfText>().Select(run => (PdfDrawOp)(run with { X = run.X + textX })).ToArray();
+            else
+            {
+                text = text with { X = textX };
+                if (TextDirection.IsRightToLeftOnly(displayText))
+                    text = ShapePdfText(text, fontSize * scaleY, 1, textMeasurer);
+                textOps = [text];
+            }
+            ops.Add(new PdfClipGroup(contentX, pdfY, contentWidth, pdfHeight, textOps));
         }
 
         var gridColor = new PdfColor(215, 222, 230);

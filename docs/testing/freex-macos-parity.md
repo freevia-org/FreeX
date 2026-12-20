@@ -11,6 +11,18 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Linked pictures refresh after explicit workbook, sheet and dirty-cell calculation, including pictures on other sheets. Direct changes also refresh pictures in manual calculation mode. Five regression cases failed on the previous code and passed with the fix. Focused service checks passed 14/14. No WPF tests ran.
+
+- 2026-12-20: At `4b9332370d`, the default Avalonia suite passed 4,146 cases in 20 isolated class batches on macOS. The single-process run was stopped under heavy garbage collection and swap pressure. The shared presentation suite passed 7,066 cases with two benchmark skips. Separately routed capture tests and native Windows comparison remain open for this revision. The optional local batch runner is `python3 tools/test_avalonia_in_batches.py`. No WPF tests ran.
+
+- 2026-12-20: Connected scatter charts can be selected along straight and smooth rendered lines. Marker-only charts retain point selection. Focused shared selection checks passed 61/61 on macOS. No WPF tests ran.
+
+- 2026-12-20: Smooth line chart selection follows the rendered curve while retaining source-point hit targets. Focused shared selection checks passed 58/58 on macOS. No WPF tests ran.
+
+- 2026-12-20: Projected faces of 3-D area and line charts are selectable using the same geometry as the renderer. Focused shared selection checks passed 57/57 on macOS. No WPF tests ran.
+
+- 2026-12-20: Area chart selection follows each rendered finite run, preserving blank-cell gaps and stacked-band baselines. Focused shared selection checks pass on macOS. No WPF tests ran.
+
 - 2026-12-20: Avalonia chart legend labels are clipped to their allocated layout rectangles and use character ellipses when space is limited. The full label remains available in the text control. Focused Avalonia layout and Skia clipboard checks passed 35/35 and 39/39. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Quick Analysis exposes the additional numeric comparison, rank, average and duplicate formatting rules in the scrollable gallery. Above and below average previews and dialogs use their corresponding presets. Focused shared, Avalonia and raster checks passed 247/247, 68/68 and 26/26. Native comparison remains open. No WPF tests ran.
@@ -774,3 +786,9 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: On macOS, plain worksheet PDF cell lines use ICU visual runs and directional font shaping for mixed RTL/LTR text. Other platforms and unavailable font backends retain the previous fallback. Focused PDF tests cover visual ordering and Arabic joining. Rich mixed-direction cells and drawing text remain open. No WPF tests ran.
 
 - 2026-12-20: Styled mixed-direction worksheet cells use host-resolved visual runs in print preview and PDF, retaining logical source offsets and independent formatting. Focused planner and PDF checks cover run positions and glyphs. Native visual comparison and mixed-direction drawing text remain open. No WPF tests ran.
+
+- 2026-12-20: PDF drawing shapes and text boxes split styled text at host-resolved bidi boundaries, preserving visual order, font styles and underlines. Focused planner and PDF checks passed and the Avalonia build succeeded. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Warped WordArt PDF export shapes mixed-direction text in visual run order before positioning glyph clusters. Paragraph direction is retained for explicit line breaks. Portable backends retain their existing fallback. Focused PDF regression checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Avalonia WordArt warping uses authored paragraph direction for worksheet and print preview text shaping. Straight-warp raster checks cover mixed Hebrew, Arabic and Latin text, including an RTL paragraph. Native comparison remains open. No WPF tests ran.

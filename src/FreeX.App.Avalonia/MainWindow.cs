@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
@@ -6812,7 +6813,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // For WordArt shapes: applies gradient Foreground and an outline approximation when set.
     // Returns Control (not TextBlock) so an outline layer Panel can be returned when needed.
     private static Control CreateShapeTextOverlay(DrawingObjectBounds d, double w, double h, WorkbookTheme theme, double zoomFactor,
-        string? wordArtFontFamily = null)
+        string? wordArtFontFamily = null, IReadOnlyList<bool>? wordArtParagraphDirections = null)
     {
         var leftInset = (d.ShapeTextInsets?.Left / 9525d ?? 4) * zoomFactor;
         var rightInset = (d.ShapeTextInsets?.Right / 9525d ?? 4) * zoomFactor;
@@ -6914,6 +6915,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal, d.ShapeTextUnderline,
                 d.ShapeTextHasNoFill ? null : textBrush, outline, d.WordArtWarpAdjustValues)
             {
+                ParagraphDirections = wordArtParagraphDirections ?? (d.ShapeTextDocument is { } wordArtDocument
+                    ? ShapeTextStyleResolver.WordArtLineDirections(wordArtDocument, theme) : []),
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
@@ -7212,6 +7215,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
+        foreach (var cell in cellLookup.Values)
+        {
+            if (ConditionalFormatCellRenderPlanner.PlanDataBar(cell.ConditionalDataBar) is not { } bar)
+                continue;
+            var layer = CreateConditionalDataBarLayer(bar, 1);
+            layer.Width = cellWidth;
+            layer.Height = cellHeight;
+            Canvas.SetLeft(layer, cell.ColumnOffset * cellWidth);
+            Canvas.SetTop(layer, cell.RowOffset * cellHeight);
+            canvas.Children.Add(layer);
+        }
+
         for (uint row = 1; row < rowCount; row++)
         {
             var line = new AvaloniaRectangle
@@ -7242,9 +7257,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         foreach (var cell in cellLookup.Values)
         {
-            if (string.IsNullOrEmpty(cell.Text))
-                continue;
-
+            var icon = ConditionalFormatCellRenderPlanner.PlanIcon(cell.ConditionalIcon);
+            var showValue = cell.ConditionalDataBar is not { ShowValue: false } && cell.ConditionalIcon is not { ShowValue: false };
             var style = cell.Style;
             var foreground = style is null ? Brushes.Black : Brush(style.ResolveFontColor(theme));
             var horizontalAlignment = style?.HorizontalAlignment ?? CellHAlign.General;
@@ -7262,30 +7276,43 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var fontSize = ToWorksheetDisplayFontSize(style?.FontSize);
             var textDecorations = BuildTextDecorations(style);
 
-            var text = new Border
+            var gutter = icon?.TextGutter ?? 0;
+            if (showValue && !string.IsNullOrEmpty(cell.Text))
             {
-                Width = Math.Max(1, cellWidth - 6),
-                Height = Math.Max(1, cellHeight - 2),
-                ClipToBounds = true,
-                Background = Brushes.Transparent,
-                IsHitTestVisible = false,
-                Child = new TextBlock
+                var text = new Border
                 {
-                    Text = cell.Text,
-                    FontSize = fontSize,
-                    FontWeight = weight,
-                    FontStyle = fontStyle,
-                    Foreground = foreground,
-                    TextAlignment = textAlignment,
-                    FlowDirection = flowDirection,
-                    TextDecorations = textDecorations,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                },
-            };
-            Canvas.SetLeft(text, cell.ColumnOffset * cellWidth + 3);
-            Canvas.SetTop(text, cell.RowOffset * cellHeight + 1);
-            canvas.Children.Add(text);
+                    Width = Math.Max(1, cellWidth - 6 - gutter),
+                    Height = Math.Max(1, cellHeight - 2),
+                    ClipToBounds = true,
+                    Background = Brushes.Transparent,
+                    IsHitTestVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = cell.Text,
+                        FontSize = fontSize,
+                        FontWeight = weight,
+                        FontStyle = fontStyle,
+                        Foreground = foreground,
+                        TextAlignment = textAlignment,
+                        FlowDirection = flowDirection,
+                        TextDecorations = textDecorations,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    },
+                };
+                Canvas.SetLeft(text, cell.ColumnOffset * cellWidth + 3 + (isSheetRightToLeft ? 0 : gutter));
+                Canvas.SetTop(text, cell.RowOffset * cellHeight + 1);
+                canvas.Children.Add(text);
+            }
+            if (icon is { } glyph)
+            {
+                var layer = CreateConditionalIconLayer(glyph, 1, isSheetRightToLeft);
+                layer.Width = cellWidth;
+                layer.Height = cellHeight;
+                Canvas.SetLeft(layer, cell.ColumnOffset * cellWidth);
+                Canvas.SetTop(layer, cell.RowOffset * cellHeight);
+                canvas.Children.Add(layer);
+            }
 
             if (style is { } borderStyle && HasVisibleCellBorder(borderStyle))
             {

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 
-namespace FreeX.App.Presentation.ConditionalFormatting;
+namespace Free.Shared.Drawing.ConditionalFormatting;
 
 /// <summary>
 /// Framework-neutral classification of a conditional-format icon-set glyph. Shared by the desktop

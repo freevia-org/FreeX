@@ -452,12 +452,27 @@ public sealed partial class XlsxFileAdapter
             // SavePostProcessing_UsesSourcePackageReplayOnlyForLoadedWorkbooks anchors on.
             packageStream.Position = 0;
             XlsxRootRelationshipIdNormalizer.Normalize(packageStream);
+            packageStream.Position = 0;
+            XlsxCellGradientStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap, () => null);
             NormalizeWorkbookForSchema();
             return;
         }
 
         packageStream.Position = 0;
         var sourceParts = PreserveSourcePackageParts(workbook, packageStream, preserveVbaProject);
+
+        // Bind gradients to the actual emitted cell/row/column XFs after all source metadata merges.
+        packageStream.Position = 0;
+        XlsxCellGradientStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap, () =>
+        {
+            if (!SourcePackages.TryGetValue(workbook, out var sourcePackage))
+                return null;
+            using var sourceStream = sourcePackage.OpenRead();
+            using var sourceArchive = new ZipArchive(sourceStream, ZipArchiveMode.Read);
+            return sourceArchive.GetEntry("xl/styles.xml") is { } entry
+                ? XlsxPackageXmlEditor.LoadXml(entry)
+                : null;
+        });
 
         // R78-selfreg-twin-sweep-1: run AFTER source-part preservation (specifically after
         // XlsxSharedStringMetadataPreserver.PreserveRichTextAndPhonetics, called from inside
@@ -682,6 +697,10 @@ public sealed partial class XlsxFileAdapter
                 }
             }
         }
+
+        foreach (var sheet in workbook.Sheets)
+            foreach (var picture in sheet.Pictures)
+                XlsxPictureSnapshotSourceState.Capture(picture);
 
         packageStream.Position = 0;
         SourcePackages.Remove(workbook);

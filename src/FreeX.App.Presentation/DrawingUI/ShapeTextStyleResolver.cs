@@ -74,6 +74,13 @@ public static class ShapeTextStyleResolver
             ? CellColor.White : new CellColor(0, 0, 0);
     }
 
+    /// <summary>Maps paragraph direction to the explicit lines in the plain-text projection.</summary>
+    public static IReadOnlyList<bool> WordArtLineDirections(DrawingShapeTextDocument document, WorkbookTheme theme) =>
+        Resolve(document, theme).SelectMany(p =>
+            Enumerable.Repeat(p.RightToLeft, 1 + string.Concat(p.Inlines.Select(i =>
+                i.Kind == DrawingShapeTextInlineKind.Break ? "\n" : i.Text))
+                .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Count(c => c == '\n'))).ToArray();
+
     /// <summary>Resolves the font used for WordArt, which is painted as a single text style.</summary>
     public static string? ResolveWordArtFont(DrawingShapeTextDocument? document, WorkbookTheme theme)
     {
