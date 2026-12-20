@@ -2025,6 +2025,45 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
+    [Fact]
+    public Task OutlinedWordArtUsesAuthoredParagraphDirections() => Session.Dispatch(() =>
+    {
+        const int width = 320, height = 120;
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.WordArtOutlineControl")!;
+        var control = (Control)Activator.CreateInstance(type, "שלום Hello 123\nABC سلام 123", 32d,
+            new FontFamily("Arial"), FontWeight.Normal, FontStyle.Normal, TextAlignment.Left,
+            global::Avalonia.Layout.VerticalAlignment.Top, true, false, Brushes.Black, new Pen(Brushes.Black, 1))!;
+        var directions = type.GetProperty("ParagraphDirections", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!;
+        byte[] Capture(bool rtl)
+        {
+            directions.SetValue(control, new[] { rtl, false });
+            control.Width = width;
+            control.Height = height;
+            control.Measure(new Size(width, height));
+            control.Arrange(new Rect(0, 0, width, height));
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(control);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            return stream.ToArray();
+        }
+        using var rtl = SKBitmap.Decode(Capture(true))!;
+        using var ltr = SKBitmap.Decode(Capture(false))!;
+        var changed = 0;
+        var unchangedSecondLine = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var same = rtl.GetPixel(x, y).Equals(ltr.GetPixel(x, y));
+            if (y < 40 && !same) changed++;
+            if (y >= 45 && y < 80 && same && rtl.GetPixel(x, y).Alpha > 100) unchangedSecondLine++;
+        }
+        changed.Should().BeGreaterThan(100);
+        unchangedSecondLine.Should().BeGreaterThan(100);
+        return true;
+    }, CancellationToken.None);
+
     private sealed class ShapedLineReference(string text, FontFamily font, bool rightToLeft) : Control
     {
         public override void Render(DrawingContext context)
