@@ -45,18 +45,6 @@ public sealed class InteractiveValidationInventoryTests
     }
 
     [Fact]
-    public void FormulaReferenceMode_ContainsMacCommandTInFormulaEditor()
-    {
-        var scenario = InteractiveValidationInventory.KeyboardShortcuts.Single(s => s.Id == "shortcut.formulas.reference-mode");
-        scenario.Interactions.Should().ContainSingle(interaction =>
-            interaction.Context == ShortcutInteractionContext.FormulaReferenceEditor &&
-            interaction.Kind == ShortcutInteractionKind.ContextualKeyGesture &&
-            interaction.Steps.Count == 1 &&
-            interaction.Steps[0].Key == "T" &&
-            interaction.Steps[0].Modifiers == FreeKeyModifiers.Meta);
-    }
-
-    [Fact]
     public void WorksheetRangeTargets_ContainExpectedInventoryByArea()
     {
         InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(34);
@@ -204,9 +192,7 @@ public sealed class InteractiveValidationInventoryTests
             WorkbookKeyboardShortcutCatalog.Rules.Select(rule => rule.WindowsChord));
 
         var representedNativeOnly = interactions
-            // Contextual gestures such as Command+T in formula editing are outside the workbook route catalog.
-            .Where(item => item.Interaction.Kind != ShortcutInteractionKind.ContextualKeyGesture &&
-                item.Chord!.Value.Modifiers.HasFlag(FreeKeyModifiers.Meta))
+            .Where(item => item.Chord!.Value.Modifiers.HasFlag(FreeKeyModifiers.Meta))
             .Select(item => item.Chord!.Value)
             .ToArray();
         representedNativeOnly.Should().BeEquivalentTo(
