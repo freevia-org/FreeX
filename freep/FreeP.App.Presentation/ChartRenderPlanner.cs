@@ -8421,6 +8421,8 @@ public static partial class ChartRenderPlanner
         {
             foreach (var series in chart.Series)
             {
+                if (IsAxislessSeries(chart, series))
+                    continue;
                 if (IsXySeries(chart, series))
                 {
                     if (!SameChartAxis(ResolveSeriesValueAxis(chart, series), chart.ValueAxis))
@@ -10028,6 +10030,10 @@ public static partial class ChartRenderPlanner
         (AdditionalGroup(chart, series)?.ChartType ?? series.OverrideChartType ?? chart.ChartType)
             is ChartType.Scatter or ChartType.Bubble;
 
+    private static bool IsAxislessSeries(ChartShape chart, ChartSeries series) =>
+        (AdditionalGroup(chart, series)?.ChartType ?? series.OverrideChartType ?? chart.ChartType)
+            is ChartType.Pie or ChartType.Doughnut or ChartType.OfPie or ChartType.Funnel or ChartType.Unknown;
+
     private static bool SameChartAxis(ChartAxis first, ChartAxis second) =>
         ReferenceEquals(first, second) || (first.AxisId is uint id && second.AxisId == id);
 
@@ -10066,6 +10072,7 @@ public static partial class ChartRenderPlanner
         bool any = false;
         foreach (var series in chart.Series)
         {
+            if (IsAxislessSeries(chart, series)) continue;
             bool xy = IsXySeries(chart, series);
             if (horizontal && !xy) continue;
             var group = AdditionalGroup(chart, series);

@@ -142,6 +142,33 @@ public sealed class ChartRenderCommandPlannerTests
     [Theory]
     [InlineData(ChartType.Pie)]
     [InlineData(ChartType.Doughnut)]
+    public void AxislessPrimaryValues_DoNotExpandImplicitXyValueAxis_AfterRoundTrip(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type };
+        var primary = new ChartSeries();
+        primary.Values.Add(1_000_000);
+        chart.Series.Add(primary);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        xy.XValues.AddRange([1, 2]);
+        xy.Values.AddRange([3, 8]);
+        chart.Series.Add(xy);
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var points = scene.ComboScatterSeries.Single().Points;
+            // The writer may materialize an independent numeric axis on reload.
+            // Either way the pie's million-scale values must not flatten the XY marks.
+            (points[0]!.Value.Y - points[1]!.Value.Y)
+                .Should().BeGreaterThan(scene.Frame.Plot.Height * 0.3);
+        }
+        ChartRenderPlanner.ComputePrimaryValueAxisRange(chart).max.Should().BeInRange(8, 100);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
     public void PiePointLabels_InheritFlagsLayoutAndLeaderOverrides(ChartType type)
     {
         var chart = new ChartShape { ChartType = type, DataLabels = new ChartDataLabels
