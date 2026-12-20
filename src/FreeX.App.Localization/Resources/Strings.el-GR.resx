@@ -7686,7 +7686,7 @@ ZX
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Αριθμός</value>
+    <value>Αριθμός</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ ZX
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Ευθυγράμμιση</value>
+    <value>Ευθυγράμμιση</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ ZX
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Γραμματοσειρά</value>
+    <value>Γραμματοσειρά</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ ZX
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Γέμισμα</value>
+    <value>Γέμισμα</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ ZX
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Περίγραμμα</value>
+    <value>Περίγραμμα</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ ZX
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Προστασία</value>
+    <value>Προστασία</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ ZX
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Σελίδα</value>
+    <value>Σελίδα</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Προσανατολισμός:</value>
+    <value>Προσανατολισμός:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Κατακόρυφος</value>
+    <value>_Κατακόρυφος</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Οριζόντιος</value>
+    <value>_Οριζόντιος</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ ZX
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Περιθώρια</value>
+    <value>Περιθώρια</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ ZX
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Κεφαλίδα/Υποσέλιδο</value>
+    <value>Κεφαλίδα/Υποσέλιδο</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ ZX
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Φύλλο</value>
+    <value>Φύλλο</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ ZX
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Σειρά σελίδας:</value>
+    <value>Σειρά σελίδας:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Κάτω, μετά πάνω</value>
+    <value>_Κάτω, μετά πάνω</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Πάνω, μετά κάτω</value>
+    <value>_Πάνω, μετά κάτω</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ ZX
     <value>_Τίτλος:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Διαγραφή στηλών</value>
+    <value>_Διαγραφή στηλών</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Διαγραφή σειρών</value>
+    <value>_Διαγραφή σειρών</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Επεξεργασία αντικειμένων</value>
+    <value>_Επεξεργασία αντικειμένων</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Επεξεργασία σεναρίων</value>
+    <value>_Επεξεργασία σεναρίων</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Μορφοποίηση κελιών</value>
+    <value>_Μορφοποίηση κελιών</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Μορφοποίηση στηλών</value>
+    <value>_Μορφοποίηση στηλών</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Μορφοποίηση σειρών</value>
+    <value>_Μορφοποίηση σειρών</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Εισαγωγή στηλών</value>
+    <value>_Εισαγωγή στηλών</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Εισαγάγετε υπερσυνδέσμους</value>
+    <value>_Εισαγάγετε υπερσυνδέσμους</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Εισαγωγή σειρών</value>
+    <value>_Εισαγωγή σειρών</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Επιλέξτε κλειδωμένα κελιά</value>
+    <value>_Επιλέξτε κλειδωμένα κελιά</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Επιλέξτε ξεκλείδωτα κελιά</value>
+    <value>_Επιλέξτε ξεκλείδωτα κελιά</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Ταξινόμηση</value>
+    <value>_Ταξινόμηση</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Χρησιμοποιήστε αυτόματο φίλτρο</value>
+    <value>_Χρησιμοποιήστε αυτόματο φίλτρο</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Χρησιμοποιήστε αναφορές Συγκεντρωτικού Πίνακα</value>
+    <value>_Χρησιμοποιήστε αναφορές Συγκεντρωτικού Πίνακα</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Προστασία φύλλου</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Κατάργηση προστασίας βιβλίου εργασίας</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Δομή</value>
+    <value>_Δομή</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Παράθυρα</value>
+    <value>_Παράθυρα</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Η δομή αυτού του βιβλίου εργασίας προστατεύεται. Εισαγάγετε τον κωδικό πρόσβασης για να καταργήσετε την προστασία.</value>

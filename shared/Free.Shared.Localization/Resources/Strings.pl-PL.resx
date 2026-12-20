@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Otwórz {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Kołek {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Odepnij {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Anuluj</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Anuluj</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Potwierdzenie</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Błąd</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Informacja</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_OK</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Ostrzeżenie</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>Angielski (Stany Zjednoczone)</value></data>
 </root>

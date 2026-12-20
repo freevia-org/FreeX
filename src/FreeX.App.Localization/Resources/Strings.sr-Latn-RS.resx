@@ -7676,7 +7676,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Broj</value>
+    <value>Broj</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7704,7 +7704,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Poravnanje</value>
+    <value>Poravnanje</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7736,7 +7736,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7824,7 +7824,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Popuna</value>
+    <value>Popuna</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8016,7 +8016,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Ivica</value>
+    <value>Ivica</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8160,7 +8160,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_zaštita</value>
+    <value>zaštita</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8396,19 +8396,19 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Stranica</value>
+    <value>Stranica</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orijentacija:</value>
+    <value>Orijentacija:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portret</value>
+    <value>_Portret</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Krajolik</value>
+    <value>_Krajolik</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8460,7 +8460,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Margine</value>
+    <value>Margine</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8496,7 +8496,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Zaglavlje/podnožje</value>
+    <value>Zaglavlje/podnožje</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8600,7 +8600,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_List</value>
+    <value>List</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8660,15 +8660,15 @@
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Redosled stranica:</value>
+    <value>Redosled stranica:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Dole, pa preko</value>
+    <value>_Dole, pa preko</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Preko, pa dole</value>
+    <value>_Preko, pa dole</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13645,49 +13645,49 @@
     <value>_Naslov:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Brisanje kolona</value>
+    <value>_Brisanje kolona</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Obriši redove</value>
+    <value>_Obriši redove</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Uređivanje objekta</value>
+    <value>_Uređivanje objekta</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Uredite scenarije</value>
+    <value>_Uredite scenarije</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formatirajte ćelije</value>
+    <value>_Formatirajte ćelije</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Oblikujte kolone</value>
+    <value>_Oblikujte kolone</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Oblikujte redove</value>
+    <value>_Oblikujte redove</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Umetni kolone</value>
+    <value>_Umetni kolone</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Umetnite hiperveze</value>
+    <value>_Umetnite hiperveze</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Umetanje redova</value>
+    <value>_Umetanje redova</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Izaberite zaključane ćelije</value>
+    <value>_Izaberite zaključane ćelije</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Izaberite otključane ćelije</value>
+    <value>_Izaberite otključane ćelije</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sortiraj</value>
+    <value>_Sortiraj</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Koristite AutoFilter</value>
+    <value>_Koristite AutoFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Koristite izveštaji izvedene tabele</value>
+    <value>_Koristite izveštaji izvedene tabele</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Zaštiti list</value>
@@ -20092,10 +20092,10 @@ and {0} more.</value>
     <value>Opoziv zaštite radne sveske</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktura</value>
+    <value>_Struktura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Prozori</value>
+    <value>_Prozori</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Struktura ove radne sveske je zaštićena. Unesite lozinku da biste opozvali zaštitu.</value>

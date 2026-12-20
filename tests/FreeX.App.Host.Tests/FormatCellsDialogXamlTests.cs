@@ -20,12 +20,12 @@ public sealed partial class FormatCellsDialogXamlTests
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
 
-        foreach (var tab in new[] { "_Number", "_Alignment", "_Font", "F_ill", "_Border", "_Protection" })
+        foreach (var tab in new[] { "Number", "Alignment", "Font", "Fill", "Border", "Protection" })
         {
             xaml.Should().Contain($"<TabItem Header=\"{tab}\"");
         }
 
-        var orderedTabs = new[] { "_Number", "_Alignment", "_Font", "_Border", "F_ill", "_Protection" };
+        var orderedTabs = new[] { "Number", "Alignment", "Font", "Border", "Fill", "Protection" };
         var previousIndex = -1;
         foreach (var tab in orderedTabs)
         {
@@ -61,15 +61,15 @@ public sealed partial class FormatCellsDialogXamlTests
     }
 
     [Fact]
-    public void FormatCellsDialog_ExposesKeyboardAccessKeysForTabsAndButtons()
+    public void FormatCellsDialog_TabsCarryNoAccessKeysLikeExcel_AndExposesButtons()
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
 
-        foreach (var tab in new[] { "_Number", "_Alignment", "_Font", "_Border", "F_ill", "_Protection" })
+        foreach (var tab in new[] { "Number", "Alignment", "Font", "Border", "Fill", "Protection" })
             xaml.Should().Contain($"<TabItem Header=\"{tab}\"");
 
-        xaml.ShouldContainLocalizedAttribute("Content", "_OK");
-        xaml.ShouldContainLocalizedAttribute("Content", "_Cancel");
+        xaml.ShouldContainLocalizedAttribute("Content", "OK");
+        xaml.ShouldContainLocalizedAttribute("Content", "Cancel");
         xaml.Should().Contain("AutomationProperties.AutomationId=\"FormatCellsOkButton\"");
         xaml.Should().Contain("AutomationProperties.AutomationId=\"FormatCellsCancelButton\"");
         xaml.Should().Contain("IsDefault=\"True\"");
@@ -141,12 +141,12 @@ public sealed partial class FormatCellsDialogXamlTests
         foreach (var content in new[]
         {
             "_Wrap text",
-            "S_hrink to fit",
+            "Shrin_k to fit",
             "_Merge cells",
             "_Normal font",
             "_Double underline",
-            "_Strikethrough",
-            "Super_script",
+            "Stri_kethrough",
+            "Sup_erscript",
             "Su_bscript",
             "_Clear fill",
             "_Locked",
@@ -280,7 +280,7 @@ public sealed partial class FormatCellsDialogXamlTests
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
 
         xaml.Should().Contain("x:Name=\"DlgShrinkToFitCheck\"");
-        xaml.ShouldContainLocalizedAttribute("Content", "S_hrink to fit");
+        xaml.ShouldContainLocalizedAttribute("Content", "Shrin_k to fit");
         xaml.Should().Contain("x:Name=\"DlgMergeCellsCheck\"");
         xaml.ShouldContainLocalizedAttribute("Content", "_Merge cells");
     }

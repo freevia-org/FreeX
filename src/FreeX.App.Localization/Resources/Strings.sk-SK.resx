@@ -7692,7 +7692,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_číslo</value>
+    <value>číslo</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7720,7 +7720,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Zarovnanie</value>
+    <value>Zarovnanie</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7752,7 +7752,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Písmo</value>
+    <value>Písmo</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7840,7 +7840,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Vyplňte</value>
+    <value>Vyplňte</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8032,7 +8032,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Hranica</value>
+    <value>Hranica</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8176,7 +8176,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Ochrana</value>
+    <value>Ochrana</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8412,19 +8412,19 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Strana</value>
+    <value>Strana</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientácia:</value>
+    <value>Orientácia:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portrét</value>
+    <value>_Portrét</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Na šírku</value>
+    <value>_Na šírku</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8476,7 +8476,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Okraje</value>
+    <value>Okraje</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8512,7 +8512,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Hlavička/päta</value>
+    <value>Hlavička/päta</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8616,7 +8616,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_hárok</value>
+    <value>hárok</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8676,15 +8676,15 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Poradie stránok:</value>
+    <value>Poradie stránok:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Dole, potom koniec</value>
+    <value>_Dole, potom koniec</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Koniec, potom dole</value>
+    <value>_Koniec, potom dole</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13645,49 +13645,49 @@ Hodnota menenej bunky: {2}</value>
     <value>_Názov:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Odstrániť stĺpce</value>
+    <value>_Odstrániť stĺpce</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Odstrániť riadky</value>
+    <value>_Odstrániť riadky</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Upraviť objekty</value>
+    <value>_Upraviť objekty</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Upraviť scenáre</value>
+    <value>_Upraviť scenáre</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formátovať bunky</value>
+    <value>_Formátovať bunky</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formátovať stĺpce</value>
+    <value>_Formátovať stĺpce</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formátovať riadky</value>
+    <value>_Formátovať riadky</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Vložiť stĺpce</value>
+    <value>_Vložiť stĺpce</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Vložiť hypertextové prepojenia</value>
+    <value>_Vložiť hypertextové prepojenia</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Vložiť riadky</value>
+    <value>_Vložiť riadky</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Vybrať zamknuté bunky</value>
+    <value>_Vybrať zamknuté bunky</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Vybrať odomknuté bunky</value>
+    <value>_Vybrať odomknuté bunky</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Zoradiť</value>
+    <value>_Zoradiť</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Použiť automatický filter</value>
+    <value>_Použiť automatický filter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Použiť zostavy kontingenčných tabuliek</value>
+    <value>_Použiť zostavy kontingenčných tabuliek</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Zamknúť hárok</value>
@@ -20155,10 +20155,10 @@ and {0} more.</value>
     <value>Zrušiť zabezpečenie zošita</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Štruktúra</value>
+    <value>_Štruktúra</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Okná</value>
+    <value>_Okná</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Štruktúra tohto zošita je zabezpečená. Ak chcete zrušiť zabezpečenie, zadajte heslo.</value>

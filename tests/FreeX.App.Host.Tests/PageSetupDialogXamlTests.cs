@@ -20,18 +20,18 @@ public sealed class PageSetupDialogXamlTests
 
         foreach (var header in new[]
         {
-            "_Page",
-            "_Margins",
-            "_Header/Footer",
-            "_Sheet"
+            "Page",
+            "Margins",
+            "Header/Footer",
+            "Sheet"
         })
             xaml.ShouldContainLocalizedAttribute("Header", header);
 
         foreach (var content in new[]
         {
-            "_Orientation:",
-            "_Paper size:",
-            "First _page number:",
+            "Orientation:",
+            "Paper si_ze:",
+            "Fi_rst page number:",
             "Print _quality:",
             "_Left:",
             "_Right:",
@@ -52,15 +52,15 @@ public sealed class PageSetupDialogXamlTests
             "_Columns to repeat at left:",
             "_Center horizontally",
             "Center _vertically",
-            "_Print gridlines",
-            "Print row and column _headings",
-            "Pa_ge order:",
+            "_Gridlines",
+            "Row and co_lumn headings",
+            "Page order:",
             "_Black and white",
-            "_Draft quality",
+            "Draft _quality",
             "Cell _errors as:",
             "Co_mments:",
-            "_OK",
-            "_Cancel"
+            "OK",
+            "Cancel"
         })
             xaml.Should().Contain(content);
     }
@@ -258,7 +258,7 @@ public sealed class PageSetupDialogXamlTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
 
         var tab = document.Descendants(presentation + "TabItem")
-            .Single(element => element.Attribute("Header")?.Value == "_Header/Footer");
+            .Single(element => element.Attribute("Header")?.Value == "Header/Footer");
 
         foreach (var name in new[]
         {
@@ -502,7 +502,7 @@ public sealed class PageSetupDialogXamlTests
         var source = ReadPageSetupDialogSource();
         var handlerSource = DialogSourceTestSupport.ReadHostSources("MainWindow.PageLayout.cs");
 
-        foreach (var content in new[] { "Print Pre_view", "_Print...", "_Options..." })
+        foreach (var content in new[] { "Print Previe_w", "_Print...", "_Options..." })
             xaml.ShouldContainLocalizedAttribute("Content", content);
 
         xaml.Should().Contain("Click=\"OptionsButton_Click\"");

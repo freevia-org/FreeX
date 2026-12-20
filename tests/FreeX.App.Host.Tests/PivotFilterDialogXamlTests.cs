@@ -29,7 +29,7 @@ public sealed class PivotFilterDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
 
         static void AssertLabelTargets(XDocument document, XNamespace presentation, string content, string target)
         {
@@ -57,7 +57,7 @@ public sealed class PivotFilterDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
     }
 
     [Fact]
@@ -255,7 +255,7 @@ public sealed class PivotFilterDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed class PivotFilterDialogXamlTests
         AssertAutomation(document, presentation, xaml, "OkButton", "PivotValueFieldSettingsOkButton");
 
         document.Descendants(presentation + "Button")
-            .Single(element => element.Attribute("Content")?.Value == "_Cancel")
+            .Single(element => element.Attribute("Content")?.Value == "Cancel")
             .Attribute("AutomationProperties.AutomationId")?.Value
             .Should()
             .Be("PivotValueFieldSettingsCancelButton");

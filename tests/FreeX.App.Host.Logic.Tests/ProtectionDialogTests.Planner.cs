@@ -90,21 +90,21 @@ public sealed partial class ProtectionDialogTests
         SheetProtectionOptions.All.Select(option => UiText.Get(option.LabelKey))
             .Should()
             .Equal([
-                "Select locked cells",
-                "Select unlocked cells",
-                "Format cells",
-                "Format columns",
-                "Format rows",
-                "Insert columns",
-                "Insert rows",
-                "Insert hyperlinks",
-                "Delete columns",
-                "Delete rows",
-                "Sort",
-                "Use AutoFilter",
-                "Use PivotTable reports",
-                "Edit objects",
-                "Edit scenarios"]);
+                "Select _locked cells",
+                "Select _unlocked cells",
+                "_Format cells",
+                "Format colu_mns",
+                "Format _rows",
+                "_Insert columns",
+                "I_nsert rows",
+                "Insert _hyperlinks",
+                "_Delete columns",
+                "Delete ro_ws",
+                "_Sort",
+                "Use _AutoFilter",
+                "Use Pi_votTable reports",
+                "Edit _objects",
+                "Edit sc_enarios"]);
     }
 
     [Fact]

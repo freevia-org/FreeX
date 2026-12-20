@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Відкрийте {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Штифт {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Відкріпити {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Скасувати</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Скасувати</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Підтвердити</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Помилка</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Інформація</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_OK</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Попередження</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>Англійська (США)</value></data>
 </root>

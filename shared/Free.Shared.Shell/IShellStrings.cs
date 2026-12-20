@@ -28,8 +28,8 @@ public interface IShellStrings
 public sealed class StaticShellStrings : IShellStrings
 {
     public StaticShellStrings(
-        string ok = "_OK",
-        string cancel = "_Cancel",
+        string ok = "OK",
+        string cancel = "Cancel",
         string errorTitle = "Error",
         string warningTitle = "Warning",
         string informationTitle = "Information",

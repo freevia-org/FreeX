@@ -7686,7 +7686,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Szám</value>
+    <value>Szám</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Igazítás</value>
+    <value>Igazítás</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Betűtípus</value>
+    <value>Betűtípus</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Kitöltés</value>
+    <value>Kitöltés</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Szegély</value>
+    <value>Szegély</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Védelem</value>
+    <value>Védelem</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Oldal</value>
+    <value>Oldal</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Tájolás:</value>
+    <value>Tájolás:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Álló</value>
+    <value>_Álló</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Fekvő</value>
+    <value>_Fekvő</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Margók</value>
+    <value>Margók</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Fejléc/lábléc</value>
+    <value>Fejléc/lábléc</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Lap</value>
+    <value>Lap</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Oldalsorrend:</value>
+    <value>Oldalsorrend:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Le, majd át</value>
+    <value>_Le, majd át</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Felül, majd le</value>
+    <value>_Felül, majd le</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Cellaérték módosítása: {2}</value>
     <value>_Cím:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Oszlopok törlése</value>
+    <value>_Oszlopok törlése</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Sorok törlése</value>
+    <value>_Sorok törlése</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Objektumok szerkesztése</value>
+    <value>_Objektumok szerkesztése</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Forgatókönyvek szerkesztése</value>
+    <value>_Forgatókönyvek szerkesztése</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Cellák formázása</value>
+    <value>_Cellák formázása</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Oszlopok formázása</value>
+    <value>_Oszlopok formázása</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Sorok formázása</value>
+    <value>_Sorok formázása</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Oszlopok beszúrása</value>
+    <value>_Oszlopok beszúrása</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Hiperhivatkozások beszúrása</value>
+    <value>_Hiperhivatkozások beszúrása</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Sorok beszúrása</value>
+    <value>_Sorok beszúrása</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Jelölje ki a zárolt cellákat</value>
+    <value>_Jelölje ki a zárolt cellákat</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Jelölje ki a feloldott cellákat</value>
+    <value>_Jelölje ki a feloldott cellákat</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Rendezés</value>
+    <value>_Rendezés</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Használja az Automatikus szűrőt</value>
+    <value>_Használja az Automatikus szűrőt</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Kimutatás-jelentések használata</value>
+    <value>_Kimutatás-jelentések használata</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Lapvédelem</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Munkafüzet védelmének feloldása</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Szerkezet</value>
+    <value>_Szerkezet</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Ablakok</value>
+    <value>_Ablakok</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>A munkafüzet szerkezete védett. A védelem feloldásához írja be a jelszót.</value>

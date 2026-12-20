@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Oscail {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Ceangail {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Scaoil {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Cealaigh</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cealaigh</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Deimhnigh</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Earráid</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Faisnéis</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_OK</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Rabhadh</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>Béarla (Stáit Aontaithe)</value></data>
 </root>

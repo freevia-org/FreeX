@@ -14,14 +14,14 @@ public sealed class GoalSeekDialogXamlTests
         var document = XamlLocalizationTestHelper.LoadLocalizedXaml("GoalSeekDialog.xaml");
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
-        AssertLabelTargets(document, presentation, "_Set cell:", "SetCellBox");
-        AssertLabelTargets(document, presentation, "_To value:", "ToValueBox");
-        AssertLabelTargets(document, presentation, "_By changing cell:", "ChangingCellBox");
+        AssertLabelTargets(document, presentation, "S_et cell:", "SetCellBox");
+        AssertLabelTargets(document, presentation, "To _value:", "ToValueBox");
+        AssertLabelTargets(document, presentation, "By _changing cell:", "ChangingCellBox");
 
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
 
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("AutomationProperties.Name")?.Value)

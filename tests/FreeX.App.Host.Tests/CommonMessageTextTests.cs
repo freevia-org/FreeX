@@ -18,8 +18,8 @@ public sealed class CommonMessageTextTests
                 "Common_ConfirmTitle"
             ]);
 
-        UiText.Ok.Should().Be("_OK");
-        UiText.Cancel.Should().Be("_Cancel");
+        UiText.Ok.Should().Be("OK");
+        UiText.Cancel.Should().Be("Cancel");
         UiText.ErrorTitle.Should().Be("Error");
         UiText.WarningTitle.Should().Be("Warning");
         UiText.InformationTitle.Should().Be("Information");

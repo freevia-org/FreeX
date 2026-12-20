@@ -50,18 +50,18 @@ public sealed partial class DataToolDialogTests
                     .Where(box => box.Content is "Region" or "Sales")
                     .ToList();
 
-                buttons["_Select All"].IsEnabled.Should().BeTrue();
+                buttons["Select _All"].IsEnabled.Should().BeTrue();
                 buttons["_Unselect All"].IsEnabled.Should().BeTrue();
 
                 DialogSourceTestSupport.ClickButton(buttons["_Unselect All"]);
 
                 boxes.Should().AllSatisfy(box => box.IsChecked.Should().BeFalse());
-                buttons["_Select All"].IsEnabled.Should().BeTrue();
+                buttons["Select _All"].IsEnabled.Should().BeTrue();
                 buttons["_Unselect All"].IsEnabled.Should().BeTrue();
 
                 boxes[0].IsChecked = true;
 
-                buttons["_Select All"].IsEnabled.Should().BeTrue();
+                buttons["Select _All"].IsEnabled.Should().BeTrue();
                 buttons["_Unselect All"].IsEnabled.Should().BeTrue();
             }
             finally
@@ -103,9 +103,9 @@ public sealed partial class DataToolDialogTests
                 var buttons = WpfTestTree.FindVisualDescendants<Button>(dialog)
                     .Where(button => button.Content is string)
                     .ToDictionary(button => (string)button.Content);
-                AutomationProperties.GetAutomationId(buttons["_Select All"]).Should().Be("RemoveDuplicatesSelectAllButton");
-                AutomationProperties.GetName(buttons["_Select All"]).Should().Be("Select all columns");
-                AutomationProperties.GetHelpText(buttons["_Select All"]).Should().Be("Select every column for duplicate detection.");
+                AutomationProperties.GetAutomationId(buttons["Select _All"]).Should().Be("RemoveDuplicatesSelectAllButton");
+                AutomationProperties.GetName(buttons["Select _All"]).Should().Be("Select all columns");
+                AutomationProperties.GetHelpText(buttons["Select _All"]).Should().Be("Select every column for duplicate detection.");
                 AutomationProperties.GetAutomationId(buttons["_Unselect All"]).Should().Be("RemoveDuplicatesUnselectAllButton");
                 AutomationProperties.GetName(buttons["_Unselect All"]).Should().Be("Unselect all columns");
                 AutomationProperties.GetHelpText(buttons["_Unselect All"]).Should().Be("Clear every column selection.");

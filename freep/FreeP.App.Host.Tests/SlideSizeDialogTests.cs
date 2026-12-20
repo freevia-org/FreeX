@@ -69,13 +69,13 @@ public sealed class SlideSizeDialogTests
         // screen reader should announce -- "Apply slide size" tells the user what OK does. The
         // localized label stays on Content; only the announced name is the richer string.
         AutomationProperties.GetName(ok).Should().Be("Apply slide size");
-        AutomationProperties.GetAcceleratorKey(ok).Should().Be("Alt+O");
+        AutomationProperties.GetAcceleratorKey(ok).Should().BeNullOrEmpty();
 
         var cancel = buttons.Single(button => Equals(button.Content, LocalizedUiText.Cancel));
         cancel.MinWidth.Should().Be(80);
         cancel.IsCancel.Should().BeTrue();
         AutomationProperties.GetName(cancel).Should().Be("Cancel slide size changes");
-        AutomationProperties.GetAcceleratorKey(cancel).Should().Be("Alt+C");
+        AutomationProperties.GetAcceleratorKey(cancel).Should().BeNullOrEmpty();
     }
 
     [StaFact]
