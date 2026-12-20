@@ -27,6 +27,32 @@ public static class ParagraphTabStopLayoutPlanner
     private const double SameStopTolerancePt = 0.01;
     public const double MinimumAdvanceDip = 1.0;
 
+    // Choose the final separator inside the first numeric token, not punctuation in trailing prose.
+    public static int FindDecimalSeparator(string text)
+    {
+        var index = 0;
+        while (index < text.Length && !char.IsDigit(text[index]))
+            index++;
+
+        if (index == text.Length)
+            return -1;
+
+        var separator = index > 0 && text[index - 1] is '.' or ',' ? index - 1 : -1;
+        while (index < text.Length)
+        {
+            if (char.IsDigit(text[index]))
+                index++;
+            else if (text[index] is '.' or ',' &&
+                     ((index + 1 == text.Length && separator < 0) ||
+                      (index + 1 < text.Length && char.IsDigit(text[index + 1]))))
+                separator = index++;
+            else
+                break;
+        }
+
+        return separator;
+    }
+
     // Scan the logical segment, not the current visual line. The caller supplies
     // native measured advances so formatting changes remain measurable.
     public static TabFollowingSegment MeasureFollowingSegment(
@@ -41,9 +67,15 @@ public static class ParagraphTabStopLayoutPlanner
             var ch = characterAt(index);
             if (ch == '\t' || isFlowBreak?.Invoke(index) == true)
                 break;
-            if (decimalOffset is null && ch is '.' or ',')
-                decimalOffset = width;
             width += Math.Max(0, advanceAt(index));
+        }
+        var text = new string(Enumerable.Range(start, index - start).Select(characterAt).ToArray());
+        var separator = FindDecimalSeparator(text);
+        if (separator >= 0)
+        {
+            decimalOffset = 0;
+            for (var i = start; i < start + separator; i++)
+                decimalOffset += Math.Max(0, advanceAt(i));
         }
         return new TabFollowingSegment(index, width, decimalOffset);
     }

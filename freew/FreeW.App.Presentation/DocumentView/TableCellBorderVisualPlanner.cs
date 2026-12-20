@@ -20,6 +20,22 @@ public sealed record TableCellBorderVisualSegment(
     double X2Dip,
     double Y2Dip);
 
+public enum TableCellBorderDiagonal
+{
+    TopLeftToBottomRight,
+    TopRightToBottomLeft
+}
+
+public sealed record TableCellBorderDiagonalVisualPlan(
+    TableCellBorderDiagonal Direction,
+    BorderLineStyle Style,
+    string ColorHex,
+    double WidthDip)
+{
+    public bool IsWave => Style == BorderLineStyle.Wave;
+    public double StrokeOpacity => IsWave ? TableCellBorderVisualPlanner.WaveStrokeOpacity : 1.0;
+}
+
 public sealed record TableCellBorderEdgeVisualPlan(
     TableCellBorderVisualEdge Edge,
     bool IsVisible,
@@ -37,6 +53,8 @@ public sealed record TableCellBorderEdgeVisualPlan(
 
 public sealed record TableCellBorderVisualPlan(IReadOnlyList<TableCellBorderEdgeVisualPlan> Edges)
 {
+    public IReadOnlyList<TableCellBorderDiagonalVisualPlan> Diagonals { get; init; } = [];
+    public bool HasVisibleDiagonals => Diagonals.Count > 0;
     public bool HasVisibleEdges => Edges.Any(edge => edge.IsVisible);
 
     public bool HasWordVisibleStyleEdges => Edges.Any(edge =>
@@ -85,13 +103,99 @@ public static class TableCellBorderVisualPlanner
     public static TableCellBorderVisualPlan Build(CellBorders? borders, double dipPerPoint = 1.0)
     {
         var scale = Math.Max(0.01, dipPerPoint);
+        var diagonals = new List<TableCellBorderDiagonalVisualPlan>();
+        void AddDiagonal(TableCellBorderDiagonal direction, CellBorderEdge? border)
+        {
+            if (border is null) return;
+            var stroke = BuildEdge(TableCellBorderVisualEdge.Top, border, scale);
+            diagonals.Add(new(direction, stroke.Style, stroke.ColorHex, stroke.WidthDip));
+        }
+        AddDiagonal(TableCellBorderDiagonal.TopLeftToBottomRight, borders?.TopLeftToBottomRight);
+        AddDiagonal(TableCellBorderDiagonal.TopRightToBottomLeft, borders?.TopRightToBottomLeft);
         return new TableCellBorderVisualPlan(
         [
             BuildEdge(TableCellBorderVisualEdge.Top, borders?.Top, scale),
             BuildEdge(TableCellBorderVisualEdge.Bottom, borders?.Bottom, scale),
             BuildEdge(TableCellBorderVisualEdge.Left, borders?.Left, scale),
             BuildEdge(TableCellBorderVisualEdge.Right, borders?.Right, scale),
-        ]);
+        ]) { Diagonals = diagonals };
+    }
+
+    /// <summary>Projects diagonal strokes over the full merged-cell rectangle, without consuming padding.</summary>
+    public static IReadOnlyList<TableCellBorderVisualSegment> BuildDiagonalStrokeSegments(
+        TableCellBorderDiagonalVisualPlan diagonal, double left, double top, double right, double bottom,
+        bool expandDashPattern = false)
+    {
+        ArgumentNullException.ThrowIfNull(diagonal);
+        var dx = right - left;
+        var dy = bottom - top;
+        if (dx <= 0 || dy <= 0) return [];
+        var x = diagonal.Direction == TableCellBorderDiagonal.TopLeftToBottomRight ? left : right;
+        if (diagonal.Direction == TableCellBorderDiagonal.TopRightToBottomLeft) dx = -dx;
+        var length = Math.Sqrt(dx * dx + dy * dy);
+        var nx = -dy / length;
+        var ny = dx / length;
+        var segments = new List<TableCellBorderVisualSegment>();
+        void Add(double x1, double y1, double x2, double y2)
+        {
+            var clipped = ClipSegment(new(x1, y1, x2, y2), left, top, right, bottom);
+            if (clipped is not null) segments.Add(clipped);
+        }
+        if (diagonal.IsWave)
+        {
+            var offsets = BuildWaveOffsets(length);
+            TableCellBorderVisualPoint Point(TableCellBorderWavePoint p) => new(
+                x + dx * p.AlongDip / length + nx * p.OutwardDip,
+                top + dy * p.AlongDip / length + ny * p.OutwardDip);
+            for (var i = 1; i < offsets.Count; i++)
+            {
+                var a = Point(offsets[i - 1]);
+                var b = Point(offsets[i]);
+                Add(a.XDip, a.YDip, b.XDip, b.YDip);
+            }
+        }
+        else if (diagonal.Style == BorderLineStyle.Double)
+        {
+            var offset = Math.Max(1.0, diagonal.WidthDip * 1.5) / 2;
+            foreach (var d in new[] { -offset, offset })
+                Add(x + nx * d, top + ny * d, x + dx + nx * d, bottom + ny * d);
+        }
+        else if (expandDashPattern && diagonal.Style is BorderLineStyle.Dashed or BorderLineStyle.Dotted)
+        {
+            var unit = Math.Max(0.5, diagonal.WidthDip);
+            var on = unit * (diagonal.Style == BorderLineStyle.Dashed ? 4 : 1);
+            var period = on + unit * (diagonal.Style == BorderLineStyle.Dashed ? 3 : 2);
+            for (double distance = 0; distance < length; distance += period)
+            {
+                var end = Math.Min(length, distance + on);
+                Add(x + dx * distance / length, top + dy * distance / length,
+                    x + dx * end / length, top + dy * end / length);
+            }
+        }
+        else Add(x, top, x + dx, bottom);
+        return segments;
+    }
+
+    public static TableCellBorderVisualSegment? ClipSegment(
+        TableCellBorderVisualSegment segment, double left, double top, double right, double bottom)
+    {
+        var dx = segment.X2Dip - segment.X1Dip;
+        var dy = segment.Y2Dip - segment.Y1Dip;
+        double start = 0, end = 1;
+        bool Clip(double p, double q)
+        {
+            if (Math.Abs(p) < 1e-10) return q >= 0;
+            var t = q / p;
+            if (p < 0) start = Math.Max(start, t);
+            else end = Math.Min(end, t);
+            return start <= end;
+        }
+        if (right <= left || bottom <= top || !Clip(-dx, segment.X1Dip - left)
+            || !Clip(dx, right - segment.X1Dip) || !Clip(-dy, segment.Y1Dip - top)
+            || !Clip(dy, bottom - segment.Y1Dip) || end - start < 1e-10)
+            return null;
+        return new(segment.X1Dip + start * dx, segment.Y1Dip + start * dy,
+            segment.X1Dip + end * dx, segment.Y1Dip + end * dy);
     }
 
     public static IReadOnlyList<TableCellBorderWavePoint> BuildWaveOffsets(double lengthDip)

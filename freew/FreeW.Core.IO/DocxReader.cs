@@ -5436,7 +5436,7 @@ public static partial class DocxReader
     }
 
     // Reads a w:tcBorders element into a CellBorders, or null when absent.
-    // Each named edge (top/left/bottom/right) maps to a CellBorderEdge when present and not "none"/"nil".
+    // Each named edge maps to a CellBorderEdge when present and not "none"/"nil".
     // Unknown or absent edges are left null so the cell inherits the table-level border for that edge.
     private static CellBorders? ReadCellBorders(XElement? tcBorders)
     {
@@ -5465,8 +5465,10 @@ public static partial class DocxReader
         var result = new CellBorders
         {
             Top = top, Left = left, Bottom = bottom, Right = right,
+            TopLeftToBottomRight = ReadEdge("tl2br"), TopRightToBottomLeft = ReadEdge("tr2bl"),
             NoTop = IsRemoved("top"), NoLeft = IsRemoved("left"),
-            NoBottom = IsRemoved("bottom"), NoRight = IsRemoved("right")
+            NoBottom = IsRemoved("bottom"), NoRight = IsRemoved("right"),
+            NoTopLeftToBottomRight = IsRemoved("tl2br"), NoTopRightToBottomLeft = IsRemoved("tr2bl")
         };
         return result.IsEmpty ? null : result;
     }

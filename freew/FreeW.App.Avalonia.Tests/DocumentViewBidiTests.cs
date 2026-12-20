@@ -7,6 +7,45 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewBidiTests
 {
     [Fact]
+    public async Task Exact_row_bidi_layout_retains_source_and_exports_clipped_text()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            const string text = "\u05d0\u05d1 ABC \u05d2\u05d3";
+            var table = Table.Create(1, 1);
+            table.Rows[0].HeightPt = 8;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            table.Rows[0].Cells[0] = new TableCell(text);
+            table.Rows[0].Cells[0].Paragraphs[0].Formatting = ParagraphFormatting.Default with { Rtl = true };
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            view.BidiPlacementsForTest().Should().NotBeEmpty();
+            var clips = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfClipGroup>().ToArray();
+            clips.Should().NotBeEmpty();
+            clips.Should().OnlyContain(clip => clip.Height <= 8);
+            clips.SelectMany(clip => clip.Ops).OfType<Free.Shared.Pdf.PdfText>().Should().NotBeEmpty();
+            table.Rows[0].Cells[0].PlainText.Should().Be(text);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Bidi_screen_draw_applies_the_placed_clip()
+    {
+        // The headless drawing stub cannot capture pixels; pin the separate bidi draw pass.
+        var source = System.IO.File.ReadAllText(System.IO.Path.Combine(
+            TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx"),
+            "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
+        var compact = new string(source.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        compact.Should().Contain("if(pc.BidiLayoutis{}layout){usingvarpaintClip=pc.PaintClipis{}clip?(IDisposable)context.PushClip(newRect(0,pc.Y+clip.Top,Bounds.Width,Math.Max(0,clip.Bottom-clip.Top))):null;layout.Draw(context,newPoint(pc.X+pc.BidiOriginOffset,pc.Y));}");
+    }
+
+    [Fact]
     public async Task Arrow_keys_follow_visual_order_in_rtl_text()
     {
         var ran = await HeadlessUiThread.Run(() =>

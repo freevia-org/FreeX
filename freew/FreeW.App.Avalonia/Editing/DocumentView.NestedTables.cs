@@ -188,28 +188,33 @@ public sealed partial class DocumentView
             var spacing = ResolveParagraphFmt(paragraph);
             var address = paint && path is not null
                 ? NestedParagraphAddress(path, row, cellIndex, paragraphIndex) : null;
-            var offset = 0;
             if (spacing.SpaceBeforeIsSet)
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
-            foreach (var line in WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true))
+            var lines = WrapCellLines(blockIndex, paragraph, fmt, width, useRunFormatting: true);
+            for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
+                var line = lines[lineIndex];
                 var remaining = Math.Max(0, width - line.Items.Sum(item => item.Width));
                 var x = left + (spacing.Alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
                     : spacing.Alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
+                var offset = line.SourceStart;
                 foreach (var item in line.Items)
                 {
-                    if (address is not null)
+                    if (item.SourceStart >= 0)
+                        offset = item.SourceStart;
+                    if (address is not null && item.SourceStart >= 0)
                         _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
                             ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
-                    else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak)
-                        _markers.Add((x, y, item.Ch.ToString(), ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
-                    offset += item.SourceLength;
+                    else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak && !item.IsTextElementContinuation)
+                        _markers.Add((x, y, item.TextElement ?? item.Ch.ToString(), ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
+                    offset = item.SourceEnd;
                     x += item.Width;
                 }
-                if (address is not null)
+                // Empty lines own the boundary at their hard break, not the preceding line's end.
+                if (address is not null && offset >= 0)
                     _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
                 y += line.Height;
             }

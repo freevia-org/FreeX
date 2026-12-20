@@ -49,6 +49,34 @@ public class TablePropertiesRoundTripTests
         return XDocument.Load(entry).Root!;
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void CellDiagonals_RoundTripWithExplicitRemoval(bool descending, bool ascending)
+    {
+        var table = Table.Create(1, 2);
+        var down = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5);
+        var up = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75);
+        table.Rows[0].Cells[0].Borders = new CellBorders
+        {
+            Top = new CellBorderEdge(),
+            TopLeftToBottomRight = descending ? down : null,
+            TopRightToBottomLeft = ascending ? up : null,
+            NoTopLeftToBottomRight = !descending,
+            NoTopRightToBottomLeft = !ascending
+        };
+        var xml = DocumentXml(table).Descendants(W + "tcBorders").Single();
+        xml.Element(W + "tl2br")!.Attribute(W + "val")!.Value.Should().Be(descending ? "double" : "nil");
+        xml.Element(W + "tr2bl")!.Attribute(W + "val")!.Value.Should().Be(ascending ? "dashed" : "nil");
+        using (var package = WordprocessingDocument.Open(new MemoryStream(DocumentBytes(table)), false))
+            new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(package)
+                .Where(error => error.ErrorType == ValidationErrorType.Schema).Should().BeEmpty();
+        var read = SingleTableAfterRoundTrip(table);
+        read.Rows[0].Cells[0].Borders.Should().Be(table.Rows[0].Cells[0].Borders);
+        read.Rows[0].Cells[1].Borders.Should().BeNull();
+    }
+
     [Fact]
     public void Table_PreferredWidthAlignmentIndentSpacingWrapping_RoundTrip()
     {

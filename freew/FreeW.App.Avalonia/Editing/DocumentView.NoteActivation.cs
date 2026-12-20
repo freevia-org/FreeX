@@ -11,13 +11,12 @@ public sealed partial class DocumentView
     {
         foreach (var glyph in _placed)
         {
-            if (glyph.Sentinel || glyph.W <= 0 || glyph.Fmt.Hidden
+            if (glyph.Sentinel || glyph.W <= 0 || IsTextHiddenInCurrentView(glyph.Fmt)
+                || !CurrentReviewDisplayPolicy.RevisionDecision(glyph.Revision).IsTextVisible
                 || !new Rect(glyph.X, glyph.Y, glyph.W, glyph.LineHeight).Contains(point)) continue;
-            var paragraph = glyph.IsCell
-                ? GetCellParagraph(glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx)
-                : glyph.Block >= 0 && glyph.Block < _doc.Blocks.Count ? _doc.Blocks[glyph.Block] as Paragraph : null;
-            if (paragraph is not null && NoteAtOffset(paragraph, glyph.IsCell ? glyph.CellParaOffset : glyph.Offset,
-                    out footnote, out id)) return true;
+            // Rendered offsets can differ from cached model offsets after fields are resolved.
+            if (glyph.FootnoteId is { } footnoteId) { footnote = true; id = footnoteId; return true; }
+            if (glyph.EndnoteId is { } endnoteId) { footnote = false; id = endnoteId; return true; }
         }
 
         for (var index = 0; index + 1 < _nestedCaretStops.Count; index++)

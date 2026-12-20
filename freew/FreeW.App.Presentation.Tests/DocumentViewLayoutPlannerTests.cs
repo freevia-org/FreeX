@@ -6,6 +6,38 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DocumentViewLayoutPlannerTests
 {
     [Fact]
+    public void AuthoredExactRowHeight_DoesNotGrowToMinimumOrContent()
+    {
+        var row = new TableRow { HeightPt = 3, HeightRule = TableRowHeightRule.Exact };
+        DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, 100).Should().Be(4);
+    }
+
+    [Fact]
+    public void AuthoredAtLeastRowHeight_GrowsToContentAndHonorsMinimum()
+    {
+        var row = new TableRow { HeightPt = 36, HeightRule = TableRowHeightRule.AtLeast };
+        DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, 80).Should().Be(80);
+        DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, 10).Should().Be(48);
+    }
+
+    [Fact]
+    public void VerticalMerge_DoesNotExpandExactRows()
+    {
+        var table = new Table();
+        var first = new TableRow { HeightPt = 6, HeightRule = TableRowHeightRule.Exact };
+        var second = new TableRow { HeightPt = 9, HeightRule = TableRowHeightRule.Exact };
+        var start = new TableCell { VerticalMerge = VerticalMergeState.Restart };
+        start.Paragraphs.Add(new Paragraph("one\ntwo\nthree\nfour"));
+        first.Cells.Add(start);
+        second.Cells.Add(new TableCell { VerticalMerge = VerticalMergeState.Continue });
+        table.Rows.Add(first);
+        table.Rows.Add(second);
+
+        var rows = DocumentViewLayoutPlanner.BuildTablePaginationPlan(table, new PageSettings()).Rows;
+        rows.Select(row => row.EstimatedHeightDip).Should().Equal(8, 12);
+    }
+
+    [Fact]
     public void BuildSurfacePlan_PrintLayout_UsesPageMarginsAndDeskGeometry()
     {
         var page = new PageSettings

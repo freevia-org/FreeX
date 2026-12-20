@@ -19,6 +19,118 @@ namespace FreeW.App.Host.Tests;
 public sealed class PrintLayoutTests
 {
     [StaFact]
+    public void BuildPaginatedDocument_MergedCellDiagonalsSurviveChromeCloning()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(2, 1);
+        table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        table.Rows[0].Cells[0].Borders = new CellBorders
+        {
+            Top = new CellBorderEdge(BorderLineStyle.Single, "#123456", 0.75),
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5),
+            TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75)
+        };
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        var source = Descendants(view.Document).OfType<TableCellBorderChrome>()
+            .Select(c => c.PlanToken).ToArray();
+        var clone = Descendants(PrintLayout.BuildPaginatedDocument(view)).OfType<TableCellBorderChrome>()
+            .Select(c => c.PlanToken).ToArray();
+        Assert.Equal(source, clone);
+        var token = Assert.Single(source);
+        var plan = System.Text.Json.JsonSerializer.Deserialize<TableCellBorderVisualPlan>(token)!;
+        Assert.Equal(2, plan.Diagonals.Count);
+        Assert.Equal(BorderLineStyle.Double, plan.Diagonals[0].Style);
+        var chrome = new TableCellBorderChrome { PlanToken = token };
+        chrome.Measure(new System.Windows.Size(120, 80));
+        chrome.Arrange(new System.Windows.Rect(0, 0, 120, 80));
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var context = visual.RenderOpen())
+            typeof(TableCellBorderChrome).GetMethod("OnRender",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(chrome, [context]);
+        var strokes = System.Windows.Media.VisualTreeHelper.GetDrawing(visual)!
+            .Children.OfType<System.Windows.Media.GeometryDrawing>().ToArray();
+        Assert.Equal(4, strokes.Length);
+        Assert.All(strokes, stroke => Assert.NotNull(stroke.Pen));
+    }
+
+    [StaFact]
+    public void DiagonalOnlyMergedCell_RemainsEditableAndRetainsPaintOnPrintAndCommit()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(2, 1);
+        var modelCell = table.Rows[0].Cells[0];
+        modelCell.VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        modelCell.ShadingColorHex = "#DDEEFF";
+        modelCell.Borders = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5),
+            TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75)
+        };
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+
+        var cell = Descendants(view.Document).OfType<System.Windows.Documents.TableCell>()
+            .First(c => c.RowSpan == 2);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(cell.Blocks.FirstBlock);
+        var brush = Assert.IsType<System.Windows.Media.DrawingBrush>(cell.Background);
+        var drawing = Assert.IsType<System.Windows.Media.DrawingGroup>(brush.Drawing);
+        Assert.True(drawing.Children.OfType<System.Windows.Media.GeometryDrawing>()
+            .Count(d => d.Pen is not null) >= 3);
+        var printed = Descendants(PrintLayout.BuildPaginatedDocument(view))
+            .OfType<System.Windows.Documents.TableCell>().First(c => c.RowSpan == 2);
+        Assert.IsType<System.Windows.Media.DrawingBrush>(printed.Background);
+        paragraph.Inlines.Clear();
+        paragraph.Inlines.Add(new System.Windows.Documents.Run("Edited in the outer document"));
+        view.CommitToModel();
+        var recovered = (Table)view.Model.Blocks[0];
+        Assert.Equal(modelCell.Borders, recovered.Rows[0].Cells[0].Borders);
+        Assert.Equal("#DDEEFF", recovered.Rows[0].Cells[0].ShadingColorHex);
+        Assert.Contains("Edited in the outer document", recovered.Rows[0].Cells[0].Paragraphs[0].PlainText);
+    }
+
+    [StaFact]
+    public void DiagonalDarkCell_AutomaticTextIsWhiteWithoutOverridingExplicitColor()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(1, 1);
+        var modelCell = table.Rows[0].Cells[0];
+        modelCell.ShadingColorHex = "#101010";
+        modelCell.Borders = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#FFFFFF", 1)
+        };
+        var paragraph = modelCell.Paragraphs[0];
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("Automatic"));
+        paragraph.Runs.Add(new Run("Explicit", RunFormatting.Default with { ColorHex = "FF0000" }));
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+
+        var cell = Descendants(view.Document).OfType<System.Windows.Documents.TableCell>().First();
+        Assert.IsType<System.Windows.Media.DrawingBrush>(cell.Background);
+        var runs = Descendants(cell).OfType<System.Windows.Documents.Run>().ToArray();
+        Assert.Equal(2, runs.Length);
+        Assert.Equal(System.Windows.Media.Colors.White,
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(runs[0].Foreground).Color);
+        Assert.Equal(System.Windows.Media.Colors.Red,
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(runs[1].Foreground).Color);
+        view.CommitToModel();
+        var recovered = ((Table)view.Model.Blocks[0]).Rows[0].Cells[0].Paragraphs[0].Runs;
+        Assert.Null(recovered[0].Formatting.ColorHex);
+        Assert.Equal("#FF0000", recovered[1].Formatting.ColorHex);
+    }
+
+    [StaFact]
     public void BuildPaginator_DocumentWithTaggedParagraphs_DoesNotThrow()
     {
         var doc = TextDocument.CreateEmpty();

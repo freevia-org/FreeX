@@ -96,6 +96,20 @@ public class ChangeCaseTests
             .Should().Be("12:34 - !?");
     }
 
+    [Theory]
+    [InlineData(CaseKind.Sentence, "\U00010428BC. \U00010428DE", "\U00010400bc. \U00010400de")]
+    [InlineData(CaseKind.Capitalize, "\U00010428BC \U00010428DE", "\U00010400bc \U00010400de")]
+    [InlineData(CaseKind.Toggle, "\U00010400\U00010428", "\U00010428\U00010400")]
+    public void ChangesSupplementaryLettersAsScalars(CaseKind kind, string input, string expected) =>
+        ChangeCase.Apply(input, kind).Should().Be(expected);
+
+    [Theory]
+    [InlineData(CaseKind.Sentence)]
+    [InlineData(CaseKind.Capitalize)]
+    [InlineData(CaseKind.Toggle)]
+    public void PreservesUnpairedSurrogates(CaseKind kind) =>
+        ChangeCase.Apply("\uD800", kind).Should().Be("\uD800");
+
     // --- Edge cases shared across kinds ---
 
     [Theory]

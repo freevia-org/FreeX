@@ -20,6 +20,121 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewPdfExportTests
 {
+    [Fact]
+    public Task BuildPdfContent_ExactRowClipsGeneratedHyphensAndLinkOverlays() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 100;
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 20;
+            doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 20;
+            doc.Page.AutoHyphenation = true;
+            var table = Table.Create(1, 1);
+            table.Rows[0].HeightPt = 18;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("characteristically", RunFormatting.Default with { FontSizePt = 24 })
+            {
+                HyperlinkUrl = "https://example.test/"
+            });
+            table.Rows[0].Cells[0].Paragraphs.Clear();
+            table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.AutomaticHyphenGlyphs.Should().NotBeEmpty();
+            var hyphens = (System.Collections.IEnumerable)typeof(DocumentView)
+                .GetField("_automaticHyphenGlyphs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(view)!;
+            var hyphenClips = hyphens.Cast<object>().Select(glyph =>
+                ((double Top, double Bottom)?)glyph.GetType().GetProperty("PaintClip")!.GetValue(glyph)).ToArray();
+            hyphenClips.Should().OnlyContain(clip => clip.HasValue);
+            hyphenClips.Should().Contain(clip => clip!.Value.Bottom <= 0,
+                "hyphens on later lines must have no visible paint area");
+            var page = view.BuildPdfContent().Pages.Single();
+            var clips = page.Ops.OfType<PdfClipGroup>().ToArray();
+            clips.SelectMany(clip => clip.Ops).OfType<PdfText>()
+                .Should().Contain(text => text.Text.Contains('-'));
+            page.Ops.OfType<PdfText>().Should().NotContain(text => text.Text.Contains('-'));
+            var links = page.LinkOverlays!.ToArray();
+            links.Should().NotBeEmpty();
+            var top = doc.Page.HeightPt - (clips[0].Y + clips[0].Height);
+            var bottom = doc.Page.HeightPt - clips[0].Y;
+            links.Should().OnlyContain(link => link.Y >= top - 0.001 && link.Y + link.Height <= bottom + 0.001);
+            paragraph.PlainText.Should().Be("characteristically");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ClipsExactRowTextButNotAtLeastText() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(2, 1);
+            table.Rows[0].HeightPt = 8;
+            table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+            table.Rows[0].Cells[0] = new TableCell("first\nsecond\nthird");
+            table.Rows[1].HeightPt = 8;
+            table.Rows[1].HeightRule = TableRowHeightRule.AtLeast;
+            table.Rows[1].Cells[0] = new TableCell("growing\nrow");
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var clips = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfClipGroup>().ToArray();
+            clips.Should().NotBeEmpty();
+            clips.Should().OnlyContain(clip => clip.Height <= 8);
+            clips.SelectMany(clip => clip.Ops).OfType<PdfText>().Should().NotBeEmpty();
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_DiagonalWavePreservesOpacity() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Wave, "#123456", 1),
+                TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Single, "#ABCDEF", 1)
+            };
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var wave = ops.OfType<PdfOpacityGroup>().Single();
+            wave.Opacity.Should().Be(TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            wave.Ops.OfType<PdfLine>().Should().NotBeEmpty().And.OnlyContain(line => line.Color == new PdfColor(0x12, 0x34, 0x56));
+            ops.OfType<PdfLine>().Should().Contain(line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsBothDiagonalsAcrossMergedCell() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(2, 1);
+            table.Rows[0].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+            table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Single, "#123456", 1.5),
+                TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Double, "#ABCDEF", 1)
+            };
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var lines = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().ToArray();
+            var down = lines.Single(line => line.Color == new PdfColor(0x12, 0x34, 0x56));
+            down.X2.Should().BeGreaterThan(down.X1);
+            down.Y2.Should().BeLessThan(down.Y1);
+            lines.Where(line => line.Color == new PdfColor(0xAB, 0xCD, 0xEF))
+                .Should().HaveCount(2).And.OnlyContain(line => line.X2 < line.X1 && line.Y2 < line.Y1);
+        }, CancellationToken.None);
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

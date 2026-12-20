@@ -59,71 +59,40 @@ public static class ChangeCase
         };
     }
 
-    // First letter of the string and the first letter after each sentence terminator (. ! ?) is upper;
-    // every other letter is lower. "atSentenceStart" tracks whether the next letter begins a sentence:
-    // it starts true (the string's first letter), is re-armed by a terminator, and is cleared once a
-    // letter has been emitted. Whitespace and other punctuation between a terminator and the next letter
-    // do not reset the flag, so ". " or ".\n" or even ".)" still capitalises the following letter.
-    private static string ToSentenceCase(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        var atSentenceStart = true;
-        foreach (var ch in text)
-        {
-            if (char.IsLetter(ch))
-            {
-                builder.Append(atSentenceStart ? char.ToUpperInvariant(ch) : char.ToLowerInvariant(ch));
-                atSentenceStart = false;
-            }
-            else
-            {
-                builder.Append(ch);
-                if (ch is '.' or '!' or '?')
-                    atSentenceStart = true;
-            }
-        }
-        return builder.ToString();
-    }
+    private static string ToSentenceCase(string text) => TransformLetters(text, CaseKind.Sentence);
 
-    // First letter of every whitespace-delimited word is upper; every other letter is lower. "atWordStart"
-    // is set whenever whitespace is seen (and at the start) and cleared once the word's first letter is
-    // emitted, so leading punctuation on a word (e.g. "(hello") still capitalises the first letter.
-    private static string ToCapitalizeCase(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        var atWordStart = true;
-        foreach (var ch in text)
-        {
-            if (char.IsWhiteSpace(ch))
-            {
-                builder.Append(ch);
-                atWordStart = true;
-            }
-            else if (char.IsLetter(ch))
-            {
-                builder.Append(atWordStart ? char.ToUpperInvariant(ch) : char.ToLowerInvariant(ch));
-                atWordStart = false;
-            }
-            else
-            {
-                builder.Append(ch); // punctuation/digits keep the word open but are not themselves cased
-            }
-        }
-        return builder.ToString();
-    }
+    private static string ToCapitalizeCase(string text) => TransformLetters(text, CaseKind.Capitalize);
 
-    // Invert the case of each letter; non-letters pass through unchanged.
-    private static string ToToggleCase(string text)
+    private static string ToToggleCase(string text) => TransformLetters(text, CaseKind.Toggle);
+
+    private static string TransformLetters(string text, CaseKind kind)
     {
         var builder = new StringBuilder(text.Length);
-        foreach (var ch in text)
+        var atStart = true;
+        for (var index = 0; index < text.Length; index++)
         {
-            if (char.IsUpper(ch))
-                builder.Append(char.ToLowerInvariant(ch));
-            else if (char.IsLower(ch))
-                builder.Append(char.ToUpperInvariant(ch));
-            else
-                builder.Append(ch);
+            // Preserve unpaired surrogates verbatim rather than replacing them with U+FFFD.
+            if (!Rune.TryGetRuneAt(text, index, out var rune))
+            {
+                builder.Append(text[index]);
+                continue;
+            }
+
+            var sourceLength = rune.Utf16SequenceLength;
+            if (kind == CaseKind.Toggle)
+                rune = Rune.IsUpper(rune) ? Rune.ToLowerInvariant(rune)
+                    : Rune.IsLower(rune) ? Rune.ToUpperInvariant(rune) : rune;
+            else if (Rune.IsLetter(rune))
+            {
+                rune = atStart ? Rune.ToUpperInvariant(rune) : Rune.ToLowerInvariant(rune);
+                atStart = false;
+            }
+            else if (kind == CaseKind.Sentence && rune.Value is '.' or '!' or '?'
+                || kind == CaseKind.Capitalize && Rune.IsWhiteSpace(rune))
+                atStart = true;
+
+            builder.Append(rune.ToString());
+            index += sourceLength - 1;
         }
         return builder.ToString();
     }

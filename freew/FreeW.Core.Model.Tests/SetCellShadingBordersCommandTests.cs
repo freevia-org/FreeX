@@ -8,6 +8,27 @@ namespace FreeW.Core.Model.Tests;
 public sealed class SetCellShadingBordersCommandTests
 {
     [Fact]
+    public void CardinalEdits_PreserveDiagonalBordersAndExplicitRemovals()
+    {
+        var (_, bus, table) = Make2x2();
+        var cell = table.Rows[0].Cells[0];
+        var original = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Dotted, "#123456", 1),
+            NoTopRightToBottomLeft = true,
+            NoLeft = true
+        };
+        cell.Borders = original;
+        bus.Execute(new SetCellBordersCommand(0, 0, 0, CellBorderEdges.All, BorderLineStyle.Single, "#000000", 1));
+        cell.Borders!.TopLeftToBottomRight.Should().Be(original.TopLeftToBottomRight);
+        cell.Borders.NoTopRightToBottomLeft.Should().BeTrue();
+        bus.Undo();
+        cell.Borders.Should().Be(original);
+        bus.Execute(new SetCellBordersCommand(0, 0, 0, CellBorderEdges.All, BorderLineStyle.Single, "#000000", 1, clearEdges: true));
+        cell.Borders!.TopLeftToBottomRight.Should().Be(original.TopLeftToBottomRight);
+        cell.Borders.NoLeft.Should().BeFalse();
+    }
+    [Fact]
     public void CellBorderPayloadAndTextDirection_AreUndoableAndRedoable()
     {
         var (_, bus, table) = Make2x2();

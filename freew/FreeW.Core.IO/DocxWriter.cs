@@ -2978,7 +2978,7 @@ public static partial class DocxWriter
         return tcPr.HasElements ? tcPr : null;
     }
 
-    // Builds a w:tcBorders element with the four per-edge child elements, each carrying w:val/w:sz/w:color.
+    // Builds a w:tcBorders element with the authored edges and diagonals.
     // Only non-null edges are emitted so the element only carries explicitly overridden edges.
     private static XElement BuildCellBordersElement(CellBorders borders)
     {
@@ -3001,6 +3001,8 @@ public static partial class DocxWriter
         Edge("left", borders.Left, borders.NoLeft);
         Edge("bottom", borders.Bottom, borders.NoBottom);
         Edge("right", borders.Right, borders.NoRight);
+        Edge("tl2br", borders.TopLeftToBottomRight, borders.NoTopLeftToBottomRight);
+        Edge("tr2bl", borders.TopRightToBottomLeft, borders.NoTopRightToBottomLeft);
         return tcBorders;
     }
 
