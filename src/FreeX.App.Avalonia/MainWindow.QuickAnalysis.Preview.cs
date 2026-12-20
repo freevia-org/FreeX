@@ -166,7 +166,7 @@ public sealed partial class MainWindow
                 var top = cellTop + 3;
                 var width = Math.Max(0, cellWidth - 6);
                 var height = Math.Max(0, cellHeight - 6);
-                if ((width <= 0 || height <= 0) && kind != QuickAnalysisPreviewVisualKind.DataBars)
+                if ((width <= 0 || height <= 0) && kind is not (QuickAnalysisPreviewVisualKind.DataBars or QuickAnalysisPreviewVisualKind.ColorScale))
                     continue;
 
                 var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
@@ -191,8 +191,8 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.ColorScale && result.ColorScale is { } scale)
                 {
-                    AddPreviewRectangle(layer, left, top, width, height,
-                        Brush(176, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
+                    AddPreviewRectangle(layer, cellLeft, cellTop, cellWidth, cellHeight,
+                        Brush(255, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {

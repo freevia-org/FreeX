@@ -218,16 +218,23 @@ public sealed class QuickAnalysisPreviewPixelTests
                 else if (itemId == "format.colorscale")
                 {
                     var scaleFills = layer.Children.OfType<Border>()
-                        .Where(border => border.Background is ISolidColorBrush brush && brush.Color.A == 176)
+                        .Where(border => border.Background is ISolidColorBrush brush && brush.Color.A == 255)
                         .Select(border => (Border: border, Color: ((ISolidColorBrush)border.Background!).Color))
                         .OrderBy(item => Canvas.GetTop(item.Border))
                         .ThenBy(item => Canvas.GetLeft(item.Border))
                         .Select(item => item.Color)
                         .ToArray();
                     scaleFills.Should().HaveCount(4, "text and blank cells do not receive a color scale");
-                    scaleFills[0].Should().Be(Color.FromArgb(176, 248, 105, 107), "the maximum is red");
-                    scaleFills[1].Should().Be(Color.FromArgb(176, 99, 190, 123), "the minimum is green");
+                    scaleFills[0].Should().Be(Color.FromRgb(248, 105, 107), "the maximum is red");
+                    scaleFills[1].Should().Be(Color.FromRgb(99, 190, 123), "the minimum is green");
                     scaleFills[2].Should().NotBe(scaleFills[3], "intermediate values have different interpolated colors");
+                    var firstScale = layer.Children.OfType<Border>().First(border =>
+                        border.Background is ISolidColorBrush brush && brush.Color == scaleFills[0]);
+                    var x = (int)Math.Ceiling(Canvas.GetLeft(firstScale)) + 1;
+                    var y = (int)Math.Ceiling(Canvas.GetTop(firstScale)) + 1;
+                    var corner = bitmap!.GetPixel(x, y);
+                    corner.Should().Be(new SKColor(248, 105, 107),
+                        "the scale fills the cell through its corner");
                 }
                 else if (itemId == "format.iconset")
                 {
