@@ -108,7 +108,7 @@ public static class ChartBarShapeGeometry
     /// Resolves the same category and value offsets used by the desktop 3-D bar renderer
     /// into screen coordinates. Negative horizontal bars project toward the negative axis.
     /// </summary>
-    public static LayoutPoint? ResolveChartDepth(ChartLayout layout, bool horizontal)
+    public static LayoutPoint? ResolveChartDepth(ChartLayout layout, bool horizontal, Chart3DViewModel? view = null)
     {
         if (layout.CategoryAxis?.Scale is not { } category || layout.ValueAxis?.Scale is not { } value)
             return null;
@@ -120,9 +120,10 @@ public static class ChartBarShapeGeometry
             return null;
         var categoryUnit = (category.ScreenMax - category.ScreenMin) / categorySpan;
         var valueUnit = (value.ScreenMax - value.ScreenMin) / valueSpan;
+        var depthScale = Math.Clamp(view?.DepthPercent ?? 100, 20, 2000) / 100.0;
         return horizontal
-            ? new LayoutPoint(magnitude * 0.022 * valueUnit, -0.14 * categoryUnit)
-            : new LayoutPoint(0.08 * categoryUnit, magnitude * 0.045 * valueUnit);
+            ? new LayoutPoint(magnitude * 0.022 * valueUnit * depthScale, -0.14 * categoryUnit * depthScale)
+            : new LayoutPoint(0.08 * categoryUnit * depthScale, magnitude * 0.045 * valueUnit * depthScale);
     }
 
     public static LayoutPoint? ResolveBarDepth(LayoutPoint? depth, bool horizontal, double value) =>

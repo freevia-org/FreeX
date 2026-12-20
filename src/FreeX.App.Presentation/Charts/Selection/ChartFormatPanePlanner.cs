@@ -126,6 +126,9 @@ public static class ChartFormatPanePlanner
                 rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
                 if (chart.Type == ChartType.ThreeDSurface)
                     AddThreeDSurfaceRows(rows, chart);
+                else if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar)
+                    rows.Add(Number(RowThreeDDepthPercent, "ChartFormatPane_3DDepthPercent",
+                        chart.ThreeDView?.DepthPercent ?? 100));
                 else if (chart.Type == ChartType.ThreeDPie)
                 {
                     rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX",

@@ -112,7 +112,7 @@ public sealed class AvaloniaChartRenderer
         _canvasHeight = Math.Max(1, height);
         _plotArea = layout.PlotArea;
         _threeDBarDepth = _chart.Type is ModelChartType.ThreeDColumn or ModelChartType.ThreeDBar
-            ? ChartBarShapeGeometry.ResolveChartDepth(layout, _chart.Type == ModelChartType.ThreeDBar)
+            ? ChartBarShapeGeometry.ResolveChartDepth(layout, _chart.Type == ModelChartType.ThreeDBar, _chart.ThreeDView)
             : null;
         _categoryAxisScale = layout.CategoryAxis?.Scale;
         _stockPriceScale = layout.SecondaryValueAxis?.Scale ?? layout.ValueAxis?.Scale;

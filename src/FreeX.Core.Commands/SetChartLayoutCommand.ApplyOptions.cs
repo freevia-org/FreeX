@@ -39,6 +39,21 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar)
+        {
+            if (options.ThreeDDepthPercent is not { } depth)
+                return;
+            var barView = chart.ThreeDView ?? new Chart3DViewModel
+            {
+                RotationX = 15,
+                RotationY = 20,
+                RightAngleAxes = true,
+            };
+            barView.DepthPercent = Math.Clamp(depth, 20, 2000);
+            chart.ThreeDView = barView;
+            return;
+        }
+
         if (chart.Type == ChartType.ThreeDPie)
         {
             if (options.ThreeDRotationX is null && options.ThreeDRotationY is null)

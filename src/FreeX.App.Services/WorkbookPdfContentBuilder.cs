@@ -2053,7 +2053,7 @@ public static partial class WorkbookPdfContentBuilder
             series.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
 
         var threeDBarDepth = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar
-            ? ChartBarShapeGeometry.ResolveChartDepth(chartLayout, chart.Type == ChartType.ThreeDBar) : null;
+            ? ChartBarShapeGeometry.ResolveChartDepth(chartLayout, chart.Type == ChartType.ThreeDBar, chart.ThreeDView) : null;
         foreach (var series in chartLayout.Series)
         {
             switch (series.Kind)

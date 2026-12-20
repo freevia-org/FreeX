@@ -8,7 +8,7 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class Chart3DViewFormatTests
 {
     [Fact]
-    public void Chart_area_exposes_view_controls_only_for_surface_charts()
+    public void Chart_area_exposes_surface_view_controls_and_omits_them_for_unsupported_charts()
     {
         var surface = Chart(ChartType.ThreeDSurface);
         var pane = ChartFormatPanePlanner.Build(surface, ChartElementRef.ChartArea);
@@ -27,11 +27,31 @@ public sealed class Chart3DViewFormatTests
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRightAngleAxes).Value.Should().Be("false");
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDPerspective).Value.Should().Be("0");
 
-        foreach (var type in new[] { ChartType.Column, ChartType.ThreeDColumn, ChartType.ThreeDLine })
+        foreach (var type in new[] { ChartType.Column, ChartType.ThreeDLine })
         {
             ChartFormatPanePlanner.Build(Chart(type), ChartElementRef.ChartArea).Rows
                 .Should().NotContain(row => row.Id.StartsWith("threeD", StringComparison.Ordinal));
         }
+    }
+
+    [Theory]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
+    public void Bar_depth_is_editable_and_undoable(ChartType type)
+    {
+        var (chart, context, sheet) = AddChart(type);
+        var area = ChartElementRef.ChartArea;
+        ChartFormatPanePlanner.Build(chart, area).Rows
+            .Single(row => row.Id == ChartFormatPanePlanner.RowThreeDDepthPercent).Value.Should().Be("100");
+        var options = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDDepthPercent, "200");
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options!);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.DepthPercent.Should().Be(200);
+        chart.ThreeDView.RotationX.Should().Be(15);
+        chart.ThreeDView.RotationY.Should().Be(20);
+        chart.ThreeDView.RightAngleAxes.Should().BeTrue();
+        command.Revert(context);
+        chart.ThreeDView.Should().BeNull();
     }
 
     [Fact]
