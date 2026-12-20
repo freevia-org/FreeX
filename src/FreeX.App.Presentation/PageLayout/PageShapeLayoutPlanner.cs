@@ -185,10 +185,7 @@ public static class PageShapeLayoutPlanner
                 TextScale = scaleRatio,
                 DefaultTextFamily = theme.MinorFontName,
                 WordArtParagraphDirections = shape.IsWordArt && shape.ShapeTextDocument is { } wordArtDocument
-                    ? ShapeTextStyleResolver.Resolve(wordArtDocument, theme).SelectMany(p =>
-                        Enumerable.Repeat(p.RightToLeft, 1 + string.Concat(p.Inlines.Select(i =>
-                            i.Kind == DrawingShapeTextInlineKind.Break ? "\n" : i.Text))
-                            .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Count(c => c == '\n'))).ToArray() : [],
+                    ? ShapeTextStyleResolver.WordArtLineDirections(wordArtDocument, theme) : [],
                 WordArtWarpPreset = shape.WarpPreset,
                 WordArtWarpAdjustValues = shape.WarpAdjustValues,
                 WordArt = shape.IsWordArt ? new PageWordArtTextStyle(

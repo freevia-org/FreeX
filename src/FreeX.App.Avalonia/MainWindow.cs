@@ -6813,7 +6813,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // For WordArt shapes: applies gradient Foreground and an outline approximation when set.
     // Returns Control (not TextBlock) so an outline layer Panel can be returned when needed.
     private static Control CreateShapeTextOverlay(DrawingObjectBounds d, double w, double h, WorkbookTheme theme, double zoomFactor,
-        string? wordArtFontFamily = null)
+        string? wordArtFontFamily = null, IReadOnlyList<bool>? wordArtParagraphDirections = null)
     {
         var leftInset = (d.ShapeTextInsets?.Left / 9525d ?? 4) * zoomFactor;
         var rightInset = (d.ShapeTextInsets?.Right / 9525d ?? 4) * zoomFactor;
@@ -6915,6 +6915,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 d.ShapeTextItalic ? FontStyle.Italic : FontStyle.Normal, d.ShapeTextUnderline,
                 d.ShapeTextHasNoFill ? null : textBrush, outline, d.WordArtWarpAdjustValues)
             {
+                ParagraphDirections = wordArtParagraphDirections ?? (d.ShapeTextDocument is { } wordArtDocument
+                    ? ShapeTextStyleResolver.WordArtLineDirections(wordArtDocument, theme) : []),
                 Margin = new Thickness(leftInset, topInset, rightInset, bottomInset),
                 IsHitTestVisible = false,
             };
