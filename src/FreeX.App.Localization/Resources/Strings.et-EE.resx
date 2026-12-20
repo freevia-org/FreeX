@@ -7686,7 +7686,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Arv</value>
+    <value>Arv</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Joondus</value>
+    <value>Joondus</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Täida</value>
+    <value>Täida</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>Ää_ris</value>
+    <value>Ääris</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Kaitse</value>
+    <value>Kaitse</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Leht</value>
+    <value>Leht</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientatsioon:</value>
+    <value>Orientatsioon:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portree</value>
+    <value>_Portree</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Maastik</value>
+    <value>_Maastik</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Veerised</value>
+    <value>Veerised</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Päis/jalus</value>
+    <value>Päis/jalus</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Leht</value>
+    <value>Leht</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Lehekülje järjekord:</value>
+    <value>Lehekülje järjekord:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Alla, siis üle</value>
+    <value>_Alla, siis üle</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Üle, siis alla</value>
+    <value>_Üle, siis alla</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Lahtri väärtuse muutmine: {2}</value>
     <value>_Pealkiri:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Kustutage veerud</value>
+    <value>_Kustutage veerud</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Kustutage ridu</value>
+    <value>_Kustutage ridu</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Muuda objekte</value>
+    <value>_Muuda objekte</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Muutke stsenaariume</value>
+    <value>_Muutke stsenaariume</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Vormindage lahtrid</value>
+    <value>_Vormindage lahtrid</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Vormindage veerge</value>
+    <value>_Vormindage veerge</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Vorminda ridu</value>
+    <value>_Vorminda ridu</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Sisesta veerud</value>
+    <value>_Sisesta veerud</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Sisestage hüperlingid</value>
+    <value>_Sisestage hüperlingid</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Sisesta read</value>
+    <value>_Sisesta read</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Valige lukustatud lahtrid</value>
+    <value>_Valige lukustatud lahtrid</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Valige lukustamata lahtrid</value>
+    <value>_Valige lukustamata lahtrid</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sorteeri</value>
+    <value>_Sorteeri</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Kasutage automaatset filtrit</value>
+    <value>_Kasutage automaatset filtrit</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Kasutage PivotTable-liigendtabeli aruandeid</value>
+    <value>_Kasutage PivotTable-liigendtabeli aruandeid</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Kaitse lehte</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Töövihiku kaitse eemaldamine</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktuur</value>
+    <value>_Struktuur</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Aknad</value>
+    <value>_Aknad</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Selle töövihiku struktuur on kaitstud. Kaitse eemaldamiseks sisestage parool.</value>

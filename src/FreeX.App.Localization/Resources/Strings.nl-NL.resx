@@ -7676,7 +7676,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Getal</value>
+    <value>Getal</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7704,7 +7704,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Uitlijning</value>
+    <value>Uitlijning</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7736,7 +7736,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Lettertype</value>
+    <value>Lettertype</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7824,7 +7824,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Vullen</value>
+    <value>Vullen</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8016,7 +8016,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Grens</value>
+    <value>Grens</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8160,7 +8160,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Bescherming</value>
+    <value>Bescherming</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8396,19 +8396,19 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Pagina</value>
+    <value>Pagina</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Oriëntatie:</value>
+    <value>Oriëntatie:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portret</value>
+    <value>_Portret</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Landschap</value>
+    <value>_Landschap</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8460,7 +8460,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marges</value>
+    <value>Marges</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8496,7 +8496,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Koptekst/voettekst</value>
+    <value>Koptekst/voettekst</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8600,7 +8600,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Blad</value>
+    <value>Blad</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8660,15 +8660,15 @@
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Paginavolgorde:</value>
+    <value>Paginavolgorde:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Omlaag, dan naar rechts</value>
+    <value>_Omlaag, dan naar rechts</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Naar rechts, dan omlaag</value>
+    <value>_Naar rechts, dan omlaag</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13617,49 +13617,49 @@
     <value>_Titel:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Kolommen verwijderen</value>
+    <value>_Kolommen verwijderen</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Rijen verwijderen</value>
+    <value>_Rijen verwijderen</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Objecten bewerken</value>
+    <value>_Objecten bewerken</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Scenario's bewerken</value>
+    <value>_Scenario's bewerken</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Cellen opmaken</value>
+    <value>_Cellen opmaken</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Kolommen opmaken</value>
+    <value>_Kolommen opmaken</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Rijen opmaken</value>
+    <value>_Rijen opmaken</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Kolommen invoegen</value>
+    <value>_Kolommen invoegen</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Hyperlinks invoegen</value>
+    <value>_Hyperlinks invoegen</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Rijen invoegen</value>
+    <value>_Rijen invoegen</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Selecteer vergrendelde cellen</value>
+    <value>_Selecteer vergrendelde cellen</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Selecteer ontgrendelde cellen</value>
+    <value>_Selecteer ontgrendelde cellen</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sorteren</value>
+    <value>_Sorteren</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Gebruik AutomatischFilter</value>
+    <value>_Gebruik AutomatischFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Gebruik draaitabelrapporten</value>
+    <value>_Gebruik draaitabelrapporten</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Blad beveiligen</value>
@@ -20085,10 +20085,10 @@ and {0} more.</value>
     <value>Beveiliging werkmap opheffen</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Structuur</value>
+    <value>_Structuur</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Vensters</value>
+    <value>_Vensters</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>De structuur van deze werkmap is beveiligd. Voer het wachtwoord in om de beveiliging op te heffen.</value>

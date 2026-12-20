@@ -42,8 +42,8 @@ public sealed class LocalizationConvergenceTests
         // Representative spot-check covering common strings, mnemonics, dialog labels and tooltips.
         var expected = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Common_Ok"]                               = "_OK",
-            ["Common_Cancel"]                           = "_Cancel",
+            ["Common_Ok"]                               = "OK",
+            ["Common_Cancel"]                           = "Cancel",
             ["Common_ErrorTitle"]                       = "Error",
             ["Common_WarningTitle"]                     = "Warning",
             ["Common_InformationTitle"]                 = "Information",

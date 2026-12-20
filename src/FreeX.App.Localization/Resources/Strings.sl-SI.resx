@@ -7686,7 +7686,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Število</value>
+    <value>Število</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Uskladitev</value>
+    <value>Uskladitev</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Pisava</value>
+    <value>Pisava</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Polnilo</value>
+    <value>Polnilo</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Rob</value>
+    <value>Rob</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Zaščita</value>
+    <value>Zaščita</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Stran</value>
+    <value>Stran</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Usmeritev:</value>
+    <value>Usmeritev:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portret</value>
+    <value>_Portret</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Krajina</value>
+    <value>_Krajina</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Robovi</value>
+    <value>Robovi</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Glava/pokrov</value>
+    <value>Glava/pokrov</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_List</value>
+    <value>List</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Vrstni red strani:</value>
+    <value>Vrstni red strani:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Dol, potem pa čez.</value>
+    <value>_Dol, potem pa čez.</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Končano, potem pa dol.</value>
+    <value>_Končano, potem pa dol.</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Vrednost spreminjajoče se celice: {2}</value>
     <value>_Naslov:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Zbriši stolpce</value>
+    <value>_Zbriši stolpce</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Zbriši vrstice</value>
+    <value>_Zbriši vrstice</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Uredi predmete</value>
+    <value>_Uredi predmete</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Uredi scenarije</value>
+    <value>_Uredi scenarije</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Oblikuj celice</value>
+    <value>_Oblikuj celice</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>in Oblika stolpcev</value>
+    <value>_in Oblika stolpcev</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Vrstice formatov</value>
+    <value>_Vrstice formatov</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Vstavi stolpce</value>
+    <value>_Vstavi stolpce</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Vstavi hiperpovezave</value>
+    <value>_Vstavi hiperpovezave</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Vstavi vrstice</value>
+    <value>_Vstavi vrstice</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Izberite zaklenjene celice</value>
+    <value>_Izberite zaklenjene celice</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Izberite odklenjene celice</value>
+    <value>_Izberite odklenjene celice</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Razvrsti</value>
+    <value>_Razvrsti</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Uporabi samodejno filtra</value>
+    <value>_Uporabi samodejno filtra</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Uporabi poročila vrtilna tabela</value>
+    <value>_Uporabi poročila vrtilna tabela</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Zaščiti list</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Odstrani zaščito delovnega zvezka</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktura</value>
+    <value>_Struktura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Okna</value>
+    <value>_Okna</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Struktura tega delovnega zvezka je zaščitena. Vnesite geslo, da odstranite zaščito.</value>

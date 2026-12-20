@@ -7686,7 +7686,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Número</value>
+    <value>Número</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Alineación</value>
+    <value>Alineación</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Fuente</value>
+    <value>Fuente</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Relleno</value>
+    <value>Relleno</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Borde</value>
+    <value>Borde</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Protección</value>
+    <value>Protección</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Opciones: {1}</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Página</value>
+    <value>Página</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientación:</value>
+    <value>Orientación:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Vertical</value>
+    <value>_Vertical</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Horizontal</value>
+    <value>_Horizontal</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Márgenes</value>
+    <value>Márgenes</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Encabezado/Pie de página</value>
+    <value>Encabezado/Pie de página</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Opciones: {1}</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Hoja</value>
+    <value>Hoja</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Opciones: {1}</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Orden de páginas:</value>
+    <value>Orden de páginas:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Abajo, luego arriba</value>
+    <value>_Abajo, luego arriba</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Arriba, luego abajo</value>
+    <value>_Arriba, luego abajo</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Cambiando el valor de la celda: {2}</value>
     <value>_Título:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Eliminar columnas</value>
+    <value>_Eliminar columnas</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Eliminar filas</value>
+    <value>_Eliminar filas</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Editar objetos</value>
+    <value>_Editar objetos</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Editar escenarios</value>
+    <value>_Editar escenarios</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formato de celdas</value>
+    <value>_Formato de celdas</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formato de columnas</value>
+    <value>_Formato de columnas</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formatear filas</value>
+    <value>_Formatear filas</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Insertar columnas</value>
+    <value>_Insertar columnas</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Insertar hipervínculos</value>
+    <value>_Insertar hipervínculos</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Insertar filas</value>
+    <value>_Insertar filas</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Seleccionar celdas bloqueadas</value>
+    <value>_Seleccionar celdas bloqueadas</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Seleccionar celdas desbloqueadas</value>
+    <value>_Seleccionar celdas desbloqueadas</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Ordenar</value>
+    <value>_Ordenar</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Usar filtro automático</value>
+    <value>_Usar filtro automático</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Usar informes de tabla dinámica</value>
+    <value>_Usar informes de tabla dinámica</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Proteger hoja</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Desproteger libro</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Estructura</value>
+    <value>_Estructura</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Ventanas</value>
+    <value>_Ventanas</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>La estructura de este libro está protegida. Escriba la contraseña para desprotegerla.</value>

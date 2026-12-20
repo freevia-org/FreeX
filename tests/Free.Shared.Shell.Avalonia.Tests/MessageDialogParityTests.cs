@@ -98,10 +98,9 @@ public sealed class MessageDialogParityTests
         AutomationProperties.GetName(severityGlyph).Should().Be(expectedTitle);
 
         var button = dialog.GetVisualDescendants().OfType<Button>().Single();
-        button.Content.Should().BeOfType<AccessText>();
-        ((AccessText)button.Content!).Text.Should().Be(Free.Shared.Shell.ShellStrings.Current.Ok);
+        ReadButtonText(button).Should().Be(Free.Shared.Shell.ShellStrings.Current.Ok);
         AutomationProperties.GetName(button).Should().Be("OK");
-        AutomationProperties.GetAccessKey(button).Should().Be("Alt+O");
+        AutomationProperties.GetAccessKey(button).Should().BeNullOrEmpty();
         button.IsDefault.Should().BeTrue();
         button.IsCancel.Should().BeTrue();
     }

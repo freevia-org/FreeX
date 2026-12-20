@@ -31,8 +31,8 @@ public sealed class FreeWLocalizationStartupTests : IDisposable
 
         AppLocalization.Bootstrap.InstallSharedSeams();
 
-        ShellStrings.Current.Cancel.Should().Be("_Annuler");
-        ShellStrings.Current.Ok.Should().Be("_OK");
+        ShellStrings.Current.Cancel.Should().Be("Annuler");
+        ShellStrings.Current.Ok.Should().Be("OK");
         ShellStrings.Current.ErrorTitle.Should().Be("Erreur");
         ShellStrings.Current.CreateAutomationName("_Open _File").Should().Be("Open File");
     }

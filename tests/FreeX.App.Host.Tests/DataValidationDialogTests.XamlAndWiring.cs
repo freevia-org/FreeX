@@ -77,12 +77,12 @@ public sealed partial class DataValidationDialogTests
             "Use _Selection",
             "_In-cell dropdown",
             "Ignore _blank",
-            "Apply these changes to all other cells _with the same settings",
+            "A_pply these changes to all other cells with the same settings",
             "Show _input message when cell is selected",
             "Show error _alert after invalid data is entered",
-            "C_lear All",
-            "_OK",
-            "_Cancel"
+            "_Clear All",
+            "OK",
+            "Cancel"
         })
             xaml.ShouldContainLocalizedAttribute("Content", content);
     }
@@ -94,9 +94,7 @@ public sealed partial class DataValidationDialogTests
             "DataValidation_Allow",
             "DataValidation_IgnoreBlank",
             "DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings",
-            "DataValidation_ClearAll",
-            "Common_Ok",
-            "Common_Cancel");
+            "DataValidation_ClearAll");
 
         AssertUniqueAccessKeys(
             "DataValidation_Allow",
@@ -105,9 +103,7 @@ public sealed partial class DataValidationDialogTests
             "DataValidation_InCellDropdown",
             "DataValidation_IgnoreBlank",
             "DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings",
-            "DataValidation_ClearAll",
-            "Common_Ok",
-            "Common_Cancel");
+            "DataValidation_ClearAll");
 
         AssertUniqueAccessKeys(
             "DataValidation_Allow",
@@ -118,9 +114,7 @@ public sealed partial class DataValidationDialogTests
             "DataValidation_UseSelection2",
             "DataValidation_IgnoreBlank",
             "DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings",
-            "DataValidation_ClearAll",
-            "Common_Ok",
-            "Common_Cancel");
+            "DataValidation_ClearAll");
 
         AssertUniqueAccessKeys(
             "DataValidation_Allow",
@@ -129,9 +123,7 @@ public sealed partial class DataValidationDialogTests
             "DataValidation_UseSelection",
             "DataValidation_IgnoreBlank",
             "DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings",
-            "DataValidation_ClearAll",
-            "Common_Ok",
-            "Common_Cancel");
+            "DataValidation_ClearAll");
 
         AssertUniqueAccessKeys(
             "DataValidation_Allow",
@@ -139,9 +131,7 @@ public sealed partial class DataValidationDialogTests
             "DataValidation_UseSelection",
             "DataValidation_IgnoreBlank",
             "DataValidation_ApplyTheseChangesToAllOtherCellsWithTheSameSettings",
-            "DataValidation_ClearAll",
-            "Common_Ok",
-            "Common_Cancel");
+            "DataValidation_ClearAll");
     }
 
     [Fact]

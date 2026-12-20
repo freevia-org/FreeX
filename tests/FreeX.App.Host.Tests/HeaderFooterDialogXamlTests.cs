@@ -50,7 +50,7 @@ public sealed class HeaderFooterDialogXamlTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_OK", "_Cancel"]);
+            .Contain(["OK", "Cancel"]);
 
         static void AssertLabelTargets(XDocument document, XNamespace presentation, string content, string target)
         {

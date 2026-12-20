@@ -9,7 +9,7 @@ public sealed class AvaloniaUiTextTests
     public void UiText_DelegatesSharedLocalizationHelpers()
     {
         UiText.Get("Common_Cancel").Should().Be(FreeX.App.Localization.Loc.Get("Common_Cancel"));
-        UiText.GetNeutral("Common_Cancel").Should().Be("_Cancel"); // canonical value includes WPF access-key prefix; Avalonia strips it at render time
+        UiText.GetNeutral("Common_Cancel").Should().Be("Cancel"); // like Excel, OK and Cancel carry no access-key prefix
         UiText.Format("PivotOptions_Title", "Sales")
             .Should()
             .Be(FreeX.App.Localization.Loc.Format("PivotOptions_Title", "Sales"));

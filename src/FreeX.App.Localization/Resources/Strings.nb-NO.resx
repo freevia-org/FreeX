@@ -7605,7 +7605,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>Formater celler</value>
   </data>
   <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Tall</value>
+    <value>Tall</value>
   </data>
   <data name="FormatCells_Category" xml:space="preserve">
     <value>_Kategori:</value>
@@ -7626,7 +7626,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Negative tall:</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Justering</value>
+    <value>Justering</value>
   </data>
   <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
     <value>_Horisontal justering:</value>
@@ -7650,7 +7650,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Tekstrotasjon (-90 til 90 eller 255):</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Skrift</value>
+    <value>Skrift</value>
   </data>
   <data name="FormatCells_Font2" xml:space="preserve">
     <value>_Skrift:</value>
@@ -7716,7 +7716,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>AaBbCcYyZz</value>
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Fyll</value>
+    <value>Fyll</value>
   </data>
   <data name="FormatCells_BackgroundColor" xml:space="preserve">
     <value>Bakgrunnsfarge:</value>
@@ -7860,7 +7860,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>Mønster</value>
   </data>
   <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Kantlinje</value>
+    <value>Kantlinje</value>
   </data>
   <data name="FormatCells_Presets" xml:space="preserve">
     <value>Forvalg</value>
@@ -7968,7 +7968,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>venstre kantfarge (R,G,B)</value>
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Beskyttelse</value>
+    <value>Beskyttelse</value>
   </data>
   <data name="FormatCells_Locked" xml:space="preserve">
     <value>_Låst</value>
@@ -8145,16 +8145,16 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>Sideoppsett</value>
   </data>
   <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Side</value>
+    <value>Side</value>
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Retning:</value>
+    <value>Retning:</value>
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portrett</value>
+    <value>_Portrett</value>
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Landskap</value>
+    <value>_Landskap</value>
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">
     <value>_Papirstørrelse:</value>
@@ -8193,7 +8193,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Utskriftskvalitet:</value>
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marger</value>
+    <value>Marger</value>
   </data>
   <data name="PageSetup_Left" xml:space="preserve">
     <value>_Venstre:</value>
@@ -8220,7 +8220,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Senter vertikalt</value>
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Header/Footer</value>
+    <value>Header/Footer</value>
   </data>
   <data name="PageSetup_HeaderPreset" xml:space="preserve">
     <value>_Forvalgt overskrift:</value>
@@ -8298,7 +8298,7 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Juster med sidemarginer</value>
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Ark</value>
+    <value>Ark</value>
   </data>
   <data name="PageSetup_PrintArea" xml:space="preserve">
     <value>_Skriv ut område:</value>
@@ -8343,13 +8343,13 @@ Sende krasjrapporter for dette testbygget?</value>
     <value>_Skriv ut rad og kolonneoverskrifter</value>
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Sidefølge:</value>
+    <value>Sidefølge:</value>
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Ned, så over</value>
+    <value>_Ned, så over</value>
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Over, så ned</value>
+    <value>_Over, så ned</value>
   </data>
   <data name="PageSetup_BlackAndWhite" xml:space="preserve">
     <value>_Svart og hvit</value>
@@ -12802,49 +12802,49 @@ Endre celleverdi: {2}</value>
     <value>_Tittel:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Slett kolonner</value>
+    <value>_Slett kolonner</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Slett rader</value>
+    <value>_Slett rader</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Rediger objekter</value>
+    <value>_Rediger objekter</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Rediger scenarier</value>
+    <value>_Rediger scenarier</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formater celler</value>
+    <value>_Formater celler</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formater kolonner</value>
+    <value>_Formater kolonner</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formater rader</value>
+    <value>_Formater rader</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Sett inn kolonner</value>
+    <value>_Sett inn kolonner</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Sett inn hyperlenker</value>
+    <value>_Sett inn hyperlenker</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Sett inn rader</value>
+    <value>_Sett inn rader</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Velg låste celler</value>
+    <value>_Velg låste celler</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Velg ulåste celler</value>
+    <value>_Velg ulåste celler</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sorter</value>
+    <value>_Sorter</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Bruk Autofilter</value>
+    <value>_Bruk Autofilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Bruk pivottabell-rapporter</value>
+    <value>_Bruk pivottabell-rapporter</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Beskytt ark</value>
@@ -19253,10 +19253,10 @@ and {0} more.</value>
     <value>Opphev beskyttelse av arbeidsbok</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktur</value>
+    <value>_Struktur</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Vinduer</value>
+    <value>_Vinduer</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Strukturen i denne arbeidsboken er beskyttet. Angi passordet for å oppheve beskyttelsen.</value>

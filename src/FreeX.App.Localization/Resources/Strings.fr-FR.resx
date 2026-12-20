@@ -7610,7 +7610,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Format de cellule</value>&#xD;
   </data>
   <data name="FormatCells_Number" xml:space="preserve">&#xD;
-    <value>_Nombre</value>&#xD;
+    <value>Nombre</value>&#xD;
   </data>
   <data name="FormatCells_Category" xml:space="preserve">&#xD;
     <value>_Catégorie :</value>&#xD;
@@ -7631,7 +7631,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Nombres négatifs :</value>&#xD;
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">&#xD;
-    <value>_Alignement</value>&#xD;
+    <value>Alignement</value>&#xD;
   </data>
   <data name="FormatCells_HorizontalAlignment" xml:space="preserve">&#xD;
     <value>_Alignement horizontal :</value>&#xD;
@@ -7655,7 +7655,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Rotation du texte (-90 à 90, soit 255) :</value>&#xD;
   </data>
   <data name="FormatCells_Font" xml:space="preserve">&#xD;
-    <value>_Police</value>&#xD;
+    <value>Police</value>&#xD;
   </data>
   <data name="FormatCells_Font2" xml:space="preserve">&#xD;
     <value>_Police :</value>&#xD;
@@ -7721,7 +7721,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>AaBbCcYyZz</value>&#xD;
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">&#xD;
-    <value>_Remplissage</value>&#xD;
+    <value>Remplissage</value>&#xD;
   </data>
   <data name="FormatCells_BackgroundColor" xml:space="preserve">&#xD;
     <value>Couleur de fond :</value>&#xD;
@@ -7865,7 +7865,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Modèle</value>&#xD;
   </data>
   <data name="FormatCells_Border" xml:space="preserve">&#xD;
-    <value>_Bordure</value>&#xD;
+    <value>Bordure</value>&#xD;
   </data>
   <data name="FormatCells_Presets" xml:space="preserve">&#xD;
     <value>Préréglages</value>&#xD;
@@ -7973,7 +7973,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Couleur de la bordure gauche (R,G,B)</value>&#xD;
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">&#xD;
-    <value>_Protection</value>&#xD;
+    <value>Protection</value>&#xD;
   </data>
   <data name="FormatCells_Locked" xml:space="preserve">&#xD;
     <value>_Verrouillé</value>&#xD;
@@ -8150,16 +8150,16 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Mise en page</value>&#xD;
   </data>
   <data name="PageSetup_Page" xml:space="preserve">&#xD;
-    <value>_Page</value>&#xD;
+    <value>Page</value>&#xD;
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">&#xD;
-    <value>_Orientation :</value>&#xD;
+    <value>Orientation :</value>&#xD;
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">&#xD;
-    <value>Portrait</value>&#xD;
+    <value>_Portrait</value>&#xD;
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">&#xD;
-    <value>Paysage</value>&#xD;
+    <value>_Paysage</value>&#xD;
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">&#xD;
     <value>_Format papier :</value>&#xD;
@@ -8198,7 +8198,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Qualité d'impression :</value>&#xD;
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">&#xD;
-    <value>_Marges</value>&#xD;
+    <value>Marges</value>&#xD;
   </data>
   <data name="PageSetup_Left" xml:space="preserve">&#xD;
     <value>_Gauche :</value>&#xD;
@@ -8225,7 +8225,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Centrer verticalement</value>&#xD;
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">&#xD;
-    <value>_En-tête/Pied de page</value>&#xD;
+    <value>En-tête/Pied de page</value>&#xD;
   </data>
   <data name="PageSetup_HeaderPreset" xml:space="preserve">&#xD;
     <value>_Préréglage d'en-tête :</value>&#xD;
@@ -8303,7 +8303,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Aligner avec les marges de la page</value>&#xD;
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">&#xD;
-    <value>_Feuille</value>&#xD;
+    <value>Feuille</value>&#xD;
   </data>
   <data name="PageSetup_PrintArea" xml:space="preserve">&#xD;
     <value>_Zone d'impression :</value>&#xD;
@@ -8348,13 +8348,13 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Imprimer les en-têtes de lignes et de colonnes</value>&#xD;
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">&#xD;
-    <value>_Ordre des pages :</value>&#xD;
+    <value>Ordre des pages :</value>&#xD;
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">&#xD;
-    <value>Bas, puis fini</value>&#xD;
+    <value>_Bas, puis fini</value>&#xD;
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">&#xD;
-    <value>Fini, puis redescendu</value>&#xD;
+    <value>_Fini, puis redescendu</value>&#xD;
   </data>
   <data name="PageSetup_BlackAndWhite" xml:space="preserve">&#xD;
     <value>_Noir et blanc</value>&#xD;
@@ -12758,49 +12758,49 @@ Valeur de la cellule variable : {2}</value>&#xD;
     <value>_Titre :</value>&#xD;
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">&#xD;
-    <value>Supprimer des colonnes</value>&#xD;
+    <value>_Supprimer des colonnes</value>&#xD;
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">&#xD;
-    <value>Supprimer des lignes</value>&#xD;
+    <value>_Supprimer des lignes</value>&#xD;
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">&#xD;
-    <value>Modifier les objets</value>&#xD;
+    <value>_Modifier les objets</value>&#xD;
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">&#xD;
-    <value>Modifier les scénarios</value>&#xD;
+    <value>_Modifier les scénarios</value>&#xD;
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">&#xD;
-    <value>Formater les cellules</value>&#xD;
+    <value>_Formater les cellules</value>&#xD;
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">&#xD;
-    <value>Formater les colonnes</value>&#xD;
+    <value>_Formater les colonnes</value>&#xD;
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">&#xD;
-    <value>Formater les lignes</value>&#xD;
+    <value>_Formater les lignes</value>&#xD;
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">&#xD;
-    <value>Insérer des colonnes</value>&#xD;
+    <value>_Insérer des colonnes</value>&#xD;
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">&#xD;
-    <value>Insérer des hyperliens</value>&#xD;
+    <value>_Insérer des hyperliens</value>&#xD;
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">&#xD;
-    <value>Insérer des lignes</value>&#xD;
+    <value>_Insérer des lignes</value>&#xD;
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">&#xD;
-    <value>Sélectionner les cellules verrouillées</value>&#xD;
+    <value>_Sélectionner les cellules verrouillées</value>&#xD;
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">&#xD;
-    <value>Sélectionnez les cellules déverrouillées</value>&#xD;
+    <value>_Sélectionnez les cellules déverrouillées</value>&#xD;
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">&#xD;
-    <value>Trier</value>&#xD;
+    <value>_Trier</value>&#xD;
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">&#xD;
-    <value>Utiliser le Filtre automatique</value>&#xD;
+    <value>_Utiliser le Filtre automatique</value>&#xD;
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">&#xD;
-    <value>Utiliser les rapports de tableau croisé dynamique</value>&#xD;
+    <value>_Utiliser les rapports de tableau croisé dynamique</value>&#xD;
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">&#xD;
     <value>Feuille de protection</value>&#xD;
@@ -17667,7 +17667,7 @@ and {0} more.</value>&#xD;
     <value>Collé en {0}</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Fenêtres</value>
+    <value>_Fenêtres</value>
   </data>
   <data name="InsertLoc_InsertPictureTitle" xml:space="preserve">
     <value>Insérer une image</value>
@@ -18360,7 +18360,7 @@ and {0} more.</value>&#xD;
     <value>Cette feuille ne contient aucun objet.</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Structure</value>
+    <value>_Structure</value>
   </data>
   <data name="Drawing_ObjectNoLongerAvailable" xml:space="preserve">
     <value>L'objet sélectionné n'est plus disponible.</value>

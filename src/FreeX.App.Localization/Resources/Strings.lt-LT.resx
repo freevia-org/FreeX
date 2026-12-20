@@ -7686,7 +7686,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Skaičius</value>
+    <value>Skaičius</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7714,7 +7714,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Lygiavimas</value>
+    <value>Lygiavimas</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7746,7 +7746,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Šriftas</value>
+    <value>Šriftas</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7834,7 +7834,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Užpildykite</value>
+    <value>Užpildykite</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8026,7 +8026,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Sienos</value>
+    <value>Sienos</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8170,7 +8170,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Apsauga</value>
+    <value>Apsauga</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8406,19 +8406,19 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Puslapis</value>
+    <value>Puslapis</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Orientacija:</value>
+    <value>Orientacija:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portretas</value>
+    <value>_Portretas</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Peizažas</value>
+    <value>_Peizažas</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8470,7 +8470,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Paraštės</value>
+    <value>Paraštės</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8506,7 +8506,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Antraštė / poraštė</value>
+    <value>Antraštė / poraštė</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8610,7 +8610,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Lapas</value>
+    <value>Lapas</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8670,15 +8670,15 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Puslapių tvarka:</value>
+    <value>Puslapių tvarka:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Žemyn, tada per</value>
+    <value>_Žemyn, tada per</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Per, tada žemyn</value>
+    <value>_Per, tada žemyn</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13633,49 +13633,49 @@ Keičiamo langelio reikšmė: {2}</value>
     <value>_Pavadinimas:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Ištrinti stulpelius</value>
+    <value>_Ištrinti stulpelius</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Ištrinti eilutes</value>
+    <value>_Ištrinti eilutes</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Redaguoti objektus</value>
+    <value>_Redaguoti objektus</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Redaguoti scenarijus</value>
+    <value>_Redaguoti scenarijus</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formatuoti langelius</value>
+    <value>_Formatuoti langelius</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Stulpelių formatavimas</value>
+    <value>_Stulpelių formatavimas</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formatuoti eilutes</value>
+    <value>_Formatuoti eilutes</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Įterpti stulpelius</value>
+    <value>_Įterpti stulpelius</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Įterpti hipersaitus</value>
+    <value>_Įterpti hipersaitus</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Įterpti eilutes</value>
+    <value>_Įterpti eilutes</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Pasirinkite užrakintus langelius</value>
+    <value>_Pasirinkite užrakintus langelius</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Pasirinkite atrakintus langelius</value>
+    <value>_Pasirinkite atrakintus langelius</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Rūšiuoti</value>
+    <value>_Rūšiuoti</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Naudokite automatinį filtrą</value>
+    <value>_Naudokite automatinį filtrą</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Naudokite PivotTable ataskaitas</value>
+    <value>_Naudokite PivotTable ataskaitas</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Apsaugokite lapą</value>
@@ -20122,10 +20122,10 @@ and {0} more.</value>
     <value>Panaikinti darbaknygės apsaugą</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struktūra</value>
+    <value>_Struktūra</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Langai</value>
+    <value>_Langai</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Šios darbaknygės struktūra apsaugota. Įveskite slaptažodį, kad panaikintumėte apsaugą.</value>
