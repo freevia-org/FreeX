@@ -788,3 +788,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Styled mixed-direction worksheet cells use host-resolved visual runs in print preview and PDF, retaining logical source offsets and independent formatting. Focused planner and PDF checks cover run positions and glyphs. Native visual comparison and mixed-direction drawing text remain open. No WPF tests ran.
 
 - 2026-12-20: PDF drawing shapes and text boxes split styled text at host-resolved bidi boundaries, preserving visual order, font styles and underlines. Focused planner and PDF checks passed and the Avalonia build succeeded. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Warped WordArt PDF export shapes mixed-direction text in visual run order before positioning glyph clusters. Paragraph direction is retained for explicit line breaks. Portable backends retain their existing fallback. Focused PDF regression checks passed on macOS. Native comparison remains open. No WPF tests ran.

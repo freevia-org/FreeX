@@ -1485,6 +1485,36 @@ public static partial class WorkbookPdfContentBuilder
         else output.Add(clip);
     }
 
+    private static List<PdfTextCluster> ShapeWordArtLine(string text, string? family, PdfFontFace face,
+        double size, bool rightToLeft, ITextMeasurer measurer)
+    {
+        if (measurer is IPdfBidirectionalTextShaper bidi &&
+            bidi.GetVisualRuns(text, rightToLeft) is { Count: > 0 } runs)
+        {
+            var result = new List<PdfTextCluster>();
+            var covered = new bool[text.Length];
+            foreach (var run in runs)
+            {
+                if (run.Start < 0 || run.Length <= 0 || run.Start > text.Length - run.Length)
+                    return Fallback();
+                for (var i = run.Start; i < run.Start + run.Length; i++)
+                {
+                    if (covered[i]) return Fallback();
+                    covered[i] = true;
+                }
+                var clusters = bidi.ShapeDirectionalClusters(text.Substring(run.Start, run.Length),
+                    family, face, size, run.RightToLeft);
+                if (clusters.Count == 0) return Fallback();
+                result.AddRange(clusters);
+            }
+            if (covered.All(value => value)) return result;
+        }
+        return Fallback();
+
+        List<PdfTextCluster> Fallback() => measurer is IPdfTextClusterShaper shaper
+            ? shaper.ShapeClusters(text, family, face, size).ToList() : [];
+    }
+
     private static PdfText CreateRichTextPdfText(ShapeTextLayoutRun run, double x, double baseline, PdfColor color,
         bool? rightToLeft, double scaleX, double scaleY, ITextMeasurer measurer)
     {
@@ -1653,9 +1683,10 @@ public static partial class WorkbookPdfContentBuilder
                 for (var lineIndex = 0; lineIndex < warpLines.Length; lineIndex++)
                 {
                     var face = ToPdfFontFace(shape.TextFont.Bold, shape.TextFont.Italic);
-                    var glyphs = textMeasurer is IPdfTextClusterShaper shaper
-                        ? shaper.ShapeClusters(warpLines[lineIndex], shape.TextFont.FontFamily, face, size).ToList()
-                        : [];
+                    var rightToLeft = lineIndex < shape.WordArtParagraphDirections.Count &&
+                        shape.WordArtParagraphDirections[lineIndex];
+                    var glyphs = ShapeWordArtLine(warpLines[lineIndex], shape.TextFont.FontFamily, face, size,
+                        rightToLeft, textMeasurer);
                     if (glyphs.Count == 0)
                     {
                         var elements = StringInfo.GetTextElementEnumerator(warpLines[lineIndex]);
