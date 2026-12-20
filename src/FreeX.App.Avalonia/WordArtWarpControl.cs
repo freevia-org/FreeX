@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Model;
 
@@ -37,16 +38,35 @@ internal sealed class WordArtWarpControl(
             FlowDirection.LeftToRight, typeface, size, fill ?? Brushes.Black);
         var full = Format(lineText);
         var baseline = (Bounds.Height + full.Baseline - (full.Height - full.Baseline)) / 2;
-        var elements = StringInfo.GetTextElementEnumerator(lineText);
-        var glyphs = new List<(string Text, FormattedText TextLayout)>();
-        while (elements.MoveNext())
+        // Shape the complete line before warping. Splitting Unicode text elements
+        // before shaping loses kerning, ligatures and joining forms.
+        using var layout = new TextLayout(lineText, typeface, size, fill ?? Brushes.Black,
+            flowDirection: FlowDirection.LeftToRight);
+        var glyphs = new List<(Geometry? Geometry, double Advance)>();
+        foreach (var run in layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>())
         {
-            var element = elements.GetTextElement();
-            var layout = Format(element);
-            if (underline) layout.SetTextDecorations(TextDecorations.Underline);
-            glyphs.Add((element, layout));
+            var shaped = run.GlyphRun;
+            var infos = shaped.GlyphInfos;
+            for (var start = 0; start < infos.Count;)
+            {
+                var end = start + 1;
+                while (end < infos.Count && infos[end].GlyphCluster == infos[start].GlyphCluster)
+                    end++;
+
+                var cluster = new GlyphInfo[end - start];
+                double advance = 0;
+                for (var i = start; i < end; i++)
+                {
+                    var info = infos[i];
+                    cluster[i - start] = new GlyphInfo(info.GlyphIndex, 0, info.GlyphAdvance, info.GlyphOffset);
+                    advance += info.GlyphAdvance;
+                }
+                using var glyphRun = new GlyphRun(shaped.GlyphTypeface, size, " ".AsMemory(), cluster, new Point(0, 0));
+                glyphs.Add((glyphRun.BuildGeometry(), advance));
+                start = end;
+            }
         }
-        var naturalWidth = glyphs.Sum(glyph => glyph.TextLayout.WidthIncludingTrailingWhitespace);
+        var naturalWidth = glyphs.Sum(glyph => glyph.Advance);
         if (naturalWidth <= 0) return;
         var circular = WordArtWarpPlanner.IsCircular(preset)
             ? new WordArtCircularPath(preset, Bounds.Width, Bounds.Height, full.Height, adjustments) : null;
@@ -55,9 +75,8 @@ internal sealed class WordArtWarpControl(
             ? new WordArtButtonPaths(preset, Bounds.Width, Bounds.Height, adjustments) : null;
         var waveOffset = WordArtWarpPlanner.WaveHorizontalOffset(preset, adjustments);
         double previousWidth = 0;
-        foreach (var (element, glyph) in glyphs)
+        foreach (var (geometry, advance) in glyphs)
         {
-            var advance = glyph.WidthIncludingTrailingWhitespace;
             var center = (previousWidth + advance / 2) * scaleX;
             var t = Math.Clamp(center / Bounds.Width, 0, 1);
             double y, angle = 0, scaleY = 1, shear = 0;
@@ -126,15 +145,20 @@ internal sealed class WordArtWarpControl(
                 y = baseline + amplitude * offset;
                 angle = Math.Atan(amplitude * slope / Bounds.Width);
             }
-            if (!string.IsNullOrWhiteSpace(element) && glyph.BuildGeometry(new Point(0, -glyph.Baseline)) is { } geometry)
+            if (geometry is not null || underline)
             {
-                var transform = Matrix.CreateTranslation(-glyph.WidthIncludingTrailingWhitespace / 2, 0)
+                var transform = Matrix.CreateTranslation(-advance / 2, 0)
                     * Matrix.CreateScale(glyphScaleX, scaleY)
                     * new Matrix(1, 0, shear, 1, 0, 0)
                     * Matrix.CreateRotation(angle)
                     * Matrix.CreateTranslation(x, y);
                 using (context.PushTransform(transform))
-                    context.DrawGeometry(fill, outline, geometry);
+                {
+                    if (geometry is not null)
+                        context.DrawGeometry(fill, outline, geometry);
+                    if (underline && advance > 0)
+                        context.DrawRectangle(fill, null, new Rect(0, size * 0.08, advance, Math.Max(1, size * 0.05)));
+                }
             }
             previousWidth += advance;
         }

@@ -726,3 +726,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Date-filter group expansion and selection preserve keyboard focus when the checklist is rebuilt. Focused Avalonia flyout checks passed 14/14. Native interaction remains open. No WPF tests ran.
 
 - 2026-12-20: Data validation dropdown arrow keys preview a selection, Enter commits it, and Escape restores the prior selection. Routed Avalonia keyboard and clipboard regression checks passed 8/8. Native popup interaction remains unverified. No WPF tests ran.
+
+- 2026-12-20: Avalonia WordArt shapes each full line before warping glyph clusters, preserving kerning and joining forms. Skia preview checks passed 50/50, including straight-warp Latin and Arabic comparisons. Native and PDF shaping comparisons remain open. No WPF tests ran.
