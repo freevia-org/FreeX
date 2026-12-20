@@ -117,6 +117,9 @@ public sealed partial class MainWindow : Window
         CloseFindReplaceDialogIfOpen();
         CloseErrorCheckingDialogs();
         CloseSessionChangesWindowIfOpen();
+        // The comments list retains addresses and threads from the current sheet. Close it
+        // before swapping sessions so its actions cannot target the replacement workbook.
+        CloseCommentsPane(restoreGridFocus: false);
 
         _autosaveCoordinator?.NotifyAutosaveSaved();
         var previousSession = _session;
