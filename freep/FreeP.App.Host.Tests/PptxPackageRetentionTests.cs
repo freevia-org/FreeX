@@ -2028,6 +2028,62 @@ public sealed class PptxPackageRetentionTests
         reloaded.AdditionalPlotGroups[0].DataLabels!.ShowValue.Should().BeTrue();
     }
 
+    [Fact]
+    public void ComboXyGroups_PreserveUnsignedAndSharedUnnumberedAxisIds()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.CategoryAxis.AxisId = uint.MaxValue;
+        chart.ValueAxis.AxisId = uint.MaxValue - 1;
+        var x = new ChartAxis { AxisId = uint.MaxValue - 2 };
+        var y = new ChartAxis();
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i);
+            series.Values.Add(i);
+            chart.Series.Add(series);
+        }
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var pairs = xml.Descendants(ChartNs + "scatterChart")
+                .Select(g => g.Elements(ChartNs + "axId").Select(a => a.Attribute("val")!.Value).ToArray()).ToArray();
+            pairs.Should().HaveCount(2);
+            pairs[0].Should().Equal(pairs[1]);
+            pairs[0][0].Should().Be((uint.MaxValue - 2).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        saved.Position = 0;
+        var copy = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        copy.CategoryAxis.AxisId.Should().Be(uint.MaxValue);
+        copy.ValueAxis.AxisId.Should().Be(uint.MaxValue - 1);
+        copy.AdditionalPlotGroups[0].XAxis!.AxisId.Should().Be(uint.MaxValue - 2);
+    }
+
+    [Fact]
+    public void PointLabelFlags_RetainOmissionAndExplicitFalse()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = true };
+        chart.PointDataLabels[0] = new ChartDataLabels { ShowValue = false, ShowCategoryName = true, ShowLeaderLines = false };
+        chart.PointDataLabels[1] = new ChartDataLabels { ShowValue = false };
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var copy = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        var point = copy.PointDataLabels[0];
+        point.SpecifiedComponents.Should().Be(ChartDataLabels.Components.Value | ChartDataLabels.Components.Category);
+        point.ShowValue.Should().BeFalse();
+        point.ShowLeaderLines.Should().BeFalse();
+        copy.PointDataLabels[1].SpecifiedComponents.Should().Be(ChartDataLabels.Components.Value);
+    }
+
     [Theory]
     [InlineData(true, "b", "l")]
     [InlineData(false, "t", "r")]

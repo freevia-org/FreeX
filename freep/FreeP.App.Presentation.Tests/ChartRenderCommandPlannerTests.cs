@@ -6,6 +6,53 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Fact]
+    public void SharedUnnumberedAxes_AccumulateAcrossGroups()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var x = new ChartAxis();
+        var y = new ChartAxis();
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i * 10);
+            series.Values.Add(i * 20);
+            chart.Series.Add(series);
+        }
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        scene.ComboXyAxes.Should().HaveCount(1);
+        scene.ComboXyAxes[0].Labels.Select(t => t.Text).Should().Contain("40");
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Doughnut)]
+    public void PiePointLabels_InheritFlagsLayoutAndLeaderOverrides(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = type, DataLabels = new ChartDataLabels
+            { ShowValue = true, ShowLeaderLines = true, Position = DataLabelPosition.OutsideEnd } };
+        var series = new ChartSeries();
+        series.Values.AddRange([1, 2]);
+        chart.Series.Add(series);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ShowCategoryName = true, ShowLeaderLines = false,
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        chart.Categories.AddRange(["A", "B"]);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var label = scene.DataLabels.Single(l => l.CategoryIndex == 0);
+        label.Text.Should().Contain("A").And.Contain("1");
+        label.Bounds.X.Should().BeApproximately(40, 0.001);
+        scene.DataLabelLeaderLines.Should().OnlyContain(line => line.StartPointIndex == 1);
+        scene.DataLabelLeaderLines.Should().NotBeEmpty();
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+            ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(c => c.Plan.Role == ChartTextRole.DataLabel).Select(c => c.Plan.Label.Text)
+                .Should().Contain(label.Text);
+    }
+
+    [Fact]
     public void SharedXyAxes_AreEmittedOnceAndUseCombinedRanges()
     {
         var chart = new ChartShape { ChartType = ChartType.ColumnClustered };

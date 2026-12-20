@@ -256,6 +256,12 @@ public enum DataLabelPosition
 /// </summary>
 public sealed class ChartDataLabels
 {
+    [Flags]
+    public enum Components { None = 0, Value = 1, Percent = 2, Category = 4, Series = 8, Legend = 16, Bubble = 32 }
+
+    private bool value, percent, category, series, legend, bubble;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Components SpecifiedComponents { get; set; }
     /// <summary>Manual layout of an individual c:dLbl, not the label collection.</summary>
     public ChartManualLayout? ManualLayout { get; set; }
 
@@ -263,22 +269,22 @@ public sealed class ChartDataLabels
     public bool? Delete { get; set; }
 
     /// <summary>Show the numeric value of the data point.</summary>
-    public bool ShowValue { get; set; }
+    public bool ShowValue { get => value; set { this.value = value; SpecifiedComponents |= Components.Value; } }
 
     /// <summary>Show the slice percentage (primarily pie/doughnut charts).</summary>
-    public bool ShowPercent { get; set; }
+    public bool ShowPercent { get => percent; set { percent = value; SpecifiedComponents |= Components.Percent; } }
 
     /// <summary>Show the category name alongside the value.</summary>
-    public bool ShowCategoryName { get; set; }
+    public bool ShowCategoryName { get => category; set { category = value; SpecifiedComponents |= Components.Category; } }
 
     /// <summary>Show the series name alongside the value.</summary>
-    public bool ShowSeriesName { get; set; }
+    public bool ShowSeriesName { get => series; set { series = value; SpecifiedComponents |= Components.Series; } }
 
     /// <summary>Show the legend key (color swatch) next to the label.</summary>
-    public bool ShowLegendKey { get; set; }
+    public bool ShowLegendKey { get => legend; set { legend = value; SpecifiedComponents |= Components.Legend; } }
 
     /// <summary>Show the bubble-size value for bubble-chart points.</summary>
-    public bool ShowBubbleSize { get; set; }
+    public bool ShowBubbleSize { get => bubble; set { bubble = value; SpecifiedComponents |= Components.Bubble; } }
 
     /// <summary>Whether pie/doughnut data labels use leader lines.</summary>
     public bool? ShowLeaderLines { get; set; }
@@ -595,7 +601,7 @@ public sealed class ChartSeries
 public sealed class ChartAxis
 {
     /// <summary>Source axis identity, when read from OOXML.</summary>
-    public int? AxisId { get; set; }
+    public uint? AxisId { get; set; }
 
     /// <summary>Authored axis side (b, t, l, or r).</summary>
     public string? AxisPosition { get; set; }

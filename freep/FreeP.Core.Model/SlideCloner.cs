@@ -452,6 +452,7 @@ public static class SlideCloner
                 NumberFormat = labels.NumberFormat,
                 Separator = labels.Separator,
                 TextStyle = CloneChartTextStyle(labels.TextStyle),
+                SpecifiedComponents = labels.SpecifiedComponents,
             };
 
     private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars is null

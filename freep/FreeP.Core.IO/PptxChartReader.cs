@@ -162,10 +162,10 @@ internal static class PptxChartReader
 
         // Secondary value axis detection
         // Each plotType element has c:axId refs; if there's a second c:valAx, check which series use it.
-        var valAxIds = new List<int>();
+        var valAxIds = new List<uint>();
         foreach (var axEl in plotArea.Elements(C + "valAx"))
         {
-            var axId = ParseInt(axEl.Element(C + "axId")?.Attribute("val")?.Value);
+            var axId = ParseAxisId(axEl.Element(C + "axId")?.Attribute("val")?.Value);
             valAxIds.Add(axId);
         }
         // Scatter and bubble charts always use two value axes: one for X and one
@@ -176,14 +176,14 @@ internal static class PptxChartReader
         // If we have 2+ valAx elements, the second one is the secondary axis.
         if (!hasComboXy && !hasIndependentXAndYAxis && valAxIds.Count >= 2)
         {
-            int secondaryAxId = valAxIds[1]; // second valAx is secondary
+            uint secondaryAxId = valAxIds[1]; // second valAx is secondary
 
             // Now detect which series are on the secondary axis.
             // A plot group element references its axes via c:axId children.
             // If a plot group's second c:axId equals secondaryAxId, its series are on the secondary axis.
             foreach (var plotEl in plotArea.Elements())
             {
-                var axIds = plotEl.Elements(C + "axId").Select(a => ParseInt(a.Attribute("val")?.Value)).ToList();
+                var axIds = plotEl.Elements(C + "axId").Select(a => ParseAxisId(a.Attribute("val")?.Value)).ToList();
                 if (axIds.Count >= 2 && axIds.Any(id => id == secondaryAxId))
                 {
                     // All series in this plot group are on the secondary axis.
@@ -232,13 +232,13 @@ internal static class PptxChartReader
     {
         var axes = plotArea.Elements().Where(e => e.Name == C + "catAx" || e.Name == C + "dateAx" || e.Name == C + "valAx")
             .Where(e => e.Element(C + "axId") is not null)
-            .ToDictionary(e => ParseInt(e.Element(C + "axId")?.Attribute("val")?.Value));
+            .ToDictionary(e => ParseAxisId(e.Element(C + "axId")?.Attribute("val")?.Value));
         var groups = plotArea.Elements().Where(IsChartTypeElement).ToList();
         if (groups.Count == 0)
             return;
 
         var primaryIds = groups[0].Elements(C + "axId")
-            .Select(e => ParseInt(e.Attribute("val")?.Value)).ToArray();
+            .Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
         if (primaryIds.Length >= 2)
         {
             if (axes.TryGetValue(primaryIds[0], out var x))
@@ -250,7 +250,7 @@ internal static class PptxChartReader
         for (int i = 1; i < groups.Count && i <= shape.AdditionalPlotGroups.Count; i++)
         {
             var group = shape.AdditionalPlotGroups[i - 1];
-            var ids = groups[i].Elements(C + "axId").Select(e => ParseInt(e.Attribute("val")?.Value)).ToArray();
+            var ids = groups[i].Elements(C + "axId").Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
             if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
                 continue;
             bool secondary = yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
@@ -1895,7 +1895,8 @@ internal static class PptxChartReader
 
     private static void ReadAxis(XElement axEl, ChartAxis axis, PresentationColorScheme scheme)
     {
-        axis.AxisId = ParseNullableInt(axEl.Element(C + "axId")?.Attribute("val")?.Value);
+        axis.AxisId = uint.TryParse(axEl.Element(C + "axId")?.Attribute("val")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var axisId) ? axisId : null;
         axis.AxisPosition = axEl.Element(C + "axPos")?.Attribute("val")?.Value;
         axis.Delete = OoxmlBooleanLexical.IsTrue(axEl.Element(C + "delete")?.Attribute("val")?.Value);
         axis.HasMajorGridlines = axEl.Element(C + "majorGridlines") is not null;
@@ -2141,6 +2142,15 @@ internal static class PptxChartReader
                 _          => (DataLabelPosition?)null
             }
         };
+        labels.SpecifiedComponents = ChartDataLabels.Components.None;
+        foreach (var (name, component) in new[]
+        {
+            ("showVal", ChartDataLabels.Components.Value), ("showPercent", ChartDataLabels.Components.Percent),
+            ("showCatName", ChartDataLabels.Components.Category), ("showSerName", ChartDataLabels.Components.Series),
+            ("showLegendKey", ChartDataLabels.Components.Legend), ("showBubbleSize", ChartDataLabels.Components.Bubble)
+        })
+            if (dLblsEl.Element(C + name) is not null)
+                labels.SpecifiedComponents |= component;
         return allowEmpty || labels.HasAny ? labels : null;
     }
 
@@ -2416,6 +2426,9 @@ internal static class PptxChartReader
 
     private static int ParseInt(string? s) =>
         int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+    private static uint ParseAxisId(string? s) =>
+        uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
     private static int? ParseNullableInt(string? s) =>
         int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;

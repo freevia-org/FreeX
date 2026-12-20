@@ -2053,9 +2053,7 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<ChartDataLabelPlan> labels,
         IReadOnlyList<ChartPieSlicePrimitive> slices)
     {
-        if (chart.DataLabels?.ShowLeaderLines != true && !chart.LeaderLinesSpecified ||
-            geometryKind is not (ChartSceneGeometryKind.Pie or ChartSceneGeometryKind.Doughnut) ||
-            chart.DataLabels?.Position is DataLabelPosition.InsideEnd or DataLabelPosition.Center)
+        if (geometryKind is not (ChartSceneGeometryKind.Pie or ChartSceneGeometryKind.Doughnut))
         {
             return Array.Empty<ChartLineSegmentPrimitive>();
         }
@@ -2067,6 +2065,14 @@ public static partial class ChartRenderPlanner
         var lines = new List<ChartLineSegmentPrimitive>();
         foreach (var label in labels)
         {
+            var defaults = ResolveEffectiveLabels(chart, label.SeriesIndex);
+            var point = label.SeriesIndex >= 0 && label.SeriesIndex < chart.Series.Count
+                ? ResolveAuthoredPointLabel(chart, chart.Series[label.SeriesIndex], label.CategoryIndex) : null;
+            var effective = label.SeriesIndex >= 0 && label.SeriesIndex < chart.Series.Count
+                ? ResolvePointLabel(chart, chart.Series[label.SeriesIndex], label.CategoryIndex, defaults) : defaults;
+            if ((point?.ShowLeaderLines ?? defaults?.ShowLeaderLines ?? chart.LeaderLinesSpecified) != true ||
+                effective?.Position is DataLabelPosition.InsideEnd or DataLabelPosition.Center)
+                continue;
             if (!slicesByPointIndex.TryGetValue(label.CategoryIndex, out var slice)
                 || slice.OuterRadius <= 0)
             {
@@ -8114,7 +8120,7 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartDataLabelPlan>();
 
         if (family == ChartRenderFamily.Pie)
-            return BuildPieDataLabelPlans(chart, plot, seriesColors, fillPlans);
+            return ApplyPointLabelLayouts(chart, BuildPieDataLabelPlans(chart, plot, seriesColors, fillPlans), chartBounds ?? plot);
 
         var plans = new List<ChartDataLabelPlan>();
         bool isLineOrArea = IsLineOrArea(chart.ChartType);
@@ -8797,8 +8803,25 @@ public static partial class ChartRenderPlanner
             return defaults;
         if (point.Delete == true)
             return null;
-        // A layout-only override does not replace the series' visible components.
-        return HasVisibleDataLabels(point) ? point : defaults;
+        if (defaults is null) return point;
+        var specified = point.SpecifiedComponents;
+        bool Pick(ChartDataLabels.Components component, bool local, bool inherited) =>
+            specified.HasFlag(component) ? local : inherited;
+        return new ChartDataLabels
+        {
+            ShowValue = Pick(ChartDataLabels.Components.Value, point.ShowValue, defaults.ShowValue),
+            ShowPercent = Pick(ChartDataLabels.Components.Percent, point.ShowPercent, defaults.ShowPercent),
+            ShowCategoryName = Pick(ChartDataLabels.Components.Category, point.ShowCategoryName, defaults.ShowCategoryName),
+            ShowSeriesName = Pick(ChartDataLabels.Components.Series, point.ShowSeriesName, defaults.ShowSeriesName),
+            ShowLegendKey = Pick(ChartDataLabels.Components.Legend, point.ShowLegendKey, defaults.ShowLegendKey),
+            ShowBubbleSize = Pick(ChartDataLabels.Components.Bubble, point.ShowBubbleSize, defaults.ShowBubbleSize),
+            ShowLeaderLines = point.ShowLeaderLines ?? defaults.ShowLeaderLines,
+            Position = point.Position ?? defaults.Position,
+            NumberFormat = point.NumberFormat ?? defaults.NumberFormat,
+            Separator = point.Separator ?? defaults.Separator,
+            TextStyle = point.TextStyle ?? defaults.TextStyle,
+            ManualLayout = point.ManualLayout
+        };
     }
 
     private static ChartDataLabels? ResolveLabelDefaults(ChartShape chart, int seriesIndex)
@@ -9928,13 +9951,13 @@ public static partial class ChartRenderPlanner
             return Array.Empty<ChartComboXyAxisPlan>();
         var plans = new List<ChartComboXyAxisPlan>();
         var seen = new HashSet<(int Group, ChartType Type, bool Secondary)>();
-        var seenAxisIds = new HashSet<int>();
+        var seenAxisIds = new HashSet<uint>();
         var seenAxes = new HashSet<ChartAxis>();
-        if (chart.CategoryAxis.AxisId is int primaryX)
+        if (chart.CategoryAxis.AxisId is uint primaryX)
             seenAxisIds.Add(primaryX);
-        if (chart.ValueAxis.AxisId is int primaryY)
+        if (chart.ValueAxis.AxisId is uint primaryY)
             seenAxisIds.Add(primaryY);
-        if (chart.SecondaryValueAxis?.AxisId is int secondaryY &&
+        if (chart.SecondaryValueAxis?.AxisId is uint secondaryY &&
             chart.Series.Any(s => s.OnSecondaryAxis && s.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble)))
             seenAxisIds.Add(secondaryY);
         foreach (var series in chart.Series)
@@ -9957,7 +9980,7 @@ public static partial class ChartRenderPlanner
                 plans.Add(new ChartComboXyAxisPlan(ticks, labels, DefaultGridLineStroke()));
 
             bool TakeAxis(ChartAxis axis) => !axis.Delete &&
-                (axis.AxisId is int id ? seenAxisIds.Add(id) : seenAxes.Add(axis));
+                (axis.AxisId is uint id ? seenAxisIds.Add(id) : seenAxes.Add(axis));
 
             void AddTicks(XyScale scale, ChartAxis axis, bool horizontal, bool highSide)
             {
@@ -10029,8 +10052,8 @@ public static partial class ChartRenderPlanner
             bool sameGroup = series.PlotGroupIndex > 0
                 ? member.PlotGroupIndex == series.PlotGroupIndex
                 : member.PlotGroupIndex == series.PlotGroupIndex && memberType == type && member.OnSecondaryAxis == series.OnSecondaryAxis;
-            bool sharedX = sameGroup || (xAxis.AxisId is int xId && memberX.AxisId == xId);
-            bool sharedY = sameGroup || (yAxis.AxisId is int yId && memberY.AxisId == yId);
+            bool sharedX = sameGroup || ReferenceEquals(xAxis, memberX) || (xAxis.AxisId is uint xId && memberX.AxisId == xId);
+            bool sharedY = sameGroup || ReferenceEquals(yAxis, memberY) || (yAxis.AxisId is uint yId && memberY.AxisId == yId);
             if (sharedY)
                 AccumulateValues(member.Values, ref yMin, ref yMax);
             if (!sharedX)
@@ -10660,8 +10683,8 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<SrgbColor>? seriesColors,
         ChartFillPlanSet? fillPlans)
     {
-        var labels = ResolveEffectiveLabels(chart, 0);
-        if (labels is null || chart.Series.Count == 0)
+        var defaults = ResolveLabelDefaults(chart, 0);
+        if (defaults is null || chart.Series.Count == 0)
             return Array.Empty<ChartDataLabelPlan>();
 
         var firstSeries = chart.Series[0];
@@ -10677,16 +10700,21 @@ public static partial class ChartRenderPlanner
         double centerY = plot.Y + plot.Height / 2;
         double radius = Math.Min(plot.Width, plot.Height) / 2 * 0.85;
         double startAngle = ResolvePieStartAngle(chart);
-        var position = labels.Position ?? DataLabelPosition.BestFit;
-        double labelRadius = position is DataLabelPosition.InsideEnd or DataLabelPosition.Center or DataLabelPosition.BestFit
-            ? radius * 0.65
-            : radius * 1.15;
         var plans = new List<ChartDataLabelPlan>();
 
         foreach (var visibleValue in values)
         {
             double sweepAngle = visibleValue.Value / total * 2 * Math.PI;
             double midAngle = startAngle + sweepAngle / 2;
+            var labels = ResolvePointLabel(chart, firstSeries, visibleValue.PointIndex, defaults);
+            if (labels is null)
+            {
+                startAngle += sweepAngle;
+                continue;
+            }
+            var position = labels.Position ?? DataLabelPosition.BestFit;
+            double labelRadius = position is DataLabelPosition.InsideEnd or DataLabelPosition.Center or DataLabelPosition.BestFit
+                ? radius * 0.65 : radius * 1.15;
             string categoryName = visibleValue.PointIndex < chart.Categories.Count
                 ? chart.Categories[visibleValue.PointIndex]
                 : string.Empty;
