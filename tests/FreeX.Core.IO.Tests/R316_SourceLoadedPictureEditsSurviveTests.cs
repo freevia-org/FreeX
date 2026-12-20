@@ -97,7 +97,12 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
     /// the loss is visible and counted rather than silent, and so a member that starts surviving
     /// fails this list and gets promoted.
     /// </summary>
-    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal)
+    {
+        [nameof(PictureModel.Name)] =
+            "An embedded source image retains its original drawing name; refreshed linked snapshots "
+            + "are rebuilt separately and their renames are covered by LinkedPictureResaveTests.",
+    };
 
     private static Workbook RoundTrip(Workbook workbook)
     {
