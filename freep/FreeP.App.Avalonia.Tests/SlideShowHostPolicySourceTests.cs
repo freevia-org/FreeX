@@ -456,7 +456,9 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("SlideShowAnimationOverlayMaterializer.Materialize<Control, RenderTargetBitmap>(");
         source.Should().Contain("CreateAnimationOverlayElement(bitmap, w, h, elementPlan)");
         source.Should().Contain("_animationTargets,");
-        source.Should().Contain("_slideCanvas.SuppressedShapeIds);");
+        source.Should().Contain("_slideCanvas.SuppressedShapeIds,");
+        source.Should().Contain("(shapeId, opacity) => new Canvas");
+        source.Should().Contain("((Canvas)group).Children.Add(child)");
         source.Should().NotContain("foreach (var layerPlan in shapePlan.AuxiliaryLayers)");
     }
 

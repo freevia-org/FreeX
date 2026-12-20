@@ -39,6 +39,80 @@ public sealed class SlideShowWindowHeadlessTests
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
+    [Fact]
+    public async Task MixedTargets_MaterializeUnderWholeShapeCanvas()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var pres = Presentation.CreateEmpty();
+            var slide = pres.Slides[0];
+            pres.Slides.Add(new Slide());
+            slide.Shapes.Add(new SlideShape
+            {
+                Id = 42, Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+                ExtentCxEmu = 4572000, ExtentCyEmu = 2743200,
+                TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Text" } } } } }
+            });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+                Trigger = AnimationTrigger.AfterPrevious, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 });
+            var window = new SlideShowWindow(pres, startIndex: 1);
+            try
+            {
+                window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+                var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+                var registry = (SlideShowAnimationTargetRegistry<Control>)field!.GetValue(window)!;
+                var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(
+                    SlideShowController.BuildSteps(slide).Single(), pres, registry.BuildAvailability());
+                var group = registry.Resolve(ops[0]).Should().BeOfType<Canvas>().Which;
+                group.Children.Should().Contain(registry.Resolve(ops[1])!);
+            }
+            finally { window.Close(); }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CharacterTarget_does_not_register_whole_shape_overlay()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var pres = Presentation.CreateEmpty();
+            var slide = pres.Slides[0];
+            pres.Slides.Add(new Slide());
+            slide.Shapes.Add(new SlideShape { Id = 42, Kind = SlideShapeKind.AutoShape });
+            slide.Animations.Add(new ShapeAnimation
+            {
+                ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+                Trigger = AnimationTrigger.OnClick, DurationMs = 900,
+                CharacterRangeStart = 0, CharacterRangeEnd = 2
+            });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 43, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 20 });
+            slide.Animations.Add(new ShapeAnimation
+            {
+                ShapeId = 42, TriggerShapeId = 99, Trigger = AnimationTrigger.OnClick,
+                CharacterRangeStart = 0, CharacterRangeEnd = 2, DurationMs = 900
+            });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 43, TriggerShapeId = 99, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 30 });
+            var window = new SlideShowWindow(pres, startIndex: 1);
+            try
+            {
+                window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+                window.Controller.CurrentSteps.Should().ContainSingle().Which.Entries
+                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(20);
+                window.Controller.FireTrigger(99).Should().ContainSingle().Which.Entries
+                    .Should().ContainSingle().Which.StartDelayMs.Should().Be(30);
+                var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+                var targets = field!.GetValue(window)!;
+                var availability = targets.GetType().GetMethod("BuildAvailability")!.Invoke(targets, null);
+                var primary = availability!.GetType().GetProperty("PrimaryShapeIds")!.GetValue(availability);
+                ((System.Collections.Generic.IEnumerable<uint>)primary!).Should().NotContain(42u);
+            }
+            finally { window.Close(); }
+        });
+        ran.Should().BeTrue();
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     private static Presentation MakePresentation(int slideCount)

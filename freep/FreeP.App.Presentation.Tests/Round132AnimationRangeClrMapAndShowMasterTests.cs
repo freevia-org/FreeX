@@ -118,7 +118,7 @@ public sealed class Round132AnimationRangeClrMapAndShowMasterTests
         // ParagraphRangeStart == null, making all three entries indistinguishable
         // whole-shape animations instead of three distinct per-paragraph reveals.
         animations.Select(a => (a.ParagraphRangeStart, a.ParagraphRangeEnd))
-            .Should().Equal(new (int?, int?)[] { (0, 0), (1, 1), (2, 2) });
+            .Should().Equal(new (uint?, uint?)[] { (0, 0), (1, 1), (2, 2) });
 
         // Round-trip again to prove the reloaded model still writes back correctly.
         using var second = new MemoryStream();
@@ -127,7 +127,7 @@ public sealed class Round132AnimationRangeClrMapAndShowMasterTests
         reloadedAgain.Slides[0].Animations
             .Where(a => a.ShapeId == 9)
             .Select(a => (a.ParagraphRangeStart, a.ParagraphRangeEnd))
-            .Should().Equal(new (int?, int?)[] { (0, 0), (1, 1), (2, 2) });
+            .Should().Equal(new (uint?, uint?)[] { (0, 0), (1, 1), (2, 2) });
     }
 
     [Fact]
