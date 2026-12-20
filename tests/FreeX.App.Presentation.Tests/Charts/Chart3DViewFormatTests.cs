@@ -54,6 +54,27 @@ public sealed class Chart3DViewFormatTests
     }
 
     [Fact]
+    public void Pie_rotation_and_first_slice_edits_share_the_same_view_and_undo()
+    {
+        var (chart, context, sheet) = AddChart(ChartType.ThreeDPie);
+        chart.ThreeDView = new Chart3DViewModel { RotationX = 45, RotationY = 120 };
+        var area = ChartElementRef.ChartArea;
+        ChartFormatPanePlanner.Build(chart, area).Rows
+            .Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRotationY).Value.Should().Be("120");
+        var options = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationY, "270");
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options!);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ResolveFirstSliceAngle().Should().Be(270);
+        chart.ThreeDView!.RotationX.Should().Be(45);
+        var firstSlice = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions(FirstSliceAngle: 30));
+        firstSlice.Apply(context).Success.Should().BeTrue();
+        chart.ResolveFirstSliceAngle().Should().Be(30);
+        firstSlice.Revert(context);
+        command.Revert(context);
+        chart.ResolveFirstSliceAngle().Should().Be(120);
+    }
+
+    [Fact]
     public void View_rows_parse_only_supported_integer_ranges()
     {
         var chart = Chart(ChartType.ThreeDSurface);

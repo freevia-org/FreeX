@@ -129,7 +129,7 @@ public static class ChartPieFormatPlanner
     {
         ArgumentNullException.ThrowIfNull(chart);
         return Normalize(new ChartPieFormatInput(
-            (int)chart.FirstSliceAngle,
+            (int)chart.ResolveFirstSliceAngle(),
             chart.ExplodedSliceIndex,
             chart.ExplodedSliceDistance,
             chart.DoughnutHoleSize));

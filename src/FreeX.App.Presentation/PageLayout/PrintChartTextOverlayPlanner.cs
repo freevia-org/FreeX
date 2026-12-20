@@ -1059,7 +1059,7 @@ public static class PrintChartTextOverlayPlanner
         if (total <= 0)
             return;
 
-        var accumulatedAngle = chart.FirstSliceAngle;
+        var accumulatedAngle = chart.ResolveFirstSliceAngle();
         foreach (var point in pieSeries.Points)
         {
             var positiveValue = Math.Max(0, point.Value);

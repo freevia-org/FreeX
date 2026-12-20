@@ -41,10 +41,16 @@ public sealed partial class SetChartLayoutCommand
     {
         if (chart.Type == ChartType.ThreeDPie)
         {
-            if (options.ThreeDRotationX is not { } elevation)
+            if (options.ThreeDRotationX is null && options.ThreeDRotationY is null)
                 return;
             var pieView = chart.ThreeDView ?? new Chart3DViewModel();
-            pieView.RotationX = Math.Clamp(elevation, -90, 90);
+            if (options.ThreeDRotationX is { } elevation)
+                pieView.RotationX = Math.Clamp(elevation, -90, 90);
+            if (options.ThreeDRotationY is { } rotation)
+            {
+                pieView.RotationY = Math.Clamp(rotation, 0, 360) % 360;
+                chart.FirstSliceAngle = pieView.RotationY.Value;
+            }
             chart.ThreeDView = pieView;
             return;
         }
@@ -162,7 +168,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.DoughnutHoleSize is not null)
             chart.DoughnutHoleSize = ClampFinite(options.DoughnutHoleSize.Value, 0.1, 0.9);
         if (options.FirstSliceAngle is not null)
+        {
             chart.FirstSliceAngle = NormalizeAngle(options.FirstSliceAngle.Value);
+            if (chart.Type == ChartType.ThreeDPie)
+            {
+                var view = chart.ThreeDView ?? new Chart3DViewModel();
+                view.RotationY = (int)Math.Round(chart.FirstSliceAngle) % 360;
+                chart.ThreeDView = view;
+            }
+        }
         if (options.ExplodedSliceIndex is not null || options.ExplodedSliceDistance is not null)
         {
             var previousExplodedSliceIndex = chart.ExplodedSliceIndex;
