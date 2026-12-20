@@ -3,6 +3,31 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CitationStyleCommandTests
 {
     [Fact]
+    public void RefreshCitation_ResolvesMultipleSourcesAndPerSourceAffixes()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "Jo23", Author = "Jones", Year = "2023" });
+        var run = Run.ComplexFieldRun(" CITATION \\l 1033 Sm24 \\f \"see \" \\m Jo23 \\s \", p. 4\" \\* MERGEFORMAT ", "old");
+
+        Citations.ResolveCitationField(document, run.ComplexField!, run.Text)
+            .Should().Be("(see Smith, 2024; Jones, 2023, p. 4)");
+    }
+
+    [Theory]
+    [InlineData(" CITATION Sm24 \\m Missing ")]
+    [InlineData(" CITATION Sm24 \\n ")]
+    [InlineData(" CITATION Sm24 \\f ")]
+    public void RefreshCitation_UnsupportedOrMissingInformationRetainsCachedText(string instruction)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var run = Run.ComplexFieldRun(instruction, "original citation");
+
+        Citations.ResolveCitationField(document, run.ComplexField!, run.Text).Should().Be("original citation");
+    }
+
+    [Fact]
     public void ApplyCitationStyle_RefreshesCitationStoriesAndExistingBibliography_WithUndoRedo()
     {
         var source = new Source

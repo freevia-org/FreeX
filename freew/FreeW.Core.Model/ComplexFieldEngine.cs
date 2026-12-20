@@ -1432,6 +1432,8 @@ public static class ComplexFieldEngine
     internal static string? FirstArgument(string instruction) =>
         Tokenize(instruction).FirstOrDefault(token => !token.StartsWith('\\'));
 
+    internal static IReadOnlyList<string> FieldTokens(string instruction) => Tokenize(instruction).ToArray();
+
     // Splits a field instruction into whitespace-separated tokens, skipping the leading keyword, honouring
     // double-quoted spans (so a quoted argument with spaces stays one token) and splitting a "\x" switch
     // letter from a following value. The leading keyword is dropped so callers see only argument/switches.
