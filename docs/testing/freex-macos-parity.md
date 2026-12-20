@@ -710,3 +710,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Print preview positions imported text-box runs using the shared rich-text layout, retaining font styles, color, paragraph alignment and rotation. Selection and search retain source offsets. Focused presentation and Avalonia preview checks passed 19/19 and 9/9. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: A single-series chart can assign its series to the secondary axis. The axis toggle, quick command, shared layout and XLSX save/reopen retain the assignment. Focused chart checks passed 292/292. Native comparison remains open. No WPF tests ran.

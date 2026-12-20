@@ -10,6 +10,23 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartSecondaryAxisFormatTests
 {
     [Fact]
+    public void SingleSeriesSecondaryAxisSurvivesXlsxRoundTrip()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 2));
+        chart.Type = ChartType.Column;
+        chart.ShowSecondaryAxis = true;
+        chart.SecondaryAxisSeriesIndexes = [0];
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        reopened.ShowSecondaryAxis.Should().BeTrue();
+        reopened.SecondaryAxisSeriesIndexes.Should().Equal(0);
+    }
+
+    [Fact]
     public void Format_pane_uses_secondary_scale_and_does_not_offer_primary_axis_controls()
     {
         var chart = ComboChart();

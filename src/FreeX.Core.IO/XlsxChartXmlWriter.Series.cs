@@ -913,7 +913,7 @@ internal static partial class XlsxChartXmlWriter
 
     private static HashSet<int> GetSecondaryAxisSeriesIndexes(ChartModel chart, int seriesCount)
     {
-        if (!chart.ShowSecondaryAxis || !ChartTypeSupport.SupportsSecondaryAxis(chart.Type) || seriesCount < 2)
+        if (!chart.ShowSecondaryAxis || !ChartTypeSupport.SupportsSecondaryAxis(chart.Type) || seriesCount < 1)
             return [];
 
         if (chart.SecondaryAxisSeriesIndexes.Count == 0)
