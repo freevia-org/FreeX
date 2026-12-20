@@ -7,6 +7,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 
 using FluentAssertions;
 
@@ -238,7 +239,7 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var icons = layer.Children.OfType<Panel>()
+                    var icons = layer.GetVisualDescendants().OfType<Panel>()
                         .Where(panel => panel.GetType().Name == "ConditionalIconCellPanel")
                         .Select(panel => (Viewbox)panel.Children[0])
                         .ToArray();
@@ -251,6 +252,12 @@ public sealed class QuickAnalysisPreviewPixelTests
                         Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
                     icons.Should().OnlyContain(icon => icon.Bounds.Width > 0 && icon.Bounds.Height == icon.Bounds.Width);
+                    var previewCells = layer.Children.OfType<Border>()
+                        .Where(border => border.GetVisualDescendants().Any(v => v.GetType().Name == "ConditionalIconCellPanel"))
+                        .ToArray();
+                    previewCells.Should().HaveCount(4);
+                    previewCells.Should().OnlyContain(border => border.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Margin.Left > 0), "the cell value reserves space for the icon");
                 }
                 else if (itemId is "total.sum.row" or "total.average.row")
                 {

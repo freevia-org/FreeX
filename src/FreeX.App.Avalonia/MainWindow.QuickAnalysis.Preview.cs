@@ -155,6 +155,9 @@ public sealed partial class MainWindow
         else
         {
             var evaluator = totalData.HasValue ? new FormulaEvaluator() : null;
+            var displayCells = kind == QuickAnalysisPreviewVisualKind.IconSet
+                ? viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col))
+                : null;
             foreach (var row in rows)
             foreach (var column in columns)
             {
@@ -196,13 +199,22 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
-                    var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(
-                        new ConditionalFormatIcon(iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue));
-                    if (instruction is { } glyph)
+                    var address = new CellAddress(sheet.Id, row.Row, column.Col);
+                    var cell = displayCells is not null && displayCells.TryGetValue((row.Row, column.Col), out var visibleCell)
+                        ? visibleCell
+                        : _session.ResolveDisplayCell(address);
+                    if (cell is { } displayCell)
                     {
-                        var visual = CreateConditionalIconLayer(glyph, zoom, sheet.IsRightToLeft);
-                        visual.Width = cellWidth;
-                        visual.Height = cellHeight;
+                        var previewCell = displayCell with
+                        {
+                            ConditionalIcon = new ConditionalFormatIcon(
+                                iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue),
+                            ConditionalDataBar = null,
+                            CommentDisplay = null
+                        };
+                        var visual = CreateCell(previewCell, row.Row, column.Col, zoom, cellWidth, cellHeight,
+                            includeSelection: false, trackActiveCell: false, renderOnly: true);
+                        visual.Background ??= Brushes.White;
                         Canvas.SetLeft(visual, cellLeft);
                         Canvas.SetTop(visual, cellTop);
                         layer.Children.Add(visual);
