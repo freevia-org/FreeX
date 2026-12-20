@@ -13612,7 +13612,12 @@ public sealed partial class DocumentView : Control
 
         foreach (var pc in _placed)
             if (pc.BidiLayout is { } layout)
+            {
+                using var paintClip = pc.PaintClip is { } clip
+                    ? (IDisposable)context.PushClip(new Rect(0, pc.Y + clip.Top, Bounds.Width, Math.Max(0, clip.Bottom - clip.Top)))
+                    : null;
                 layout.Draw(context, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
+            }
 
         foreach (var glyph in _automaticHyphenGlyphs)
         {
