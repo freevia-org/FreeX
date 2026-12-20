@@ -7,6 +7,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 
 using FluentAssertions;
 
@@ -163,29 +164,40 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues" or
+                    "format.aboveaverage" or "format.belowaverage" or "format.greaterthan" or "format.top10")
+                {
+                    var highlighted = layer.Children.OfType<Border>().Where(border =>
+                        border.Background is ISolidColorBrush brush && brush.Color == Color.FromRgb(255, 199, 206)).ToArray();
+                    highlighted.Should().NotBeEmpty();
+                    highlighted.All(border => border.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.FontWeight == FontWeight.Bold &&
+                            text.Foreground is ISolidColorBrush foreground && foreground.Color == Color.FromRgb(156, 0, 6)))
+                        .Should().BeTrue("the preview uses the preset's dark red bold text");
+                }
                 if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "only matching cells are highlighted");
                 }
                 else if (itemId is "format.aboveaverage" or "format.belowaverage")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "the two numeric values on the selected side of the average are highlighted");
                 }
                 else if (itemId == "format.greaterthan")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        brush.Color == Color.FromRgb(255, 199, 206)).Should().Be(2,
                         "only values above the default threshold are highlighted");
                 }
                 else if (itemId == "format.top10")
                 {
                     var highlights = layer.Children.OfType<Border>()
                         .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(96, 255, 235, 156))
+                            brush.Color == Color.FromRgb(255, 199, 206))
                         .ToArray();
                     highlights.Should().HaveCount(3, "only numeric cells receive the top-ten highlight");
                 }
@@ -193,49 +205,70 @@ public sealed class QuickAnalysisPreviewPixelTests
                 {
                     blueDataBarPixels.Should().BeGreaterThan(100,
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");
-                    var dataBars = layer.Children.OfType<Border>()
-                        .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(156, 99, 142, 198))
-                        .OrderBy(border => Canvas.GetTop(border))
-                        .ThenBy(border => Canvas.GetLeft(border))
+                    var dataBars = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "ConditionalDataBarPanel")
+                        .OrderBy(panel => Canvas.GetTop(panel))
+                        .ThenBy(panel => Canvas.GetLeft(panel))
                         .ToArray();
-                    dataBars.Should().HaveCount(2,
-                        "the two positive values use the preset's blue fill");
-                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
-                        brush.Color == Color.FromArgb(156, 255, 0, 0)).Should().Be(2,
-                        "negative values use red bars on the other side of zero");
-                    var positiveBars = dataBars.OrderBy(border => Canvas.GetTop(border)).ToArray();
-                    Canvas.GetLeft(positiveBars[0]).Should().BeApproximately(Canvas.GetLeft(positiveBars[1]), 0.01,
-                        "positive values in the same column share the left inset");
-                    positiveBars[0].Width.Should().BeApproximately(positiveBars[1].Width * 2, 0.01,
+                    dataBars.Should().HaveCount(4, "each numeric cell receives a data bar");
+                    var positiveBars = dataBars.Where(panel => panel.Children[0] is Rectangle
+                        { Fill: LinearGradientBrush gradient } &&
+                        gradient.GradientStops.Any(stop => stop.Color == Color.FromRgb(99, 142, 198)))
+                        .ToArray();
+                    positiveBars.Should().HaveCount(2, "positive values use the preset's blue gradient");
+                    dataBars.Count(panel => panel.Children[0] is Rectangle
+                        { Fill: LinearGradientBrush gradient } &&
+                        gradient.GradientStops.Any(stop => stop.Color == Color.FromRgb(255, 0, 0)))
+                        .Should().Be(2, "negative values use red gradients");
+                    positiveBars[0].Children[0].Bounds.X.Should().BeApproximately(
+                        positiveBars[1].Children[0].Bounds.X, 0.01,
+                        "positive values share the zero-axis position");
+                    positiveBars[0].Children[0].Bounds.Width.Should().BeApproximately(
+                        positiveBars[1].Children[0].Bounds.Width * 2, 0.01,
                         "a positive value at half the maximum receives half the available width");
                 }
                 else if (itemId == "format.colorscale")
                 {
                     var scaleFills = layer.Children.OfType<Border>()
-                        .Where(border => border.Background is ISolidColorBrush brush && brush.Color.A == 176)
+                        .Where(border => border.Background is ISolidColorBrush brush && brush.Color.A == 255)
                         .Select(border => (Border: border, Color: ((ISolidColorBrush)border.Background!).Color))
                         .OrderBy(item => Canvas.GetTop(item.Border))
                         .ThenBy(item => Canvas.GetLeft(item.Border))
                         .Select(item => item.Color)
                         .ToArray();
                     scaleFills.Should().HaveCount(4, "text and blank cells do not receive a color scale");
-                    scaleFills[0].Should().Be(Color.FromArgb(176, 248, 105, 107), "the maximum is red");
-                    scaleFills[1].Should().Be(Color.FromArgb(176, 99, 190, 123), "the minimum is green");
+                    scaleFills[0].Should().Be(Color.FromRgb(248, 105, 107), "the maximum is red");
+                    scaleFills[1].Should().Be(Color.FromRgb(99, 190, 123), "the minimum is green");
                     scaleFills[2].Should().NotBe(scaleFills[3], "intermediate values have different interpolated colors");
+                    var firstScale = layer.Children.OfType<Border>().First(border =>
+                        border.Background is ISolidColorBrush brush && brush.Color == scaleFills[0]);
+                    var x = (int)Math.Ceiling(Canvas.GetLeft(firstScale)) + 1;
+                    var y = (int)Math.Ceiling(Canvas.GetTop(firstScale)) + 1;
+                    var corner = bitmap!.GetPixel(x, y);
+                    corner.Should().Be(new SKColor(248, 105, 107),
+                        "the scale fills the cell through its corner");
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var icons = layer.Children.OfType<Canvas>().ToArray();
+                    var icons = layer.GetVisualDescendants().OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "ConditionalIconCellPanel")
+                        .Select(panel => (Viewbox)panel.Children[0])
+                        .ToArray();
                     icons.Should().HaveCount(4, "text and blank cells do not receive icons");
-                    var iconColors = icons.Select(icon => icon.Children.OfType<Ellipse>()
+                    var iconColors = icons.Select(icon => ((Canvas)icon.Child!).Children.OfType<Ellipse>()
                         .Select(shape => (shape.Fill as ISolidColorBrush)?.Color)
                         .First(color => color is not null))
                         .ToArray();
                     iconColors.Should().Equal(
                         Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
-                    icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
+                    icons.Should().OnlyContain(icon => icon.Bounds.Width > 0 && icon.Bounds.Height == icon.Bounds.Width);
+                    var previewCells = layer.Children.OfType<Border>()
+                        .Where(border => border.GetVisualDescendants().Any(v => v.GetType().Name == "ConditionalIconCellPanel"))
+                        .ToArray();
+                    previewCells.Should().HaveCount(4);
+                    previewCells.Should().OnlyContain(border => border.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Margin.Left > 0), "the cell value reserves space for the icon");
                 }
                 else if (itemId is "total.sum.row" or "total.average.row")
                 {

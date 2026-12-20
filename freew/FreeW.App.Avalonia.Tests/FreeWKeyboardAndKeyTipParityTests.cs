@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using FreeW.App.Avalonia;
+using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
 
@@ -114,9 +115,11 @@ public sealed class FreeWKeyboardAndKeyTipParityTests
                 var activation = Press(window, Key.N);
 
                 activation.Handled.Should().BeTrue();
-                window.RibbonKeyTipsVisibleForTest.Should().BeFalse();
+                window.RibbonKeyTipsVisibleForTest.Should().BeTrue();
                 var tabs = window.RibbonControlForTest.Should().BeOfType<TabControl>().Subject;
                 ((TabItem)tabs.SelectedItem!).Tag.Should().Be("insert");
+                Press(window, Key.Escape).Handled.Should().BeTrue();
+                window.RibbonKeyTipsVisibleForTest.Should().BeFalse();
             }
             finally
             {
@@ -138,6 +141,65 @@ public sealed class FreeWKeyboardAndKeyTipParityTests
 
                 unknown.Handled.Should().BeFalse();
                 window.RibbonKeyTipsVisibleForTest.Should().BeTrue();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HomeBoldKeyTipRunsTheCommandBeforeReturningToEditing()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph());
+                window.Editor.LoadDocument(document);
+
+                Press(window, Key.LeftAlt).Handled.Should().BeTrue();
+                Press(window, Key.H).Handled.Should().BeTrue();
+                window.RibbonKeyTipsVisibleForTest.Should().BeTrue();
+                Press(window, Key.D1).Handled.Should().BeTrue();
+                window.RibbonKeyTipsVisibleForTest.Should().BeFalse();
+                window.Editor.InsertText("Bold");
+                ((Paragraph)window.Editor.Document.Blocks[0]).Runs.Should()
+                    .Contain(run => run.Text == "Bold" && run.Formatting.Bold);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InsertShapesKeyTipsOpenTheMenuAndExecuteItsItem()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph());
+                window.Editor.LoadDocument(document);
+
+                Press(window, Key.LeftAlt);
+                Press(window, Key.N);
+                Press(window, Key.S);
+                Press(window, Key.H);
+                window.RibbonKeyTipsVisibleForTest.Should().BeTrue();
+                Press(window, Key.R).Handled.Should().BeTrue();
+                window.RibbonKeyTipsVisibleForTest.Should().BeFalse();
+                ((Paragraph)window.Editor.Document.Blocks[0]).Runs.Should()
+                    .Contain(run => run.Shape != null && run.Shape.Kind == ShapeKind.Rectangle);
             }
             finally
             {

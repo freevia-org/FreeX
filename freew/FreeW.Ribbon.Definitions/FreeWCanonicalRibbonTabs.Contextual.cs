@@ -275,6 +275,11 @@ internal static partial class FreeWCanonicalRibbonTabs
                                 menu.Item("freew.shape-convert-freeform", "Convert to Freeform", "F");
                                 menu.Item("freew.shape-edit-points", "Edit Points", "E");
                             });
+                        }),
+                    tab => tab.Group("drawing-insert", "Insert Shapes", null, 110, group =>
+                        {
+                            group.Dropdown("freew.shape-change", "Change Shape", BuildShapeChangeMenu());
+                            group.Dropdown("freew.shape-edit-shape", "Edit Shape", BuildShapeEditMenu());
                         }));
 
                 topology.Section(
@@ -316,9 +321,6 @@ internal static partial class FreeWCanonicalRibbonTabs
                             group.Dropdown("freew.shape-fill", "Shape Fill", BuildShapeFillMenu());
                             group.Dropdown("freew.shape-outline", "Shape Outline", BuildShapeOutlineMenu());
                             group.Dropdown("freew.shape-effects", "Shape Effects", BuildShapeEffectsMenu());
-                            group.Dropdown("freew.shape-change", "Change Shape", BuildShapeChangeMenu());
-                            group.Dropdown("freew.shape-edit-shape", "Edit Shape", BuildShapeEditMenu());
-                            group.Dropdown("freew.shape-text-direction", "Text Direction", BuildShapeTextDirectionMenu());
                         }));
 
                 topology.Section(
@@ -331,6 +333,10 @@ internal static partial class FreeWCanonicalRibbonTabs
                                 menu.Item("freew.shape-text-rotate90", "Rotate 90\u00B0", "R");
                                 menu.Item("freew.shape-text-rotate270", "Rotate 270\u00B0", "T");
                             });
+                        }),
+                    tab => tab.Group("drawing-text", "Text", null, 90, group =>
+                        {
+                            group.Dropdown("freew.shape-text-direction", "Text Direction", BuildShapeTextDirectionMenu());
                         }));
 
                 topology.Section(

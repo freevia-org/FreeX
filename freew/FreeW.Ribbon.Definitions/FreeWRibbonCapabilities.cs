@@ -9,11 +9,7 @@ public sealed record FreeWRibbonCapabilities
         FreeWRibbonTopologySection.SmartArtSize,
     };
 
-    private static readonly IReadOnlySet<string> AvaloniaOmittedSections = new HashSet<string>(StringComparer.Ordinal)
-    {
-        FreeWRibbonTopologySection.DrawingInsert,
-        FreeWRibbonTopologySection.DrawingText,
-    };
+    private static readonly IReadOnlySet<string> AvaloniaOmittedSections = new HashSet<string>(StringComparer.Ordinal);
 
     private FreeWRibbonCapabilities(
         string name,

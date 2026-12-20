@@ -24,6 +24,37 @@ public sealed class AdvancedChartFamilyPixelTests
 {
     private static readonly HeadlessUnitTestSession Session = AvaloniaParityCaptureSession.Session;
 
+    [Fact]
+    public Task CategoryAxisWithoutSource_RendersNumberedLabels() => Session.Dispatch(() =>
+    {
+        const int width = 400, height = 280;
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line, ShowLegend = false,
+            XAxisLabelTextColor = new CellColor(210, 0, 0)
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart, Categories = [],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Name = "S", Values = [1, 2, 3, 4] }],
+            PlotArea = new PlotRect(40, 20, width - 80, height - 60),
+            ChartWidth = width, ChartHeight = height, TextMeasurer = new AvaloniaTextMeasurer()
+        });
+        var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, width, height);
+        canvas.Measure(new Size(width, height));
+        canvas.Arrange(new Rect(0, 0, width, height));
+        canvas.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text)
+            .Should().Contain(["1", "2", "3", "4"]);
+        using var rendered = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+        rendered.Render(canvas);
+        using var png = new MemoryStream();
+        rendered.Save(png);
+        using var bitmap = SKBitmap.Decode(png.ToArray())!;
+        bitmap.Pixels.Count(pixel => pixel.Red > 140 && pixel.Green < 25 && pixel.Blue < 25)
+            .Should().BeGreaterThan(20, "the numbered category labels are visible in the raster");
+        return true;
+    }, CancellationToken.None);
+
     [Theory]
     [InlineData(ChartLegendPosition.Left)]
     [InlineData(ChartLegendPosition.Right)]

@@ -25,6 +25,19 @@ public sealed partial class MainWindow
     private Popup? _quickAnalysisPopup;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
 
+    // Grid rows and columns are laid out sequentially with minimum display sizes.
+    // Preview and popup coordinates must use that same projection, including split panes.
+    private static ViewportModel CreateQuickAnalysisDisplayViewport(ViewportModel viewport, double zoomFactor)
+    {
+        var projected = viewport with
+        {
+            RowMetrics = CombineSplitRowMetrics(viewport),
+            ColMetrics = CombineSplitColumnMetrics(viewport)
+        };
+        return FreeX.App.Presentation.PageLayout.PageBreakPreviewInstructionBuilder.ProjectToDisplaySpace(
+            projected, zoomFactor, MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight);
+    }
+
     /// <summary>
     /// Opens the Quick Analysis popup for the current multi-cell selection. The UI-free
     /// <see cref="QuickAnalysisShellRequestPlanner"/> plans selection support, grouped display items,
@@ -66,10 +79,9 @@ public sealed partial class MainWindow
         var zoomFactor = GetActiveZoomFactor();
         var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
             range,
-            viewport,
+            CreateQuickAnalysisDisplayViewport(viewport, zoomFactor),
             _session.IsShowingHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
-            _session.IsShowingHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
-            zoomFactor);
+            _session.IsShowingHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
         const double preferredMenuWidth = 390;
         const double preferredMenuHeight = 420;
         var availableWidth = _sheetGridHost.Bounds.Width > 0 ? _sheetGridHost.Bounds.Width : preferredMenuWidth;
