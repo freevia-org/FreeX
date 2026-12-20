@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Projected faces of 3-D area and line charts are selectable using the same geometry as the renderer. Focused shared selection checks passed 57/57 on macOS. No WPF tests ran.
+
+- 2026-12-20: Area chart selection follows each rendered finite run, preserving blank-cell gaps and stacked-band baselines. Focused shared selection checks pass on macOS. No WPF tests ran.
+
 - 2026-12-20: Avalonia chart legend labels are clipped to their allocated layout rectangles and use character ellipses when space is limited. The full label remains available in the text control. Focused Avalonia layout and Skia clipboard checks passed 35/35 and 39/39. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Quick Analysis exposes the additional numeric comparison, rank, average and duplicate formatting rules in the scrollable gallery. Above and below average previews and dialogs use their corresponding presets. Focused shared, Avalonia and raster checks passed 247/247, 68/68 and 26/26. Native comparison remains open. No WPF tests ran.
@@ -774,3 +778,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: On macOS, plain worksheet PDF cell lines use ICU visual runs and directional font shaping for mixed RTL/LTR text. Other platforms and unavailable font backends retain the previous fallback. Focused PDF tests cover visual ordering and Arabic joining. Rich mixed-direction cells and drawing text remain open. No WPF tests ran.
 
 - 2026-12-20: Styled mixed-direction worksheet cells use host-resolved visual runs in print preview and PDF, retaining logical source offsets and independent formatting. Focused planner and PDF checks cover run positions and glyphs. Native visual comparison and mixed-direction drawing text remain open. No WPF tests ran.
+
+- 2026-12-20: PDF drawing shapes and text boxes split styled text at host-resolved bidi boundaries, preserving visual order, font styles and underlines. Focused planner and PDF checks passed and the Avalonia build succeeded. Native visual comparison remains open. No WPF tests ran.

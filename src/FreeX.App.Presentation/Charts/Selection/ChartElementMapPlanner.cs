@@ -624,6 +624,13 @@ public static class ChartElementMapPlanner
     {
         var shapes = new List<ChartHitShape>();
 
+        // The projected faces are painted outside the front geometry of 3-D series.
+        foreach (var face in ThreeDAreaProjection.Faces(series))
+            shapes.Add(new PolygonHitShape(face.Points));
+
+        foreach (var ribbon in ThreeDLineProjection.Ribbons(series))
+            shapes.Add(new PolygonHitShape(ribbon));
+
         foreach (var bar in series.Bars)
             shapes.Add(new RectHitShape(bar.Rect, 1));
 
@@ -661,7 +668,7 @@ public static class ChartElementMapPlanner
             switch (series.Kind)
             {
                 case SeriesGeometryKind.Area when series.Points.Count >= 2:
-                    shapes.Add(BuildAreaPolygon(series, points));
+                    shapes.AddRange(BuildAreaPolygons(series, points));
                     break;
                 case SeriesGeometryKind.ScatterPoints:
                     shapes.Add(new CirclesHitShape(points.Select(p => (p, MarkerHitRadius)).ToList()));
@@ -680,29 +687,45 @@ public static class ChartElementMapPlanner
         return shapes;
     }
 
-    private static PolygonHitShape BuildAreaPolygon(SeriesLayout series, List<LayoutPoint> top)
+    private static IEnumerable<PolygonHitShape> BuildAreaPolygons(SeriesLayout series, List<LayoutPoint> top)
     {
-        var polygon = new List<LayoutPoint>(top.Count * 2);
-        polygon.AddRange(top.Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y)));
+        bool IsFinite(LayoutPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
+        bool IsValid(int index) => IsFinite(top[index]) &&
+            (series.BaselinePoints.Count == 0
+                ? double.IsFinite(series.AreaBaseline)
+                : index < series.BaselinePoints.Count && IsFinite(series.BaselinePoints[index].Position));
 
-        if (series.BaselinePoints.Count > 0)
+        // Match the rendered area runs so blank cells cannot be selected as filled geometry.
+        var start = 0;
+        while (start < top.Count)
         {
-            for (var i = series.BaselinePoints.Count - 1; i >= 0; i--)
-            {
-                var p = series.BaselinePoints[i].Position;
-                if (double.IsFinite(p.X) && double.IsFinite(p.Y))
-                    polygon.Add(p);
-            }
-        }
-        else
-        {
-            for (var i = top.Count - 1; i >= 0; i--)
-            {
-                if (double.IsFinite(top[i].X))
-                    polygon.Add(new LayoutPoint(top[i].X, series.AreaBaseline));
-            }
-        }
+            while (start < top.Count && !IsValid(start))
+                start++;
+            var end = start;
+            while (end < top.Count && IsValid(end))
+                end++;
 
-        return new PolygonHitShape(polygon);
+            if (end - start >= 2)
+            {
+                var polygon = new List<LayoutPoint>((end - start) * 2);
+                for (var i = start; i < end; i++)
+                    polygon.Add(top[i]);
+
+                if (series.BaselinePoints.Count > 0)
+                {
+                    for (var i = end - 1; i >= start; i--)
+                        polygon.Add(series.BaselinePoints[i].Position);
+                }
+                else
+                {
+                    polygon.Add(new LayoutPoint(top[end - 1].X, series.AreaBaseline));
+                    polygon.Add(new LayoutPoint(top[start].X, series.AreaBaseline));
+                }
+
+                yield return new PolygonHitShape(polygon);
+            }
+
+            start = end + 1;
+        }
     }
 }
