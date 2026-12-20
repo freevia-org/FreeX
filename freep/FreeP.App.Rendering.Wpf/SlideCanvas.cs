@@ -29,6 +29,8 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
+    public bool RenderSlideShapesOnly { get; set; }
     private const double ImportedAptosWpfRasterScale = 0.95;
     private const double ImportedIncreasingCircleWpfRasterScaleX = 1.0;
     private const double ImportedIncreasingCircleWpfRasterScaleY = 0.94;
@@ -2805,6 +2807,8 @@ public sealed partial class SlideCanvas : FrameworkElement
         _slideWidthDip = presentation.SlideSizeCxEmu / 9525.0;
         _slideHeightDip = presentation.SlideSizeCyEmu / 9525.0;
         int slideIndex = presentation.Slides.IndexOf(slide);
+        if (slideIndex < 0 && RenderSlideShapesOnly)
+            slideIndex = presentation.Slides.FindIndex(s => s.Id == slide.Id);
         try
         {
             _cachedOps = MasterEditTarget is { } target
@@ -2820,7 +2824,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                     presentation,
                     slide,
                     slideIndex < 0 ? 0 : slideIndex,
-                    RenderSlideBackground);
+                    RenderSlideBackground,
+                    includeTemplateShapes: !RenderSlideShapesOnly);
         }
         catch (Exception)
         {

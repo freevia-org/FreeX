@@ -2414,14 +2414,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     {
         try
         {
-            // Build a temporary single-shape slide.
-            var tempSlide = new Slide { Background = null };
-            tempSlide.Shapes.Add(shape);
+            var tempSlide = MorphTextGeometry.CreateRasterSlide(slide, shape);
 
             var tempCanvas = new SlideCanvas
             {
                 Presentation = _presentation,
                 Slide        = tempSlide,
+                RenderSlideBackground = false,
+                RenderSlideShapesOnly = true,
             };
             tempCanvas.Measure(new Size(w, h));
             tempCanvas.Arrange(new Rect(0, 0, w, h));

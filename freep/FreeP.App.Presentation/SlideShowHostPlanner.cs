@@ -937,7 +937,7 @@ public static class SlideShowHostPlanner
         SlideShowPoint slidePoint,
         Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest)
     {
-        foreach (var shape in shapes)
+        foreach (var shape in shapes.Reverse())
         {
             if (textHitTest is not null)
             {
@@ -951,11 +951,6 @@ public static class SlideShowHostPlanner
                 continue;
             }
 
-            if (shape.Hyperlink is not null)
-            {
-                return shape.Hyperlink;
-            }
-
             if (shape.Children.Count > 0)
             {
                 var groupResult = HitTestHyperlinkInShapes(shape.Children, slidePoint, textHitTest);
@@ -965,16 +960,13 @@ public static class SlideShowHostPlanner
                 }
             }
 
-            if (shape.TextBody is null)
-            {
-                continue;
-            }
-
-            var textResult = SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
+            var textResult = shape.TextBody is null ? null : SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
             if (textResult is not null)
             {
                 return textResult;
             }
+            if (shape.Hyperlink is not null)
+                return shape.Hyperlink;
         }
 
         return null;

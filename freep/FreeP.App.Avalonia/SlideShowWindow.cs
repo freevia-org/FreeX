@@ -1761,12 +1761,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 if (!ReferenceEquals(cachedTokenShape, overlay.RenderShape))
                 {
                     cachedTokenShape = overlay.RenderShape;
-                    cachedTokenBitmap = RenderMorphRaster(overlay.RenderShape, w, h);
+                    cachedTokenBitmap = RenderMorphRaster(slide, overlay.RenderShape, w, h);
                 }
                 AddMorphOverlay(cachedTokenBitmap, overlay);
             }
             else
-                AddMorphOverlay(RenderMorphRaster(overlay.RenderShape, w, h), overlay);
+                AddMorphOverlay(RenderMorphRaster(slide, overlay.RenderShape, w, h), overlay);
         }
 
         if (rasterFailed || prepared.Count == 0)

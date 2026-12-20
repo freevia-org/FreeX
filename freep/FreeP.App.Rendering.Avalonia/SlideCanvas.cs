@@ -36,6 +36,8 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public sealed partial class SlideCanvas : Control
 {
+    /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
+    public bool RenderSlideShapesOnly { get; set; }
     private const double PowerPointDefaultLineSpacingFactor = 1.18;
     private const double PowerPointFixedTextLineSpacingFactor = 1.20;
     private const double PowerPointAptosBodyCalibrationFontSizePt = 18.0;
@@ -2651,7 +2653,8 @@ public sealed partial class SlideCanvas : Control
                     _presentation,
                     _slide,
                     ResolveSlideIndex(),
-                    RenderSlideBackground);
+                    RenderSlideBackground,
+                    includeTemplateShapes: !RenderSlideShapesOnly);
         }
         catch (Exception)
         {

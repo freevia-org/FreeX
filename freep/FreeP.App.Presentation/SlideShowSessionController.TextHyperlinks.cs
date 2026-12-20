@@ -8,9 +8,10 @@ public sealed partial class SlideShowSessionController
     private readonly Dictionary<Slide, IReadOnlyDictionary<uint, DrawOp.Shape>> _hyperlinkLayouts = new();
     private readonly Dictionary<(Slide Slide, uint ShapeId), SlideShowShapeTextHitPlan> _hyperlinkBounds = new();
 
-    private Func<SlideShape, SlideShowPoint, Hyperlink?>? CreateTextHitTest(Slide? slide)
+    internal Func<SlideShape, SlideShowPoint, Hyperlink?>? CreateTextHitTest(Slide? slide,
+        Func<TextBody, DrawOp.Shape, SlideShowShapeTextHitPlan>? nativePlan = null)
     {
-        var planText = SlideShowHyperlinkMetrics.Plan;
+        var planText = nativePlan ?? SlideShowHyperlinkMetrics.Plan;
         if (slide is null || planText is null)
             return null;
 
@@ -20,15 +21,16 @@ public sealed partial class SlideShowSessionController
                 return null;
             var raw = new LayoutRect(shape.OffsetXEmu / 9525.0, shape.OffsetYEmu / 9525.0,
                 shape.ExtentCxEmu / 9525.0, shape.ExtentCyEmu / 9525.0);
-            if (shape.Hyperlink is { } shapeLink &&
+            Hyperlink? shapeLink = null;
+            if (shape.Hyperlink is { } candidate &&
                 SlideShowNativeHyperlinkLayoutPlanner.TryInversePoint(
                     ShapeTransformPlanner.PlanShapeTransform(raw, shape.RotationDeg, shape.FlipH, shape.FlipV),
                     point, out var shapePoint) &&
                 shapePoint.X >= raw.X && shapePoint.X < raw.X + raw.Width &&
                 shapePoint.Y >= raw.Y && shapePoint.Y < raw.Y + raw.Height)
-                return shapeLink;
+                shapeLink = candidate;
 
-            foreach (var child in shape.Children)
+            foreach (var child in shape.Children.AsEnumerable().Reverse())
             {
                 var hit = Hit(SlideCompositor.TransformGroupChild(shape, child), point, depth + 1);
                 if (hit is not null)
@@ -37,7 +39,7 @@ public sealed partial class SlideShowSessionController
 
             if (shape.TextBody is not { } body ||
                 !body.Paragraphs.Any(p => p.Runs.Any(r => r.Hyperlink is not null)))
-                return null;
+                return shapeLink;
             if (!_hyperlinkLayouts.TryGetValue(slide, out var layouts))
             {
                 layouts = SlideCompositor.Compose(_presentation, slide, _presentation.Slides.IndexOf(slide))
@@ -46,15 +48,15 @@ public sealed partial class SlideShowSessionController
                 _hyperlinkLayouts.Add(slide, layouts);
             }
             if (!layouts.TryGetValue(shape.Id, out var op))
-                return null;
+                return shapeLink;
             if (!_hyperlinkBounds.TryGetValue((slide, shape.Id), out var plan))
             {
                 plan = planText(body, op);
                 _hyperlinkBounds.Add((slide, shape.Id), plan);
             }
             if (!SlideShowNativeHyperlinkLayoutPlanner.TryInversePoint(plan.Transform, point, out var local))
-                return null;
-            return plan.Bounds.FirstOrDefault(b => b.Contains(local)).Link;
+                return shapeLink;
+            return plan.Bounds.FirstOrDefault(b => b.Contains(local)).Link ?? shapeLink;
         }
 
         return (shape, point) => Hit(shape, point, 0);

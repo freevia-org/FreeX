@@ -14,6 +14,20 @@ public sealed class MorphTextMeasure(Func<SlideShape, int, int, LayoutRect?> mea
 /// <summary>Maps plain-text offsets to native paragraph ranges in slide coordinates.</summary>
 public static class MorphTextGeometry
 {
+    /// <summary>Retain inheritance context while isolating the shape painted into a Morph raster.</summary>
+    public static Slide CreateRasterSlide(Slide source, SlideShape shape)
+    {
+        var slide = new Slide
+        {
+            Id = source.Id,
+            LayoutId = source.LayoutId,
+            ColorMapOverride = source.ColorMapOverride is null ? null : new(source.ColorMapOverride, StringComparer.OrdinalIgnoreCase),
+            HfVisibility = source.HfVisibility
+        };
+        slide.Shapes.Add(shape);
+        return slide;
+    }
+
     public static MorphTextMeasure Create<T>(
         Presentation presentation, Slide slide,
         Func<TextParagraphMeasurementRequest, bool, TextNativeMeasurement<T>> measure,

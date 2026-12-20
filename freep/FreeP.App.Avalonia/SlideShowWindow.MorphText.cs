@@ -17,13 +17,12 @@ public sealed partial class SlideShowWindow
     private readonly HashSet<uint> _morphSuppressedShapes = new();
     private RenderTargetBitmap? _morphSnapshot;
 
-    private MorphRaster? RenderMorphRaster(SlideShape shape, double width, double height)
+    private MorphRaster? RenderMorphRaster(Slide slide, SlideShape shape, double width, double height)
     {
         RenderTargetBitmap? bitmap = null;
         try
         {
-            var tempSlide = new Slide { Background = null };
-            tempSlide.Shapes.Add(shape);
+            var tempSlide = MorphTextGeometry.CreateRasterSlide(slide, shape);
             var transform = SlideTransformCore.Compute(width, height, _slideDipW, _slideDipH);
             var origin = transform.SlideToScreen(SlideTransformCore.EmuToDip(shape.OffsetXEmu),
                 SlideTransformCore.EmuToDip(shape.OffsetYEmu));
@@ -31,7 +30,8 @@ public sealed partial class SlideShowWindow
             double bottom = origin.Y + transform.ScaleDipToScreen(SlideTransformCore.EmuToDip(shape.ExtentCyEmu));
             // Text overflow, inherited strokes and effects need not respect authored bounds.
             // Crop only a resolved, unadorned rectangle; otherwise preserve the full stage.
-            var ops = SlideCompositor.Compose(_presentation, tempSlide, includeBackground: false)
+            var ops = SlideCompositor.Compose(_presentation, tempSlide, _presentation.Slides.IndexOf(slide),
+                    includeBackground: false, includeTemplateShapes: false)
                 .OfType<DrawOp.Shape>().Where(op => op.ShapeId == shape.Id).ToArray();
             bool canCrop = shape.Kind == SlideShapeKind.AutoShape
                 && shape.AutoShapeKind == DrawingShapeKind.Rectangle
@@ -44,7 +44,9 @@ public sealed partial class SlideShowWindow
             bottom = canCrop ? Math.Min(Math.Ceiling(height), Math.Ceiling(bottom + 2)) : Math.Ceiling(height);
             if (right <= x || bottom <= y)
                 return null;
-            var canvas = new SlideCanvas { Presentation = _presentation, Slide = tempSlide, Width = width, Height = height };
+            var canvas = new SlideCanvas { Presentation = _presentation, Slide = tempSlide,
+                SlideIndex = _presentation.Slides.IndexOf(slide), RenderSlideBackground = false,
+                RenderSlideShapesOnly = true, Width = width, Height = height };
             var crop = new Canvas { Width = right - x, Height = bottom - y, ClipToBounds = true };
             Canvas.SetLeft(canvas, -x);
             Canvas.SetTop(canvas, -y);
