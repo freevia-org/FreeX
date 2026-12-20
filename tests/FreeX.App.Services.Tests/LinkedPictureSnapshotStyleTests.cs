@@ -1,0 +1,78 @@
+using FluentAssertions;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Services.Tests;
+
+public sealed class LinkedPictureSnapshotStyleTests
+{
+    [Fact]
+    public void LinkedPictureRefresh_ReadsSpillMembersAndInheritedFormatting()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        using (session)
+        {
+            var a1 = new CellAddress(sheet.Id, 1, 1);
+            var b1 = new CellAddress(sheet.Id, 1, 2);
+            var a2 = new CellAddress(sheet.Id, 2, 1);
+            var destination = new CellAddress(sheet.Id, 5, 4);
+            sheet.RowStyles[2] = workbook.RegisterStyle(new CellStyle { NumberFormat = "0%", Bold = true });
+            session.SelectCell(a1);
+            session.CommitCellText("=SEQUENCE(2)").Success.Should().BeTrue();
+            sheet.GetValue(a2).Should().Be(new NumberValue(2));
+            session.SelectRange(new GridRange(a1, new CellAddress(sheet.Id, 2, 2)));
+            var copied = session.CopySelectedRangeText();
+            session.SelectCell(destination);
+            session.PastePictureFromClipboardAtActiveCell(copied, linkedPicture: true).Success.Should().BeTrue();
+
+            session.SelectCell(b1);
+            session.CommitCellText("refresh").Success.Should().BeTrue();
+            var member = sheet.Pictures.Single().Cells.Single(cell => cell.RowOffset == 1 && cell.ColumnOffset == 0);
+            member.Text.Should().Be("200%");
+            member.IsNumericOrDate.Should().BeTrue();
+            member.Style!.Bold.Should().BeTrue();
+            member.Style.NumberFormat.Should().Be("0%");
+        }
+    }
+    [Fact]
+    public void LinkedPictureRefresh_WhenSpillAnchorIsOutsideSourceRange_TracksRecalculationAndShrink()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        using var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        var input = new CellAddress(sheet.Id, 1, 1);
+        var anchor = new CellAddress(sheet.Id, 2, 1);
+        var member = new CellAddress(sheet.Id, 3, 1);
+        session.SelectCell(input);
+        session.CommitCellText("3").Success.Should().BeTrue();
+        session.SelectCell(anchor);
+        session.CommitCellText("=SEQUENCE(A1)").Success.Should().BeTrue();
+        session.SelectCell(member);
+        var copied = session.CopySelectedRangeText();
+        session.SelectCell(new CellAddress(sheet.Id, 5, 4));
+        session.PastePictureFromClipboardAtActiveCell(copied, linkedPicture: true).Success.Should().BeTrue();
+
+        session.SelectCell(input);
+        session.CommitCellText("4").Success.Should().BeTrue();
+        sheet.Pictures.Single().Cells.Single().Text.Should().Be("2");
+        // Change the starting value as well, so the member's value changes without editing it.
+        session.SelectCell(anchor);
+        session.CommitCellText("=SEQUENCE(A1,1,10)").Success.Should().BeTrue();
+        sheet.Pictures.Single().Cells.Single().Text.Should().Be("11");
+        session.SelectCell(input);
+        session.CommitCellText("1").Success.Should().BeTrue();
+        sheet.Pictures.Single().Cells.Single().Text.Should().BeEmpty();
+
+        session.CommitCellText("3").Success.Should().BeTrue();
+        sheet.Pictures.Single().Cells.Single().Text.Should().Be("11");
+        session.SelectCell(anchor);
+        session.CommitCellText("5").Success.Should().BeTrue();
+        sheet.Pictures.Single().Cells.Single().Text.Should().BeEmpty();
+    }
+
+}

@@ -8153,15 +8153,13 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     private void RefreshLinkedPicturesForEditedCells(WorkbookCellEditResult result)
     {
-        HashSet<CellAddress>? editedCells = null;
+        var changedSheets = new HashSet<SheetId>();
         foreach (var cell in result.AffectedCells)
-            (editedCells ??= []).Add(cell);
+            changedSheets.Add(cell.Sheet);
         if (result.RecalcReport is { } recalcReport)
-        {
             foreach (var cell in recalcReport.RecalculatedCells)
-                (editedCells ??= []).Add(cell);
-        }
-        if (editedCells is null || editedCells.Count == 0)
+                changedSheets.Add(cell.Sheet);
+        if (changedSheets.Count == 0)
             return;
 
         foreach (var sheet in Workbook.Sheets)
@@ -8178,18 +8176,9 @@ public sealed partial class WorkbookSession : IDisposable
                 if (sourceSheet is null)
                     continue;
 
-                var touched = false;
-                foreach (var edited in editedCells)
-                {
-                    if (edited.Sheet.Equals(sourceRange.Start.Sheet) &&
-                        edited.Row >= sourceRange.Start.Row && edited.Row <= sourceRange.End.Row &&
-                        edited.Col >= sourceRange.Start.Col && edited.Col <= sourceRange.End.Col)
-                    {
-                        touched = true;
-                        break;
-                    }
-                }
-                if (!touched)
+                // Edits and recalculation report anchors. A picture may contain only spill
+                // members, including members removed when an anchor is replaced or shrinks.
+                if (!changedSheets.Contains(sourceRange.Start.Sheet))
                     continue;
 
                 RefreshLinkedPictureCells(picture, sourceSheet, sourceRange);
@@ -8212,19 +8201,8 @@ public sealed partial class WorkbookSession : IDisposable
         {
             for (var col = sourceRange.Start.Col; col <= sourceRange.End.Col; col++)
             {
-                var cell = sourceSheet.GetCell(row, col);
-                var styleId = cell?.StyleId
-                    ?? sourceSheet.GetStyleOnly(row, col)
-                    ?? StyleId.Default;
-                var style = Workbook.GetStyle(styleId);
-                var value = cell?.Value ?? BlankValue.Instance;
-
-                picture.Cells.Add(new PictureCellSnapshot(
-                    row - sourceRange.Start.Row,
-                    col - sourceRange.Start.Col,
-                    FormatPictureCellText(value, style.NumberFormat),
-                    style.Clone(),
-                    value is NumberValue or DateTimeValue));
+                picture.Cells.Add(PictureCellSnapshotBuilder.Build(
+                    Workbook, sourceSheet, row, col, row - sourceRange.Start.Row, col - sourceRange.Start.Col));
             }
         }
     }
@@ -8781,18 +8759,12 @@ public sealed partial class WorkbookSession : IDisposable
                 continue;
             }
 
-            var cell = sheet?.GetCell(address);
-            var fallbackStyleId = cell?.StyleId
-                ?? sheet?.GetStyleOnly(address.Row, address.Col)
-                ?? StyleId.Default;
-            result.Add((
-                address,
-                new PictureCellSnapshot(
-                    address.Row - range.Start.Row,
-                    address.Col - range.Start.Col,
-                    FormatPictureCellText(cell?.Value ?? BlankValue.Instance, Workbook.GetStyle(fallbackStyleId).NumberFormat),
-                    null,
-                    cell?.Value is NumberValue or DateTimeValue)));
+            var snapshot = sheet is null
+                ? new PictureCellSnapshot(address.Row - range.Start.Row, address.Col - range.Start.Col, "")
+                : PictureCellSnapshotBuilder.Build(
+                    Workbook, sheet, address.Row, address.Col,
+                    address.Row - range.Start.Row, address.Col - range.Start.Col);
+            result.Add((address, snapshot));
         }
 
         return result;
@@ -9327,15 +9299,6 @@ public sealed partial class WorkbookSession : IDisposable
         return Math.Max(1, Math.Ceiling(value));
     }
 
-    /// <summary>
-    /// Renders a linked picture's cell text using the source cell's own number format, so a linked
-    /// picture keeps showing the formatted value (e.g. "$1,234.50") on every refresh, exactly as it
-    /// did at the moment it was pasted (Excel camera parity; see R14-camera-linked-picture-2). A raw
-    /// <c>ToString(CultureInfo.CurrentCulture)</c> would silently strip currency/percent/date/custom
-    /// formats after the first source-cell edit.
-    /// </summary>
-    private string FormatPictureCellText(ScalarValue value, string numberFormat) =>
-        FreeX.Core.Formula.NumberFormatter.Format(value, numberFormat, Workbook.Uses1904DateSystem);
 
     private static IReadOnlyList<FileFormatDescriptor> BuildFormats(
         IReadOnlyList<IFileAdapter> adapters,
