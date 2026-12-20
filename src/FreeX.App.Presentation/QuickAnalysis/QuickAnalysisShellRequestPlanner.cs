@@ -33,7 +33,8 @@ public static class QuickAnalysisShellRequestPlanner
     public static QuickAnalysisShellRequestPlan Build(
         Sheet? sheet,
         GridRange? selection,
-        QuickAnalysisShellCapabilities capabilities)
+        QuickAnalysisShellCapabilities capabilities,
+        Workbook? workbook = null)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
 
@@ -44,7 +45,9 @@ public static class QuickAnalysisShellRequestPlanner
         if (sheet is null)
             return QuickAnalysisShellRequestPlan.Empty(QuickAnalysisShellRequestStatus.MissingSheet, range);
 
-        var interpretation = QuickAnalysisSelectionInterpreter.Interpret(sheet, range);
+        var interpretation = workbook is null
+            ? QuickAnalysisSelectionInterpreter.Interpret(sheet, range)
+            : QuickAnalysisSelectionInterpreter.Interpret(sheet, range, workbook);
         if (!interpretation.IsEligible || interpretation.Description is not { } description)
             return QuickAnalysisShellRequestPlan.Empty(QuickAnalysisShellRequestStatus.UnsupportedSelection, range);
 

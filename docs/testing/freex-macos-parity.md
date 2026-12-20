@@ -818,3 +818,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: AutoFilter value, color and icon sorts request protected-range passwords for the sortable data body. Headers and table totals are excluded. Repeating a sort checks the new selection. Focused service checks passed 53/53. Native dialog interaction remains open. No WPF tests ran.
 
 - 2026-12-20: Repeating AutoFilter actions on another sheet rebuilds the command against the destination sheet, including sort protection and table bounds. Selections without the requested filter column are rejected. Focused service and shared workflow checks passed. No WPF tests ran.
+
+- 2026-12-20: Avalonia Quick Analysis recognizes numeric cells with date/time formats as dates when offering the Date Occurring rule. Ordinary numbers retain numeric suggestions. Focused Quick Analysis checks passed 252/252 and the Avalonia build passed with zero warnings and errors. No WPF tests ran.
