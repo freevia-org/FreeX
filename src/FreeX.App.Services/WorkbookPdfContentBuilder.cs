@@ -71,11 +71,9 @@ public static partial class WorkbookPdfContentBuilder
     private const double PixelToPointRatio = SheetPdfPageSetupResolver.PdfPointsPerInch / 96.0;
     private static readonly PdfColor CfIconOutlineColor = new(96, 96, 96);
     private static readonly PdfColor SparklineDefaultPositiveColor = new(33, 115, 70);
-    private static readonly PdfColor SparklineDefaultNegativeColor = new(192, 0, 0);
     private static readonly CellColor SparklineDefaultSeriesCellColor = new(33, 115, 70);
     private static readonly CellColor SparklineDefaultAxisCellColor = new(0, 0, 0);
     private static readonly CellColor SparklineDefaultNegativeCellColor = new(192, 0, 0);
-    private static readonly CellColor SparklineDefaultMarkersCellColor = new(33, 115, 70);
     private static readonly CellColor SparklineDefaultHighCellColor = new(216, 0, 0);
     private static readonly CellColor SparklineDefaultLowCellColor = new(216, 0, 0);
     private static readonly CellColor SparklineDefaultFirstCellColor = new(33, 115, 70);
@@ -5881,9 +5879,6 @@ public static partial class WorkbookPdfContentBuilder
         var rect = new LayoutRect(0, 0, innerWidth, innerHeight);
         var axisScale = axisScalePlan.Resolve(sparkline);
         var seriesColor = sparkline.SeriesColor is { } sc ? ToPdfColor(sc) : SparklineDefaultPositiveColor;
-        var negativeColor = sparkline.ShowNegativePoints
-            ? (sparkline.NegativeColor is { } nc ? ToPdfColor(nc) : SparklineDefaultNegativeColor)
-            : seriesColor;
         var sparklineOps = new List<PdfDrawOp>();
 
         if (sparkline.ShowAxis && SparklineAxisLinePlanner.ResolveY(
@@ -5930,27 +5925,10 @@ public static partial class WorkbookPdfContentBuilder
 
             var points = SparklineLayoutEngine.GetLinePoints(
                 sparkline, values, rect, axisScale.Minimum, axisScale.Maximum, dateAxisPositions);
-            var finite = Enumerable.Range(0, values.Count)
-                .Where(index => double.IsFinite(values[index]))
-                .ToArray();
-            var minimum = finite.Length == 0 ? 0 : finite.Min(index => values[index]);
-            var maximum = finite.Length == 0 ? 0 : finite.Max(index => values[index]);
+            var markerColors = SparklineLineMarkerColorPlanner.Resolve(sparkline, values);
             foreach (var (index, point) in points)
             {
-                CellColor? markerColor = sparkline.ShowMarkers
-                    ? sparkline.MarkersColor ?? SparklineDefaultMarkersCellColor
-                    : null;
-                if (sparkline.ShowNegativePoints && values[index] < 0)
-                    markerColor = sparkline.NegativeColor ?? SparklineDefaultNegativeCellColor;
-                if (sparkline.ShowFirstPoint && index == finite.FirstOrDefault(-1))
-                    markerColor = sparkline.FirstPointColor ?? SparklineDefaultFirstCellColor;
-                if (sparkline.ShowLastPoint && index == finite.LastOrDefault(-1))
-                    markerColor = sparkline.LastPointColor ?? SparklineDefaultLastCellColor;
-                if (sparkline.ShowLowPoint && values[index] == minimum)
-                    markerColor = sparkline.LowPointColor ?? SparklineDefaultLowCellColor;
-                if (sparkline.ShowHighPoint && values[index] == maximum)
-                    markerColor = sparkline.HighPointColor ?? SparklineDefaultHighCellColor;
-                if (markerColor is not { } marker)
+                if (markerColors[index] is not { } marker)
                     continue;
 
                 var radius = 2 * PixelToPointRatio;
