@@ -147,6 +147,31 @@ public static class RibbonWpfRenderer
             menu.Items.Add(menuItem);
         }
 
+        if (group.Launcher is { } launcher)
+        {
+            var control = new RibbonButton(launcher.CommandId, launcher.TooltipTitle)
+            {
+                KeyTip = launcher.KeyTip,
+                TooltipTitle = launcher.TooltipTitle,
+                TooltipDescription = launcher.TooltipDescription
+            };
+            var item = new MenuItem { Header = control.Label, Tag = control.Label };
+            RibbonMetadata.SetRole(item, RibbonMetadataRole.GroupDialogLauncher);
+            RibbonMetadata.SetCommandName(item, launcher.CommandId.Value);
+            RibbonTooltip.SetTitle(item, launcher.TooltipTitle);
+            if (!string.IsNullOrEmpty(launcher.KeyTip))
+                RibbonTooltip.SetKeyTip(item, launcher.KeyTip);
+            if (!string.IsNullOrEmpty(launcher.TooltipDescription))
+                RibbonTooltip.SetDescription(item, launcher.TooltipDescription);
+            BindCollapsedGroupCommandState(item, control, registry, stateStore);
+            item.Click += (sender, _) =>
+            {
+                if (registry?.TryGet(launcher.CommandId, out var command) == true && command is not null)
+                    ExecuteGuarded(command, launcher.CommandId, SenderContext(sender));
+            };
+            menu.Items.Add(item);
+        }
+
         menu.Opened += (_, _) => RefreshMenuCommandStates(menu, registry, stateStore);
 
         // Opened is raised once the popup is actually shown, which needs a dispatcher turn. A
