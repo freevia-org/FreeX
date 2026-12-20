@@ -126,7 +126,7 @@ public static class ChartFormatPanePlanner
                 rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
                 if (chart.Type == ChartType.ThreeDSurface)
                     AddThreeDSurfaceRows(rows, chart);
-                else if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar)
+                else if (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDLine or ChartType.ThreeDArea)
                 {
                     rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX", chart.ThreeDView?.RotationX ?? 15));
                     rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY", chart.ThreeDView?.RotationY ?? 20));

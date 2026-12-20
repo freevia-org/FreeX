@@ -1504,7 +1504,7 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.Line,
             Points = points,
             LineDepthOffset = chart.Type == ChartType.ThreeDLine
-                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect(), chart.ThreeDView)
                 : default,
             CurvePoints = emitGapBreakPoint && ChartStylePlanner.IsSeriesSmooth(chart, series.SeriesIndex)
                 ? ChartCurveSmoother.Smooth(points)
@@ -1553,7 +1553,7 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.Area,
             Points = line.Points,
             AreaDepthOffset = request.Chart.Type == ChartType.ThreeDArea
-                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect(), request.Chart.ThreeDView)
                 : default,
             AreaBaseline = baselineY,
         };

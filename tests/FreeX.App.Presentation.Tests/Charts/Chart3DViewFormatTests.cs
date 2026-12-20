@@ -27,7 +27,7 @@ public sealed class Chart3DViewFormatTests
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRightAngleAxes).Value.Should().Be("false");
         pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDPerspective).Value.Should().Be("0");
 
-        foreach (var type in new[] { ChartType.Column, ChartType.ThreeDLine })
+        foreach (var type in new[] { ChartType.Column, ChartType.Line, ChartType.Area })
         {
             ChartFormatPanePlanner.Build(Chart(type), ChartElementRef.ChartArea).Rows
                 .Should().NotContain(row => row.Id.StartsWith("threeD", StringComparison.Ordinal));
@@ -37,7 +37,9 @@ public sealed class Chart3DViewFormatTests
     [Theory]
     [InlineData(ChartType.ThreeDColumn)]
     [InlineData(ChartType.ThreeDBar)]
-    public void Bar_depth_is_editable_and_undoable(ChartType type)
+    [InlineData(ChartType.ThreeDLine)]
+    [InlineData(ChartType.ThreeDArea)]
+    public void Cartesian_depth_is_editable_and_undoable(ChartType type)
     {
         var (chart, context, sheet) = AddChart(type);
         var area = ChartElementRef.ChartArea;
@@ -49,7 +51,7 @@ public sealed class Chart3DViewFormatTests
         chart.ThreeDView!.DepthPercent.Should().Be(200);
         chart.ThreeDView.RotationX.Should().Be(15);
         chart.ThreeDView.RotationY.Should().Be(20);
-        chart.ThreeDView.RightAngleAxes.Should().BeTrue();
+        chart.ThreeDView.RightAngleAxes.Should().Be(type is ChartType.ThreeDColumn or ChartType.ThreeDBar);
         command.Revert(context);
         chart.ThreeDView.Should().BeNull();
 
