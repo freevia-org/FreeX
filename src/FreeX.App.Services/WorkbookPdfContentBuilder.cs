@@ -1,4 +1,3 @@
-using System.Text;
 using System.Globalization;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
@@ -1519,22 +1518,7 @@ public static partial class WorkbookPdfContentBuilder
     }
 
     private static bool IsRightToLeftOnlyLine(IReadOnlyList<ShapeTextLayoutRun> runs) =>
-        IsRightToLeftOnlyText(string.Concat(runs.Select(run => run.Text)));
-
-    private static bool IsRightToLeftOnlyText(string text)
-    {
-        var foundRightToLeft = false;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (!System.Text.Rune.IsLetterOrDigit(rune)) continue;
-            if ((rune.Value is >= 0x0590 and <= 0x08ff or >= 0xfb1d and <= 0xfdff or >= 0xfe70 and <= 0xfeff)
-                && System.Text.Rune.IsLetter(rune))
-                foundRightToLeft = true;
-            else
-                return false;
-        }
-        return foundRightToLeft;
-    }
+        TextDirection.IsRightToLeftOnly(string.Concat(runs.Select(run => run.Text)));
 
     private static void AddShapeOps(List<PdfDrawOp> output, PageShapeBlock shape, double pageHeight, double scaleX, double scaleY, ITextMeasurer textMeasurer)
     {

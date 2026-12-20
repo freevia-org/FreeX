@@ -94,6 +94,7 @@ public readonly record struct PrintPreviewPaintInstruction(
     public PageTextBoxBlock? TextBoxBlock { get; init; }
     /// <summary>A complete paragraph that must be shaped together for bidirectional text.</summary>
     public ResolvedShapeTextParagraph? RichParagraph { get; init; }
+    public bool TextRightToLeft { get; init; }
     public bool ForceBlackText { get; init; }
     public double TextScale { get; init; }
     public LayoutRect ShapeClip { get; init; }
@@ -783,7 +784,8 @@ public static class PrintPreviewInstructionBuilder
                 {
                     Baseline = span.Baseline,
                     Clip = rich.Clip,
-                    TextSource = new(firstInstruction, rich.SourceText, span.SourceOffset)
+                    TextSource = new(firstInstruction, rich.SourceText, span.SourceOffset),
+                    TextRightToLeft = span.RightToLeft
                 });
                 var thickness = Math.Max(0.5, span.Font.FontSize / 16);
                 var underlined = span.Underline || span.DoubleUnderline;
