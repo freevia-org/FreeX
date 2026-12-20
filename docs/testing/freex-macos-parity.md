@@ -796,3 +796,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Unwarped WordArt PDF text now uses directional glyph shaping and visual run order when the font backend supports it. Text outlines and fills remain attached to the shaped text. Focused PDF drawing checks passed 77/77. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
+
+- 2026-12-20: Charts with independently referenced series now honor each source range’s hidden rows and columns. Shared hidden positions are removed, individual hidden points become gaps, and point formatting follows the remaining positions. Show Data in Hidden Rows and Columns restores all values. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.

@@ -316,6 +316,9 @@ public static class ChartLayoutRequestBuilder
         categories = PadCategories(categories, series);
         ResolveNames(series);
 
+        if (TryApplyReferencedVisibility(chart, series, categories, categoryDates, plotArea, textMeasurer, seriesValues, sourceSheet) is { } referenced)
+            return referenced;
+
         // Preserve the original source coordinates while extracting series so that chart XML
         // mappings, stock dimensions and bubble pairs retain their identities. Remove hidden
         // categories and series only after those coordinates have been resolved.
@@ -495,6 +498,11 @@ public static class ChartLayoutRequestBuilder
             ResolveValues(request.Series);
             ResolveNames(request.Series);
             var labels = PadCategories(ResolveCategories() ?? request.Categories, request.Series);
+            var dates = ResolveCategories() is null ? request.CategoryDatePositions :
+                CompleteDates(seriesValues?.Values.Select(value => value.CategoryDatePositions)
+                    .FirstOrDefault(values => values is { Count: > 0 }));
+            if (TryApplyReferencedVisibility(chart, request.Series, labels, dates, plotArea, textMeasurer, seriesValues, null) is { } referenced)
+                return referenced;
             return new ChartLayoutRequest
             {
                 Chart = request.Chart, Categories = labels, Series = request.Series,
@@ -506,6 +514,88 @@ public static class ChartLayoutRequestBuilder
                 DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, request.Series, labels)
             };
         }
+    }
+
+    // Independent series can refer to different sheets and differently hidden rows or columns.
+    // Independent references can override the original rectangle's visibility.
+    // Keep shared category positions where at least one series is visible.
+    private static ChartLayoutRequest? TryApplyReferencedVisibility(
+        ChartModel chart, IReadOnlyList<ChartSeriesData> series, IReadOnlyList<string> categories,
+        double[]? dates, PlotRect plotArea, ITextMeasurer measurer,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? values, Sheet? sourceSheet)
+    {
+        if (chart.Type == ChartType.Stock || chart.ShowDataInHiddenRowsAndColumns || values is null || series.Count == 0 ||
+            !series.Any(item => values.TryGetValue(item.SeriesIndex, out var data) &&
+                data.Values is not null && data.VisiblePointIndexes is not null))
+            return null;
+
+        var visibility = new Dictionary<int, ChartSeriesValueData>();
+        foreach (var item in series)
+        {
+            if (values.TryGetValue(item.SeriesIndex, out var data) &&
+                data.Values is not null && data.VisiblePointIndexes is not null)
+            {
+                visibility[item.SeriesIndex] = data;
+                continue;
+            }
+
+            // A chart can mix independently edited series with the original rectangle.
+            // Resolve the remaining ordinary series from that rectangle's physical coordinates.
+            if (sourceSheet is null || chart.Type is ChartType.Scatter or ChartType.Bubble or ChartType.Stock)
+                return null;
+            var range = chart.DataRange;
+            bool sourceVisible;
+            uint firstPoint;
+            if (chart.SeriesInRows)
+            {
+                var row = range.Start.Row + (chart.FirstColIsCategories ? 1u : 0u) + (uint)item.SeriesIndex;
+                sourceVisible = !sourceSheet.IsRowEffectivelyHidden(row);
+                firstPoint = range.Start.Col + (chart.FirstRowIsHeader ? 1u : 0u);
+            }
+            else
+            {
+                var firstCol = range.Start.Col + (chart.FirstColIsCategories ? 1u : 0u);
+                var column = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, firstCol, range.End.Col)
+                    .FirstOrDefault(mapping => mapping.SeriesIndex == item.SeriesIndex);
+                if (column.Column == 0) return null;
+                sourceVisible = !sourceSheet.IsColEffectivelyHidden(column.Column);
+                firstPoint = range.Start.Row + (chart.FirstRowIsHeader ? 1u : 0u);
+            }
+            var points = Enumerable.Range(0, item.Values.Count).Where(index => chart.SeriesInRows
+                ? !sourceSheet.IsColEffectivelyHidden(firstPoint + (uint)index)
+                : !sourceSheet.IsRowEffectivelyHidden(firstPoint + (uint)index)).ToArray();
+            visibility[item.SeriesIndex] = new(item.Values, item.DisplayValues,
+                VisiblePointIndexes: points, SourceVisible: sourceVisible);
+        }
+
+        var visibleSeries = series.Where(item => visibility[item.SeriesIndex].SourceVisible).ToArray();
+        var pointCount = series.Max(item => item.Values.Count);
+        var visible = visibleSeries.Select(item => visibility[item.SeriesIndex].VisiblePointIndexes!.ToHashSet()).ToArray();
+        var indexes = Enumerable.Range(0, pointCount).Where(index => visible.Any(set => set.Contains(index))).ToArray();
+        for (var i = 0; i < visibleSeries.Length; i++)
+        {
+            var item = visibleSeries[i];
+            var allowed = visible[i];
+            item.Values = item.Values.Select((value, index) => allowed.Contains(index) ? value : null).ToArray();
+            if (item.DisplayValues is { } display)
+                item.DisplayValues = display.Select((value, index) => allowed.Contains(index) ? value : "").ToArray();
+        }
+
+        var removedPoints = indexes.Length != pointCount;
+        var plotted = removedPoints ? visibleSeries.Select(item => SelectPoints(item, indexes)).ToArray() : visibleSeries;
+        var labels = removedPoints ? indexes.Select(index => index < categories.Count ? categories[index] : "").ToArray() : categories;
+        var plottedDates = removedPoints && dates is not null
+            ? indexes.All(index => index < dates.Length) ? indexes.Select(index => dates[index]).ToArray() : null
+            : dates;
+        var layoutChart = removedPoints ? RemapPointFormats(chart, indexes) : chart;
+        plotted = ChartRenderPolicyPlanner.OrderSeriesForDisplay(layoutChart, plotted).ToArray();
+        return new ChartLayoutRequest
+        {
+            Chart = layoutChart, Categories = labels, CategoryDatePositions = plottedDates,
+            Series = plotted, SourcePointIndexes = removedPoints ? indexes : null,
+            PlotArea = plotArea, TextMeasurer = measurer,
+            DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, plotted, labels)
+        };
     }
 
     private static double[]? CompleteDates(IReadOnlyList<double?>? dates) =>

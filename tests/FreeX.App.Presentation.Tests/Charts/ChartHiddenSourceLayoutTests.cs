@@ -167,6 +167,87 @@ public sealed class ChartHiddenSourceLayoutTests
         Assert.Equal(new double?[] { 22, 42 }, request.Series[0].Values);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentReferencesUseTheirOwnHiddenRowsAndColumns(bool snapshot)
+    {
+        var workbook = new Workbook("Book");
+        var host = workbook.AddSheet("Host");
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var hidden = workbook.AddSheet("Hidden");
+        for (uint row = 1; row <= 4; row++)
+        {
+            first.SetCell(new(first.Id, row, 1), new NumberValue(row * 10));
+            second.SetCell(new(second.Id, row, 1), new NumberValue(row * 20));
+            hidden.SetCell(new(hidden.Id, row, 1), new NumberValue(row * 30));
+        }
+        first.HiddenRows.Add(2);
+        first.HiddenRows.Add(3);
+        second.HiddenRows.Add(1);
+        second.FilterHiddenRows.Add(2);
+        hidden.HiddenCols.Add(1);
+        host.HiddenCols.Add(1);
+        host.HiddenRows.Add(2);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, FirstRowIsHeader = false, FirstColIsCategories = false,
+            DataRange = GridRange.Parse(snapshot ? "A1:A1" : "A1:C4", host.Id),
+            VerbatimSeriesFormulas = [new(0, "'First'!A1:A4", null, null),
+                new(1, "'Second'!A1:A4", null, null), new(2, "'Hidden'!A1:A4", null, null)]
+        };
+        chart.PointFillColors.Add(new ChartPointFillFormat(1, 2));
+        if (snapshot)
+            chart.EmbeddedSeriesData = [new(0, "One", [], [10, 20, 30, 40]),
+                new(1, "Two", [], [20, 40, 60, 80]), new(2, "Three", [], [30, 60, 90, 120])];
+
+        var live = LiveChartSeriesValueResolver.Create(workbook, chart);
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new TextMeasurer(), host, seriesValues: live)!;
+
+        Assert.Equal(new[] { 0, 2, 3 }, request.SourcePointIndexes);
+        Assert.Equal(new[] { 0, 1 }, request.Series.Select(item => item.SeriesIndex));
+        Assert.Equal(new double?[] { 10, null, 40 }, request.Series[0].Values);
+        Assert.Equal(new double?[] { null, 60, 80 }, request.Series[1].Values);
+        Assert.Equal(1, Assert.Single(request.Chart.PointFillColors).PointIndex);
+        Assert.Equal(2, Assert.Single(chart.PointFillColors).PointIndex);
+
+        chart.ShowDataInHiddenRowsAndColumns = true;
+        var all = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new TextMeasurer(), host, seriesValues: live)!;
+        Assert.Equal(new[] { 0, 1, 2 }, all.Series.Select(item => item.SeriesIndex));
+        Assert.Equal(new double?[] { 10, 20, 30, 40 }, all.Series[0].Values);
+        Assert.Equal(new double?[] { 30, 60, 90, 120 }, all.Series[2].Values);
+    }
+
+    [Fact]
+    public void MixedReferencesKeepOriginalSeriesVisibility()
+    {
+        var workbook = new Workbook("Book");
+        var host = workbook.AddSheet("Host");
+        var first = workbook.AddSheet("First");
+        for (uint row = 1; row <= 4; row++)
+            first.SetCell(new(first.Id, row, 1), new NumberValue(row * 10));
+        first.HiddenRows.Add(3);
+        host.HiddenCols.Add(1);
+        host.HiddenRows.Add(3);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, FirstRowIsHeader = false, FirstColIsCategories = false,
+            DataRange = GridRange.Parse("A2:B5", host.Id),
+            VerbatimSeriesFormulas = [new(0, "'First'!A1:A4", null, null)]
+        };
+
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 400, 300),
+            (ChartLayoutRequestBuilder.ChartCellAccessor)Read, new TextMeasurer(), host,
+            seriesValues: LiveChartSeriesValueResolver.Create(workbook, chart))!;
+
+        Assert.Equal(new[] { 0, 1 }, request.Series.Select(item => item.SeriesIndex));
+        Assert.Equal(new double?[] { 10, 20, null, 40 }, request.Series[0].Values);
+        Assert.Equal(new double?[] { 22, null, 42, 52 }, request.Series[1].Values);
+    }
+
     [Fact]
     public void ShowHiddenDataIncludesAllPointsAndSeries()
     {
