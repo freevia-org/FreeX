@@ -14,6 +14,54 @@ public sealed class ShapeTextInheritanceTests
     private static readonly XNamespace Xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
     [Fact]
+    public void AuthoredReadingDirection_SurvivesNativeAndWorkbookRoundTrips()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Name = "Shape", Anchor = new CellAddress(sheet.Id, 1, 1),
+            ShapeTextDocument = new DrawingShapeTextDocument(
+                [new([new(DrawingShapeTextInlineKind.Run, "שלום")], rightToLeft: true),
+                 new([new(DrawingShapeTextInlineKind.Run, "Hello")], rightToLeft: false)],
+                new DrawingShapeTextParagraphDefaults(RightToLeft: true))
+        });
+        using var native = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, native);
+        native.Position = 0;
+        using var xlsx = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(nativeAdapter.Load(native), xlsx);
+        xlsx.Position = 0;
+        var document = adapter.Load(xlsx).Sheets.Single().DrawingShapes.Single().ShapeTextDocument!;
+        document.DefaultParagraph!.RightToLeft.Should().BeTrue();
+        document.Paragraphs.Select(p => p.RightToLeft).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public void ParagraphReadingDirection_RoundTripsAndSurvivesTextEdits()
+    {
+        var body = XElement.Parse("""
+            <xdr:txBody xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <a:bodyPr/><a:lstStyle><a:defPPr rtl="1"/><a:lvl2pPr rtl="0"/></a:lstStyle>
+              <a:p><a:pPr rtl="0"/><a:r><a:t>First</a:t></a:r></a:p>
+              <a:p><a:pPr lvl="1" rtl="1"/><a:r><a:t>שלום</a:t></a:r></a:p>
+            </xdr:txBody>
+            """);
+        var doc = XlsxShapeTextDocumentCodec.Read(body)!;
+        doc.DefaultParagraph!.RightToLeft.Should().BeTrue();
+        doc.ListLevels.Single().Defaults.RightToLeft.Should().BeFalse();
+        doc.Paragraphs.Select(p => p.RightToLeft).Should().Equal(false, true);
+        doc = doc.WithPlainText("Changed\nשלום");
+        var saved = XlsxShapeTextDocumentCodec.Write(doc, allowSourceRelationships: true);
+        var reloaded = XlsxShapeTextDocumentCodec.Read(saved)!;
+        reloaded.DefaultParagraph!.RightToLeft.Should().BeTrue();
+        reloaded.ListLevels.Single().Defaults.RightToLeft.Should().BeFalse();
+        reloaded.Paragraphs.Select(p => p.RightToLeft).Should().Equal(false, true);
+    }
+
+    [Fact]
     public void SourceDefaults_AreTypedAndPreserveUnknownXml()
     {
         var body = XElement.Parse("""

@@ -1,0 +1,35 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Layout;
+using Avalonia.Media;
+using FreeX.App.Presentation.DrawingUI;
+using FreeX.Core.Model;
+using FluentAssertions;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class ShapeTextReadingDirectionTests
+{
+    [Fact]
+    public Task RichShapeParagraphs_UseTheirResolvedReadingDirection()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        return session.Dispatch(() =>
+        {
+            var document = new DrawingShapeTextDocument(
+                [new([new(DrawingShapeTextInlineKind.Run, "שלום 123")], rightToLeft: true),
+                 new([new(DrawingShapeTextInlineKind.Run, "Hello")], rightToLeft: false)]);
+            var resolved = ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office);
+            var create = typeof(MainWindow).GetMethod("CreateResolvedShapeRichTextOverlay", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var panel = (StackPanel)create.Invoke(null, [resolved, "Arial", true, 14d, Brushes.Black, 1d,
+                new Thickness(0), global::Avalonia.Layout.VerticalAlignment.Top, false])!;
+            var blocks = panel.Children.OfType<TextBlock>().ToArray();
+            blocks.Select(b => b.FlowDirection).Should().Equal(FlowDirection.RightToLeft, FlowDirection.LeftToRight);
+            blocks[0].Inlines!.Count.Should().Be(1);
+            return true;
+        }, CancellationToken.None);
+    }
+}

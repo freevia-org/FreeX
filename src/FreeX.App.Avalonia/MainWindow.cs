@@ -6968,6 +6968,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var block = new TextBlock
             {
                 Tag = paragraph,
+                FlowDirection = paragraph.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
                 FontFamily = CreateWorksheetFontFamily(defaultFamily),
                 FontSize = defaultFontSize,
                 Foreground = defaultBrush,
