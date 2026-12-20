@@ -3357,7 +3357,11 @@ public static partial class AvaloniaRibbonRenderer
                 TooltipTitle = launcher.TooltipTitle,
                 TooltipDescription = launcher.TooltipDescription,
             };
-            flyout.Items.Add(BuildCollapsedGroupMenuItem(control, registry, afterExecute, stateStore));
+            var item = BuildCollapsedGroupMenuItem(control, registry, afterExecute, stateStore);
+            ApplyRibbonAutomationMetadata(item, launcher.TooltipTitle, launcher.TooltipDescription);
+            ToolTip.SetTip(item, BuildRibbonTooltipContent(
+                launcher.TooltipTitle, launcher.TooltipDescription, RibbonKeyTipText.NormalizeOrEmpty(launcher.KeyTip)));
+            flyout.Items.Add(item);
         }
 
         flyout.Closed += (_, _) => CancelMenuPreviews(flyout, registry);

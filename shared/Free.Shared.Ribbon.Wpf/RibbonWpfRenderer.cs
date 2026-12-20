@@ -149,6 +149,9 @@ public static class RibbonWpfRenderer
 
         if (group.Launcher is { } launcher)
         {
+            if (menu.Items.Count > 0 && menu.Items[menu.Items.Count - 1] is not Separator)
+                menu.Items.Add(new Separator());
+
             var control = new RibbonButton(launcher.CommandId, launcher.TooltipTitle)
             {
                 KeyTip = launcher.KeyTip,
