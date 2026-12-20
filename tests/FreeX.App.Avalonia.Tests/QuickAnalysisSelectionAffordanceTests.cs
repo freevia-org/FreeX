@@ -130,8 +130,11 @@ public sealed class QuickAnalysisSelectionAffordanceTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task QuickAnalysisTotalPreviewShowsCalculatedValuesWithoutEditingCells()
+    [Theory]
+    [InlineData("total.sum", "30.00", "70")]
+    [InlineData("total.percenttotal", "30%", "70%")]
+    public async Task QuickAnalysisTotalPreviewShowsCalculatedValuesWithoutEditingCells(
+        string itemId, string first, string second)
     {
         await Session.Dispatch(async () =>
         {
@@ -144,6 +147,11 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(20));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(30));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new NumberValue(40));
+                var destination = new CellAddress(sheet.Id, 2, 4);
+                var originalStyle = window.Session.Workbook.GetStyle(StyleId.Default).Clone();
+                originalStyle.NumberFormat = "0.00";
+                var originalStyleId = window.Session.Workbook.RegisterStyle(originalStyle);
+                sheet.SetStyleOnly(destination.Row, destination.Col, originalStyleId);
                 var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
                 window.Session.SelectRange(range);
                 window.Session.UpdateViewportSize(881, 1440);
@@ -152,14 +160,15 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 Layout(window);
                 await DrainAsync();
                 var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
-                    QuickAnalysisShellCapabilities.DialogBacked, "total.sum");
+                    QuickAnalysisShellCapabilities.DialogBacked, itemId);
                 item.Should().NotBeNull();
                 typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, [item]);
                 var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
-                layer.Children.OfType<TextBlock>().Select(t => t.Text).Should().BeEquivalentTo(["30", "70"]);
+                layer.Children.OfType<TextBlock>().Select(t => t.Text).Should().BeEquivalentTo([first, second]);
                 sheet.GetCell(2, 4).Should().BeNull();
                 sheet.GetCell(3, 4).Should().BeNull();
+                sheet.GetEffectiveStyleId(destination.Row, destination.Col).Should().Be(originalStyleId);
             }
             finally
             {
