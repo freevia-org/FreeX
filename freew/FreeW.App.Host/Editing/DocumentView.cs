@@ -11773,6 +11773,14 @@ public sealed partial class DocumentView : RichTextBox
                 if (styleBold)
                     wpfCell.FontWeight = FontWeights.Bold;
                 var hasPlannedCellBorders = cellBorderPlan.HasVisibleEdges;
+                if (!hasPlannedCellBorders && cellBorderPlan.HasVisibleDiagonals)
+                {
+                    // Keep the native paragraph blocks editable. The background stretches to the
+                    // actual merged cell bounds without inserting a read-only UI container.
+                    var paintHeight = (rowHeightPx ?? 24) * mergedRowSpan;
+                    wpfCell.Background = TableCellBorderChrome.CreateDiagonalBackground(
+                        cellBorderPlan, wpfCell.Background, cellTextWidthDip ?? 120, paintHeight);
+                }
                 if (!hasPlannedCellBorders && table.Formatting.Borders && flowCellSpacingDip <= 0 &&
                     modelCell.VerticalMerge is VerticalMergeState.Restart or VerticalMergeState.Continue)
                 {
@@ -11806,7 +11814,7 @@ public sealed partial class DocumentView : RichTextBox
                 // Bottom use a Grid+StackPanel wrapper. Exact-height clamping is not enforceable in WPF
                 // FlowDocument (content may overflow the MinHeight), which is a known residual WPF limit.
                 var vAlign = modelCell.VerticalAlignment;
-                if (hasPlannedCellBorders || cellBorderPlan.HasVisibleDiagonals)
+                if (hasPlannedCellBorders)
                 {
                     // Word lays an "at least" row's own border lines outside the authored height
                     // (the plain-cell path gets the same from the WPF cell border thickness).

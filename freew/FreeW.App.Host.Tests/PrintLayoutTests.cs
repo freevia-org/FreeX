@@ -28,6 +28,7 @@ public sealed class PrintLayoutTests
         table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
         table.Rows[0].Cells[0].Borders = new CellBorders
         {
+            Top = new CellBorderEdge(BorderLineStyle.Single, "#123456", 0.75),
             TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5),
             TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75)
         };
@@ -53,8 +54,46 @@ public sealed class PrintLayoutTests
                 .Invoke(chrome, [context]);
         var strokes = System.Windows.Media.VisualTreeHelper.GetDrawing(visual)!
             .Children.OfType<System.Windows.Media.GeometryDrawing>().ToArray();
-        Assert.Equal(3, strokes.Length);
+        Assert.Equal(4, strokes.Length);
         Assert.All(strokes, stroke => Assert.NotNull(stroke.Pen));
+    }
+
+    [StaFact]
+    public void DiagonalOnlyMergedCell_RemainsEditableAndRetainsPaintOnPrintAndCommit()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var table = Table.Create(2, 1);
+        var modelCell = table.Rows[0].Cells[0];
+        modelCell.VerticalMerge = VerticalMergeState.Restart;
+        table.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        modelCell.ShadingColorHex = "#DDEEFF";
+        modelCell.Borders = new CellBorders
+        {
+            TopLeftToBottomRight = new CellBorderEdge(BorderLineStyle.Double, "#123456", 1.5),
+            TopRightToBottomLeft = new CellBorderEdge(BorderLineStyle.Dashed, "#ABCDEF", 0.75)
+        };
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadModel(doc);
+
+        var cell = Descendants(view.Document).OfType<System.Windows.Documents.TableCell>()
+            .First(c => c.RowSpan == 2);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(cell.Blocks.FirstBlock);
+        var brush = Assert.IsType<System.Windows.Media.DrawingBrush>(cell.Background);
+        var drawing = Assert.IsType<System.Windows.Media.DrawingGroup>(brush.Drawing);
+        Assert.True(drawing.Children.OfType<System.Windows.Media.GeometryDrawing>()
+            .Count(d => d.Pen is not null) >= 3);
+        var printed = Descendants(PrintLayout.BuildPaginatedDocument(view))
+            .OfType<System.Windows.Documents.TableCell>().First(c => c.RowSpan == 2);
+        Assert.IsType<System.Windows.Media.DrawingBrush>(printed.Background);
+        paragraph.Inlines.Clear();
+        paragraph.Inlines.Add(new System.Windows.Documents.Run("Edited in the outer document"));
+        view.CommitToModel();
+        var recovered = (Table)view.Model.Blocks[0];
+        Assert.Equal(modelCell.Borders, recovered.Rows[0].Cells[0].Borders);
+        Assert.Equal("#DDEEFF", recovered.Rows[0].Cells[0].ShadingColorHex);
+        Assert.Contains("Edited in the outer document", recovered.Rows[0].Cells[0].Paragraphs[0].PlainText);
     }
 
     [StaFact]

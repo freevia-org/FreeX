@@ -143,6 +143,37 @@ public sealed class TableCellBorderChrome : FrameworkElement
         return CreatePen(edge.Style, edge.ColorHex, edge.WidthDip, edge.StrokeOpacity);
     }
 
+    // A native FlowDocument cell can remain editable when it only has diagonals. Its background
+    // spans the complete cell (including RowSpan), and is also retained by the print XAML clone.
+    internal static Brush CreateDiagonalBackground(
+        TableCellBorderVisualPlan plan, Brush? fill, double width, double height)
+    {
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        var bounds = new Rect(0, 0, width, height);
+        var drawing = new System.Windows.Media.DrawingGroup();
+        using (var context = drawing.Open())
+        {
+            context.DrawRectangle(fill ?? Brushes.Transparent, null, bounds);
+            foreach (var diagonal in plan.Diagonals)
+            {
+                var pen = CreatePen(diagonal.Style, diagonal.ColorHex, diagonal.WidthDip, diagonal.StrokeOpacity);
+                foreach (var segment in TableCellBorderVisualPlanner.BuildDiagonalStrokeSegments(
+                             diagonal, 0, 0, width, height))
+                    context.DrawLine(pen, new Point(segment.X1Dip, segment.Y1Dip),
+                        new Point(segment.X2Dip, segment.Y2Dip));
+            }
+        }
+        return new DrawingBrush(drawing)
+        {
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = bounds,
+            ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+            Viewport = new Rect(0, 0, 1, 1),
+            Stretch = Stretch.Fill
+        };
+    }
+
     private static Pen CreatePen(BorderLineStyle style, string colorHex, double width, double opacity)
     {
         var color = ParseColor(colorHex, Colors.Black);
