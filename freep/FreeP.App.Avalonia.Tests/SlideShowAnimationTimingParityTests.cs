@@ -114,6 +114,43 @@ public sealed class SlideShowAnimationTimingParityTests
     }
 
     [Fact]
+    public void Repeated_color_pass_reuses_one_persistent_overlay()
+    {
+        var cache = new SlideShowColorOverlayCache();
+        var parent = new global::Avalonia.Controls.Canvas();
+        var target = new global::Avalonia.Controls.Border();
+        var created = 0;
+        global::Avalonia.Controls.Shapes.Rectangle Create()
+        {
+            created++;
+            return new global::Avalonia.Controls.Shapes.Rectangle();
+        }
+
+        var forward = cache.GetOrCreate(target, parent, Create);
+        var reverse = cache.GetOrCreate(target, parent, Create);
+        reverse.Should().BeSameAs(forward);
+        parent.Children.Should().ContainSingle();
+        created.Should().Be(1);
+        parent.Children.Remove(forward);
+        cache.GetOrCreate(target, parent, Create).Should().NotBeSameAs(forward);
+        created.Should().Be(2);
+    }
+
+    [Fact]
+    public void Reversed_color_overlay_samples_original_clock_at_partial_endpoint()
+    {
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Emphasis, Preset = AnimationPreset.ColorPulse, DurationMs = 400
+        }, 0) with { ReverseScalarPass = true, PassProgressLimit = 0.5 };
+        var from = global::Avalonia.Media.Color.FromArgb(255, 0, 0, 0);
+        var to = global::Avalonia.Media.Color.FromArgb(255, 200, 100, 40);
+        var progress = SlideShowRepeatTiming.ScalarProgress(plan, 0.5);
+        AvaloniaSlideShowAnimationTiming.SampleColorKeyframes([(from, 0), (to, 1)], progress)
+            .Should().Be(global::Avalonia.Media.Color.FromArgb(255, 150, 75, 30));
+    }
+
+    [Fact]
     public void Color_keyframe_sampling_matches_wpf_linear_color_interpolation()
     {
         var from = global::Avalonia.Media.Color.FromArgb(255, 0, 20, 40);
