@@ -177,7 +177,9 @@ public sealed record CellTextRun(
     // Raw OOXML <family val="…"/> value (0-5), if present.
     int? Family = null,
     // Raw OOXML <scheme val="major|minor|none"/> value, if present.
-    string? Scheme = null);
+    string? Scheme = null,
+    // True selects the accounting variant of the single/double underline.
+    bool? AccountingUnderline = null);
 
 /// <summary>
 /// Native XML passthrough for a rich-text cell's phonetic guide (furigana) markup -- the

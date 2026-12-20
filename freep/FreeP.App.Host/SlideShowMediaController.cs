@@ -205,13 +205,16 @@ public sealed partial class SlideShowMediaController
     /// (possibly hidden) MediaElement for each.
     /// </summary>
     /// <param name="request">The slide just entered with its DIP size, canvas pixel size and caption preferences.</param>
-    /// <param name="presentationSlideIndex">Presentation-order index used for media continuity across slides.</param>
+    /// <param name="mediaEntry">Shared navigation entry used for media continuity.</param>
     public void EnterSlide(
         SlideShowMediaNativeEntryRequest request,
-        int? presentationSlideIndex = null)
+        SlideShowMediaEntry? mediaEntry = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ApplyEnterResult(PlaybackSession.EnterSlide(presentationSlideIndex));
+        var result = PlaybackSession.EnterSlide(mediaEntry);
+        if (result.IsRedisplay)
+            return;
+        ApplyEnterResult(result);
 
         var entryPlan = _interaction.Enter(request);
 
@@ -503,6 +506,7 @@ public sealed partial class SlideShowMediaController
 
         MediaElement? element = null;
         WpfMediaPlaybackSession? session = null;
+        SlideShowMediaPlaybackHandle? playback = null;
         try
         {
             element = new MediaElement
@@ -521,7 +525,6 @@ public sealed partial class SlideShowMediaController
                 element,
                 new WpfMediaPlaybackSourceStore(_fileWriter));
             var port = new WpfMediaPlaybackPort(session);
-            SlideShowMediaPlaybackHandle? playback = null;
 
             // Handle media failure gracefully — just hide the element.
             session.Failed += (_, _) =>
@@ -561,6 +564,8 @@ public sealed partial class SlideShowMediaController
         }
         catch
         {
+            if (playback is not null)
+                PlaybackSession.Unregister(playback);
             session?.Dispose();
             if (element is not null)
                 _overlay.Children.Remove(element);
@@ -595,7 +600,7 @@ public sealed partial class SlideShowMediaController
     private void ApplyPlaybackSnapshot(SlideShowMediaPlaybackSnapshot snapshot)
     {
         var slot = _slots.FirstOrDefault(candidate => candidate.Playback is { } playback &&
-            playback.ShapeId == snapshot.ShapeId);
+            ReferenceEquals(playback, snapshot.Handle));
         if (slot is not null)
             ApplyPlaybackSnapshot(slot, snapshot);
     }
@@ -626,6 +631,7 @@ public sealed partial class SlideShowMediaController
         public WpfMediaPlaybackPort(IMediaPlaybackSession session) => _session = session;
 
         public bool IsPlaying => _session.State == MediaPlaybackState.Playing;
+        public bool IsSeekQueued => _session.IsSeekQueued;
         public TimeSpan Position => _session.Position;
         public TimeSpan Duration => _session.Duration;
         public int VolumePercent
