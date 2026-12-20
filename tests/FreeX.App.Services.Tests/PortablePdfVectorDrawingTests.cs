@@ -50,12 +50,15 @@ public sealed class PortablePdfVectorDrawingTests
     public void WordArtPdfUsesShapedArabicClusters()
     {
         const string arabic = "سلام";
-        // Arial is not installed on all runners. Ask the platform for a face that
-        // covers Arabic instead of allowing an arbitrary Latin-only default.
-        using var typeface = SKFontManager.Default.MatchCharacter("Arial", 'س')
+        // The Linux no-dependencies Skia build does not necessarily enumerate system
+        // fonts. Load the CI-provisioned face directly there.
+        using var typeface = (OperatingSystem.IsLinux()
+            ? SKTypeface.FromFile("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+            : SKFontManager.Default.MatchCharacter("Arial", 'س'))
             ?? throw new InvalidOperationException("An Arabic-capable system font is required for this shaping test.");
         using var font = new SKFont(typeface, 24);
         var nominalGlyphs = font.GetGlyphs(arabic);
+        nominalGlyphs.Should().HaveCount(arabic.Length);
         nominalGlyphs.Should().OnlyContain(glyph => glyph != 0,
             "the selected font must cover every Arabic character");
         var clusters = SkiaTextClusterShaper.Shape(arabic, typeface, 24);
