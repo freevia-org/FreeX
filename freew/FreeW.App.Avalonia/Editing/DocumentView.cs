@@ -9552,6 +9552,16 @@ public sealed partial class DocumentView : Control
         return _footnotePhysicalPagePlan.PhysicalPageForBodyPage(logicalBodyPage);
     }
 
+    private int PhysicalIndentPageForBodyPage(int logicalBodyPage)
+    {
+        // During the first pagination pass the note plan may not yet cover the new body page.
+        // Extrapolate rather than clamping it to the last known page (which changes parity).
+        if (logicalBodyPage >= _footnotePhysicalPagePlan.BodyPageCount)
+            return Math.Max(0, logicalBodyPage + _footnotePhysicalPagePlan.PhysicalPageCount
+                - _footnotePhysicalPagePlan.BodyPageCount) + 1;
+        return PhysicalPageForBodyPage(logicalBodyPage) + 1;
+    }
+
     private int PhysicalPageForFootnoteFragment(int logicalBodyPage, int fragmentPageIndex)
     {
         if (!_footnoteContinuationByBodyPage.TryGetValue(logicalBodyPage, out var continuation))
@@ -10158,11 +10168,19 @@ public sealed partial class DocumentView : Control
 
         var firstLineHeight = ApplyLineSpacing(firstLineNaturalH * naturalLineHeightScale, pf);
         var anchorContentY = PeekFirstLineContentY(firstLineHeight);
+        int PhysicalPageAtContentY(double y)
+        {
+            var slot = _layoutTextAreaHeight > 0 ? Math.Max(0, (int)(y / _layoutTextAreaHeight)) : 0;
+            return PhysicalIndentPageForBodyPage(slot / Math.Max(1, _colCount));
+        }
+        double MirrorInsetDelta(double y) =>
+            (ParagraphIndentPlanner.Resolve(pf, PhysicalPageAtContentY(y)).LeftPt - pf.IndentLeftPt) * PxPerPoint;
+        var anchorLeftInset = paraLeftInset + MirrorInsetDelta(anchorContentY);
         CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
             paragraph,
             blockIndex,
-            _contentLeft + paraLeftInset,
+            _contentLeft + anchorLeftInset,
             ContentYToPageSpaceY(anchorContentY),
             availableWidth,
             firstLineHeight);
@@ -10206,7 +10224,7 @@ public sealed partial class DocumentView : Control
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = markerSlot % _colCount;
             var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
-            _markers.Add((markerColLeft + paraLeftInset - markerWidth - 6, markerY, marker, markerFmt));
+            _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
         }
 
         // Break the cell stream into wrapped lines.
@@ -10438,8 +10456,11 @@ public sealed partial class DocumentView : Control
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
             // compare against OOXML positions (margin-relative), not the indented text origin.
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
-                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + lineExtraInset,
-                    availableWidth + paraLeftInset);
+            {
+                var delta = MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight));
+                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + delta + lineExtraInset,
+                    availableWidth + paraLeftInset + delta);
+            }
 
             if (cells[i].Ch == ' ')
                 lastBreak = i;
@@ -10499,8 +10520,11 @@ public sealed partial class DocumentView : Control
                 for (var k = lineStart; k < i; k++)
                 {
                     if (cells[k].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[k].Revision))
-                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + newLineExtraInset,
-                            availableWidth + paraLeftInset);
+                    {
+                        var delta = MirrorInsetDelta(PeekFirstLineContentY(firstLineHeight));
+                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + delta + newLineExtraInset,
+                            availableWidth + paraLeftInset + delta);
+                    }
                     if (cells[k].Ch == ' ')
                         lastBreak = k;
                     lineWidth += measured[k];
@@ -10655,6 +10679,13 @@ public sealed partial class DocumentView : Control
             pageSpaceY = wrapLinePlan.PageSpaceYDip;
             colLeft = wrapLinePlan.ColumnLeftDip;
         }
+
+        // Resolve after all page advances, including floating-object exclusions. A continuation
+        // can land on a different physical page. The total wrapping width is unchanged.
+        lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
+        var physicalPage = PhysicalIndentPageForBodyPage(lineSlot / Math.Max(1, _colCount));
+        var indentGeometry = ParagraphIndentPlanner.Resolve(pf, physicalPage);
+        leftInset += (indentGeometry.LeftPt - pf.IndentLeftPt) * PxPerPoint;
 
         // AV-TAB: detect whether this line contains any tab characters.
         var lineHasTabs = false;

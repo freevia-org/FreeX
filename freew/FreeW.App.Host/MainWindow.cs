@@ -3650,6 +3650,22 @@ public sealed partial class MainWindow : Window
 
     private void Print() => PrintDocument(_editor, "FreeW Document");
 
+    private void WarnAboutMirrorPrintLayout(DocumentView editor)
+    {
+        if (PaginationEngine.GetMirrorPrintWarning(editor) is { } reason)
+        {
+            DialogMessageHelper.ShowInfo(this,
+                reason + " Printing and export will use ordinary flow without page-specific mirrored edges. " +
+                "The document has not been changed.", "Print layout");
+            return;
+        }
+        if (PaginationEngine.HasOverlappingMirrorColumns(editor.Model))
+            DialogMessageHelper.ShowInfo(this,
+                "Some mirrored indents extend beyond the available column gaps or page margins. " +
+                "Print and export will continue, but the affected column edges may differ from Word.",
+                "Print layout");
+    }
+
     private void PrintMailMergeDocument(TextDocument document)
     {
         var printEditor = new DocumentView();
@@ -3659,6 +3675,7 @@ public sealed partial class MainWindow : Window
 
     private void PrintDocument(DocumentView editor, string description)
     {
+        WarnAboutMirrorPrintLayout(editor);
         // Compose the same physical sequence used by Print Preview before opening the dialog. This
         // gives the native range control exact bounds that include section parity blanks and note
         // continuation pages.
@@ -3700,6 +3717,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenPrintPreview()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var preview = new PrintPreviewWindow(_editor, _file.DisplayName) { Owner = this };
         preview.Show();
     }
@@ -3713,6 +3731,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToPdf()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
@@ -3770,6 +3789,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ExportToXps()
     {
+        WarnAboutMirrorPrintLayout(_editor);
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Xps, _file.DisplayName);
         var saveResult = WpfFileDialogService.ShowSaveDialog(
             this,
