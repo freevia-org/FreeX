@@ -44,12 +44,11 @@ public sealed partial class WorksheetContextMenuPlannerTests
         {
             WorksheetContextMenuTargetKind.ColumnSelection,
             [
-                "Insert Column Left",
-                "Delete Column(s)",
-                "Column Width...",
-                "AutoFit Column Width",
-                "Group",
-                "Ungroup"
+                "Insert",
+                "Delete",
+                "Column Width",
+                "Hide",
+                "Unhide"
             ],
             [
                 "Insert...",
@@ -155,10 +154,9 @@ public sealed partial class WorksheetContextMenuPlannerTests
         {
             WorksheetContextMenuTargetKind.ColumnSelection,
             [
-                new("Column Width...", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width..."),
-                new("AutoFit Column Width", WorksheetContextMenuAction.AutoFitColumnWidth, AccessHeader: "AutoFit Column Wi_dth"),
-                new("Hide Columns", WorksheetContextMenuAction.HideColumns, AccessHeader: "Hide Col_umns"),
-                new("Unhide Columns", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Unhide Co_lumns")
+                new("Column Width", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width"),
+                new("Hide", WorksheetContextMenuAction.HideColumns, AccessHeader: "_Hide"),
+                new("Unhide", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Un_hide")
             ]
         }
     };
