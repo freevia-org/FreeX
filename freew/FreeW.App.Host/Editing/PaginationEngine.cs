@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Media;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
@@ -26,19 +27,62 @@ internal static class PaginationEngine
             .Select(f => Math.Max(0, -Math.Min(f.IndentLeftPt, f.IndentRightPt)) * 96.0 / 72.0)
             .DefaultIfEmpty(0).Max();
 
-    internal static bool CanProjectMirrorIndents(TextDocument document)
+    /// <summary>
+    /// A virtual sheet gives each column room for its signed paragraph edges. Paint its
+    /// columns at the original physical origins, allowing overlap and clipping to the sheet.
+    /// The inner flow remains responsible for line breaking and pagination.
+    /// </summary>
+    private sealed class MirroredSheetPaginator(
+        DocumentPaginator inner, Size physicalSize, double leftPadding, double contentWidth,
+        int columns, double gap, double expansion) : DocumentPaginator
     {
-        var expansion = MirrorExpansionDip(document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
-            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
-        if (expansion == 0)
-            return true;
-        // A single conservative bound also covers paragraphs in continuous sections.
-        return document.Sections.All(section =>
+        private Size _physicalSize = physicalSize;
+        public override bool IsPageCountValid => inner.IsPageCountValid;
+        public override int PageCount => inner.PageCount;
+        public override IDocumentPaginatorSource Source => inner.Source;
+        public override Size PageSize
         {
-            var (left, _, right, _) = PageLayout.MarginsDip(section.Page);
-            return expansion <= Math.Min(left, right)
-                && (section.Page.ColumnCount <= 1 || 2 * expansion <= section.Page.ColumnSpacingPt * 96.0 / 72.0);
-        });
+            get => _physicalSize;
+            set
+            {
+                _physicalSize = value;
+                inner.PageSize = new Size(value.Width + columns * 2 * expansion, value.Height);
+            }
+        }
+
+        public override void ComputePageCount() => inner.ComputePageCount();
+
+        public override DocumentPage GetPage(int pageNumber)
+        {
+            var page = inner.GetPage(pageNumber);
+            if (page == DocumentPage.Missing || page.Visual is null)
+                return DocumentPage.Missing;
+
+            var columnWidth = (contentWidth - (columns - 1) * gap) / columns;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(new Point(), _physicalSize)));
+                for (var column = 0; column < columns; column++)
+                {
+                    var source = new Rect(leftPadding + column * (columnWidth + 2 * expansion + gap),
+                        0, columnWidth + 2 * expansion, _physicalSize.Height);
+                    var target = new Rect(leftPadding + column * (columnWidth + gap) - expansion,
+                        0, source.Width, source.Height);
+                    var brush = new VisualBrush(page.Visual)
+                    {
+                        AutoLayoutContent = false,
+                        ViewboxUnits = BrushMappingMode.Absolute,
+                        Viewbox = source,
+                        Stretch = Stretch.Fill
+                    };
+                    dc.DrawRectangle(brush, null, target);
+                }
+                dc.Pop();
+            }
+            var sheet = new Rect(new Point(), _physicalSize);
+            return new DocumentPage(visual, _physicalSize, sheet, sheet);
+        }
     }
 
     /// <summary>
@@ -866,17 +910,26 @@ internal static class PaginationEngine
         var negativeEdgeDip = MirrorExpansionDip(modelBlocks.Skip(segment.Start).Take(end - segment.Start)
                 .OfType<FreeW.Core.Model.Paragraph>()
                 .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p)));
-        var leftExpansion = Math.Min(Math.Max(0, padding.Left), negativeEdgeDip);
-        var rightExpansion = Math.Min(Math.Max(0, padding.Right), negativeEdgeDip);
+        var columns = Math.Max(1, segment.Page.ColumnCount);
+        var gapDip = columns > 1 ? Math.Max(0, segment.Page.ColumnSpacingPt * 96.0 / 72.0) : 0;
+        var virtualSheet = negativeEdgeDip > Math.Min(padding.Left, padding.Right)
+            || (columns > 1 && 2 * negativeEdgeDip > gapDip);
+        var leftExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Left), negativeEdgeDip);
+        var rightExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Right), negativeEdgeDip);
+        var layoutSize = virtualSheet
+            ? new Size(pageSize.Width + columns * (leftExpansion + rightExpansion), pageSize.Height)
+            : pageSize;
+        var layoutLeft = virtualSheet ? padding.Left : padding.Left - leftExpansion;
+        var layoutRight = virtualSheet ? padding.Right : padding.Right - rightExpansion;
 
         FlowDocument NewFlow(double reserveDip)
         {
             var flow = new FlowDocument
             {
-                PageWidth = pageSize.Width,
+                PageWidth = layoutSize.Width,
                 PageHeight = pageSize.Height,
-                PagePadding = new Thickness(padding.Left - leftExpansion, padding.Top,
-                    padding.Right - rightExpansion, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip),
+                PagePadding = new Thickness(layoutLeft, padding.Top,
+                    layoutRight, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip),
                 FontFamily = sourceFlow.FontFamily,
                 FontSize = sourceFlow.FontSize
             };
@@ -886,7 +939,8 @@ internal static class PaginationEngine
                 // Grow each column by twice the edge expansion and reduce the gaps by the
                 // same amount. This preserves the original column origins and text widths.
                 flow.ColumnWidth += leftExpansion + rightExpansion;
-                flow.ColumnGap -= leftExpansion + rightExpansion;
+                if (!virtualSheet)
+                    flow.ColumnGap -= leftExpansion + rightExpansion;
                 flow.IsColumnWidthFlexible = false;
             }
             return flow;
@@ -950,7 +1004,7 @@ internal static class PaginationEngine
         }
 
         var workPaginator = ((IDocumentPaginatorSource)work).DocumentPaginator;
-        workPaginator.PageSize = pageSize;
+        workPaginator.PageSize = layoutSize;
         var dynamicWork = (DynamicDocumentPaginator)workPaginator;
 
         int CountBlocksStartingOnFirstPage()
@@ -1025,8 +1079,8 @@ internal static class PaginationEngine
         }
 
         void SetReserve(double reserveDip) =>
-            work.PagePadding = new Thickness(padding.Left - leftExpansion, padding.Top,
-                padding.Right - rightExpansion, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip);
+            work.PagePadding = new Thickness(layoutLeft, padding.Top,
+                layoutRight, padding.Bottom + reserveDip - LastLineLeadingAllowanceDip);
 
         // The last of the first blockCount entries that carries its own footnote reference, or -1. Evaluated
         // under the reserve currently set (callers use none): the entry's last reference mark that sits on
@@ -1241,7 +1295,7 @@ internal static class PaginationEngine
             }
 
             var chunkPaginator = ((IDocumentPaginatorSource)chunk).DocumentPaginator;
-            chunkPaginator.PageSize = pageSize;
+            chunkPaginator.PageSize = layoutSize;
             chunkPaginator.ComputePageCount();
             var chunkPages = Math.Max(1, chunkPaginator.PageCount);
             var dynamicChunk = chunkPaginator as DynamicDocumentPaginator;
@@ -1263,7 +1317,10 @@ internal static class PaginationEngine
                 pageOffset + localPage,
                 chunkPages,
                 segment.Page,
-                chunkPaginator,
+                virtualSheet
+                    ? new MirroredSheetPaginator(chunkPaginator, pageSize, padding.Left, contentWidthDip,
+                        columns, gapDip, leftExpansion)
+                    : chunkPaginator,
                 topInsetDip,
                 bottomInsetDip,
                 reserveDip,
@@ -1287,14 +1344,17 @@ internal static class PaginationEngine
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             });
             var continuationPaginator = ((IDocumentPaginatorSource)continuationFlow).DocumentPaginator;
-            continuationPaginator.PageSize = pageSize;
+            continuationPaginator.PageSize = layoutSize;
             continuationPaginator.ComputePageCount();
             UpdateCarry(Array.Empty<int>(), reserveDip, 0);
             segmentPaginations?.Add(new SegmentPagination(
                 pageOffset + localPage,
                 1,
                 segment.Page,
-                continuationPaginator,
+                virtualSheet
+                    ? new MirroredSheetPaginator(continuationPaginator, pageSize, padding.Left, contentWidthDip,
+                        columns, gapDip, leftExpansion)
+                    : continuationPaginator,
                 topInsetDip,
                 bottomInsetDip,
                 reserveDip,

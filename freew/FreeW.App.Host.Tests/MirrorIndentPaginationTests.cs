@@ -19,7 +19,7 @@ public sealed class MirrorIndentPaginationTests
         {
             Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = -12 }
         });
-        Assert.True(PaginationEngine.CanProjectMirrorIndents(doc));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(doc));
         var editor = new DocumentView();
         editor.LoadModel(doc);
         var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
@@ -30,8 +30,15 @@ public sealed class MirrorIndentPaginationTests
         Assert.Equal((doc.Page.MarginLeftPt - 12) * 96.0 / 72.0, flow.PagePadding.Left + paragraph.Margin.Left, 5);
 
         var modelParagraph = (FreeW.Core.Model.Paragraph)doc.Blocks[0];
-        modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -40 };
-        Assert.False(PaginationEngine.CanProjectMirrorIndents(doc));
+        modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -600 };
+        editor.LoadModel(doc);
+        segments.Clear();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var virtualFlow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
+        Assert.True(virtualFlow.PageWidth > doc.Page.WidthPt * 96.0 / 72.0);
+        var printed = segments[0].Paginator.GetPage(0);
+        Assert.Equal(doc.Page.WidthPt * 96.0 / 72.0, printed.Size.Width, 5);
+        Assert.Equal(-600, modelParagraph.Formatting.IndentRightPt);
     }
 
     [StaFact]
@@ -129,7 +136,6 @@ public sealed class MirrorIndentPaginationTests
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
         negative.Page.ColumnCount = 2;
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
-        Assert.True(PaginationEngine.CanProjectMirrorIndents(negative));
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(Mirrored()));
     }
 

@@ -756,11 +756,7 @@ internal static class PrintLayout
     public static DocumentPaginator BuildPaginator(DocumentView editor)
     {
         if (PaginationEngine.UsesPagewiseMirrorIndents(editor.Model))
-        {
-            if (!PaginationEngine.CanProjectMirrorIndents(editor.Model))
-                throw new NotSupportedException("Mirrored paragraph indents extend beyond the available page margins or column gaps.");
             return SectionAwareDocumentPaginator.Build(editor);
-        }
         if (editor.Model.Sections.Count > 1
             && (NeedsSectionAwareRendering(editor.Model) || HasParitySectionStarts(editor.Model)))
             return SectionAwareDocumentPaginator.Build(editor);
