@@ -65,9 +65,10 @@ public static class ShapeRichTextLayout
                 double Measure(string value) => Math.Max(0, measurer.Measure(value, font.FontFamily, font.FontSize, font.Bold, font.Italic).Width);
                 void Add(string value)
                 {
+                    var drawUnderline = underline && (style.Underline != "words" || !string.IsNullOrWhiteSpace(value));
                     if (runs.Count > 0 && runs[^1] is { } previous &&
                         previous.Font == font && previous.BaselineShift == shift &&
-                        previous.Underline == underline && previous.DoubleUnderline == doubleUnderline && previous.Visible == visible)
+                        previous.Underline == drawUnderline && previous.DoubleUnderline == doubleUnderline && previous.Visible == visible)
                     {
                         var combined = previous.Text + value;
                         var combinedWidth = Measure(combined);
@@ -76,7 +77,7 @@ public static class ShapeRichTextLayout
                         return;
                     }
                     var measured = Measure(value);
-                    runs.Add(new ShapeTextLayoutRun(value, font, measured, shift, underline, visible) { DoubleUnderline = doubleUnderline });
+                    runs.Add(new ShapeTextLayoutRun(value, font, measured, shift, drawUnderline, visible) { DoubleUnderline = doubleUnderline });
                     lineWidth += measured;
                 }
 

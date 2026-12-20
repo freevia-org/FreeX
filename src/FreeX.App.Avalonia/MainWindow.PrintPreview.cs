@@ -2654,27 +2654,30 @@ public sealed partial class MainWindow
             text.Width = Math.Max(0, instruction.Width);
             foreach (var inline in paragraph.Inlines)
             {
-                var run = new global::Avalonia.Controls.Documents.Run(
-                    inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text);
-                var style = inline.Style;
-                if (!string.IsNullOrWhiteSpace(style.FontFamily))
-                    run.FontFamily = new FontFamily(ResolvePreviewFontFamily(style.FontFamily, style.Bold == true, style.Italic == true));
-                if (style.FontSizePoints is { } points && double.IsFinite(points) && points > 0)
-                    run.FontSize = points * (96d / 72) * instruction.TextScale;
-                if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
-                if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
-                if (!transparent && !instruction.ForceBlackText && style.Color is { } color)
-                    run.Foreground = PreviewBrush(PresentationRgb.FromCellColor(color));
-                if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
-                run.TextDecorations = CreateShapeTextUnderline(style.Underline);
-                if (style.Baseline is { } shift && shift != 0)
+                foreach (var segment in ShapeTextUnderlineSegments.Split(
+                    inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text, inline.Style.Underline))
                 {
-                    run.BaselineAlignment = shift > 0
-                        ? BaselineAlignment.Superscript
-                        : BaselineAlignment.Subscript;
-                    run.FontSize = (style.FontSizePoints is { } size ? size * (96d / 72) * instruction.TextScale : font.FontSize) * (2d / 3);
+                    var run = new global::Avalonia.Controls.Documents.Run(segment.Text);
+                    var style = inline.Style;
+                    if (!string.IsNullOrWhiteSpace(style.FontFamily))
+                        run.FontFamily = new FontFamily(ResolvePreviewFontFamily(style.FontFamily, style.Bold == true, style.Italic == true));
+                    if (style.FontSizePoints is { } points && double.IsFinite(points) && points > 0)
+                        run.FontSize = points * (96d / 72) * instruction.TextScale;
+                    if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
+                    if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
+                    if (!transparent && !instruction.ForceBlackText && style.Color is { } color)
+                        run.Foreground = PreviewBrush(PresentationRgb.FromCellColor(color));
+                    if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
+                    run.TextDecorations = CreateShapeTextUnderline(segment.Underline);
+                    if (style.Baseline is { } shift && shift != 0)
+                    {
+                        run.BaselineAlignment = shift > 0
+                            ? BaselineAlignment.Superscript
+                            : BaselineAlignment.Subscript;
+                        run.FontSize = (style.FontSizePoints is { } size ? size * (96d / 72) * instruction.TextScale : font.FontSize) * (2d / 3);
+                    }
+                    text.Inlines!.Add(run);
                 }
-                text.Inlines!.Add(run);
             }
         }
 

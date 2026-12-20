@@ -6994,24 +6994,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             };
             foreach (var inline in paragraph.Inlines)
             {
-                var run = new Run(inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text);
-                var style = inline.Style;
-                if (!string.IsNullOrWhiteSpace(style.FontFamily)) run.FontFamily = CreateWorksheetFontFamily(style.FontFamily);
-                if (style.FontSizePoints is { } size && double.IsFinite(size) && size > 0)
-                    run.FontSize = size * (96.0 / 72.0) * zoomFactor;
-                if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
-                if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
-                if (!blackAndWhite && style.Color is { } color) run.Foreground = Brush(color);
-                if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
-                run.TextDecorations = CreateShapeTextUnderline(style.Underline);
-                if (style.Baseline is { } baseline)
+                foreach (var segment in ShapeTextUnderlineSegments.Split(
+                    inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text, inline.Style.Underline))
                 {
-                    run.BaselineAlignment = baseline > 0 ? BaselineAlignment.Superscript :
-                        baseline < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Baseline;
-                    if (baseline != 0) run.FontSize = (double.IsFinite(style.FontSizePoints ?? 0) && style.FontSizePoints > 0
-                        ? style.FontSizePoints.Value * (96.0 / 72.0) * zoomFactor : defaultFontSize) * (2.0 / 3.0);
+                    var run = new Run(segment.Text);
+                    var style = inline.Style;
+                    if (!string.IsNullOrWhiteSpace(style.FontFamily)) run.FontFamily = CreateWorksheetFontFamily(style.FontFamily);
+                    if (style.FontSizePoints is { } size && double.IsFinite(size) && size > 0)
+                        run.FontSize = size * (96.0 / 72.0) * zoomFactor;
+                    if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
+                    if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
+                    if (!blackAndWhite && style.Color is { } color) run.Foreground = Brush(color);
+                    if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
+                    run.TextDecorations = CreateShapeTextUnderline(segment.Underline);
+                    if (style.Baseline is { } baseline)
+                    {
+                        run.BaselineAlignment = baseline > 0 ? BaselineAlignment.Superscript :
+                            baseline < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Baseline;
+                        if (baseline != 0) run.FontSize = (double.IsFinite(style.FontSizePoints ?? 0) && style.FontSizePoints > 0
+                            ? style.FontSizePoints.Value * (96.0 / 72.0) * zoomFactor : defaultFontSize) * (2.0 / 3.0);
+                    }
+                    block.Inlines!.Add(run);
                 }
-                block.Inlines!.Add(run);
             }
             if (paragraph.Inlines.Length == 0) block.MinHeight = defaultFontSize;
             paragraphs.Children.Add(block);
