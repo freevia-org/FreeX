@@ -840,7 +840,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
             }
         }
 
-        return new PictureCellSnapshot(rowOffset, colOffset, text, style);
+        return XlsxPictureCellDisplayMetadata.Read(new PictureCellSnapshot(rowOffset, colOffset, text, style),
+            sp.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr"), drawingNs);
     }
 
     private static byte[] ReadEntryBytes(ZipArchiveEntry entry)

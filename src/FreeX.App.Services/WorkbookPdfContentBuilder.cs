@@ -4876,7 +4876,22 @@ public static partial class WorkbookPdfContentBuilder
             AddCellPatternFill(ops, style, fill, pdfX, pdfY, pdfWidth, pdfHeight, scaleX, scaleY, theme);
             DrawCellBorders(ops, style, null, pdfX, pdfY, pdfWidth, pdfHeight, blackAndWhite: false, theme: theme);
 
-            if (string.IsNullOrEmpty(cell.Text))
+            if (cell.ConditionalDataBar is { } bar)
+            {
+                var layout = new DataBarLayout(bar.StartFraction, bar.EndFraction, bar.AxisFraction, bar.IsNegative,
+                    PresentationRgb.FromRgbColor(bar.FillColor), bar.Gradient, bar.Border, bar.ShowValue,
+                    bar.AxisColor is { } axis ? PresentationRgb.FromRgbColor(axis) : null,
+                    bar.BorderColor is { } border ? PresentationRgb.FromRgbColor(border) : null, bar.IsRightToLeft);
+                DrawConditionalDataBar(ops, layout, pdfX, pdfY, pdfWidth, pdfHeight,
+                    fill is { } background ? ToPdfColor(background) : new PdfColor(255, 255, 255));
+            }
+            var gutter = 0d;
+            if (cell.ConditionalIcon is { } icon)
+                gutter = DrawConditionalIconSet(ops, new IconSetResult(icon.Style, icon.IconIndex, icon.IconCount, icon.ShowValue),
+                    pdfX, pdfY, pdfWidth, pdfHeight, picture.IsRightToLeft);
+
+            if (string.IsNullOrEmpty(cell.Text) || cell.ConditionalDataBar is { ShowValue: false } ||
+                cell.ConditionalIcon is { ShowValue: false })
                 continue;
 
             var fontSize = style.FontSize > 0 ? style.FontSize : CellStyle.Default.FontSize;
@@ -4884,6 +4899,8 @@ public static partial class WorkbookPdfContentBuilder
             var displayText = PdfWinAnsiTextCapability.Truncate(cell.Text, 128);
             var textWidth = textMeasurer.Measure(displayText, fontFamily, fontSize, style.Bold, style.Italic).Width * scaleX;
             var padding = 3 * scaleX;
+            var contentX = pdfX + (picture.IsRightToLeft ? 0 : gutter);
+            var contentWidth = Math.Max(0, pdfWidth - gutter);
             var alignment = style.HorizontalAlignment switch
             {
                 HorizontalAlignment.Center => PageTextAlignment.Center,
@@ -4902,12 +4919,12 @@ public static partial class WorkbookPdfContentBuilder
                 textWidth = shapedWidth;
             var textX = alignment switch
             {
-                PageTextAlignment.Center => pdfX + Math.Max(0, (pdfWidth - textWidth) / 2),
-                PageTextAlignment.Right => pdfX + Math.Max(padding, pdfWidth - textWidth - padding),
-                _ => pdfX + padding,
+                PageTextAlignment.Center => contentX + Math.Max(0, (contentWidth - textWidth) / 2),
+                PageTextAlignment.Right => contentX + Math.Max(padding, contentWidth - textWidth - padding),
+                _ => contentX + padding,
             };
             if (isRightToLeft && alignment == PageTextAlignment.Left)
-                textX = pdfX + Math.Max(padding, pdfWidth - textWidth - padding);
+                textX = contentX + Math.Max(padding, contentWidth - textWidth - padding);
             IReadOnlyList<PdfDrawOp> textOps;
             if (hasVisualRuns)
                 textOps = visualRuns.Cast<PdfText>().Select(run => (PdfDrawOp)(run with { X = run.X + textX })).ToArray();
@@ -4918,7 +4935,7 @@ public static partial class WorkbookPdfContentBuilder
                     text = ShapePdfText(text, fontSize * scaleY, 1, textMeasurer);
                 textOps = [text];
             }
-            ops.Add(new PdfClipGroup(pdfX, pdfY, pdfWidth, pdfHeight, textOps));
+            ops.Add(new PdfClipGroup(contentX, pdfY, contentWidth, pdfHeight, textOps));
         }
 
         var gridColor = new PdfColor(215, 222, 230);

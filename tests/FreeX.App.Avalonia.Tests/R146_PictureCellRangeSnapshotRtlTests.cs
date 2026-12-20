@@ -113,4 +113,22 @@ public sealed class R146_PictureCellRangeSnapshotRtlTests
         rtlParameter.HasDefaultValue.Should().BeTrue();
         rtlParameter.DefaultValue.Should().Be(false);
     }
+    [Fact]
+    public void Snapshot_RendersConditionalBarAndIconWithoutHiddenValue()
+    {
+        var plan = BuildNumericGeneralCellSnapshotPlan();
+        var cell = new PictureCellSnapshot(0, 0, "12345", IsNumericOrDate: true)
+        {
+            ConditionalDataBar = new(0, 0.7, new RgbColor(20, 100, 200), true, false, false),
+            ConditionalIcon = new("3TrafficLights1", 2, 3, false)
+        };
+        plan = plan with { PictureGrid = new DrawingPictureGrid(1, 1, [cell]) };
+        var visual = (Control)CreateDrawingCellRangeSnapshotVisualMethod.Invoke(
+            null, [plan, 100.0, 60.0, WorkbookTheme.Office, false])!;
+        var canvas = (Canvas)((Border)visual).Child!;
+        canvas.Children.Select(child => child.GetType().Name).Should().Contain("ConditionalDataBarPanel")
+            .And.Contain("ConditionalIconCellPanel");
+        canvas.Children.OfType<Border>().Where(b => b.Child is TextBlock).Should().BeEmpty();
+    }
+
 }

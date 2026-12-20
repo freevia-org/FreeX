@@ -255,4 +255,29 @@ public sealed class R92_PicturePdfExportTests
         printPlan.IsReady.Should().BeTrue(printPlan.StatusText);
         return PortablePdfExportPlanner.CreatePlan(printPlan, workbook);
     }
+    [Fact]
+    public void BuildWithPageSetup_PictureSnapshotDrawsConditionalBarAndIconAndHidesValues()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Pictures.Add(new PictureModel
+        {
+            Kind = PictureKind.CellRangeSnapshot, Anchor = new(sheet.Id, 3, 3),
+            Width = 160, Height = 40, SourceRowCount = 1, SourceColumnCount = 2,
+            Cells =
+            {
+                new PictureCellSnapshot(0, 0, "bar value") {
+                    ConditionalDataBar = new(0, 0.75, new RgbColor(20, 100, 200), true, false, false) },
+                new PictureCellSnapshot(0, 1, "icon value") {
+                    ConditionalIcon = new("3TrafficLights1", 2, 3, false) }
+            }
+        });
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook)).Pages.Single().Ops;
+        ops.OfType<PdfFillRectLinearGradient>().Should().NotBeEmpty();
+        ops.OfType<PdfFillEllipse>().Should().NotBeEmpty();
+        ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops).OfType<PdfText>()
+            .Should().NotContain(text => text.Text == "bar value" || text.Text == "icon value");
+    }
+
 }
