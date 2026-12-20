@@ -58,6 +58,22 @@ public sealed class SpellingGrammarPaneTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task Configured_grammar_rules_apply_to_indicators_and_review_without_losing_session_ignores()
+        => Session.Dispatch(() =>
+        {
+            var editor = new DocumentView(new CustomDictionaryStore(null));
+            editor.LoadDocument(DocumentWithText("She ate a apple and the the pear."));
+            var host = editor.CreateProofingReviewHost();
+            editor.GrammarOptions = new GrammarCheckOptions([GrammarRuleIds.IndefiniteArticle]);
+            editor.BuildVisibleProofingDiagnostics().Should().NotContain(issue => issue.RuleId == GrammarRuleIds.IndefiniteArticle);
+            host.CollectIssues().Should().NotContain(issue => issue.RuleId == GrammarRuleIds.IndefiniteArticle);
+            host.IgnoreGrammarRule(GrammarRuleIds.RepeatedWord);
+            editor.GrammarOptions = GrammarCheckOptions.Default;
+            host.CollectIssues().Should().Contain(issue => issue.RuleId == GrammarRuleIds.IndefiniteArticle);
+            host.CollectIssues().Should().NotContain(issue => issue.RuleId == GrammarRuleIds.RepeatedWord);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task Ignored_grammar_occurrences_and_rules_disappear_from_indicators_and_context()
         => Session.Dispatch(() =>
         {
