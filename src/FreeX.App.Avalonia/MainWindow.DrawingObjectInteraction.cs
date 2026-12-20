@@ -113,22 +113,7 @@ public sealed partial class MainWindow
         if (plan.Kind == HyperlinkNavigationKind.External)
             await OpenExternalHyperlinkAsync(plan.Target);
         else if (plan.Kind == HyperlinkNavigationKind.LocalFile)
-        {
-            if (string.IsNullOrWhiteSpace(plan.LocalPath))
-                return;
-            if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var workbookTarget, out _) &&
-                workbookTarget is not null)
-            {
-                await OpenWorkbookPathAsync(workbookTarget.Path);
-                return;
-            }
-
-            var launcher = TopLevel.GetTopLevel(this)?.Launcher;
-            var result = await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(
-                plan.LocalPath, launcher is null ? null : target => launcher.LaunchUriAsync(target.LaunchUri));
-            if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
-                ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
-        }
+            await OpenLocalFileHyperlinkAsync(plan);
         else
         {
             var result = _session.GoToReference(plan.Target);
