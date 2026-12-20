@@ -16997,7 +16997,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
     }
 
-    private async Task OpenLocalFileHyperlinkAsync(HyperlinkNavigationPlan plan)
+    internal async Task OpenLocalFileHyperlinkAsync(
+        HyperlinkNavigationPlan plan,
+        Func<string, Task<Free.Shared.AppServices.DesktopPathLaunchResult>>? launchFile = null)
     {
         if (string.IsNullOrWhiteSpace(plan.LocalPath))
         {
@@ -17005,16 +17007,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out var message) &&
-            target is not null)
+        // PDF is an import format in FreeX. A hyperlink to a PDF should open the
+        // document in its desktop viewer instead of importing its tables.
+        if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out _) &&
+            target is not null && target.Adapter is not FreeX.Core.IO.PdfFileAdapter)
         {
             await OpenWorkbookPathAsync(target.Path);
             return;
         }
 
-        ShowEditIssue(string.IsNullOrWhiteSpace(message)
-            ? UiText.Get("MainLoc_OpenHyperlinkRequiresWorkbook")
-            : message);
+        // Files outside the workbook formats are handed to the desktop shell.
+        // The shared launcher validates the path and checks that the file exists.
+        Free.Shared.AppServices.DesktopPathLaunchResult result;
+        if (launchFile is not null)
+            result = await launchFile(plan.LocalPath);
+        else
+        {
+            var launcher = TopLevel.GetTopLevel(this)?.Launcher;
+            result = await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(
+                plan.LocalPath, launcher is null ? null : item => launcher.LaunchUriAsync(item.LaunchUri));
+        }
+        if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
+            ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
     }
 
     private async Task OpenExternalHyperlinkAsync(string target)
