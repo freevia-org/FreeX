@@ -2,7 +2,8 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Editing;
 
-public readonly record struct DocumentNoteAnchor(int Id, DocumentNoteMarkerPosition? Position, Run Run, Paragraph Paragraph);
+public readonly record struct DocumentNoteAnchor(int Id, DocumentNoteMarkerPosition? Position, Run Run, Paragraph Paragraph,
+    int ParagraphOffset);
 
 public static class DocumentNoteAnchorPlanner
 {
@@ -17,7 +18,7 @@ public static class DocumentNoteAnchorPlanner
             {
                 var id = footnote ? run.FootnoteId : run.EndnoteId;
                 if (id is { } value)
-                    yield return new DocumentNoteAnchor(value, positionAt?.Invoke(offset), run, paragraph);
+                    yield return new DocumentNoteAnchor(value, positionAt?.Invoke(offset), run, paragraph, offset);
                 offset += run.Text.Length;
             }
         }

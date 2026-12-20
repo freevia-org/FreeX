@@ -136,6 +136,47 @@ public sealed class DocumentViewNoteRenderTests
         Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().Be(0);
     }
 
+    [Fact]
+    public async Task NestedReferencesInSplitParagraph_UseTheirOwnRenderedPages()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph { Runs = { new Run("Start "), Run.FootnoteReference(1) } };
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("\nNested line", 100))));
+            paragraph.Runs.Add(Run.FootnoteReference(2));
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            nestedCell.Paragraphs.Add(paragraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "First nested reference");
+            doc.Footnotes[2] = new Footnote(2, "Second nested reference");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var first = items!.First(item => item.Text.Contains("First nested reference", StringComparison.Ordinal));
+        var second = items!.First(item => item.Text.Contains("Second nested reference", StringComparison.Ordinal));
+        Math.Floor((first.Y - 24) / (1056 + 20)).Should().Be(0);
+        Math.Floor((second.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

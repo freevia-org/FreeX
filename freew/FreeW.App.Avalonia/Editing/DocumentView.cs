@@ -8880,8 +8880,8 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Resolves the page of a visible reference using direct body/cell positions. Nested paragraphs
-    /// use only unambiguous rendered paragraph geometry; unresolved references use the last body page.
+    /// Resolves the page of a visible reference using body, cell, or nested caret geometry.
+    /// Unresolved references use the last body page.
     /// </summary>
     private int ResolveNoteReferencePage(int id, bool footnote)
     {
@@ -8896,14 +8896,13 @@ public sealed partial class DocumentView : Control
 
                 if (anchor.Position is not { } position)
                 {
-                    // Nested caret offsets are display offsets, not necessarily model offsets. Only use
-                    // paragraph geometry when every rendered stop agrees on the same page.
-                    var pages = _nestedCaretStops.Where(stop => stop.Block == block
-                            && ReferenceEquals(stop.Paragraph, anchor.Paragraph) && stop.Caret.Height > 0)
-                        .Select(stop => Math.Clamp(RenderedPageIndexForPoint(stop.Caret.X, stop.Caret.Y), 0, Math.Max(0, _pageCount - 1)))
-                        .Distinct().Take(2).ToArray();
-                    if (pages.Length == 1)
-                        return pages[0];
+                    // A wrap boundary has both an end-of-line and a start-of-line stop.
+                    // The latter belongs to the reference's first source character.
+                    var stop = _nestedCaretStops.LastOrDefault(stop => stop.Block == block
+                        && ReferenceEquals(stop.Paragraph, anchor.Paragraph)
+                        && stop.Offset == anchor.ParagraphOffset && stop.Caret.Height > 0);
+                    if (stop is not null)
+                        return Math.Clamp(RenderedPageIndexForPoint(stop.Caret.X, stop.Caret.Y), 0, Math.Max(0, _pageCount - 1));
                     continue;
                 }
                 int? PageOf(PlacedChar glyph)
