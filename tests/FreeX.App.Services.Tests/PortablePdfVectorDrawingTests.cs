@@ -8,6 +8,62 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class PortablePdfVectorDrawingTests
 {
+    [Fact]
+    public void WordArtPdfUsesShapedArabicClusters()
+    {
+        using var typeface = SkiaTypefaceResolver.Resolve("Arial", SKFontStyleWeight.Normal, SKFontStyleSlant.Upright);
+        using var font = new SKFont(typeface, 24);
+        var clusters = SkiaTextClusterShaper.Shape("سلام", typeface, 24);
+        clusters.Should().NotBeEmpty();
+        var shaped = clusters.SelectMany(cluster => cluster.Glyphs).Select(glyph => glyph.GlyphId).ToArray();
+        shaped.Should().NotBeEmpty();
+        shaped.SequenceEqual(font.GetGlyphs("سلام").Reverse()).Should().BeFalse(
+            "Arabic joining requires contextual glyphs");
+        clusters.Sum(cluster => cluster.Width).Should().BeGreaterThan(0);
+
+        var workbook = new Workbook { Name = "Shaping.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "سلام",
+            WarpPreset = "textWave1", ShapeTextColor = new CellColor(230, 0, 0),
+            ShapeTextDocument = new DrawingShapeTextDocument([
+                new DrawingShapeTextParagraph([
+                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "سلام",
+                        style: new DrawingShapeTextRunStyle(FontFamily: "Arial"))
+                ])
+            ])
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new ShapingMeasurer(typeface));
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfText>())
+            .Where(text => text.Glyphs is { Count: > 0 }).ToArray();
+        glyphs.Should().NotBeEmpty();
+        glyphs.SelectMany(text => text.Glyphs!).Select(glyph => glyph.GlyphId).Should().Equal(shaped);
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap!.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100).Should().BeGreaterThan(30);
+    }
+
+    private sealed class ShapingMeasurer(SKTypeface typeface) :
+        FreeX.App.Presentation.Text.ITextMeasurer, IPdfTextClusterShaper
+    {
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? family, double size, bool bold, bool italic)
+        {
+            using var font = new SKFont(typeface, (float)size);
+            return new(font.MeasureText(text ?? string.Empty), size * 1.2);
+        }
+
+        public IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size) =>
+            SkiaTextClusterShaper.Shape(text, typeface, size);
+    }
+
     [Theory]
     [InlineData(10000)]
     [InlineData(-10000)]
