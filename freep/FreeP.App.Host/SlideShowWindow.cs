@@ -2053,13 +2053,17 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         var snapshot = CaptureCurrentSlide();
         var prepared = new List<(Image Image, ScaleTransform Scale, TranslateTransform Translate, uint ShapeId)>();
+        bool rasterFailed = false;
 
         void AddMorphOverlay(
             BitmapSource? bitmap,
             SlideShowMorphOverlayRendererPlan overlay)
         {
             if (bitmap is null)
+            {
+                rasterFailed = true;
                 return;
+            }
 
             var scale = new ScaleTransform(
                 overlay.InitialScaleX,
@@ -2104,8 +2108,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 AddMorphOverlay(RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h), overlay);
         }
 
-        if (prepared.Count == 0)
+        if (rasterFailed || prepared.Count == 0)
         {
+            foreach (var item in prepared)
+            {
+                _animOverlay.Children.Remove(item.Image);
+                _slideCanvas.SuppressedShapeIds.Remove(item.ShapeId);
+            }
             PlayFadeTransition(slide, plan.DurationMs);
             return;
         }
