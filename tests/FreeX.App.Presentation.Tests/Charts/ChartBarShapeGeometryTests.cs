@@ -42,6 +42,10 @@ public sealed class ChartBarShapeGeometryTests
                 Bars = [new SeriesBar(0, -10, new LayoutRect(10, 20, 30, 40))] }]
         };
         var depth = ChartBarShapeGeometry.ResolveChartDepth(layout, horizontal)!.Value;
+        var doubled = ChartBarShapeGeometry.ResolveChartDepth(layout, horizontal,
+            new Chart3DViewModel { DepthPercent = 200 })!.Value;
+        doubled.X.Should().BeApproximately(depth.X * 2, 1e-6);
+        doubled.Y.Should().BeApproximately(depth.Y * 2, 1e-6);
         var sign = reversed ? -1 : 1;
         depth.X.Should().BeApproximately(horizontal ? 4.4 * sign : 8 * sign, 1e-6);
         depth.Y.Should().BeApproximately(horizontal ? 7 * sign : -4.5 * sign, 1e-6);
