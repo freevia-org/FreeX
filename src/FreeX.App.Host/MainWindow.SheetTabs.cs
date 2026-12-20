@@ -152,8 +152,7 @@ public partial class MainWindow
         }
 
         var dragStart = e.GetPosition(SheetTabsControl);
-        _currentSheetId = tab.Id;
-        UpdateGroupedSheetsForClick(tab.Id);
+        SelectSheetTabForClick(tab.Id, Keyboard.Modifiers);
         UpdateViewport();
         RefreshSheetTabs();
         _dragSheetTabId = tab.Id;
@@ -461,8 +460,22 @@ public partial class MainWindow
         RefreshSheetTabs();
     }
 
-    private void UpdateGroupedSheetsForClick(SheetId clickedSheetId)
-        => UpdateGroupedSheetsForClick(clickedSheetId, Keyboard.Modifiers);
+    private void SelectSheetTabForClick(SheetId clickedSheetId, ModifierKeys modifiers)
+    {
+        var previousSheetId = _currentSheetId;
+        _currentSheetId = clickedSheetId;
+        UpdateGroupedSheetsForClick(clickedSheetId, modifiers);
+
+        // Ctrl-click can remove the clicked tab from the group. The active sheet must remain
+        // selected, or synchronizing the session will discard the rest of the group.
+        if (!_groupedSheetIds.Contains(_currentSheetId))
+        {
+            _currentSheetId = _groupedSheetIds.Contains(previousSheetId)
+                ? previousSheetId
+                : GetVisibleSheetIds().First(_groupedSheetIds.Contains);
+            _sheetGroupAnchor = _currentSheetId;
+        }
+    }
 
     private void UpdateGroupedSheetsForClick(SheetId clickedSheetId, ModifierKeys modifiers)
     {
