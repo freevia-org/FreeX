@@ -21,4 +21,19 @@ public sealed class ThreeDAreaProjectionTests
         var flat = ChartLayoutEngine.Layout(Request(Chart(ChartType.Area), categories, [series])).Series[0];
         ThreeDAreaProjection.Faces(flat).Should().BeEmpty();
     }
+    [Fact]
+    public void Layout_UsesAuthoredViewForDepth()
+    {
+        var chart = Chart(ChartType.ThreeDArea, c => c.ThreeDView = new Chart3DViewModel
+        {
+            RotationX = -15, RotationY = 340, DepthPercent = 200
+        });
+        var series = Series(0, "Values", 1, 3, 2);
+        var categories = new[] { "A", "B", "C" };
+        var normal = ChartLayoutEngine.Layout(Request(Chart(ChartType.ThreeDArea), categories, [series])).Series[0].AreaDepthOffset;
+        var rotated = ChartLayoutEngine.Layout(Request(chart, categories, [series])).Series[0];
+        rotated.AreaDepthOffset.X.Should().BeApproximately(-2 * normal.X, 1e-8);
+        rotated.AreaDepthOffset.Y.Should().BeApproximately(-2 * normal.Y, 1e-8);
+        ThreeDAreaProjection.Faces(rotated).Should().NotBeEmpty();
+    }
 }

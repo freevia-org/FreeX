@@ -20,4 +20,19 @@ public sealed class ThreeDLineProjectionTests
         var flat = ChartLayoutEngine.Layout(Request(Chart(ChartType.Line), categories, [series])).Series[0];
         ThreeDLineProjection.Ribbons(flat).Should().BeEmpty();
     }
+    [Fact]
+    public void Layout_UsesAuthoredViewForDepth()
+    {
+        var chart = Chart(ChartType.ThreeDLine, c => c.ThreeDView = new Chart3DViewModel
+        {
+            RotationX = -15, RotationY = 340, DepthPercent = 200
+        });
+        var series = Series(0, "Values", 1, 3, 2);
+        var categories = new[] { "A", "B", "C" };
+        var normal = ChartLayoutEngine.Layout(Request(Chart(ChartType.ThreeDLine), categories, [series])).Series[0].LineDepthOffset;
+        var rotated = ChartLayoutEngine.Layout(Request(chart, categories, [series])).Series[0];
+        rotated.LineDepthOffset.X.Should().BeApproximately(-2 * normal.X, 1e-8);
+        rotated.LineDepthOffset.Y.Should().BeApproximately(-2 * normal.Y, 1e-8);
+        ThreeDLineProjection.Ribbons(rotated).Should().NotBeEmpty();
+    }
 }
