@@ -161,4 +161,34 @@ public sealed class PresentationVideoFrameTimelineTests
         Assert.Throws<InvalidOperationException>(() =>
             PresentationVideoFramePackageExecutor.BuildPackageWithLimit(image.Length - 1, deck, request, render));
     }
+
+    [Fact]
+    public void PackageStreamCapsCapacityDuringGrowthAndLengthChanges()
+    {
+        using var stream = new PresentationVideoFramePackageExecutor.PackageSizeLimitedStream(1000);
+        stream.Write(new byte[600]);
+        stream.Write(new byte[399]);
+        Assert.Equal(1000, stream.Capacity);
+        stream.WriteByte(0);
+        Assert.Equal(1000, stream.Length);
+        Assert.Throws<InvalidOperationException>(() => stream.WriteByte(0));
+        Assert.Throws<InvalidOperationException>(() => stream.SetLength(1001));
+        Assert.Throws<InvalidOperationException>(() => stream.Capacity = 1001);
+
+        using var resized = new PresentationVideoFramePackageExecutor.PackageSizeLimitedStream(1000);
+        resized.SetLength(600);
+        resized.SetLength(999);
+        Assert.InRange(resized.Capacity, 999, 1000);
+    }
+
+    [Fact]
+    public void PackageStreamRejectsZipCentralDirectoryWhenFinalizationExceedsLimit()
+    {
+        using var stream = new PresentationVideoFramePackageExecutor.PackageSizeLimitedStream(64);
+        var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        using (var entry = archive.CreateEntry("x", CompressionLevel.NoCompression).Open())
+            entry.WriteByte(1);
+        Assert.Throws<InvalidOperationException>(archive.Dispose);
+        Assert.InRange(stream.Capacity, 0, 64);
+    }
 }

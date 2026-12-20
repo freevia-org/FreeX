@@ -290,36 +290,49 @@ public static class PresentationVideoFramePackageExecutor
         return new PresentationVideoFramePackage(plan, frames, stream.ToArray()) { TimelineDiagnostics = diagnostics };
     }
 
-    private sealed class PackageSizeLimitedStream(int limit) : MemoryStream
+    internal sealed class PackageSizeLimitedStream(int limit) : MemoryStream
     {
-        private void CheckWrite(int count)
+        private void EnsureBoundedCapacity(long length)
         {
-            if (Position > limit - (long)count)
+            if (length > limit)
                 throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+            if (length > base.Capacity)
+                base.Capacity = (int)Math.Min(limit, Math.Max(length, Math.Max(256L, base.Capacity * 2L)));
+        }
+
+        public override int Capacity
+        {
+            get => base.Capacity;
+            set
+            {
+                if (value > limit)
+                    throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+                base.Capacity = value;
+            }
         }
 
         public override void Write(byte[] buffer, int offset, int count)
         {
-            CheckWrite(count);
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            EnsureBoundedCapacity(checked(Position + count));
             base.Write(buffer, offset, count);
         }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            CheckWrite(buffer.Length);
+            EnsureBoundedCapacity(checked(Position + buffer.Length));
             base.Write(buffer);
         }
 
         public override void WriteByte(byte value)
         {
-            CheckWrite(1);
+            EnsureBoundedCapacity(checked(Position + 1));
             base.WriteByte(value);
         }
 
         public override void SetLength(long value)
         {
-            if (value > limit)
-                throw new InvalidOperationException($"Video frame package exceeds the {limit} byte limit.");
+            EnsureBoundedCapacity(value);
             base.SetLength(value);
         }
     }
