@@ -92,6 +92,10 @@ public readonly record struct PrintPreviewPaintInstruction(
     public PagePictureBlock? PictureBlock { get; init; }
     public PageOleObjectBlock? OleObjectBlock { get; init; }
     public PageTextBoxBlock? TextBoxBlock { get; init; }
+    /// <summary>A complete paragraph that must be shaped together for bidirectional text.</summary>
+    public ResolvedShapeTextParagraph? RichParagraph { get; init; }
+    public bool ForceBlackText { get; init; }
+    public double TextScale { get; init; }
     public LayoutRect ShapeClip { get; init; }
     public PageChartBlock? ChartBlock { get; init; }
     public PictureCropRatios? ImageCrop { get; init; }
@@ -660,6 +664,46 @@ public static class PrintPreviewInstructionBuilder
             DrawingShapeTextVAnchor.Bottom => Math.Max(0, bounds.Height - height),
             _ => 0
         });
+        // Position complete paragraphs for bidi shaping. Splitting them into separately
+        // painted runs loses the ordering of embedded words and numbers.
+        if (paragraphs.Any(p => p.RightToLeft || p.Inlines.Any(i => i.Text.Any(c =>
+                c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff'))))
+        {
+            var groupIndex = instructions.Count;
+            var sourceOffset = 0;
+            var centerPoint = new LayoutPoint(box.Bounds.Left + box.Bounds.Width / 2, box.Bounds.Top + box.Bounds.Height / 2);
+            foreach (var paragraph in paragraphs)
+            {
+                var paragraphText = string.Concat(paragraph.Inlines.Select(i =>
+                    i.Kind == DrawingShapeTextInlineKind.Break ? "\n" : i.Text));
+                var paragraphLines = ShapeRichTextLayout.Layout([paragraph], font, box.TextScale, bounds.Width, true, measurer);
+                var paragraphHeight = paragraphLines.Sum(line => line.Height);
+                if (y >= bounds.Bottom) break;
+                if (paragraphText.Length > 0 && paragraphLines.Count > 0)
+                {
+                    var baseline = y + paragraphLines[0].Baseline;
+                    instructions.Add(PrintPreviewPaintInstruction.TextRun(new(bounds.Left, y), bounds.Width, paragraphText,
+                        box.ForceBlackText ? font with { Color = new PresentationRgb(0, 0, 0) } : font,
+                        PageTextAlignment.Left) with
+                    {
+                        RichParagraph = paragraph,
+                        TextSource = new(groupIndex, box.Text, sourceOffset),
+                        Baseline = baseline,
+                        RotationDegrees = box.RotationDegrees,
+                        TextBoxRotationCenter = centerPoint,
+                        TextBoxFlipHorizontal = box.FlipHorizontal,
+                        TextBoxFlipVertical = box.FlipVertical,
+                        TextBoxTextClip = bounds,
+                        Clip = box.BodyClip,
+                        ForceBlackText = box.ForceBlackText,
+                        TextScale = box.TextScale
+                    });
+                }
+                sourceOffset += paragraphText.Length + 1;
+                y += paragraphHeight;
+            }
+            return;
+        }
         var group = instructions.Count;
         var offset = 0;
         var center = new LayoutPoint(box.Bounds.Left + box.Bounds.Width / 2, box.Bounds.Top + box.Bounds.Height / 2);

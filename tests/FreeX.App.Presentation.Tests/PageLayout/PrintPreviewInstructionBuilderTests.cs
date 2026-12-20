@@ -551,6 +551,30 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_BidirectionalTextBoxKeepsParagraphsAndSourceOffsets()
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "שלום ", style: new(Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Hello 123")
+            ], rightToLeft: true),
+            new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Next")])
+        ]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(10, 10, 200, 100), new(14, 14, 192, 92),
+            document.PlainText, null, 0, null, 0, SampleFont)
+        {
+            RichText = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        var instructions = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { TextBoxes = [box] }, new FixedMeasurer())
+            .Instructions.Where(i => i.Kind == PrintPreviewPaintKind.Text).ToArray();
+        instructions.Should().HaveCount(2);
+        instructions[0].Text.Should().Be("שלום Hello 123");
+        instructions[0].RichParagraph!.RightToLeft.Should().BeTrue();
+        instructions[0].RichParagraph!.Inlines.Should().HaveCount(2);
+        instructions[1].TextSource!.Offset.Should().Be(document.PlainText.IndexOf("Next", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void BorderThickness_MapsStyles()
     {
         PrintPreviewInstructionBuilder.BorderThickness(BorderStyle.Thin).Should().Be(1);
