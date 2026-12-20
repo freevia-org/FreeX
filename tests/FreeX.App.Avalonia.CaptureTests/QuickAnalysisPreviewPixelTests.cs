@@ -27,6 +27,11 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("format.iconset")]
     [InlineData("format.greaterthan")]
     [InlineData("format.top10")]
+    [InlineData("format.aboveaverage")]
+    [InlineData("format.belowaverage")]
+    [InlineData("format.textcontains")]
+    [InlineData("format.dateoccurring")]
+    [InlineData("format.duplicatevalues")]
     [InlineData("chart.clusteredcolumn")]
     [InlineData("chart.line")]
     [InlineData("chart.pie")]
@@ -57,7 +62,21 @@ public sealed class QuickAnalysisPreviewPixelTests
                 sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
                 sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(4));
-                if (itemId == "format.greaterthan")
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
+                {
+                    for (uint row = 1; row <= 3; row++)
+                    for (uint col = 1; col <= 2; col++)
+                    {
+                        ScalarValue value = itemId switch
+                        {
+                            "format.dateoccurring" => new DateTimeValue(DateTime.Today.AddDays(row == 1 ? 0 : -1).ToOADate()),
+                            "format.duplicatevalues" => new TextValue(row == 1 ? "repeat" : $"{row}-{col}"),
+                            _ => new TextValue(row == 1 ? "Apple" : "fig")
+                        };
+                        sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+                    }
+                }
+                else if (itemId == "format.greaterthan")
                 {
                     sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(-1));
                     sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(0));
@@ -85,7 +104,8 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 var selection = new GridRange(
                     new CellAddress(sheet.Id, 1, 1),
-                    new CellAddress(sheet.Id, 3, itemId is "chart.pie" or "table.pivottable" ? 2u : 3u));
+                    new CellAddress(sheet.Id, 3, itemId is "chart.pie" or "table.pivottable" or
+                        "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues" ? 2u : 3u));
                 window.Session.SelectRange(selection);
                 window.Session.UpdateViewportSize(881, 1440);
                 typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -143,7 +163,19 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
-                if (itemId == "format.greaterthan")
+                if (itemId is "format.textcontains" or "format.dateoccurring" or "format.duplicatevalues")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "only matching cells are highlighted");
+                }
+                else if (itemId is "format.aboveaverage" or "format.belowaverage")
+                {
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,
+                        "the two numeric values on the selected side of the average are highlighted");
+                }
+                else if (itemId == "format.greaterthan")
                 {
                     layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
                         brush.Color == Color.FromArgb(96, 255, 235, 156)).Should().Be(2,

@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.Core.Calc;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.QuickAnalysis;
@@ -8,11 +9,14 @@ public sealed class QuickAnalysisConditionalPreview
 {
     private readonly ConditionalFormat _rule;
     private readonly ConditionalFormatStatistics _statistics;
+    private readonly Dictionary<string, ulong>? _valueCounts;
 
-    private QuickAnalysisConditionalPreview(ConditionalFormat rule, ConditionalFormatStatistics statistics)
+    private QuickAnalysisConditionalPreview(ConditionalFormat rule, ConditionalFormatStatistics statistics,
+        Dictionary<string, ulong>? valueCounts)
     {
         _rule = rule;
         _statistics = statistics;
+        _valueCounts = valueCounts;
     }
 
     public static QuickAnalysisConditionalPreview? Create(
@@ -31,16 +35,45 @@ public sealed class QuickAnalysisConditionalPreview
         if (preset is null)
             return null;
 
-        var values = sheet.EnumerateValueBearingCells()
-            .Where(range.Contains)
-            .Select(address => TryGetNumber(sheet.GetValue(address), out var value) ? (double?)value : null)
-            .OfType<double>();
-        return new QuickAnalysisConditionalPreview(ConditionalFormatPresetFactory.BuildRule(preset.Value, range),
-            ConditionalFormatStatistics.FromValues(values));
+        var rule = ConditionalFormatPresetFactory.BuildRule(preset.Value, range);
+        var values = new List<double>();
+        Dictionary<string, ulong>? counts = rule.RuleType == CfRuleType.DuplicateValues
+            ? new(StringComparer.OrdinalIgnoreCase) : null;
+        ulong populated = 0;
+        foreach (var address in sheet.EnumerateValueBearingCells().Where(range.Contains))
+        {
+            var value = sheet.GetValue(address);
+            if (TryGetNumber(value, out var number))
+                values.Add(number);
+            if (counts is not null && value is not BlankValue)
+            {
+                var key = ViewportConditionalFormatEvaluator.GetDuplicateValueKey(value);
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+                populated++;
+            }
+        }
+        if (counts is not null)
+        {
+            // Empty cells contribute to the empty-text bucket, but are never highlighted themselves.
+            var emptyCount = (ulong)range.RowCount * range.ColCount - populated;
+            var key = ViewportConditionalFormatEvaluator.GetDuplicateValueKey(new TextValue(string.Empty));
+            counts[key] = counts.GetValueOrDefault(key) + emptyCount;
+        }
+        return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts);
     }
 
     public QuickAnalysisConditionalPreviewResult Evaluate(ScalarValue? value)
     {
+        if (value is not null)
+        {
+            if (_rule.RuleType == CfRuleType.ContainsText)
+                return new(HighlightMatches: ViewportConditionalFormatEvaluator.MatchesTextContains(_rule, value));
+            if (_rule.RuleType == CfRuleType.DateOccurring)
+                return new(HighlightMatches: ViewportConditionalFormatEvaluator.MatchesDateOccurring(_rule, value, DateTime.Today));
+            if (_rule.RuleType == CfRuleType.DuplicateValues && value is not BlankValue && _valueCounts is not null)
+                return new(HighlightMatches: _valueCounts.GetValueOrDefault(
+                    ViewportConditionalFormatEvaluator.GetDuplicateValueKey(value)) > 1);
+        }
         if (!TryGetNumber(value, out var number))
             return default;
         return _rule.RuleType switch

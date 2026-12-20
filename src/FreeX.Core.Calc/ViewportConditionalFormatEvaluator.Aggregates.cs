@@ -469,6 +469,9 @@ internal static partial class ViewportConditionalFormatEvaluator
 
     private enum TextRuleMatchKind { Contains, NotContains, BeginsWith, EndsWith }
 
+    internal static bool MatchesTextContains(ConditionalFormat cf, ScalarValue value) =>
+        MatchesTextRule(cf, value, TextRuleMatchKind.Contains);
+
     private static bool MatchesTextRule(ConditionalFormat cf, ScalarValue value, TextRuleMatchKind kind)
     {
         // Excel-parity round 6 (measured against Range.DisplayFormat): Excel builds these rules from
@@ -543,7 +546,7 @@ internal static partial class ViewportConditionalFormatEvaluator
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
-    private static bool MatchesDateOccurring(ConditionalFormat cf, ScalarValue value, DateTime today)
+    internal static bool MatchesDateOccurring(ConditionalFormat cf, ScalarValue value, DateTime today)
     {
         // Like every other rule matcher in this file, accept both NumberValue and DateTimeValue
         // (via TryGetDouble): date arithmetic (e.g. =A1+1) always decays to a plain NumberValue
@@ -633,7 +636,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) &&
         double.IsFinite(parsed);
 
-    private static string GetDuplicateValueKey(ScalarValue value) => value switch
+    internal static string GetDuplicateValueKey(ScalarValue value) => value switch
     {
         // Numbers and dates share the "N" bucket keyed by the raw serial value (Excel stores
         // dates as numeric serials internally, so a date and the equal-valued number ARE the
