@@ -5,6 +5,7 @@ set -euo pipefail
 
 usage() {
   echo "Usage: package-linux.sh --operation <tarball|appimage|deb> --config <file> --asset-dir <dir> --runtime <rid> --published <dir> --version <v> --output <dir> [--icon-file <path>] [--appimagetool <path>] [--dry-run]" >&2
+  echo "AppImage packaging also requires rsvg-convert." >&2
 }
 
 die_usage() {
@@ -303,6 +304,10 @@ build_tarball() {
 }
 
 build_appimage() {
+  if ! command -v rsvg-convert >/dev/null 2>&1; then
+    echo "AppImage packaging requires rsvg-convert for the PNG thumbnail." >&2
+    exit 1
+  fi
   local arch
   case "$runtime" in
     linux-x64) arch="x86_64" ;;
@@ -323,8 +328,10 @@ build_appimage() {
   cp "$asset_dir/$app_id.desktop" "$appdir/usr/share/applications/$app_id.desktop"
   cp "$asset_dir/$app_id.desktop" "$appdir/$app_id.desktop"
   cp "$icon_file" "$appdir/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
-  cp "$icon_file" "$appdir/$app_id.svg"
-  ln -sf "$app_id.svg" "$appdir/.DirIcon"
+  # AppImage thumbnailers require a PNG .DirIcon, even when the desktop icon is SVG.
+  rsvg-convert --width 256 --height 256 --output "$appdir/$app_id.png" "$icon_file" || return 1
+  test -s "$appdir/$app_id.png" || return 1
+  ln -sf "$app_id.png" "$appdir/.DirIcon"
   if [[ -n "$mime_asset" ]]; then
     cp "$asset_dir/$mime_asset" "$appdir/usr/share/mime/packages/$mime_asset"
   fi

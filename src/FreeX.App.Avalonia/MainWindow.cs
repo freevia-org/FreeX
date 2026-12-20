@@ -6252,11 +6252,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var accepted = false;
         dropdown.SelectionChanged += (sender, args) =>
         {
-            if (!movingSelection)
+            if (!movingSelection && !accepted)
             {
                 accepted = true;
                 DataValidationDropdown_SelectionChanged(sender, args);
             }
+        };
+        // A click on the already previewed item does not raise SelectionChanged.
+        // Accept the item directly when the pointer presses its container.
+        dropdown.ContainerPrepared += (_, prepared) =>
+        {
+            if (prepared.Container is not ComboBoxItem item)
+                return;
+            item.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (accepted || !e.GetCurrentPoint(item).Properties.IsLeftButtonPressed)
+                    return;
+                e.Pointer.Capture(item);
+                e.Handled = true;
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            item.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+            {
+                if (accepted || e.Pointer.Captured != item || e.InitialPressMouseButton != MouseButton.Left)
+                    return;
+                var inside = new Rect(item.Bounds.Size).Contains(e.GetPosition(item));
+                e.Handled = true;
+                e.Pointer.Capture(null);
+                if (!inside || item.Content is not string selected)
+                    return;
+                accepted = true;
+                dropdown.IsDropDownOpen = false;
+                CommitDataValidationDropdownSelection(selected);
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
         };
         dropdown.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
@@ -6628,7 +6655,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (hasArrowheads)
                 AddArrowheadOverlays(grid, drawingObject, w, h, strokeBrush, metadata.OutlineThicknessDip);
             if (metadata.HasShapeText)
-                grid.Children.Add(CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor));
+            {
+                var text = CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor);
+                if (drawingObject.FlipHorizontal || drawingObject.FlipVertical)
+                {
+                    // Counter-flip around the full shape center. The text may have
+                    // asymmetric insets, so its own bounds cannot serve as the pivot.
+                    var textLayer = new AvaloniaGrid { Width = w, Height = h, IsHitTestVisible = false };
+                    textLayer.Children.Add(text);
+                    ApplyDrawingObjectTransform(textLayer, 0, drawingObject.FlipHorizontal, drawingObject.FlipVertical);
+                    grid.Children.Add(textLayer);
+                }
+                else
+                    grid.Children.Add(text);
+            }
             return grid;
         }
 

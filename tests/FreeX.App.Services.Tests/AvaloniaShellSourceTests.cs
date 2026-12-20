@@ -2548,6 +2548,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("dropdown.SelectionChanged += (sender, args) =>");
         source.Should().Contain("DataValidationDropdown_SelectionChanged(sender, args);");
         source.Should().Contain("dropdown.AddHandler(InputElement.KeyDownEvent");
+        source.Should().Contain("dropdown.ContainerPrepared +=");
+        source.Should().Contain("item.AddHandler(InputElement.PointerReleasedEvent");
+        source.Should().Contain("e.Pointer.Capture(item);");
         source.Should().Contain("CommitDataValidationDropdownSelection(selected);");
         source.Should().Contain("private static bool IsOpenActiveDropdownShortcut(KeyEventArgs args)");
         source.Should().Contain("args.Key == Key.Down && args.KeyModifiers == KeyModifiers.Alt;");
