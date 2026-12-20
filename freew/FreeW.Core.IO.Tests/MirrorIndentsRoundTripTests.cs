@@ -5,6 +5,27 @@ namespace FreeW.Core.IO.Tests;
 
 public sealed class MirrorIndentsRoundTripTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompatibilitySettingSurvivesFreshAndImportedSaves(bool? value)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DoNotFlipMirrorIndents = value;
+        using var first = new MemoryStream();
+        DocxWriter.Write(doc, first);
+        first.Position = 0;
+        var imported = DocxReader.Read(first);
+        Assert.Equal(value, imported.DoNotFlipMirrorIndents);
+
+        imported.DoNotFlipMirrorIndents = value is null ? true : null;
+        using var second = new MemoryStream();
+        DocxWriter.Write(imported, second);
+        second.Position = 0;
+        Assert.Equal(imported.DoNotFlipMirrorIndents, DocxReader.Read(second).DoNotFlipMirrorIndents);
+    }
+
     [Fact]
     public void ParagraphAndStylePreserveAbsentOnAndOff()
     {

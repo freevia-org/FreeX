@@ -454,6 +454,9 @@ public static partial class DocxReader
             {
                 if (child.Name == W + "compatSetting")
                 {
+                    if (child.Attribute(W + "name")?.Value == "doNotFlipMirrorIndents"
+                        && child.Attribute(W + "uri")?.Value == "http://schemas.microsoft.com/office/word")
+                        document.DoNotFlipMirrorIndents = ReadOnOffValue(child.Attribute(W + "val")?.Value, defaultValue: true);
                     if (child.Attribute(W + "name")?.Value == "compatibilityMode"
                         && int.TryParse(child.Attribute(W + "val")?.Value,
                             System.Globalization.NumberStyles.Integer,
