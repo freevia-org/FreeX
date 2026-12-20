@@ -828,4 +828,7 @@
   <data name="MailMerge_DraftExport_LocalFolderStatus" xml:space="preserve"><value>Choisissez un dossier local pour les brouillons .eml non envoyés.</value></data>
   <data name="MailMerge_DraftExport_FailedFormat" xml:space="preserve"><value>Impossible d’exporter les brouillons : {0}</value></data>
   <data name="MailMerge_DraftExport_DidNotStart" xml:space="preserve"><value>L’exportation des brouillons n’a pas démarré.</value></data>
+  <data name="PrintLayout_Title" xml:space="preserve"><value>Mise en page d’impression</value></data>
+  <data name="PrintLayout_MirrorFallbackWarning_Format" xml:space="preserve"><value>{0} L’impression et l’exportation utiliseront un flux ordinaire sans bords en miroir propres à chaque page. Le document n’a pas été modifié.</value></data>
+  <data name="PrintLayout_MirrorOverlapWarning" xml:space="preserve"><value>Certains retraits en miroir dépassent les espaces disponibles entre les colonnes ou les marges de la page. L’impression et l’exportation continueront, mais les bords des colonnes concernés peuvent différer de ceux de Word.</value></data>
 </root>
