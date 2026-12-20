@@ -1820,13 +1820,13 @@ public partial class MainWindow
             return false;
         }
 
-        if (FindSheetTabContextMenuTarget(focusedElement) is null)
+        if (FindSheetTabContextMenuTarget(focusedElement)?.DataContext is not SheetTabViewModel focusedTab)
             return false;
 
         var handled = e.Key switch
         {
-            Key.Left => FocusAdjacentVisibleSheetTab(-1),
-            Key.Right => FocusAdjacentVisibleSheetTab(1),
+            Key.Left => FocusAdjacentVisibleSheetTab(focusedTab.Id, -1),
+            Key.Right => FocusAdjacentVisibleSheetTab(focusedTab.Id, 1),
             Key.Home => FocusEdgeVisibleSheetTab(first: true),
             Key.End => FocusEdgeVisibleSheetTab(first: false),
             _ => false
@@ -1836,9 +1836,9 @@ public partial class MainWindow
         return handled;
     }
 
-    private bool FocusAdjacentVisibleSheetTab(int direction)
+    private bool FocusAdjacentVisibleSheetTab(SheetId focusedSheetId, int direction)
     {
-        var nextSheetId = SheetTabFocusPlanner.AdjacentTab(_sheetTabs, _currentSheetId, direction, static tab => tab.Id);
+        var nextSheetId = SheetTabFocusPlanner.AdjacentTab(_sheetTabs, focusedSheetId, direction, static tab => tab.Id);
         if (nextSheetId is null)
             return false;
 
