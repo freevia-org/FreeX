@@ -5613,14 +5613,14 @@ public sealed partial class WorkbookSession : IDisposable
                 // untouched, matching this method's prior no-prompt behavior for a replay.
                 var range = SelectedRange == initialRange ? promptedRange : SelectedRange;
                 var sortPlan = QuickSortRangePlanner.Create(ActiveSheet, range, ActiveCell);
-                return CreateRangeCommand(
+                return CreateAuthorizedSortCommand(sortPlan.Range, () => CreateRangeCommand(
                     sortPlan.Range,
                     "Sort",
                     (sheetId, sheetRange) => new SortCommand(
                         sheetId,
                         sheetRange,
                         sortPlan.SortByColOffset,
-                        ascending));
+                        ascending)));
             });
         if (!result.Success)
             return result;
@@ -5692,10 +5692,10 @@ public sealed partial class WorkbookSession : IDisposable
             return protectionFailure;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
-            () => CreateRangeCommand(
+            () => CreateAuthorizedSortCommand(SelectedRange, () => CreateRangeCommand(
                 SelectedRange,
                 "Sort",
-                sortPlan.CreateCommand));
+                sortPlan.CreateCommand)));
         if (!result.Success)
             return result;
 
@@ -5735,7 +5735,8 @@ public sealed partial class WorkbookSession : IDisposable
             () =>
             {
                 var effectiveRange = SelectedRange == initialRange ? range : SelectedRange;
-                return CreateRangeCommand(effectiveRange, "Sort", sortPlan.CreateCommand);
+                return CreateAuthorizedSortCommand(effectiveRange, () =>
+                    CreateRangeCommand(effectiveRange, "Sort", sortPlan.CreateCommand));
             });
         if (!result.Success)
             return result;
