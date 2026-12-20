@@ -2219,7 +2219,7 @@ public sealed partial class MainWindow
         var paint = shape.Appearance.Paint;
         var visual = ComposeDrawingShapeEffects(path, CreateEffectCopy, shape.Effect,
             paint.HasFill ? paint.Fill : null, paint.HasOutline ? paint.Outline : null,
-            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
+            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height), shape.BlackAndWhite);
         ApplyDrawingObjectTransform(visual, shape.Appearance.Transform.RotationDegrees, shape.Appearance.Transform.FlipHorizontal, shape.Appearance.Transform.FlipVertical);
         Canvas.SetLeft(visual, bounds.Left - clip.Left);
         Canvas.SetTop(visual, bounds.Top - clip.Top);
