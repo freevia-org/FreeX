@@ -736,3 +736,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Flipped worksheet shapes keep their text readable, matching print preview and PDF. The text counter-flips around the full shape center to preserve asymmetric insets. Focused Avalonia text visual checks passed 6/6. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Avalonia print preview renders authored and theme shape effects using the worksheet effect renderer. Effect dimensions follow print scale and black-and-white output uses black effects. Focused page-layout and preview checks passed 18/18 and 7/7. Native comparison and PDF effect rendering remain open. No WPF tests ran.
+
+- 2026-12-20: PDF output includes shape shadows, glow, soft-edge approximations, reflections, bevels and 3-D faces. Focused PDF drawing checks passed 60/60, including raster differences and portable PDF writing. Effects use the shared vector PDF approximations. Native comparison remains open. No WPF tests ran.

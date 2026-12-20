@@ -8,6 +8,44 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class PortablePdfVectorDrawingTests
 {
+    [Theory]
+    [InlineData(DrawingShapeEffectPreset.Shadow, PdfEffectKind.Shadow)]
+    [InlineData(DrawingShapeEffectPreset.Glow, PdfEffectKind.Glow)]
+    [InlineData(DrawingShapeEffectPreset.SoftEdges, PdfEffectKind.SoftEdge)]
+    [InlineData(DrawingShapeEffectPreset.Reflection, PdfEffectKind.Reflection)]
+    [InlineData(DrawingShapeEffectPreset.Bevel, PdfEffectKind.Bevel)]
+    [InlineData(DrawingShapeEffectPreset.ThreeDRotation, PdfEffectKind.Shadow)]
+    public void ShapePdfIncludesAuthoredEffects(DrawingShapeEffectPreset preset, PdfEffectKind expected)
+    {
+        var workbook = new Workbook { Name = "Effects.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 160, Height = 80,
+            Kind = DrawingShapeKind.Rectangle, FillColor = new CellColor(210, 40, 30), EffectPreset = preset
+        };
+        sheet.DrawingShapes.Add(shape);
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var effects = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfEffectGroup>()).ToArray();
+        effects.Should().ContainSingle(effect => effect.Kind == expected);
+        effects.Single().Ops.Should().NotBeEmpty();
+        var portable = PortablePdfWriter.WriteToBytes(document);
+        portable.Should().NotBeEmpty();
+
+        using var rendered = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        rendered.Should().NotBeNull();
+        shape.EffectPreset = DrawingShapeEffectPreset.None;
+        var plain = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        PortablePdfWriter.WriteToBytes(plain).SequenceEqual(portable).Should().BeFalse();
+        using var plainBitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(plain, dpi: 72).Single());
+        rendered!.Pixels.Zip(plainBitmap!.Pixels).Count(pair => pair.First != pair.Second)
+            .Should().BeGreaterThan(0, "the effect should be visible in the rasterized page");
+    }
+
     [Fact]
     public void WordArtPdfUsesShapedArabicClusters()
     {
