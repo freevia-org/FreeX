@@ -528,6 +528,7 @@ public sealed partial class DocumentView : Control
     private double _pageHeightPx;
     // Number of discrete pages after the last layout pass.
     private int _pageCount = 1;
+    private IReadOnlyList<HeaderFooterPageSectionPlan> _pageSectionPlans = [];
     // Section page vertical alignment is applied after the body pass, once each page's used height is
     // known. Header/footer and note bands stay anchored to their page regions.
     private readonly List<double> _bodyPageVerticalOffsets = new();
@@ -4889,16 +4890,18 @@ public sealed partial class DocumentView : Control
             pagesOps[pageIndex].InsertRange(0, decorationOps);
         }
 
-        if (_doc.Page.PageBorder is { } pageBorder)
+        if (_pageSectionPlans.Count > 0)
         {
             var borderedPageCount = Math.Max(1, Math.Max(_pageCount, pagesOps.Count));
             EnsurePage(borderedPageCount - 1);
-            var borderOps = BuildPdfPageBorderOps(pageWidthPt, pageHeightPt);
-            var borderLayer = PageBorderVisibilityPlanner.LayerFor(pageBorder.ZOrder);
             for (var pageIndex = 0; pageIndex < borderedPageCount; pageIndex++)
             {
-                if (!PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, pageIndex))
+                var section = _pageSectionPlans[Math.Min(pageIndex, _pageSectionPlans.Count - 1)];
+                if (section.PageSettings.PageBorder is not { } pageBorder
+                    || !PageBorderVisibilityPlanner.ShouldRender(pageBorder.Display, section.SectionRelativePageNumber - 1))
                     continue;
+                var borderOps = BuildPdfPageBorderOps(section.PageSettings, pageWidthPt, pageHeightPt);
+                var borderLayer = PageBorderVisibilityPlanner.LayerFor(pageBorder.ZOrder);
 
                 if (borderLayer == PageBorderRenderLayer.BehindText)
                     pagesOps[pageIndex].InsertRange(0, borderOps);
@@ -5072,10 +5075,11 @@ public sealed partial class DocumentView : Control
     }
 
     private IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> BuildPdfPageBorderOps(
+        PageSettings page,
         double pageWidthPt,
         double pageHeightPt)
     {
-        if (_doc.Page.PageBorder is not { } border)
+        if (page.PageBorder is not { } border)
             return [];
 
         var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
@@ -5093,7 +5097,7 @@ public sealed partial class DocumentView : Control
         if (border.OffsetFrom == PageBorderOffsetFrom.Text)
         {
             var frame = PageBorderTextFramePlanner.Build(
-                _doc.Page,
+                page,
                 border,
                 pageWidthPt,
                 pageHeightPt,
@@ -7267,6 +7271,9 @@ public sealed partial class DocumentView : Control
             _contentHeight = _layoutContentY + _marginBottomDip;
         }
 
+        _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
+            ? ComputePageSectionMap(_pageCount)
+            : [];
         ApplyPageVerticalAlignment();
 
         // AV-CCEDIT: one scan per layout instead of one per pointer move — the hover affordances only
@@ -13248,10 +13255,10 @@ public sealed partial class DocumentView : Control
     // in points, never twips/DXA), so the inset here must be 24 points converted to DIP, not 24 raw DIP.
     private const double PageBorderInsetPt = 24.0;
 
-    private void DrawPageBorder(DrawingContext context, Rect pageRect, int pageIndex)
+    private void DrawPageBorder(DrawingContext context, Rect pageRect, HeaderFooterPageSectionPlan section)
     {
-        if (_doc.Page.PageBorder is not { } pb
-            || !PageBorderVisibilityPlanner.ShouldRender(pb.Display, pageIndex))
+        if (section.PageSettings.PageBorder is not { } pb
+            || !PageBorderVisibilityPlanner.ShouldRender(pb.Display, section.SectionRelativePageNumber - 1))
             return;
 
         var color = TryParseAvaloniaColor(pb.ColorHex, out var c) ? c : Colors.Black;
@@ -13272,7 +13279,7 @@ public sealed partial class DocumentView : Control
         if (pb.OffsetFrom == PageBorderOffsetFrom.Text)
         {
             var planned = PageBorderTextFramePlanner.Build(
-                _doc.Page,
+                section.PageSettings,
                 pb,
                 pageRect.Width,
                 pageRect.Height,
@@ -14139,19 +14146,21 @@ public sealed partial class DocumentView : Control
 
     private void DrawPageBordersForLayer(DrawingContext context, PageBorderRenderLayer layer)
     {
-        if (_viewMode != DocumentViewMode.PrintLayout
-            || _doc.Page.PageBorder is not { } border
-            || PageBorderVisibilityPlanner.LayerFor(border.ZOrder) != layer)
+        if (_viewMode != DocumentViewMode.PrintLayout)
             return;
 
-        for (var pageIndex = 0; pageIndex < _pageCount; pageIndex++)
+        for (var pageIndex = 0; pageIndex < _pageSectionPlans.Count; pageIndex++)
         {
+            var section = _pageSectionPlans[pageIndex];
+            if (section.PageSettings.PageBorder is not { } border
+                || PageBorderVisibilityPlanner.LayerFor(border.ZOrder) != layer)
+                continue;
             var pageRect = new Rect(
                 _surfacePlan.RenderedPageLeftDip(pageIndex),
                 _surfacePlan.RenderedPageTopDip(pageIndex),
                 _pageWidth,
                 _pageHeightPx);
-            DrawPageBorder(context, pageRect, pageIndex);
+            DrawPageBorder(context, pageRect, section);
         }
     }
 
