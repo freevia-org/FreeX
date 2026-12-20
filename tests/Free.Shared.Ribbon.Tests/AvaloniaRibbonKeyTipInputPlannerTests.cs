@@ -12,7 +12,8 @@ public sealed class AvaloniaRibbonKeyTipInputPlannerTests
         var hostSources = new[]
         {
             Read(root, "src", "FreeX.App.Avalonia", "MainWindow.DesktopChrome.cs"),
-            Read(root, "freew", "FreeW.App.Avalonia", "MainWindow.cs"),
+            Read(root, "freew", "FreeW.App.Avalonia", "MainWindow.cs")
+                + Read(root, "freew", "FreeW.App.Avalonia", "MainWindow.RibbonKeyTips.cs"),
             Read(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs"),
         };
 
