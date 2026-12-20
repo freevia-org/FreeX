@@ -681,8 +681,10 @@ public sealed class PortablePdfVectorDrawingTests
         spans.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
     }
 
-    [Fact]
-    public void BuildWithPageSetup_DistributedMixedRichCellUsesVisualPositions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_DistributedMixedCellUsesVisualPositions(bool rich)
     {
         var workbook = new Workbook { Name = "DistributedRich.xlsx" };
         var sheet = workbook.AddSheet("Sheet1");
@@ -694,7 +696,7 @@ public sealed class PortablePdfVectorDrawingTests
             FontSize = 12, HorizontalAlignment = HorizontalAlignment.Distributed
         });
         sheet.SetCell(address, cell);
-        sheet.RichTextRuns[address] = [
+        if (rich) sheet.RichTextRuns[address] = [
             new("abc ", true, null, null, null, "Arial", 12, null),
             new("שלום ", null, true, null, null, "Arial", 12, null),
             new("123", null, null, null, null, "Arial", 12, null)

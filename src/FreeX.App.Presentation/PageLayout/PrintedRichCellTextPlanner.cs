@@ -29,6 +29,24 @@ public static class PrintedRichCellTextPlanner
     private sealed record Piece(string Text, double Width, PageTextFont Font, ResolvedCellTextRun Run);
     private sealed record Line(int Start, int Length, double Baseline, double X, double Width);
 
+    /// <summary>Uses the shared span layout for plain text whose expanded spaces cross bidi runs.</summary>
+    public static IReadOnlyList<ResolvedCellTextRun>? CreateExpandedPlainRuns(
+        string text, CellStyle style, bool rightToLeft, ITextMeasurer measurer, WorkbookTheme theme)
+    {
+        if (style.TextRotation != 0 ||
+            style.HorizontalAlignment is not (HorizontalAlignment.Justify or HorizontalAlignment.Distributed) ||
+            measurer is not IBidirectionalTextMeasurer bidi ||
+            !text.Split(['\r', '\n']).Any(line =>
+                bidi.GetBidiRuns(line, rightToLeft)?.Any(run => run.RightToLeft) == true))
+            return null;
+
+        return [new ResolvedCellTextRun(text, style.Bold, style.Italic,
+            style.Underline && !style.AccountingUnderline, style.Strikethrough,
+            style.ResolveEffectiveFontName(theme), style.FontSize, style.FontSize,
+            style.ResolveFontColor(theme), CellTextRunVertAlign.None)
+        { DoubleUnderline = style.DoubleUnderline && !style.AccountingUnderline }];
+    }
+
     public static PrintedRichCellTextLayout? Plan(
         string displayText, IReadOnlyList<ResolvedCellTextRun> runs, PrintedCellTextLayout layout,
         CellStyle style, bool rightToLeft, PresentationRgb? forcedColor, ITextMeasurer measurer,

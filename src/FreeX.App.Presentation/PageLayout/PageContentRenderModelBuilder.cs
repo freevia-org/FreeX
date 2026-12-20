@@ -658,14 +658,20 @@ public static class PageContentRenderModelBuilder
                 }
 
                 PrintedRichCellTextLayout? richTextLayout = null;
+                var rightToLeftText = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+                    style.ReadingOrder, sheet.IsRightToLeft);
+                IReadOnlyList<ResolvedCellTextRun>? runs = null;
                 if (textLayout is not null && sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
+                    runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
+                else if (textLayout is not null)
+                    runs = PrintedRichCellTextPlanner.CreateExpandedPlainRuns(text, style, rightToLeftText, textMeasurer, workbook.Theme);
+                if (textLayout is not null && runs is not null)
                 {
-                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-                    var forceColor = sheet.PrintBlackAndWhite || cfResult.Style?.FontColor is not null ||
+                    var forceColor = !sheet.RichTextRuns.ContainsKey(contentAddress) ||
+                        sheet.PrintBlackAndWhite || cfResult.Style?.FontColor is not null ||
                         formatted.ColorHex is { Length: > 0 };
                     richTextLayout = PrintedRichCellTextPlanner.Plan(text, runs, textLayout, style,
-                        CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(style.ReadingOrder, sheet.IsRightToLeft),
-                        forceColor ? font.Color : null, textMeasurer, textBounds,
+                        rightToLeftText, forceColor ? font.Color : null, textMeasurer, textBounds,
                         PixelsPerPoint * scaleRatio, 0, cfResult.Style, font.FontSize * PixelsPerPoint);
                 }
 
