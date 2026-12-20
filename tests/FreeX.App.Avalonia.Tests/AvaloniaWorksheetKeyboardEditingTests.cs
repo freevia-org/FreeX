@@ -318,6 +318,7 @@ public sealed class AvaloniaWorksheetKeyboardEditingTests
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }
+            return true;
         }, CancellationToken.None);
     }
 
