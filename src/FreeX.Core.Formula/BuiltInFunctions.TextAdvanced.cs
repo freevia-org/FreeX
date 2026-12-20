@@ -119,7 +119,10 @@ public static partial class BuiltInFunctions
         var cells = new ScalarValue[range.RowCount, range.ColCount];
         for (int r = 0; r < range.RowCount; r++)
             for (int c = 0; c < range.ColCount; c++)
-                cells[r, c] = map(range.Cells[r, c]);
+            {
+                var cell = range.Cells[r, c];
+                cells[r, c] = cell is ErrorValue ? cell : map(cell);
+            }
 
         return new RangeValue(cells);
     }
