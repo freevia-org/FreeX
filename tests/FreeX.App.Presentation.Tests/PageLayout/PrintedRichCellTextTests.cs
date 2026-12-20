@@ -7,6 +7,34 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PrintedRichCellTextTests
 {
+    [Fact]
+    public void MixedDirectionRunsUseVisualPositionsAndKeepLogicalOffsets()
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12 };
+        var runs = CellRichRunLayoutPlanner.Resolve(
+            [new("abc ", true, null, null, null, "Arial", 12, null),
+             new("שלום ", null, true, null, null, "Arial", 12, null),
+             new("123", null, null, null, null, "Arial", 12, null)], style, workbook.Theme, workbook.IndexedColors);
+        const string text = "abc שלום 123";
+        var layout = new PrintedCellTextLayout([new(text, 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan(text, runs, layout, style, false, null,
+            new BidiMeasurer(), new LayoutRect(0, 0, 200, 80), 1, 0)!;
+        Assert.Equal(new[] { "abc ", "שלום ", "123" }, plan.Spans.Select(s => s.Text));
+        Assert.Equal(new[] { 0, 4, 9 }, plan.Spans.Select(s => s.SourceOffset));
+        Assert.True(plan.Spans[0].X < plan.Spans[2].X && plan.Spans[2].X < plan.Spans[1].X);
+        Assert.True(plan.Spans[1].RightToLeft);
+        Assert.All(plan.Spans, span => Assert.True(span.DirectionResolved));
+    }
+
+    private sealed class BidiMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer
+    {
+        public IReadOnlyList<FreeX.App.Presentation.Text.TextBidiRun>? GetBidiRuns(string text, bool rightToLeft) =>
+            text == "abc שלום 123" ? [new(0, 4, false), new(9, 3, false), new(4, 5, true)] : null;
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic)
+            => new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

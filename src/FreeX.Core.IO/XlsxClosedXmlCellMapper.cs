@@ -566,18 +566,9 @@ internal static class XlsxClosedXmlCellMapper
 
         if (style.GradientFill is { } gradientFill)
         {
-            // ClosedXML has no gradient-fill API of its own: the real gradient XML is restored
-            // after the ClosedXML save by XlsxStylesheetMetadataPreserver.MergeStylesheetGradientFills,
-            // which matches a source xf to its rebuilt counterpart by a signature of font/border/
-            // numFmt/alignment/protection (fillId is deliberately excluded from that signature).
-            // If we leave the fill untouched here, a cell whose ONLY formatting is the gradient is
-            // indistinguishable from CellStyle.Default, so ClosedXML collapses it into the shared
-            // default style and omits its <c> element entirely — the cell (and its restorable xf
-            // slot) vanishes before the preserver ever runs. Stamp a solid placeholder (using the
-            // gradient's first stop color, perturbed by ComputeGradientPlaceholderColor so two
-            // distinct gradients that merely share a first stop don't collide) so the cell keeps
-            // its own distinct, restorable cellXf; the preserver overwrites this placeholder with
-            // the real gradient content afterward.
+            // ClosedXML cannot represent a gradient. Stamp a non-default temporary fill so the
+            // cell and its other formatting are emitted. XlsxCellGradientStyleRewriter binds the
+            // real gradient to a separate XF after package preservation.
             var placeholderColor = ComputeGradientPlaceholderColor(gradientFill);
             xlStyle.Fill.PatternType = XLFillPatternValues.Solid;
             xlStyle.Fill.BackgroundColor = XLColor.FromArgb(255, placeholderColor.R, placeholderColor.G, placeholderColor.B);

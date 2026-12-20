@@ -1450,17 +1450,14 @@ public static partial class WorkbookPdfContentBuilder
                 DrawingShapeTextHAlign.Right => Math.Max(0, bounds.Width - line.Width),
                 _ => 0
             });
-            // Layout retains logical run order. Reverse styled runs on lines
-            // containing only right-to-left letters before positioning them.
-            var rtl = IsRightToLeftOnlyLine(line.Runs);
-            var visualRuns = rtl ? line.Runs.Reverse() : line.Runs;
-            foreach (var run in visualRuns)
+            foreach (var visual in ShapeRichTextLayout.VisualRuns(line, measurer))
             {
+                var run = visual.Run;
                 var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
                 var color = box.ForceBlackText ? PdfColor.Black : ToPdfColor(run.Font.Color);
                 if (run.Visible)
                 {
-                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, rtl, scaleX, scaleY, measurer));
+                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, visual.RightToLeft, scaleX, scaleY, measurer));
                     if (run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
@@ -1488,12 +1485,20 @@ public static partial class WorkbookPdfContentBuilder
     }
 
     private static PdfText CreateRichTextPdfText(ShapeTextLayoutRun run, double x, double baseline, PdfColor color,
-        bool rightToLeft, double scaleX, double scaleY, ITextMeasurer measurer)
+        bool? rightToLeft, double scaleX, double scaleY, ITextMeasurer measurer)
     {
         var fontSize = Math.Max(1, run.Font.FontSize * scaleY);
         var face = ToPdfFontFace(run.Font.Bold, run.Font.Italic);
         var text = new PdfText(x * scaleX, baseline, fontSize, face, color, run.Text, run.Font.FontFamily);
-        return rightToLeft ? ShapePdfText(text, run.Font.FontSize, scaleX / scaleY, measurer) : text;
+        var ratio = scaleX / scaleY;
+        if (rightToLeft is { } direction && measurer is IPdfDirectionalTextClusterShaper shaper &&
+            run.Font.FontSize > 0 && double.IsFinite(ratio) && ratio > 0)
+        {
+            var clusters = shaper.ShapeDirectionalClusters(run.Text, run.Font.FontFamily, face, run.Font.FontSize, direction);
+            if (clusters.Count > 0 && clusters.All(cluster => cluster.Glyphs.Count > 0))
+                return PositionPdfGlyphs(text, clusters, run.Font.FontSize, ratio);
+        }
+        return rightToLeft == true ? ShapePdfText(text, run.Font.FontSize, ratio, measurer) : text;
     }
 
     private static PdfText ShapePdfText(PdfText text, double layoutFontSize, double horizontalRatio, ITextMeasurer measurer)
@@ -1506,6 +1511,12 @@ public static partial class WorkbookPdfContentBuilder
         if (clusters.Count == 0 || clusters.Any(cluster => cluster.Glyphs.Count == 0))
             return text;
 
+        return PositionPdfGlyphs(text, clusters, layoutFontSize, horizontalRatio);
+    }
+
+    private static PdfText PositionPdfGlyphs(PdfText text, IReadOnlyList<PdfTextCluster> clusters,
+        double layoutFontSize, double horizontalRatio)
+    {
         var glyphs = new List<PdfGlyphPlacement>();
         double cursor = 0;
         foreach (var cluster in clusters)
@@ -1516,9 +1527,6 @@ public static partial class WorkbookPdfContentBuilder
         }
         return text with { Glyphs = glyphs };
     }
-
-    private static bool IsRightToLeftOnlyLine(IReadOnlyList<ShapeTextLayoutRun> runs) =>
-        TextDirection.IsRightToLeftOnly(string.Concat(runs.Select(run => run.Text)));
 
     private static void AddShapeOps(List<PdfDrawOp> output, PageShapeBlock shape, double pageHeight, double scaleX, double scaleY, ITextMeasurer textMeasurer)
     {
@@ -1905,15 +1913,14 @@ public static partial class WorkbookPdfContentBuilder
                 DrawingShapeTextHAlign.Right => Math.Max(0, width - line.Width),
                 _ => 0
             });
-            var rtl = IsRightToLeftOnlyLine(line.Runs);
-            var visualRuns = rtl ? line.Runs.Reverse() : line.Runs;
-            foreach (var run in visualRuns)
+            foreach (var visual in ShapeRichTextLayout.VisualRuns(line, measurer))
             {
+                var run = visual.Run;
                 var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
                 var color = shape.BlackAndWhite ? PdfColor.Black : ToPdfColor(run.Font.Color);
                 if (run.Visible)
                 {
-                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, rtl, scaleX, scaleY, measurer));
+                    textOps.Add(CreateRichTextPdfText(run, x, baseline, color, visual.RightToLeft, scaleX, scaleY, measurer));
                     if (run.Underline && run.Width > 0)
                     {
                         var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
