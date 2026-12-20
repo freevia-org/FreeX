@@ -45,6 +45,19 @@ public sealed class ShapeTextStyleResolverTests
     }
 
     [Fact]
+    public void ReadingDirection_ResolvesParagraphThenLevelThenDocumentDefaults()
+    {
+        var doc = new DrawingShapeTextDocument(
+            [new DrawingShapeTextParagraph([], rightToLeft: false),
+             new DrawingShapeTextParagraph([], level: 1),
+             new DrawingShapeTextParagraph([], level: 2)],
+            new DrawingShapeTextParagraphDefaults(RightToLeft: true),
+            [new DrawingShapeTextListLevel(1, new DrawingShapeTextParagraphDefaults(RightToLeft: false))]);
+        ShapeTextStyleResolver.Resolve(doc, WorkbookTheme.Office).Select(p => p.RightToLeft)
+            .Should().Equal(false, false, true);
+    }
+
+    [Fact]
     public void XlsxDefaults_AreResolvedAfterReload()
     {
         var workbook = new Workbook("test");

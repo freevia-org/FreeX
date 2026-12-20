@@ -32,7 +32,8 @@ public sealed record DrawingShapeTextRunStyle(
 /// <summary>Text defaults for a DrawingML list level or its default paragraph properties.</summary>
 public sealed record DrawingShapeTextParagraphDefaults(
     DrawingShapeTextHAlign? Alignment = null,
-    DrawingShapeTextRunStyle? RunStyle = null);
+    DrawingShapeTextRunStyle? RunStyle = null,
+    bool? RightToLeft = null);
 
 /// <summary>Defaults for a zero-based DrawingML paragraph level (0 through 8).</summary>
 public sealed record DrawingShapeTextListLevel(int Level, DrawingShapeTextParagraphDefaults Defaults);
@@ -69,7 +70,7 @@ public sealed class DrawingShapeTextParagraph
     private readonly ImmutableArray<DrawingShapeTextInline> _inlines;
 
     public DrawingShapeTextParagraph(IEnumerable<DrawingShapeTextInline> inlines, DrawingShapeTextHAlign? alignment = null,
-        DrawingShapeTextRunStyle? defaultRunStyle = null, int? level = null)
+        DrawingShapeTextRunStyle? defaultRunStyle = null, int? level = null, bool? rightToLeft = null)
     {
         ArgumentNullException.ThrowIfNull(inlines);
         if (level is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(level));
@@ -78,8 +79,10 @@ public sealed class DrawingShapeTextParagraph
         Alignment = alignment;
         DefaultRunStyle = defaultRunStyle;
         Level = level;
+        RightToLeft = rightToLeft;
     }
 
+    public bool? RightToLeft { get; }
     public IReadOnlyList<DrawingShapeTextInline> Inlines => _inlines;
     public DrawingShapeTextHAlign? Alignment { get; }
     public DrawingShapeTextRunStyle? DefaultRunStyle { get; }
@@ -158,7 +161,7 @@ public sealed class DrawingShapeTextDocument
             // This also preserves DrawingML properties that the model does not interpret.
             result.Add(template is not null && nodes.SequenceEqual(template.Inlines)
                 ? template
-                : new DrawingShapeTextParagraph(nodes, template?.Alignment, template?.DefaultRunStyle, template?.Level));
+                : new DrawingShapeTextParagraph(nodes, template?.Alignment, template?.DefaultRunStyle, template?.Level, template?.RightToLeft));
             nodes = [];
         }
         void CopyRange(int start, int end)
@@ -217,7 +220,7 @@ public sealed class DrawingShapeTextDocument
         var paragraphs = Paragraphs.Select(paragraph =>
             new DrawingShapeTextParagraph(paragraph.Inlines.Select(inline =>
                 new DrawingShapeTextInline(inline.Kind, inline.Text, inline.FieldId, inline.FieldType, RewriteStyle(inline.Style))
-                    { SourceXml = inline.SourceXml }), paragraph.Alignment, RewriteStyle(paragraph.DefaultRunStyle), paragraph.Level)
+                    { SourceXml = inline.SourceXml }), paragraph.Alignment, RewriteStyle(paragraph.DefaultRunStyle), paragraph.Level, paragraph.RightToLeft)
                 { SourceXml = paragraph.SourceXml }).ToArray();
         return changed ? new DrawingShapeTextDocument(paragraphs, defaultParagraph, levels)
             { SourceXml = SourceXml, SourceOwnershipId = SourceOwnershipId } : this;
