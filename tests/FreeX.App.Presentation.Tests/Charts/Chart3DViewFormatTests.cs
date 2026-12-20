@@ -35,6 +35,25 @@ public sealed class Chart3DViewFormatTests
     }
 
     [Fact]
+    public void Pie_area_exposes_elevation_and_edits_are_undoable()
+    {
+        var (chart, context, sheet) = AddChart(ChartType.ThreeDPie);
+        var area = ChartElementRef.ChartArea;
+        var rows = ChartFormatPanePlanner.Build(chart, area).Rows;
+        rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRotationX).Value.Should().Be("30");
+        rows.Should().NotContain(row => row.Id == ChartFormatPanePlanner.RowThreeDDepthPercent);
+
+        var options = ChartFormatPanePlanner.Plan(chart, area, ChartFormatPanePlanner.RowThreeDRotationX, "60");
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, options!);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView!.RotationX.Should().Be(60);
+        ChartFormatPanePlanner.Build(chart, area).Rows
+            .Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRotationX).Value.Should().Be("60");
+        command.Revert(context);
+        chart.ThreeDView.Should().BeNull();
+    }
+
+    [Fact]
     public void View_rows_parse_only_supported_integer_ranges()
     {
         var chart = Chart(ChartType.ThreeDSurface);

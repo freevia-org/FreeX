@@ -39,6 +39,16 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (chart.Type == ChartType.ThreeDPie)
+        {
+            if (options.ThreeDRotationX is not { } elevation)
+                return;
+            var pieView = chart.ThreeDView ?? new Chart3DViewModel();
+            pieView.RotationX = Math.Clamp(elevation, -90, 90);
+            chart.ThreeDView = pieView;
+            return;
+        }
+
         if (chart.Type != ChartType.ThreeDSurface ||
             (options.ThreeDRotationX is null && options.ThreeDHeightPercent is null &&
              options.ThreeDRotationY is null && options.ThreeDDepthPercent is null &&
