@@ -17,4 +17,8 @@ internal static class ChartSourceFingerprint
 
     public static PreservedDrawing? OriginalDrawing(Chart? chart) =>
         chart?.Source is { } source && source.Fingerprint == Compute(chart) ? source.Drawing : null;
+
+    public static bool CanPreserve(Chart chart, IReadOnlyList<PreservedPart> parts) =>
+        OriginalDrawing(chart) is { } drawing && drawing.References.All(reference =>
+            parts.Any(part => part.PartName == reference.PreservedPartName && part.RelationshipType is not null));
 }

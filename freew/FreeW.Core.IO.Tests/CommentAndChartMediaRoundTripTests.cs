@@ -926,9 +926,11 @@ public class CommentAndChartMediaRoundTripTests
 
         var read = ReadDoc(bytes);
 
-        // No spurious preserved parts: an authored document captures nothing.
-        read.Preserved.Parts.Should().BeEmpty();
-        read.Preserved.IsEmpty.Should().BeTrue();
+        // The modeled chart retains its source package graph; ordinary images and comments do not
+        // create preserved parts.
+        read.Preserved.Parts.Should().Contain(p => p.PartName == "/word/charts/chart1.xml");
+        read.Preserved.Parts.Should().OnlyContain(p => p.PartName.StartsWith("/word/charts/", StringComparison.Ordinal)
+            || p.PartName.StartsWith("/word/embeddings/", StringComparison.Ordinal));
 
         // Modelled content survives: body image, FreeW chart, the comment.
         read.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs).Count(r => r.Image is not null).Should().Be(1);
