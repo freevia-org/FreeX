@@ -1029,7 +1029,14 @@ internal static partial class XlsxPivotTableWriter
 
         foreach (var filter in valueFilters)
         {
-            var nativeType = XlsxPivotFilterKindCodec.EncodeValue(filter.Kind);
+            var nativeType = filter.Kind is PivotValueFilterKind.Top or PivotValueFilterKind.Bottom
+                ? filter.TopBottomUnit switch
+                {
+                    PivotTopBottomFilterUnit.Percent => "percent",
+                    PivotTopBottomFilterUnit.Sum => "sum",
+                    _ => "count"
+                }
+                : XlsxPivotFilterKindCodec.EncodeValue(filter.Kind);
             if (nativeType is null)
                 continue; // AboveAverage/BelowAverage: no real ST_PivotFilterType token -- see the converter.
 
@@ -1079,8 +1086,10 @@ internal static partial class XlsxPivotTableWriter
             // -- direction lives on <top10>'s own "top" attribute (schema default true = Top).
             filterColumn.Add(new XElement(
                 workbookNs + "top10",
-                new XAttribute("val", filter.Count.ToString(CultureInfo.InvariantCulture)),
-                filter.Kind == PivotValueFilterKind.Bottom ? new XAttribute("top", "0") : null));
+                new XAttribute("val", FormatInvariant(filter.TopBottomUnit == PivotTopBottomFilterUnit.Items
+                    ? filter.Count : filter.TopBottomValue ?? 0)),
+                filter.Kind == PivotValueFilterKind.Bottom ? new XAttribute("top", "0") : null,
+                filter.TopBottomUnit == PivotTopBottomFilterUnit.Percent ? new XAttribute("percent", "1") : null));
         }
         else
         {

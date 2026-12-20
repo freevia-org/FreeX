@@ -673,7 +673,16 @@ public sealed record PivotValueFilterModel(
     int Count = 0,
     double? ComparisonValue = null,
     double? ComparisonValue2 = null,
-    int? SourceFieldIndex = null);
+    int? SourceFieldIndex = null,
+    PivotTopBottomFilterUnit TopBottomUnit = PivotTopBottomFilterUnit.Items,
+    double? TopBottomValue = null);
+
+public enum PivotTopBottomFilterUnit
+{
+    Items,
+    Percent,
+    Sum
+}
 
 public enum PivotValueFilterKind
 {

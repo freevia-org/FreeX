@@ -1786,10 +1786,13 @@ public sealed partial class XlsxFileAdapter
                 return new PivotValueFilterModel(
                     XlsxXmlAttributeReader.ReadIntAttribute(filter, "iMeasureFld") ?? XlsxXmlAttributeReader.ReadIntAttribute(filter, "dataField") ?? 0,
                     kind.Value,
+                    XlsxPivotFilterKindCodec.ReadTopBottomUnit(filter) != PivotTopBottomFilterUnit.Items ? 0 :
                     XlsxXmlAttributeReader.ReadIntAttribute(filter, "count") ?? XlsxXmlAttributeReader.ReadIntAttribute(filter, "val") ?? (kind.Value is PivotValueFilterKind.Top or PivotValueFilterKind.Bottom ? 10 : 0),
                     ReadNativePivotFilterDoubleValueLocal(filter, "stringValue1", "value1", "val"),
                     ReadNativePivotFilterDoubleValueLocal(filter, "stringValue2", "value2"),
-                    XlsxXmlAttributeReader.ReadIntAttribute(filter, "fld") ?? XlsxXmlAttributeReader.ReadIntAttribute(filter, "field"));
+                    XlsxXmlAttributeReader.ReadIntAttribute(filter, "fld") ?? XlsxXmlAttributeReader.ReadIntAttribute(filter, "field"),
+                    XlsxPivotFilterKindCodec.ReadTopBottomUnit(filter),
+                    XlsxPivotFilterKindCodec.ReadTopBottomValue(filter, workbookNs));
             })
             .Where(filter => filter is not null)
             .Select(filter => filter!)
