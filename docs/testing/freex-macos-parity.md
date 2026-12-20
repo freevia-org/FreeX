@@ -732,3 +732,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Skia PDF export shapes directional WordArt lines before warping glyph clusters and supplies cluster text mappings to the PDF backend. Mixed-direction lines and portable/XPS output retain the existing fallback. Focused service and Avalonia exporter checks passed 54/54 and 17/17. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Native macOS validation dropdown checks confirmed arrow preview, Escape, Enter, and pointer selection. Clicking the already previewed item now commits it without passing the click through to the worksheet. No WPF tests ran.
+
+- 2026-12-20: Flipped worksheet shapes keep their text readable, matching print preview and PDF. The text counter-flips around the full shape center to preserve asymmetric insets. Focused Avalonia text visual checks passed 6/6. Native comparison remains open. No WPF tests ran.

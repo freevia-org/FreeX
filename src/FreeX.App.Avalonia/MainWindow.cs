@@ -6655,7 +6655,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (hasArrowheads)
                 AddArrowheadOverlays(grid, drawingObject, w, h, strokeBrush, metadata.OutlineThicknessDip);
             if (metadata.HasShapeText)
-                grid.Children.Add(CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor));
+            {
+                var text = CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor);
+                if (drawingObject.FlipHorizontal || drawingObject.FlipVertical)
+                {
+                    // Counter-flip around the full shape center. The text may have
+                    // asymmetric insets, so its own bounds cannot serve as the pivot.
+                    var textLayer = new AvaloniaGrid { Width = w, Height = h, IsHitTestVisible = false };
+                    textLayer.Children.Add(text);
+                    ApplyDrawingObjectTransform(textLayer, 0, drawingObject.FlipHorizontal, drawingObject.FlipVertical);
+                    grid.Children.Add(textLayer);
+                }
+                else
+                    grid.Children.Add(text);
+            }
             return grid;
         }
 
