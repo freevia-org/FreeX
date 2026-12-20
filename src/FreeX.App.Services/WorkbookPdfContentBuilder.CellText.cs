@@ -178,8 +178,8 @@ public static partial class WorkbookPdfContentBuilder
 
     private static bool TryAddBidiCellText(List<PdfDrawOp> output, PdfText text, bool rightToLeft, ITextMeasurer measurer)
     {
-        if (measurer is not IPdfDirectionalTextClusterShaper shaper || text.FontSize <= 0 ||
-            MacOsBidiLayout.TryGetVisualRuns(text.Text, rightToLeft) is not { Count: > 1 } runs)
+        if (measurer is not IPdfBidirectionalTextShaper shaper || text.FontSize <= 0 ||
+            shaper.GetVisualRuns(text.Text, rightToLeft) is not { Count: > 1 } runs)
             return false;
 
         // Finish shaping every run before emitting anything so an unavailable font backend

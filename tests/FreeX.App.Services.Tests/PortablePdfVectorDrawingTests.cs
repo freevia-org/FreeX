@@ -508,10 +508,8 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
-    public void BuildWithPageSetup_MixedDirectionCellUsesMacVisualRuns()
+    public void BuildWithPageSetup_MixedDirectionCellUsesVisualRuns()
     {
-        if (!OperatingSystem.IsMacOS()) return;
-
         var workbook = new Workbook { Name = "MixedDirection.xlsx" };
         var sheet = workbook.AddSheet("Sheet1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("abc שלום 123"));
@@ -539,9 +537,12 @@ public sealed class PortablePdfVectorDrawingTests
         measurer.Directions.Should().Equal(false, false, true);
     }
 
-    private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.ITextMeasurer, IPdfDirectionalTextClusterShaper
+    private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.ITextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];
+        public IReadOnlyList<PdfBidiRun>? GetVisualRuns(string text, bool rightToLeft) =>
+            text == "abc שלום 123" ? [new(0, 4, false), new(9, 3, false), new(4, 5, true)] : null;
+
         public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic)
             => new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
         public IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size)

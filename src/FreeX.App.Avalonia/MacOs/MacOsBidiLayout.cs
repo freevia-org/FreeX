@@ -1,15 +1,15 @@
 using System.Runtime.InteropServices;
 
-namespace FreeX.App.Services;
+using Free.Shared.Pdf;
 
-internal readonly record struct BidiVisualRun(int Start, int Length, bool RightToLeft);
+namespace FreeX.App.Avalonia;
 
 /// <summary>Resolves visual runs using the Unicode bidi implementation supplied by macOS.</summary>
-internal static class MacOsBidiLayout
+internal static partial class MacOsBidiLayout
 {
     private const string Icu = "/usr/lib/libicucore.A.dylib";
 
-    public static IReadOnlyList<BidiVisualRun>? TryGetVisualRuns(string text, bool rightToLeft)
+    public static IReadOnlyList<PdfBidiRun>? TryGetVisualRuns(string text, bool rightToLeft)
     {
         // Avoid native calls for the common Latin-only case. Include surrogate
         // pairs for supplementary right-to-left scripts and explicit bidi controls.
@@ -29,7 +29,7 @@ internal static class MacOsBidiLayout
             if (error > 0) return null;
             var count = CountRuns(bidi, ref error);
             if (error > 0 || count <= 0 || count > text.Length) return null;
-            var runs = new BidiVisualRun[count];
+            var runs = new PdfBidiRun[count];
             for (var index = 0; index < count; index++)
             {
                 var direction = GetVisualRun(bidi, index, out var start, out var length);
@@ -50,18 +50,18 @@ internal static class MacOsBidiLayout
         }
     }
 
-    [DllImport(Icu, EntryPoint = "ubidi_open")]
-    private static extern IntPtr Open();
+    [LibraryImport(Icu, EntryPoint = "ubidi_open")]
+    private static partial IntPtr Open();
 
-    [DllImport(Icu, EntryPoint = "ubidi_close")]
-    private static extern void Close(IntPtr bidi);
+    [LibraryImport(Icu, EntryPoint = "ubidi_close")]
+    private static partial void Close(IntPtr bidi);
 
-    [DllImport(Icu, EntryPoint = "ubidi_setPara")]
-    private static extern void SetParagraph(IntPtr bidi, IntPtr text, int length, byte level, IntPtr embeddingLevels, ref int error);
+    [LibraryImport(Icu, EntryPoint = "ubidi_setPara")]
+    private static partial void SetParagraph(IntPtr bidi, IntPtr text, int length, byte level, IntPtr embeddingLevels, ref int error);
 
-    [DllImport(Icu, EntryPoint = "ubidi_countRuns")]
-    private static extern int CountRuns(IntPtr bidi, ref int error);
+    [LibraryImport(Icu, EntryPoint = "ubidi_countRuns")]
+    private static partial int CountRuns(IntPtr bidi, ref int error);
 
-    [DllImport(Icu, EntryPoint = "ubidi_getVisualRun")]
-    private static extern int GetVisualRun(IntPtr bidi, int index, out int start, out int length);
+    [LibraryImport(Icu, EntryPoint = "ubidi_getVisualRun")]
+    private static partial int GetVisualRun(IntPtr bidi, int index, out int start, out int length);
 }
