@@ -2662,6 +2662,11 @@ public static class ChartLayoutEngine
         IReadOnlyList<string>? categoryLabels = null)
     {
         categoryLabels ??= request.Categories;
+        // Excel numbers the categories when a series has no category source.
+        // Keep explicitly supplied empty labels empty.
+        var useDefaultLabels = categoryLabels.Count == 0;
+        if (useDefaultLabels)
+            categoryLabels = new string[ResolveCategoryCount(request)];
         // WPF uses DateTimeAxis with automatic day-based intervals for date categories, so ticks
         // are calendar positions across the whole date range rather than one tick per source row.
         // Keep authored skip intervals on the generic path, which also preserves non-date stock
@@ -2684,7 +2689,11 @@ public static class ChartLayoutEngine
         string CategoryLabel(int index)
         {
             var source = request.SourcePointIndexes is { } indexes && index < indexes.Count ? indexes[index] : index;
-            return leaves is null ? categoryLabels[index] : leaves.GetValueOrDefault(source, "");
+            if (leaves is not null)
+                return leaves.GetValueOrDefault(source, "");
+            return useDefaultLabels
+                ? (source + 1).ToString(CultureInfo.InvariantCulture)
+                : categoryLabels[index];
         }
 
         // R90-render-chart-axis-titles-5-2: honor Excel's Format Axis > Labels "Interval between

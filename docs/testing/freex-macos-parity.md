@@ -740,3 +740,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: PDF output includes shape shadows, glow, soft-edge approximations, reflections, bevels and 3-D faces. Focused PDF drawing checks passed 60/60, including raster differences and portable PDF writing. Effects use the shared vector PDF approximations. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Quick Analysis buttons, popups and previews use the grid’s sequential display dimensions, including minimum cell sizes and split panes. Focused Avalonia checks passed 39/39. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Charts without a category source now display numbered category-axis labels. Explicit blank labels stay blank. A native chartsheet smoke exposed the missing axis labels. Shared category checks passed 11/11 and the Avalonia raster check passed 1/1. Windows comparison remains open. No WPF tests ran.
