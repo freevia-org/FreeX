@@ -28,6 +28,9 @@ public sealed partial class DocumentView
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
     internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
+    internal IReadOnlyList<(char Glyph, Rect Bounds)> FormattingMarksForTest =>
+        VisibleFormattingMarks().Select(mark =>
+            (mark.Glyph, new Rect(mark.Char.X, mark.Char.Y, mark.Char.W, mark.Char.LineHeight))).ToArray();
 
     /// <summary>
     /// Opens the date-picker calendar for a body field and hands back the flyout, so a test can inspect
