@@ -489,7 +489,9 @@ foreach ($workflow in $workflows) {
         }
 
         $jobBlock = $jobLines -join "`n"
-        if ($jobBlock -notmatch "(?m)^$escapedPropertyIndent\s*timeout-minutes:\s*\d+\s*(?:#.*)?$") {
+        # A matrix job may choose between two explicit positive time budgets.
+        $timeoutValue = '(?:\d+|\$\{\{[^{}\r\n]+&&\s*[1-9]\d*\s*\|\|\s*[1-9]\d*\s*\}\})'
+        if ($jobBlock -notmatch "(?m)^$escapedPropertyIndent\s*timeout-minutes:\s*$timeoutValue\s*(?:#.*)?$") {
             $errors.Add("$($workflow.Name): job running on '$runner' must declare timeout-minutes.")
         }
     }
