@@ -263,6 +263,34 @@ public static class PivotFieldFilterPlanner
     /// numeric comparison value(s) per the chosen kind. Returns false (with <paramref name="error"/> set) on a
     /// missing/invalid number.
     /// </summary>
+    public static bool TryCreateTopBottomFilter(
+        int sourceFieldIndex, int dataFieldIndex, PivotValueFilterKind kind,
+        PivotTopBottomFilterUnit unit, string? text, CultureInfo culture,
+        out PivotValueFilterModel? filter, out string? error)
+    {
+        filter = null;
+        error = null;
+        if (!ValueKindIsTopBottom(kind) || !Enum.IsDefined(unit))
+            return false;
+        if (unit == PivotTopBottomFilterUnit.Items)
+        {
+            var valid = TryCreateValueFilter(sourceFieldIndex, dataFieldIndex, kind, text, null, culture, out filter, out _);
+            if (!valid) error = PositiveCountRequiredMessage;
+            return valid;
+        }
+        if (!NumericInputParser.TryParseFiniteDouble(text ?? string.Empty, culture, CultureInfo.InvariantCulture, out var value) ||
+            value <= 0 || (unit == PivotTopBottomFilterUnit.Percent && value > 100))
+        {
+            error = NumericValueRequiredMessage;
+            return false;
+        }
+
+        filter = new PivotValueFilterModel(dataFieldIndex, kind, SourceFieldIndex: sourceFieldIndex,
+            TopBottomUnit: unit, TopBottomValue: value);
+        return true;
+
+    }
+
     public static bool TryCreateValueFilter(
         int sourceFieldIndex,
         int dataFieldIndex,
@@ -384,7 +412,9 @@ public static class PivotFieldFilterPlanner
             return string.Empty;
 
         return ValueKindIsTopBottom(existing.Kind)
-            ? existing.Count.ToString(culture)
+            ? (existing.TopBottomUnit == PivotTopBottomFilterUnit.Items
+                ? existing.Count.ToString(culture)
+                : (existing.TopBottomValue ?? 0).ToString(ValueFilterComparisonDisplayFormat, culture))
             : existing.ComparisonValue?.ToString(ValueFilterComparisonDisplayFormat, culture) ?? string.Empty;
     }
 
