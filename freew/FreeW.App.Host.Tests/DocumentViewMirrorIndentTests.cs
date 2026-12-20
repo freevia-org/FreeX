@@ -1,12 +1,65 @@
 using FreeW.App.Host.Editing;
 using FreeW.Core.Model;
 using System.Linq;
+using System.Windows.Documents;
+using System.Windows;
+using Paragraph = FreeW.Core.Model.Paragraph;
 using Xunit;
 
 namespace FreeW.App.Host.Tests;
 
 public sealed class DocumentViewMirrorIndentTests
 {
+    [StaFact]
+    public void SplitParagraph_PageFragmentsKeepLogicalEdgesThroughEditUndoRedo()
+    {
+        var text = string.Join(" ", Enumerable.Range(0, 400).Select(i => $"word{i}"));
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(text)
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = true, IndentLeftPt = 12, IndentRightPt = 36
+            }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var panel = PaginatedEditorPanel.Build(editor);
+        panel.AttachAsActiveSurface();
+        try
+        {
+            Assert.True(panel.PageBoxes.Count >= 2);
+            var first = panel.PageBoxes[0];
+            var second = panel.PageBoxes[1];
+            Assert.True(second.StartsWithTextSeam);
+            var head = Assert.IsType<System.Windows.Documents.Paragraph>(first.Body.Document.Blocks.LastBlock);
+            var tail = Assert.IsType<System.Windows.Documents.Paragraph>(second.Body.Document.Blocks.FirstBlock);
+            Assert.Equal(48, head.Margin.Left, 5);
+            Assert.Equal(16, tail.Margin.Left, 5);
+            var seam = new TextRange(head.ContentStart, head.ContentEnd).Text.TrimEnd('\r', '\n').Length;
+            first.Body.Document.ContentEnd.GetInsertionPosition(LogicalDirection.Backward)!.InsertTextInRun("<A>");
+            second.Body.Document.ContentStart.GetInsertionPosition(LogicalDirection.Forward)!.InsertTextInRun("<B>");
+            panel.CommitPendingEdits();
+            var edited = Assert.IsType<FreeW.Core.Model.Paragraph>(Assert.Single(editor.Model.Blocks));
+            Assert.Equal(text[..seam] + "<A><B>" + text[seam..], edited.PlainText);
+            Assert.True(edited.Formatting.MirrorIndents);
+            Assert.Equal(12, edited.Formatting.IndentLeftPt, 5);
+            Assert.Equal(36, edited.Formatting.IndentRightPt, 5);
+            editor.Undo();
+            Assert.Equal(text, Assert.IsType<FreeW.Core.Model.Paragraph>(Assert.Single(editor.Model.Blocks)).PlainText);
+            editor.Redo();
+            var redone = Assert.IsType<FreeW.Core.Model.Paragraph>(Assert.Single(editor.Model.Blocks));
+            Assert.Equal(edited.PlainText, redone.PlainText);
+            Assert.Equal(12, redone.Formatting.IndentLeftPt, 5);
+            Assert.Equal(36, redone.Formatting.IndentRightPt, 5);
+        }
+        finally
+        {
+            panel.Detach();
+        }
+    }
+
     [StaFact]
     public void PageBox_UsesPhysicalOrdinalRatherThanDisplayedLabel()
     {
