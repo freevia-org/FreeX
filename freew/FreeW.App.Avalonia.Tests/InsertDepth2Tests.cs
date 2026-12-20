@@ -377,6 +377,18 @@ public sealed class InsertDepth2Tests
     }
 
     [Fact]
+    public void Drop_cap_options_read_the_selected_paragraph_settings()
+    {
+        var view = MakeView("Hello");
+        view.GetDropCapOptions().Intent.Should().BeNull();
+        view.ApplyDropCap(DropCapPosition.InMargin, 72, 5, 7.5, "Custom Serif");
+
+        var options = view.GetDropCapOptions();
+        options.Intent.Should().Be(new DropCapLayoutIntent(DropCapPosition.InMargin, 5, 72, 7.5));
+        options.FontFamily.Should().Be("Custom Serif");
+    }
+
+    [Fact]
     public void Drop_cap_options_apply_the_selected_font_and_undo_together()
     {
         var view = MakeView("Hello");

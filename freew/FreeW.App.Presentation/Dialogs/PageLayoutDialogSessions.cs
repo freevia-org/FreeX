@@ -88,22 +88,29 @@ public sealed record DropCapOptionsDialogAcceptance(
 public sealed class DropCapOptionsDialogSession
 {
     private readonly CultureInfo _culture;
+    private readonly DropCapLayoutIntent? _intent;
 
-    public DropCapOptionsDialogSession(CultureInfo culture)
+    public DropCapOptionsDialogSession(
+        CultureInfo culture, DropCapLayoutIntent? intent = null, string? fontFamily = null)
     {
         ArgumentNullException.ThrowIfNull(culture);
         _culture = culture;
-        InitialState = DropCapOptionsDialogPlanner.BuildInitialState(culture);
+        _intent = intent;
+        InitialState = DropCapOptionsDialogPlanner.BuildInitialState(culture, intent, fontFamily);
     }
 
     public DropCapOptionsInitialState InitialState { get; }
 
     public IReadOnlyList<string> FontNames => DropCapOptionsDialogPlanner.FontNames;
 
-    public DropCapOptionsDialogAcceptance PlanAcceptance(DropCapOptionsDialogInput input) =>
-        DropCapOptionsDialogPlanner.TryBuildResult(input, _culture, out var result, out var error)
-            ? new DropCapOptionsDialogAcceptance(result, ValidationMessage: null)
-            : new DropCapOptionsDialogAcceptance(null, error ?? DropCapOptionsDialogPlanner.ValidationMessage);
+    public DropCapOptionsDialogAcceptance PlanAcceptance(DropCapOptionsDialogInput input)
+    {
+        if (!DropCapOptionsDialogPlanner.TryBuildResult(input, _culture, out var result, out var error))
+            return new DropCapOptionsDialogAcceptance(null, error ?? DropCapOptionsDialogPlanner.ValidationMessage);
+        if (_intent is not null && result!.LinesToDrop == _intent.LineSpan)
+            result = result with { PreservedSizePt = _intent.SizePt };
+        return new DropCapOptionsDialogAcceptance(result, ValidationMessage: null);
+    }
 }
 
 public sealed record HyphenationOptionsDialogAcceptance(

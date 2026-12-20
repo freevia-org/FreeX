@@ -3158,7 +3158,8 @@ internal static partial class FreeWRibbonCommands
         public void Execute(RibbonCommandContext context)
         {
             editor.Focus();
-            var result = global::FreeW.App.Host.DropCapOptionsDialog.Prompt(Window.GetWindow(editor));
+            var (intent, fontFamily) = editor.GetDropCapOptions();
+            var result = global::FreeW.App.Host.DropCapOptionsDialog.Prompt(Window.GetWindow(editor), intent, fontFamily);
             if (result is null)
                 return;
             if (result.Position == DropCapDialogPosition.None)

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using FreeW.App.Presentation.Dialogs;
+using FreeW.Core.Model;
 
 namespace FreeW.App.Host;
 
@@ -17,10 +18,10 @@ internal sealed class DropCapOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindow
     private readonly TextBox _distance;
     private DropCapOptionsDialogResult? _result;
 
-    private DropCapOptionsDialog(Window? owner)
+    private DropCapOptionsDialog(Window? owner, DropCapLayoutIntent? intent, string? fontFamily)
     {
         var surface = DropCapOptionsDialogPlanner.Surface;
-        _session = new DropCapOptionsDialogSession(CultureInfo.CurrentCulture);
+        _session = new DropCapOptionsDialogSession(CultureInfo.CurrentCulture, intent, fontFamily);
         Owner = owner;
         Title = surface.Title;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -38,6 +39,7 @@ internal sealed class DropCapOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindow
         foreach (var fontName in _session.FontNames)
             _font.Items.Add(fontName);
         _font.SelectedIndex = state.FontIndex;
+        _font.Text = state.FontText;
 
         _lines = NumberBox(state.LinesToDropText);
         _distance = NumberBox(state.DistanceFromTextText);
@@ -121,9 +123,9 @@ internal sealed class DropCapOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindow
         Close();
     }
 
-    public static DropCapOptionsDialogResult? Prompt(Window? owner)
+    public static DropCapOptionsDialogResult? Prompt(Window? owner, DropCapLayoutIntent? intent, string? fontFamily)
     {
-        var dialog = new DropCapOptionsDialog(owner);
+        var dialog = new DropCapOptionsDialog(owner, intent, fontFamily);
         dialog.ShowDialog();
         return dialog._result;
     }

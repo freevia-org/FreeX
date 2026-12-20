@@ -25185,6 +25185,14 @@ public sealed partial class DocumentView : Control
     /// host's Insert &gt; Drop Cap. The enlarged leading run already renders via the normal run path (font
     /// size is honoured); Word's true margin-float drop-cap geometry is an approximation here.
     /// </summary>
+    public (DropCapLayoutIntent? Intent, string? FontFamily) GetDropCapOptions()
+    {
+        var index = SelectedParagraphIndices().FirstOrDefault(-1);
+        if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph { DropCap: { } intent } paragraph)
+            return (null, null);
+        return (intent, paragraph.Runs.FirstOrDefault(run => run.Text.Length > 0)?.Formatting.FontFamily);
+    }
+
     public void ApplyDropCap(
         DropCapPosition position = DropCapPosition.Dropped,
         double sizePt = DropCap.DefaultSizePt,
