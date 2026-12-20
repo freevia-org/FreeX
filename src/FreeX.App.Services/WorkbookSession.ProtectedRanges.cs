@@ -79,6 +79,22 @@ public sealed partial class WorkbookSession
         return AuthorizeProtectedEdit(targets, grouped: false);
     }
 
+    // Repeatable factories are evaluated again for the current selection on F4.
+    // Recheck the new target before constructing the sort command.
+    private IWorkbookCommand CreateAuthorizedSortCommand(GridRange range, Func<IWorkbookCommand> createCommand)
+    {
+        if (AuthorizeSort(range) is { } failure)
+            return new RejectedSortCommand(failure.ErrorMessage ?? "The sort was canceled.");
+        return createCommand();
+    }
+
+    private sealed class RejectedSortCommand(string message) : IWorkbookCommand
+    {
+        public string Label => "Sort";
+        public CommandOutcome Apply(ICommandContext ctx) => new(false, message);
+        public void Revert(ICommandContext ctx) { }
+    }
+
     private WorkbookCellEditResult? AuthorizeProtectedEdit(IEnumerable<GridRange> ranges, bool grouped = true)
     {
         if (AllowEditRangePasswordResolver is not { } prompt ||
