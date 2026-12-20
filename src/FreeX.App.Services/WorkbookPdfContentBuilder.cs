@@ -3435,6 +3435,17 @@ public static partial class WorkbookPdfContentBuilder
         var strokeWidth = format?.StrokeThickness ?? 2.0;
         if (format?.NoLine != true)
         {
+            var color = paint.StrokeColor;
+            var shade = new CellColor((byte)(color.R * 0.8), (byte)(color.G * 0.8), (byte)(color.B * 0.8));
+            foreach (var ribbon in ThreeDLineProjection.Ribbons(series))
+            {
+                var contour = BuildSeriesContour(chartBounds, ribbon, scaleX, scaleY, pageHeightPoints);
+                ops.Add(new PdfOpacityGroup(ResolveSeriesStrokeOpacity(chart, series.SeriesIndex, workbook.Theme),
+                    [new PdfPath([contour], ToPdfColor(shade), null, 0)]));
+            }
+        }
+        if (format?.NoLine != true)
+        {
             var points = series.CurvePoints.Count > 1
                 ? series.CurvePoints
                 : series.Points.Select(point => point.Position).ToArray();

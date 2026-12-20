@@ -1503,6 +1503,9 @@ public static class ChartLayoutEngine
             Name = series.Name,
             Kind = SeriesGeometryKind.Line,
             Points = points,
+            LineDepthOffset = chart.Type == ChartType.ThreeDLine
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                : default,
             CurvePoints = emitGapBreakPoint && ChartStylePlanner.IsSeriesSmooth(chart, series.SeriesIndex)
                 ? ChartCurveSmoother.Smooth(points)
                 : [],
