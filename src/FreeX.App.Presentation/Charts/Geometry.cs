@@ -74,3 +74,50 @@ public static class ThreeDPieProjection
         return (new LayoutPoint(plot.Center.X, plot.Center.Y - depth / 2), radius, depth);
     }
 }
+
+/// <summary>Visible top and end faces of an extruded area, split at missing values.</summary>
+public static class ThreeDAreaProjection
+{
+    public static LayoutPoint DepthOffset(LayoutRect plot)
+    {
+        var depth = Math.Clamp(Math.Min(plot.Width, plot.Height) * 0.045, 0, 12);
+        return new LayoutPoint(depth, -depth * 0.65);
+    }
+
+    public static IEnumerable<(bool EndFace, IReadOnlyList<LayoutPoint> Points)> Faces(SeriesLayout series)
+    {
+        var offset = series.AreaDepthOffset;
+        if (offset.X <= 0 || offset.Y >= 0)
+            yield break;
+
+        LayoutPoint Back(LayoutPoint p) => new(p.X + offset.X, p.Y + offset.Y);
+        bool Finite(int index)
+        {
+            var p = series.Points[index].Position;
+            return double.IsFinite(p.X) && double.IsFinite(p.Y);
+        }
+
+        var start = 0;
+        while (start < series.Points.Count)
+        {
+            while (start < series.Points.Count && !Finite(start))
+                start++;
+            var end = start;
+            while (end < series.Points.Count && Finite(end))
+                end++;
+            if (end - start >= 2)
+            {
+                var top = new List<LayoutPoint>();
+                for (var i = start; i < end; i++)
+                    top.Add(series.Points[i].Position);
+                for (var i = end - 1; i >= start; i--)
+                    top.Add(Back(series.Points[i].Position));
+                yield return (false, top);
+                var last = series.Points[end - 1].Position;
+                var baseline = new LayoutPoint(last.X, series.AreaBaseline);
+                yield return (true, new[] { last, baseline, Back(baseline), Back(last) });
+            }
+            start = end + 1;
+        }
+    }
+}

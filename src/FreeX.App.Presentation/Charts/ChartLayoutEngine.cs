@@ -1549,6 +1549,9 @@ public static class ChartLayoutEngine
             Name = series.Name,
             Kind = SeriesGeometryKind.Area,
             Points = line.Points,
+            AreaDepthOffset = request.Chart.Type == ChartType.ThreeDArea
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                : default,
             AreaBaseline = baselineY,
         };
     }

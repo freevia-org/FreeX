@@ -727,6 +727,23 @@ public sealed class ChartClipboardPixelTests
         });
 
     [Fact]
+    public Task CopyThreeDArea_PaintsShadedEndFace() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var chart = AddChart(sheet, sheet);
+            chart.Type = ChartType.ThreeDArea;
+            chart.SeriesFormats[0] = chart.SeriesFormats[0] with { FillAlpha = 1 };
+            await CopyAsync(window, chart);
+            using var projected = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(projected!, new SKColor(11, 59, 99)).Should().BeGreaterThan(10);
+            chart.Type = ChartType.Area;
+            await CopyAsync(window, chart);
+            using var flat = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            CountColorPixels(flat!, new SKColor(11, 59, 99)).Should().Be(0);
+        });
+
+    [Fact]
     public Task CopyThreeDPie_PaintsProjectedFrontWall() =>
         Run(async (window, clipboard) =>
         {

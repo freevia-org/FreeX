@@ -739,6 +739,20 @@ public sealed class AvaloniaChartRenderer
         var strokeThickness = stroke is null ? 0 : format?.StrokeThickness ?? DefaultSeriesStrokeThickness;
         var dashArray = ToAvaloniaStrokeDashArray(format?.DashStyle);
 
+        if (format?.NoFill != true && fill is ISolidColorBrush solid)
+        {
+            var c = solid.Color;
+            foreach (var face in ThreeDAreaProjection.Faces(series))
+            {
+                var shade = face.EndFace ? 0.66 : 0.85;
+                canvas.Children.Add(new AvaloniaPolygon
+                {
+                    Fill = new SolidColorBrush(Color.FromArgb(c.A, (byte)(c.R * shade), (byte)(c.G * shade), (byte)(c.B * shade))),
+                    Points = new Points(face.Points.Select(p => new AvaloniaPoint(p.X, p.Y)))
+                });
+            }
+        }
+
         AvaloniaPolygon AreaPolygon(Points points)
         {
             var polygon = new AvaloniaPolygon
