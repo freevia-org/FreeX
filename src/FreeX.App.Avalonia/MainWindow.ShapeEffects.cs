@@ -25,12 +25,13 @@ public sealed partial class MainWindow
         CellColor? outlineColor,
         bool isLineLike,
         double w,
-        double h)
+        double h,
+        bool blackAndWhite = false)
     {
         if (effect is null)
             return body;
 
-        ApplyDrawingObjectEffect(body, effect);
+        ApplyDrawingObjectEffect(body, effect, blackAndWhite);
 
         var (reflection, bevel, threeD) = ShapeEffectGeometryPlanner.ResolveGeometryEffects(effect.Preset, effect.ThemeEffect);
         if (!reflection && !bevel && !threeD)
@@ -43,8 +44,9 @@ public sealed partial class MainWindow
             ClipToBounds = false,
             IsHitTestVisible = false,
         };
-        var fill = fillColor ?? DrawingShapeModel.DefaultFillColor;
-        var outline = outlineColor ?? DrawingShapeModel.DefaultOutlineColor;
+        var black = new CellColor(0, 0, 0);
+        var fill = blackAndWhite ? black : fillColor ?? DrawingShapeModel.DefaultFillColor;
+        var outline = blackAndWhite ? black : outlineColor ?? DrawingShapeModel.DefaultOutlineColor;
 
         if (threeD)
             AddThreeDRotationVisuals(canvas, createCopy, fill, outline, isLineLike, w, h);
@@ -55,7 +57,7 @@ public sealed partial class MainWindow
                 ? ShapeEffectGeometryPlanner.PlanAuthoredReflection(0, h)
                 : ShapeEffectGeometryPlanner.PlanThemeReflection(0, h, effect.ThemeEffect);
             if (plan is { } reflectionPlan)
-                AddReflectionVisual(canvas, createCopy, fillColor, outline, isLineLike, reflectionPlan, w, h);
+                AddReflectionVisual(canvas, createCopy, blackAndWhite ? null : fillColor, outline, isLineLike, reflectionPlan, w, h);
         }
 
         canvas.Children.Add(body);
@@ -190,7 +192,7 @@ public sealed partial class MainWindow
 
     // Bitmap effects Avalonia can draw natively. The authored preset wins the single Effect slot;
     // otherwise the referenced theme style's shadow, glow or soft edge is used.
-    private static void ApplyDrawingObjectEffect(Control visual, DrawingObjectEffect? effect)
+    private static void ApplyDrawingObjectEffect(Control visual, DrawingObjectEffect? effect, bool blackAndWhite)
     {
         if (effect is null)
             return;
@@ -203,7 +205,7 @@ public sealed partial class MainWindow
 
         if (effect.HasShadow || effect.HasGlow)
         {
-            var color = effect.Color ?? new CellColor(0, 0, 0);
+            var color = blackAndWhite ? new CellColor(0, 0, 0) : effect.Color ?? new CellColor(0, 0, 0);
             visual.Effect = new DropShadowEffect
             {
                 Color = Color.FromRgb(color.R, color.G, color.B),
@@ -231,7 +233,7 @@ public sealed partial class MainWindow
         }
         else if (theme.HasGlow)
         {
-            var glow = theme.GlowColor ?? new CellColor(91, 155, 213);
+            var glow = blackAndWhite ? new CellColor(0, 0, 0) : theme.GlowColor ?? new CellColor(91, 155, 213);
             visual.Effect = new DropShadowEffect
             {
                 Color = Color.FromRgb(glow.R, glow.G, glow.B),

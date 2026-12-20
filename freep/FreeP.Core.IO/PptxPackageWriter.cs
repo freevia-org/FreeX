@@ -3065,6 +3065,25 @@ public static class PptxPackageWriter
                 childTimingItems.Add(colorBehavior);
         }
 
+        if (anim.BehaviorAutoReverse is { } flags && (anim.AutoReverse || flags.Any(flag => !flag.Enabled)))
+        {
+            var timings = childTimingItems.OfType<XElement>()
+                .Where(element => element.Element(P + "cBhvr")?.Element(P + "cTn") is not null)
+                .GroupBy(element => element.Name.LocalName)
+                .ToDictionary(group => group.Key, group => group
+                    .Select(element => element.Element(P + "cBhvr")!.Element(P + "cTn")!).ToArray());
+            var matches = flags.All(flag => timings.TryGetValue(flag.ElementName, out var group)
+                && flag.Occurrence < group.Length)
+                && flags.GroupBy(flag => flag.ElementName).All(group => timings[group.Key].Length == group.Count());
+            if (matches)
+            {
+                foreach (var flag in flags)
+                    timings[flag.ElementName][flag.Occurrence].SetAttributeValue("autoRev", flag.Enabled ? "1" : null);
+            }
+            else if (anim.AutoReverse && flags.All(flag => flag.Enabled))
+                cTnAttrs.Add(new XAttribute("autoRev", "1"));
+        }
+
         var setEl = new XElement(P + "set",
             new XElement(P + "cBhvr",
                 new XElement(P + "cTn",
@@ -3092,18 +3111,23 @@ public static class PptxPackageWriter
 
     /// <summary>
     /// Builds the <c>p:spTgt</c> target element for a build item, including the
-    /// <c>p:txEl/p:pRg</c> paragraph-range child when the animation targets a specific
-    /// paragraph range rather than the whole shape (see <see cref="ShapeAnimation.ParagraphRangeStart"/>).
+    /// text target when the animation addresses a paragraph or character range.
     /// </summary>
-    private static XElement BuildSpTgtEl(ShapeAnimation anim) =>
-        anim.ParagraphRangeStart.HasValue
-            ? new XElement(P + "spTgt",
-                new XAttribute("spid", anim.ShapeId),
-                new XElement(P + "txEl",
-                    new XElement(P + "pRg",
-                        new XAttribute("st", anim.ParagraphRangeStart.Value),
-                        new XAttribute("end", anim.ParagraphRangeEnd ?? anim.ParagraphRangeStart.Value))))
-            : new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId));
+    private static XElement BuildSpTgtEl(ShapeAnimation anim)
+    {
+        var target = new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId));
+        if (anim.PreservedTextTargetXml is not null)
+            target.Add(XElement.Parse(anim.PreservedTextTargetXml, LoadOptions.PreserveWhitespace));
+        else if (anim.CharacterRangeStart.HasValue || anim.CharacterRangeEnd.HasValue)
+            target.Add(new XElement(P + "txEl", new XElement(P + "charRg",
+                anim.CharacterRangeStart is { } start ? new XAttribute("st", start) : null,
+                anim.CharacterRangeEnd is { } end ? new XAttribute("end", end) : null)));
+        else if (anim.ParagraphRangeStart.HasValue)
+            target.Add(new XElement(P + "txEl", new XElement(P + "pRg",
+                new XAttribute("st", anim.ParagraphRangeStart.Value),
+                new XAttribute("end", anim.ParagraphRangeEnd ?? anim.ParagraphRangeStart.Value))));
+        return target;
+    }
 
     private static XElement? BuildPreservedColorBehaviorEl(ShapeAnimation anim, ref uint nodeId)
     {
@@ -3325,10 +3349,11 @@ public static class PptxPackageWriter
                 new XElement(P + "cTn",
                     new XAttribute("id", nodeId++),
                     new XAttribute("dur", anim.DurationMs),
+                    anim.AutoReverse && anim.BehaviorAutoReverse is [{ ElementName: "animMotion", Enabled: true }]
+                        ? new XAttribute("autoRev", "1") : null,
                     new XElement(P + "stCondLst",
                         new XElement(P + "cond", new XAttribute("delay", "0")))),
-                new XElement(P + "tgtEl",
-                    new XElement(P + "spTgt", new XAttribute("spid", anim.ShapeId)))));
+                new XElement(P + "tgtEl", BuildSpTgtEl(anim))));
 
         return new XElement(P + "par",
             new XElement(P + "cTn",
@@ -3366,31 +3391,57 @@ public static class PptxPackageWriter
             switch (seg.Kind)
             {
                 case MotionPathSegmentKind.Move:
-                    sb.Append(System.FormattableString.Invariant($"M {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"M {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Line:
-                    sb.Append(System.FormattableString.Invariant($"L {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"L {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Cubic:
-                    sb.Append(System.FormattableString.Invariant(
-                        $"C {seg.X1:F6} {seg.Y1:F6} {seg.X2:F6} {seg.Y2:F6} {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"C {FormatMotionCoordinate(seg.X1)} {FormatMotionCoordinate(seg.Y1)} " +
+                        $"{FormatMotionCoordinate(seg.X2)} {FormatMotionCoordinate(seg.Y2)} " +
+                        $"{FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Close:
-                    sb.Append("E ");
+                    sb.Append("Z ");
                     break;
             }
         }
-        return sb.ToString().TrimEnd();
+        return sb.Append('E').ToString();
+    }
+
+    private static string FormatMotionCoordinate(double value)
+    {
+        if (!double.IsFinite(value))
+            return "0";
+
+        var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var exponentIndex = text.IndexOf('E');
+        if (exponentIndex < 0)
+            return text;
+
+        // Expand round-trip scientific notation to decimal path coordinates.
+        var mantissa = text[..exponentIndex];
+        var exponent = int.Parse(text[(exponentIndex + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var sign = mantissa.StartsWith('-') ? "-" : "";
+        mantissa = mantissa.TrimStart('-');
+        var point = mantissa.IndexOf('.');
+        var decimalPosition = (point < 0 ? mantissa.Length : point) + exponent;
+        var digits = mantissa.Replace(".", "");
+        if (decimalPosition <= 0)
+            return sign + "0." + new string('0', -decimalPosition) + digits;
+        if (decimalPosition >= digits.Length)
+            return sign + digits + new string('0', decimalPosition - digits.Length);
+        return sign + digits.Insert(decimalPosition, ".");
     }
 
     private static void AddRepeatAttributes(List<object> attributes, ShapeAnimation animation)
     {
         if (animation.RepeatIndefinitely)
             attributes.Add(new XAttribute("repeatCount", "indefinite"));
-        else if (animation.RepeatCount is > 1)
-            attributes.Add(new XAttribute("repeatCount", animation.RepeatCount.Value * 100000));
+        else if (animation.RepeatCount is > 0)
+            attributes.Add(new XAttribute("repeatCount", checked((uint)Math.Round(animation.RepeatCount.Value * 1000))));
 
-        if (animation.AutoReverse)
+        if (animation.AutoReverse && animation.BehaviorAutoReverse is null)
             attributes.Add(new XAttribute("autoRev", "1"));
 
         AddAccelerationAttributes(attributes, animation);
@@ -3399,14 +3450,13 @@ public static class PptxPackageWriter
     private static XAttribute? RepeatAttributes(ShapeAnimation animation)
         => animation.RepeatIndefinitely
             ? new XAttribute("repeatCount", "indefinite")
-            : animation.RepeatCount is > 1
-                // ST_TLTimeNodeRepeatCount is a percentage scaled by 1000 (100000 == one
-                // pass), matching the accel/decel scaling on the same p:cTn element.
-                ? new XAttribute("repeatCount", animation.RepeatCount.Value * 100000)
+            : animation.RepeatCount is > 0
+                // Repeat counts use thousandths of a pass.
+                ? new XAttribute("repeatCount", checked((uint)Math.Round(animation.RepeatCount.Value * 1000)))
                 : null;
 
     private static XAttribute? AutoReverseAttribute(ShapeAnimation animation)
-        => animation.AutoReverse ? new XAttribute("autoRev", "1") : null;
+        => animation.AutoReverse && animation.BehaviorAutoReverse is null ? new XAttribute("autoRev", "1") : null;
 
     private static void AddAccelerationAttributes(List<object> attributes, ShapeAnimation animation)
     {

@@ -10,6 +10,45 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSectionStoryGeometryTests
 {
+    [Theory]
+    [InlineData(180, 160, 36, 48)]
+    [InlineData(36, 48, 180, 160)]
+    public async Task Body_paginates_with_each_sections_vertical_margins(
+        int firstTop, int firstBottom, int finalTop, int finalBottom)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MarginTopPt = finalTop;
+            doc.Page.MarginBottomPt = finalBottom;
+            var firstPage = new PageSettings { MarginTopPt = firstTop, MarginBottomPt = firstBottom };
+            for (var index = 0; index < 45; index++)
+            {
+                var paragraph = new Paragraph($"A{index:00}");
+                if (index == 44)
+                    paragraph.SectionBreak = new Section(firstPage, SectionBreakKind.NextPage);
+                doc.Blocks.Add(paragraph);
+            }
+            for (var index = 0; index < 45; index++)
+                doc.Blocks.Add(new Paragraph($"B{index:00}"));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(2);
+            var text = pages.SelectMany(page => page.Ops.OfType<PdfText>()).ToArray();
+            text.Where(item => item.Text.StartsWith("A", StringComparison.Ordinal))
+                .Should().HaveCount(45).And.OnlyContain(item => item.Y >= firstBottom - 1 && item.Y <= 792 - firstTop);
+            text.Where(item => item.Text.StartsWith("B", StringComparison.Ordinal))
+                .Should().HaveCount(45).And.OnlyContain(item => item.Y >= finalBottom - 1 && item.Y <= 792 - finalTop);
+            text.Single(item => item.Text == "A00").Y.Should().BeGreaterThan(792 - firstTop - 30);
+            text.Single(item => item.Text == "B00").Y.Should().BeGreaterThan(792 - finalTop - 30);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Mirrored_margins_use_the_owning_section_on_facing_pages()
     {

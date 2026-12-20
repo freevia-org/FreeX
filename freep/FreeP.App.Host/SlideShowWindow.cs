@@ -2341,7 +2341,18 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _animOverlay.Children.Add(element);
             },
             _animationTargets,
-            _slideCanvas.SuppressedShapeIds);
+            _slideCanvas.SuppressedShapeIds,
+            (shapeId, opacity) => new Canvas
+            {
+                Width = w, Height = h, Opacity = opacity,
+                IsHitTestVisible = false, Tag = shapeId
+            },
+            (group, child) =>
+            {
+                Canvas.SetLeft(child, 0);
+                Canvas.SetTop(child, 0);
+                ((Canvas)group).Children.Add(child);
+            });
 
         _slideCanvas.Refresh();
     }
@@ -2463,6 +2474,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         if (route.Kind == SlideShowAnimationRendererRouteKind.MotionPath)
         {
             MotionPathEffect(sb, element, plan);
+            ApplyHostTimingEasing(sb, plan);
             ApplyRepeatTiming(sb, plan);
             AttachReveal(sb, operation, route);
             _pendingStoryboards.Add(sb);
@@ -2579,7 +2591,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowShapeAnimationPlaybackPlan plan) =>
         new PowerPointAnimationEasing(plan.Acceleration, plan.Deceleration);
 
-    private static void ApplyHostTimingEasing(
+    internal static void ApplyHostTimingEasing(
         Storyboard storyboard,
         SlideShowShapeAnimationPlaybackPlan plan)
     {
@@ -2611,11 +2623,21 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowShapeAnimationPlaybackPlan plan)
     {
         var repeat = SlideShowAnimationStepRendererPlanner.BuildRepeatPlan(plan);
-        if (repeat.HasMultiplePasses)
+        if (SlideShowRepeatTiming.HasMixedBehaviors(plan))
+        {
+            foreach (var timeline in storyboard.Children)
+            {
+                timeline.RepeatBehavior = repeat.RepeatIndefinitely
+                    ? RepeatBehavior.Forever
+                    : new RepeatBehavior(repeat.PassCount!.Value / (timeline.AutoReverse ? 2 : 1));
+            }
+            return;
+        }
+        if (repeat.HasMultiplePasses || repeat.AutoReverse)
         {
             var repeatBehavior = repeat.RepeatIndefinitely
                 ? RepeatBehavior.Forever
-                : new RepeatBehavior(repeat.PassCount!.Value);
+                : new RepeatBehavior(repeat.PassCount!.Value / (repeat.AutoReverse ? 2 : 1));
 
             foreach (var timeline in storyboard.Children)
                 timeline.RepeatBehavior = repeatBehavior;
@@ -2628,6 +2650,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         }
     }
 
+    private static void ApplyBehaviorReverse(Timeline timeline, SlideShowShapeAnimationPlaybackPlan plan, string? behavior)
+    {
+        if (SlideShowRepeatTiming.HasMixedBehaviors(plan))
+            timeline.AutoReverse = SlideShowRepeatTiming.BehaviorAutoReverses(plan, behavior);
+    }
+
     private void AttachReveal(
         Storyboard storyboard,
         SlideShowAnimationPlaybackOperation operation,
@@ -2638,6 +2666,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         if (route.RevealTiming == SlideShowAnimationRevealTiming.AtStart)
             RevealShape(operation.ShapeId);
+        else if (!operation.Playback.RepeatIndefinitely && !SlideShowRepeatTiming.AllBehaviorsReachEnd(operation.Playback))
+            return;
         else
             storyboard.Completed += (_, _) => RevealShape(operation.ShapeId);
     }
@@ -3649,6 +3679,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 BeginTime = TimeSpan.FromMilliseconds(plan.DelayMs),
                 Duration = TimeSpan.FromMilliseconds(plan.DurationMs)
             };
+            ApplyBehaviorReverse(animation, playback, SlideShowRepeatTiming.ScalarBehavior(track.PropertyKind));
             foreach (var keyFrame in track.KeyFrames)
             {
                 var value = track.PropertyKind == SlideShowAnimationScalarPropertyKind.TranslateXFactor
@@ -3799,6 +3830,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, plan.DurationMs))
         };
+        ApplyBehaviorReverse(color, plan, "animClr");
         foreach (var keyFrame in track.Colors)
         {
             color.KeyFrames.Add(new LinearColorKeyFrame(
@@ -3814,6 +3846,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, plan.DurationMs))
         };
+        ApplyBehaviorReverse(opacity, plan, "animClr");
         foreach (var keyFrame in track.Opacities)
         {
             opacity.KeyFrames.Add(new LinearDoubleKeyFrame(
@@ -3912,6 +3945,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, plan.DurationMs))
         };
+        ApplyBehaviorReverse(color, plan, "animClr");
         foreach (var keyFrame in track.Colors)
         {
             color.KeyFrames.Add(new LinearColorKeyFrame(
@@ -3927,6 +3961,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, plan.DurationMs))
         };
+        ApplyBehaviorReverse(opacity, plan, "animClr");
         foreach (var keyFrame in track.Opacities)
         {
             opacity.KeyFrames.Add(new LinearDoubleKeyFrame(
@@ -3963,15 +3998,16 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         var delay    = TimeSpan.FromMilliseconds(plan.DelayMs);
 
-        var animX = new DoubleAnimationUsingKeyFrames { BeginTime = delay };
-        var animY = new DoubleAnimationUsingKeyFrames { BeginTime = delay };
+        var duration = new Duration(TimeSpan.FromMilliseconds(plan.DurationMs));
+        var animX = new DoubleAnimationUsingKeyFrames { BeginTime = delay, Duration = duration };
+        var animY = new DoubleAnimationUsingKeyFrames { BeginTime = delay, Duration = duration };
 
         foreach (var frame in plan.MotionKeyFrames)
         {
             double dxDip = frame.OffsetXFactor * slideW;
             double dyDip = frame.OffsetYFactor * slideH;
 
-            var keyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * frame.Progress));
+            var keyTime = KeyTime.FromPercent(frame.Progress);
             animX.KeyFrames.Add(new LinearDoubleKeyFrame(dxDip, keyTime));
             animY.KeyFrames.Add(new LinearDoubleKeyFrame(dyDip, keyTime));
         }

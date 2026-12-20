@@ -188,7 +188,10 @@ public sealed record SlideShowShapeAnimationPlaybackPlan(
     public double PeakScaleY { get => _peakScaleY ?? PeakScale; init => _peakScaleY = value; }
     public bool SplitHorizontal { get; init; }
     public bool SplitFromCenter { get; init; }
-    public int? RepeatCount { get; init; }
+    public double? RepeatCount { get; init; }
+    public double PassProgressLimit { get; init; } = 1;
+    public bool ReverseScalarPass { get; init; }
+    public bool ReverseBehaviorPass { get; init; }
     public bool RepeatIndefinitely { get; init; }
     public bool AutoReverse { get; init; }
     public int? Acceleration { get; init; }

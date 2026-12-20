@@ -1501,6 +1501,76 @@ public sealed class SlideShowWindowTests
 public sealed class ParagraphRangeOverlayPrecedenceTests
 {
     [StaFact]
+    public void MixedTargets_MaterializeUnderWholeShapeCanvas()
+    {
+        var pres = Presentation.CreateEmpty();
+        var slide = pres.Slides[0];
+        pres.Slides.Add(new Slide());
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            ExtentCxEmu = 4572000, ExtentCyEmu = 2743200,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Text" } } } } }
+        });
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+        var range = new ShapeAnimation { ShapeId = 42, Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.AfterPrevious, ParagraphRangeStart = 0, ParagraphRangeEnd = 0 };
+        slide.Animations.Add(range);
+        var window = new SlideShowWindow(pres, startIndex: 1);
+        try
+        {
+            window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+            var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+            var registry = (SlideShowAnimationTargetRegistry<FrameworkElement>)field!.GetValue(window)!;
+            var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(
+                SlideShowController.BuildSteps(slide).Single(), pres, registry.BuildAvailability());
+            var group = registry.Resolve(ops[0]).Should().BeOfType<System.Windows.Controls.Canvas>().Which;
+            group.Children.Contains(registry.Resolve(ops[1])).Should().BeTrue();
+        }
+        finally { window.Close(); }
+    }
+
+    [StaFact]
+    public void CharacterTarget_DoesNotRegisterWholeShapeOverlay()
+    {
+        var pres = Presentation.CreateEmpty();
+        var slide = pres.Slides[0];
+        pres.Slides.Add(new Slide());
+        slide.Shapes.Add(new SlideShape { Id = 42, Kind = SlideShapeKind.AutoShape });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.OnClick, DurationMs = 900,
+            CharacterRangeStart = 0, CharacterRangeEnd = 2
+        });
+        var after = new ShapeAnimation { ShapeId = 43, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 20 };
+        var interactive = new ShapeAnimation { ShapeId = 43, TriggerShapeId = 99, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 30 };
+        slide.Animations.Add(after);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 42, TriggerShapeId = 99, Trigger = AnimationTrigger.OnClick,
+            CharacterRangeStart = 0, CharacterRangeEnd = 2, DurationMs = 900
+        });
+        slide.Animations.Add(interactive);
+        var window = new SlideShowWindow(pres, startIndex: 1);
+        try
+        {
+            window.ExecuteBack().Should().BeOfType<BackResult.NavigateToSlide>();
+            window.Controller.CurrentSteps.Should().ContainSingle().Which.Entries
+                .Should().ContainSingle().Which.StartDelayMs.Should().Be(920);
+            window.Controller.FireTrigger(99).Should().ContainSingle().Which.Entries
+                .Should().ContainSingle().Which.StartDelayMs.Should().Be(930);
+            var field = typeof(SlideShowWindow).GetField("_animationTargets", BindingFlags.NonPublic | BindingFlags.Instance);
+            var targets = (SlideShowAnimationTargetRegistry<FrameworkElement>)field!.GetValue(window)!;
+            targets.BuildAvailability().PrimaryShapeIds.Should().NotContain(42u);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [StaFact]
     public void PrepareAnimationOverlay_PrefersRangedTiming_OverBldLstMarker_WhenBothPresent()
     {
         // Two slides: slide 0 carries the animated shape under test; slide 1 is a plain

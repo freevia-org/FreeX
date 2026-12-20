@@ -793,6 +793,7 @@ public static class SlideCloner
             RepeatCount   = a.RepeatCount,
             RepeatIndefinitely = a.RepeatIndefinitely,
             AutoReverse   = a.AutoReverse,
+            BehaviorAutoReverse = a.BehaviorAutoReverse?.ToArray(),
             Acceleration  = a.Acceleration,
             Deceleration  = a.Deceleration,
             Direction     = a.Direction,
@@ -811,6 +812,9 @@ public static class SlideCloner
             RawPresetSubtype = a.RawPresetSubtype,
             ParagraphRangeStart = a.ParagraphRangeStart,
             ParagraphRangeEnd = a.ParagraphRangeEnd,
+            CharacterRangeStart = a.CharacterRangeStart,
+            CharacterRangeEnd = a.CharacterRangeEnd,
+            PreservedTextTargetXml = a.PreservedTextTargetXml,
         };
 
         if (a.Motion is not null)

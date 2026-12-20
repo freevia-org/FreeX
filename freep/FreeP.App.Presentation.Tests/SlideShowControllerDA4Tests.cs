@@ -22,6 +22,42 @@ namespace FreeP.App.Compositor.Tests;
 /// </summary>
 public sealed class SlideShowControllerDA4Tests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ConcurrentTargetsDoNotChangeSpine(bool interactive, bool skip)
+    {
+        var slide = MakeSlide((AnimationTrigger.OnClick, 500, 20),
+            (AnimationTrigger.WithPrevious, 900, 10), (AnimationTrigger.WithPrevious, 300, 10),
+            (AnimationTrigger.AfterPrevious, 100, 10));
+        if (skip) slide.Animations[1].CharacterRangeStart = 0;
+        var steps = interactive ? SlideShowController.BuildTriggerSteps(slide.Animations)
+            : SlideShowController.BuildSteps(slide);
+        var entries = steps.SelectMany(step => step.Entries).ToList();
+        entries.Should().HaveCount(skip ? 3 : 4);
+        entries[^1].StartDelayMs.Should().Be(530);
+    }
+
+    [Theory]
+    [InlineData(false, AnimationTrigger.OnClick)]
+    [InlineData(false, AnimationTrigger.AfterPrevious)]
+    [InlineData(true, AnimationTrigger.OnClick)]
+    [InlineData(true, AnimationTrigger.AfterPrevious)]
+    public void UnsupportedTargetStillContributesToAfterPreviousTiming(bool interactive, AnimationTrigger trigger)
+    {
+        var slide = MakeSlide((AnimationTrigger.OnClick, 500, 20), (trigger, 300, 30),
+            (AnimationTrigger.AfterPrevious, 100, 40));
+        slide.Animations[1].CharacterRangeStart = 0;
+        slide.Animations[1].RepeatCount = 1.5;
+        var steps = interactive ? SlideShowController.BuildTriggerSteps(slide.Animations)
+            : SlideShowController.BuildSteps(slide);
+        var last = steps.Last().Entries.Last();
+        last.StartDelayMs.Should().Be(trigger == AnimationTrigger.OnClick ? 520 : 1040);
+        steps.SelectMany(step => step.Entries).Should().NotContain(entry => entry.Animation == slide.Animations[1]);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -335,14 +371,17 @@ public sealed class SlideShowControllerDA4Tests
     /// Regression for the bug this file's F1 finding describes: AfterPrevious must wait for
     /// the predecessor's FULL repeated playback (DurationMs * RepeatCount), not just one pass.
     /// </summary>
-    [Fact]
-    public void DA4_AfterPrevious_PredecessorRepeatCount_MultipliesDurationIntoChainEnd()
+    [Theory]
+    [InlineData(3, 500, 1500)]
+    [InlineData(1.5, 500, 750)]
+    [InlineData(1.5, 10, 75)]
+    public void DA4_AfterPrevious_PredecessorRepeatCount_MultipliesDurationIntoChainEnd(double count, int durationMs, int endMs)
     {
         var slide = new Slide();
         slide.Animations.Add(new ShapeAnimation
         {
             ShapeId = 1, Trigger = AnimationTrigger.OnClick,
-            DurationMs = 500, DelayMs = 0, RepeatCount = 3,   // 3 full pulses = 1500ms on screen
+            DurationMs = durationMs, DelayMs = 0, RepeatCount = count,
         });
         slide.Animations.Add(new ShapeAnimation
         {
@@ -355,9 +394,7 @@ public sealed class SlideShowControllerDA4Tests
         steps.Should().HaveCount(1);
         var entries = steps[0].Entries;
         entries[0].StartDelayMs.Should().Be(0, "the repeating OnClick animation starts at t=0");
-        entries[1].StartDelayMs.Should().Be(1500,
-            "AfterPrevious must wait for all 3 repeats of the 500ms predecessor (3*500=1500), " +
-            "not just a single 500ms pass");
+        entries[1].StartDelayMs.Should().Be(endMs);
     }
 
     /// <summary>
@@ -460,18 +497,20 @@ public sealed class SlideShowControllerDA4Tests
     /// BuildTriggerSteps (used for interactive trigger sequences) must apply the same
     /// repeat-aware chain math as the main-sequence BuildSteps.
     /// </summary>
-    [Fact]
-    public void DA4_BuildTriggerSteps_PredecessorRepeatCount_MultipliesDurationIntoChainEnd()
+    [Theory]
+    [InlineData(2, 400, 800)]
+    [InlineData(1.5, 400, 600)]
+    [InlineData(1.5, 10, 75)]
+    public void DA4_BuildTriggerSteps_PredecessorRepeatCount_MultipliesDurationIntoChainEnd(double count, int durationMs, int endMs)
     {
         var anims = new List<ShapeAnimation>
         {
-            new() { ShapeId = 1, Trigger = AnimationTrigger.OnClick,       DurationMs = 400, DelayMs = 0, RepeatCount = 2 },
+            new() { ShapeId = 1, Trigger = AnimationTrigger.OnClick,       DurationMs = durationMs, DelayMs = 0, RepeatCount = count },
             new() { ShapeId = 2, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 200, DelayMs = 0 },
         };
 
         var steps = SlideShowController.BuildTriggerSteps(anims);
 
-        steps[0].Entries[1].StartDelayMs.Should().Be(800,
-            "trigger AfterPrevious must wait for both repeats of the 400ms predecessor (2*400=800)");
+        steps[0].Entries[1].StartDelayMs.Should().Be(endMs);
     }
 }
