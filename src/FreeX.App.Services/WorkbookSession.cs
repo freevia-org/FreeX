@@ -6741,14 +6741,16 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Forces a full recalculation of all formulas (Formulas ▸ Calculate Now / F9) and refreshes the view.</summary>
     public void RecalculateWorkbook()
     {
-        _cellEditService.RecalculateAll(Workbook);
+        var report = _cellEditService.RecalculateAll(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
 
     public void RecalculateWorkbookExceptDataTables()
     {
-        _cellEditService.RecalculateAllExceptDataTables(Workbook);
+        var report = _cellEditService.RecalculateAllExceptDataTables(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6756,7 +6758,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Runs Calculate Now (F9) against the dirty dependency graph.</summary>
     public void RecalculateDirtyCells()
     {
-        _cellEditService.RecalculateDirty(Workbook);
+        var report = _cellEditService.RecalculateDirty(Workbook);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6764,7 +6767,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Forces a recalculation of the active sheet's formulas (Shift+F9 / Calculate Sheet) and refreshes the view.</summary>
     public void RecalculateActiveSheet()
     {
-        _cellEditService.RecalculateSheet(Workbook, ActiveSheet.Id);
+        var report = _cellEditService.RecalculateSheet(Workbook, ActiveSheet.Id);
+        RefreshLinkedPicturesForEditedCells(new WorkbookCellEditResult(true, null, [], report));
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6778,11 +6782,16 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(changedCells);
 
         var report = _cellEditService.RecalculateAfterChanges(Workbook, changedCells);
-        if (report is null)
-            return null;
-
+        // Direct changes can affect a linked picture even when manual calculation is enabled.
         RefreshLinkedPicturesForEditedCells(
             new WorkbookCellEditResult(true, null, changedCells, report));
+        if (report is null)
+        {
+            _selectionStatsRevision++;
+            RefreshViewport();
+            return null;
+        }
+
         _selectionStatsRevision++;
         RefreshViewport();
         return report;
