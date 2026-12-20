@@ -3,10 +3,11 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using FreeX.Core.Model;
+using Free.Shared.Drawing.ConditionalFormatting;
 
 namespace FreeX.Core.IO;
 
-internal static class XlsxWorksheetDrawingObjectWriter
+internal static partial class XlsxWorksheetDrawingObjectWriter
 {
     // R95-io-drawing-hyperlink-2-2: mirrors XlsxWorksheetChartWriter's HyperlinkRelationshipType --
     // the OOXML package relationship type for an a:hlinkClick's r:id target.
@@ -382,6 +383,10 @@ internal static class XlsxWorksheetDrawingObjectWriter
         var drawingRelsXml = new XDocument(new XElement(packageRelNs + "Relationships", preservedRelationships));
         var anchors = new List<XElement>(preservedAnchors);
         var nextPictureIndex = pictureIndex;
+        // Snapshot groups can contain many shapes per cell. Allocate their IDs across the
+        // drawing part so adjacent pictures never reuse IDs when their groups are large.
+        long nextSnapshotShapeId = 2_000_000_000;
+        long AllocateSnapshotShapeId() => nextSnapshotShapeId--;
         var shapeIndex = 1;
         var hyperlinkRelIndex = 1;
 
@@ -537,7 +542,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     picture,
                     currentPictureIndex,
                     spreadsheetDrawingNs,
-                    drawingNs));
+                    drawingNs, sheet.IsRightToLeft, AllocateSnapshotShapeId));
                 return;
             }
 
@@ -900,7 +905,9 @@ internal static class XlsxWorksheetDrawingObjectWriter
         PictureModel picture,
         int pictureIndex,
         XNamespace spreadsheetDrawingNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        bool isRightToLeft,
+        Func<long> allocateShapeId)
     {
         var widthEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Width));
         var heightEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Height));
@@ -920,24 +927,50 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 cellLookup[(cell.RowOffset, cell.ColumnOffset)] = cell;
         }
 
-        var groupId = 10000L + pictureIndex;
+        var groupId = allocateShapeId();
         var children = new List<XElement>
         {
-            ToPictureSnapshotBackgroundShape(groupId + 1, widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
+            ToPictureSnapshotBackgroundShape(allocateShapeId(), widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
         };
 
-        var cellSerial = 1;
         foreach (var cell in cellLookup.Values.OrderBy(c => c.RowOffset).ThenBy(c => c.ColumnOffset))
         {
-            children.Add(ToPictureSnapshotCellShape(
-                cell,
-                groupId * 1000 + cellSerial++,
-                cell.ColumnOffset * cellWidthEmu,
-                cell.RowOffset * cellHeightEmu,
-                cellWidthEmu,
-                cellHeightEmu,
-                spreadsheetDrawingNs,
-                drawingNs));
+            var x = cell.ColumnOffset * cellWidthEmu;
+            var y = cell.RowOffset * cellHeightEmu;
+            var cellShape = ToPictureSnapshotCellShape(cell, allocateShapeId(),
+                x, y, cellWidthEmu, cellHeightEmu, spreadsheetDrawingNs, drawingNs);
+            if (cell.ConditionalDataBar is null && cell.ConditionalIcon is null)
+            {
+                children.Add(cellShape);
+                continue;
+            }
+
+            // Keep the original text and style in the marked cell for FreeX reloads. A separate
+            // visible text shape sits above the conditional graphics in the exported group.
+            var visibleText = new XElement(cellShape);
+            HidePictureSnapshotCellText(cellShape, drawingNs);
+            children.Add(cellShape);
+            foreach (var graphic in ToPictureSnapshotConditionalGraphics(cell, x, y, cellWidthEmu, cellHeightEmu,
+                         () => allocateShapeId(), spreadsheetDrawingNs, drawingNs, isRightToLeft))
+                children.Add(graphic);
+
+            if (!string.IsNullOrEmpty(cell.Text) && cell.ConditionalDataBar is not { ShowValue: false } &&
+                cell.ConditionalIcon is not { ShowValue: false })
+            {
+                var properties = visibleText.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr");
+                properties?.SetAttributeValue("id", allocateShapeId());
+                properties?.SetAttributeValue("name", $"Display {cell.RowOffset}_{cell.ColumnOffset}");
+                properties?.Element(drawingNs + "extLst")?.Remove();
+                var spPr = visibleText.Element(spreadsheetDrawingNs + "spPr")!;
+                spPr.Elements().Where(e => e.Name == drawingNs + "solidFill" || e.Name == drawingNs + "noFill").Remove();
+                spPr.Add(new XElement(drawingNs + "noFill"));
+                if (cell.ConditionalIcon is { ShowValue: true })
+                {
+                    var body = visibleText.Descendants(drawingNs + "bodyPr").FirstOrDefault();
+                    body?.SetAttributeValue(isRightToLeft ? "rIns" : "lIns", DrawingMlCoordinateUnits.PixelsToEmu(20));
+                }
+                children.Add(visibleText);
+            }
         }
 
         var rotation = NormalizeRotation(picture.RotationDegrees);
@@ -1038,7 +1071,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
             new XElement(spreadsheetDrawingNs + "nvSpPr",
                 new XElement(spreadsheetDrawingNs + "cNvPr",
                     new XAttribute("id", shapeId),
-                    new XAttribute("name", $"Cell {cell.RowOffset}_{cell.ColumnOffset}")),
+                    new XAttribute("name", $"Cell {cell.RowOffset}_{cell.ColumnOffset}"),
+                    XlsxPictureCellDisplayMetadata.Write(cell, drawingNs)),
                 new XElement(spreadsheetDrawingNs + "cNvSpPr")),
             new XElement(spreadsheetDrawingNs + "spPr",
                 new XElement(drawingNs + "xfrm",

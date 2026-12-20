@@ -178,4 +178,8 @@ public sealed record PictureCellSnapshot(
     uint ColumnOffset,
     string Text,
     CellStyle? Style = null,
-    bool IsNumericOrDate = false);
+    bool IsNumericOrDate = false)
+{
+    public ConditionalFormatIcon? ConditionalIcon { get; init; }
+    public ConditionalFormatDataBar? ConditionalDataBar { get; init; }
+}

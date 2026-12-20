@@ -121,4 +121,44 @@ public sealed class LinkedPictureSnapshotStyleTests
         picture.Cells.Single().Text.Should().Be("-2.00");
     }
 
+    [Fact]
+    public void LinkedPictureRefresh_TracksDataBarsAndIcons()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        using var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var b2 = new CellAddress(sheet.Id, 2, 2);
+        foreach (var address in new[] { a1, b1, a2, b2 })
+        {
+            session.SelectCell(address);
+            session.CommitCellText(address.Row == 1 ? "0" : "100").Success.Should().BeTrue();
+        }
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(a1, a2), RuleType = CfRuleType.DataBar, DataBarShowValue = false
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(b1, b2), RuleType = CfRuleType.IconSet, IconSetStyle = "3TrafficLights1"
+        });
+        session.SelectRange(new GridRange(a1, b2));
+        var copied = session.CopySelectedRangeText();
+        session.SelectCell(new CellAddress(sheet.Id, 5, 4));
+        session.PastePictureFromClipboardAtActiveCell(copied, linkedPicture: true).Success.Should().BeTrue();
+        var picture = sheet.Pictures.Single();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 0).ConditionalDataBar
+            .Should().Match<ConditionalFormatDataBar?>(bar => bar.HasValue && !bar.Value.ShowValue);
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 1).ConditionalIcon.Should().NotBeNull();
+
+        session.SelectCell(a2);
+        session.CommitCellText("50").Success.Should().BeTrue();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 0).ConditionalDataBar.Should().NotBeNull();
+        picture.Cells.Single(c => c.RowOffset == 1 && c.ColumnOffset == 1).ConditionalIcon.Should().NotBeNull();
+    }
+
 }
