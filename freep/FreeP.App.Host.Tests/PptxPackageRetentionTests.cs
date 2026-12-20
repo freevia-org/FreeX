@@ -1981,6 +1981,489 @@ public sealed class PptxPackageRetentionTests
         reloadedDataTable.TextStyle.Color!.Resolved.Should().Be(new SrgbColor(0x22, 0x44, 0x66));
     }
 
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void ComboXyGroups_RoundTripIndependentValueAxisPairs(ChartType type)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.SecondaryValueAxis = new ChartAxis { Min = 0, Max = 10 };
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type,
+            XAxis = new ChartAxis { Min = 0, Max = 20 },
+            YAxis = new ChartAxis { Min = 0, Max = 10 },
+            BubbleScalePercent = 150,
+            ScatterStyle = ScatterStyle.Marker,
+            DataLabels = new ChartDataLabels { ShowValue = true }
+        });
+        var series = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        series.XValues.AddRange([2, 8]);
+        series.Values.AddRange([9, 15]);
+        series.BubbleSizes.AddRange([25, 100]);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var group = xml.Descendants(ChartNs + (type == ChartType.Bubble ? "bubbleChart" : "scatterChart")).Single();
+            var ids = group.Elements(ChartNs + "axId").Select(e => (string)e.Attribute("val")!).ToArray();
+            ids.Should().HaveCount(2);
+            var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(e => (string)e.Element(ChartNs + "axId")!.Attribute("val")!);
+            axes.ContainsKey(ids[0]).Should().BeTrue();
+            axes.ContainsKey(ids[1]).Should().BeTrue();
+            axes[ids[0]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[1]);
+            axes[ids[1]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[0]);
+            axes[ids[1]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be("r");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.Series[1].OnSecondaryAxis.Should().BeTrue();
+        reloaded.AdditionalPlotGroups[0].XAxis!.Max.Should().Be(20);
+        reloaded.AdditionalPlotGroups[0].YAxis!.Max.Should().Be(10);
+        reloaded.AdditionalPlotGroups[0].DataLabels!.ShowValue.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ComboXyGroups_NullXUsesSharedValueAxisInsteadOfCategoryAxis()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.ChartType = ChartType.ColumnClustered;
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i);
+            series.Values.Add(i);
+            chart.Series.Add(series);
+        }
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var axes = xml.Descendants(ChartNs + "valAx")
+            .Select(a => a.Element(ChartNs + "axId")!.Attribute("val")!.Value).ToHashSet();
+        var category = xml.Descendants(ChartNs + "catAx").Single()
+            .Element(ChartNs + "axId")!.Attribute("val")!.Value;
+        var xIds = xml.Descendants(ChartNs + "scatterChart")
+            .Select(g => g.Elements(ChartNs + "axId").First().Attribute("val")!.Value).ToArray();
+        xIds.Should().HaveCount(2);
+        xIds.Should().OnlyContain(id => id != category && axes.Contains(id));
+        xIds[0].Should().Be(xIds[1]);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie, ChartType.Scatter)]
+    [InlineData(ChartType.Pie, ChartType.Bubble)]
+    [InlineData(ChartType.Doughnut, ChartType.Scatter)]
+    [InlineData(ChartType.Doughnut, ChartType.Bubble)]
+    public void AxislessPrimary_WithNullXyAxes_EmitsReferencedValueAxes(ChartType primary, ChartType xy)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.ChartType = primary;
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = xy });
+        var series = new ChartSeries { OverrideChartType = xy, PlotGroupIndex = 1 };
+        series.XValues.Add(1);
+        series.Values.Add(2);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(
+            a => a.Element(ChartNs + "axId")!.Attribute("val")!.Value);
+        var group = xml.Descendants(ChartNs + (xy == ChartType.Scatter ? "scatterChart" : "bubbleChart")).Single();
+        var ids = group.Elements(ChartNs + "axId").Select(a => a.Attribute("val")!.Value).ToArray();
+        ids.Should().HaveCount(2);
+        ids[0].Should().NotBe(ids[1]);
+        axes.Keys.Should().BeEquivalentTo(ids);
+        axes[ids[0]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[1]);
+        axes[ids[1]].Element(ChartNs + "crossAx")!.Attribute("val")!.Value.Should().Be(ids[0]);
+        xml.Descendants(ChartNs + "catAx").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CloneSlide_PreservesSharedUnnumberedChartAxes()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var slide = loaded.Slides[0];
+        var chart = slide.Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        var x = new ChartAxis();
+        var y = new ChartAxis();
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+        var copy = SlideCloner.CloneSlide(slide).Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        copy.AdditionalPlotGroups[0].XAxis.Should().BeSameAs(copy.AdditionalPlotGroups[1].XAxis);
+        copy.AdditionalPlotGroups[0].YAxis.Should().BeSameAs(copy.AdditionalPlotGroups[1].YAxis);
+        copy.AdditionalPlotGroups[0].XAxis.Should().NotBeSameAs(x);
+        copy.AdditionalPlotGroups[0].YAxis.Should().NotBeSameAs(y);
+    }
+
+    [Fact]
+    public void ComboXyGroups_PreserveUnsignedAndSharedUnnumberedAxisIds()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.CategoryAxis.AxisId = uint.MaxValue;
+        chart.ValueAxis.AxisId = uint.MaxValue - 1;
+        var x = new ChartAxis { AxisId = uint.MaxValue - 2 };
+        var y = new ChartAxis();
+        for (int i = 1; i <= 2; i++)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter, XAxis = x, YAxis = y });
+            var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = i };
+            series.XValues.Add(i);
+            series.Values.Add(i);
+            chart.Series.Add(series);
+        }
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var pairs = xml.Descendants(ChartNs + "scatterChart")
+                .Select(g => g.Elements(ChartNs + "axId").Select(a => a.Attribute("val")!.Value).ToArray()).ToArray();
+            pairs.Should().HaveCount(2);
+            pairs[0].Should().Equal(pairs[1]);
+            pairs[0][0].Should().Be((uint.MaxValue - 2).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        saved.Position = 0;
+        var copy = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        copy.CategoryAxis.AxisId.Should().Be(uint.MaxValue);
+        copy.ValueAxis.AxisId.Should().Be(uint.MaxValue - 1);
+        copy.AdditionalPlotGroups[0].XAxis!.AxisId.Should().Be(uint.MaxValue - 2);
+    }
+
+    [Fact]
+    public void PointLabelFlags_RetainOmissionAndExplicitFalse()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.DataLabels = new ChartDataLabels { ShowValue = true, ShowLeaderLines = true };
+        chart.PointDataLabels[0] = new ChartDataLabels { ShowValue = false, ShowCategoryName = true, ShowLeaderLines = false };
+        chart.PointDataLabels[1] = new ChartDataLabels { ShowValue = false };
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var copy = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        var point = copy.PointDataLabels[0];
+        point.SpecifiedComponents.Should().Be(ChartDataLabels.Components.Value | ChartDataLabels.Components.Category);
+        point.ShowValue.Should().BeFalse();
+        point.ShowLeaderLines.Should().BeFalse();
+        copy.PointDataLabels[1].SpecifiedComponents.Should().Be(ChartDataLabels.Components.Value);
+    }
+
+    [Theory]
+    [InlineData(true, "b", "l")]
+    [InlineData(false, "t", "r")]
+    public void ComboXyGroups_RespectAuthoredAxisPositions(bool secondary, string xPosition, string yPosition)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = ChartType.Scatter,
+            XAxis = new ChartAxis { AxisPosition = xPosition },
+            YAxis = new ChartAxis { AxisPosition = yPosition }
+        });
+        var series = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = secondary };
+        series.XValues.Add(2);
+        series.Values.Add(3);
+        chart.Series.Add(series);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read);
+        var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+        var group = xml.Descendants(ChartNs + "scatterChart").Single();
+        var ids = group.Elements(ChartNs + "axId").Select(e => (string)e.Attribute("val")!).ToArray();
+        var axes = xml.Descendants(ChartNs + "valAx").ToDictionary(e => (string)e.Element(ChartNs + "axId")!.Attribute("val")!);
+        axes[ids[0]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be(xPosition);
+        axes[ids[1]].Element(ChartNs + "axPos")!.Attribute("val")!.Value.Should().Be(yPosition);
+    }
+
+    [Fact]
+    public void PlotGroupLabels_PrecedeChartSpecificOptions()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.DataLabels = new ChartDataLabels { ShowValue = true };
+        chart.BarGapWidthPercent = 120;
+        chart.BarOverlapPercent = 50;
+        chart.ShowDropLines = true;
+        chart.FirstSliceAngleDegrees = 30;
+        foreach (var (type, groupName, option) in new[]
+        {
+            (ChartType.ColumnClustered, "barChart", "gapWidth"),
+            (ChartType.BarStacked, "barChart", "overlap"),
+            (ChartType.Line, "lineChart", "dropLines"),
+            (ChartType.Area, "areaChart", "axId"),
+            (ChartType.Scatter, "scatterChart", "axId"),
+            (ChartType.Bubble, "bubbleChart", "bubbleScale"),
+            (ChartType.Radar, "radarChart", "axId"),
+            (ChartType.Pie, "pieChart", "firstSliceAng"),
+            (ChartType.Doughnut, "doughnutChart", "holeSize"),
+            (ChartType.OfPie, "ofPieChart", "gapWidth")
+        })
+        {
+            chart.ChartType = type;
+            using var saved = new MemoryStream();
+            PptxPackageWriter.Write(loaded, saved);
+            saved.Position = 0;
+            using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+            var group = LoadXml(archive, "ppt/charts/chart1.xml").Descendants(ChartNs + groupName).Single();
+            var children = group.Elements().Select(e => e.Name.LocalName).ToList();
+            children.IndexOf("dLbls").Should().BeGreaterThan(children.LastIndexOf("ser"));
+            children.IndexOf("dLbls").Should().BeLessThan(children.IndexOf(option));
+        }
+    }
+
+    [Theory]
+    [InlineData("stacked", ChartType.BarStacked)]
+    [InlineData("percentStacked", ChartType.BarStacked100)]
+    public void ComboHorizontalBars_PreserveGrouping(string grouping, ChartType expected)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var primary = xml.Descendants(ChartNs + "barChart").First();
+            var secondary = new XElement(primary);
+            secondary.Element(ChartNs + "barDir")!.SetAttributeValue("val", "bar");
+            secondary.Element(ChartNs + "grouping")!.SetAttributeValue("val", grouping);
+            secondary.Element(ChartNs + "ser")!.Element(ChartNs + "idx")!.SetAttributeValue("val", 1);
+            secondary.Element(ChartNs + "ser")!.Element(ChartNs + "order")!.SetAttributeValue("val", 1);
+            primary.AddAfterSelf(secondary);
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.AdditionalPlotGroups[0].ChartType.Should().Be(expected);
+        chart.Series[1].OverrideChartType.Should().Be(expected);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var group = LoadXml(result, "ppt/charts/chart1.xml").Descendants(ChartNs + "barChart").Last();
+        group.Element(ChartNs + "barDir")!.Attribute("val")!.Value.Should().Be("bar");
+        group.Element(ChartNs + "grouping")!.Attribute("val")!.Value.Should().Be(grouping);
+    }
+
+    [Theory]
+    [InlineData("numFmt")]
+    [InlineData("dLblPos")]
+    [InlineData("txPr")]
+    public void FormattingOnlySeriesLabels_SurviveRoundTrip(string kind)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            series.Element(ChartNs + "dLbls")?.Remove();
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            var property = kind switch
+            {
+                "numFmt" => new XElement(ChartNs + kind, new XAttribute("formatCode", "0.00")),
+                "dLblPos" => new XElement(ChartNs + kind, new XAttribute("val", "ctr")),
+                _ => new XElement(ChartNs + "txPr",
+                    new XElement(drawing + "bodyPr"), new XElement(drawing + "lstStyle"),
+                    new XElement(drawing + "p", new XElement(drawing + "pPr",
+                        new XElement(drawing + "defRPr", new XAttribute("sz", 1200)))))
+            };
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(new XElement(ChartNs + "dLbls", property));
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var labels = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!.Series[0].DataLabels!;
+        void Check(ChartDataLabels actual)
+        {
+            if (kind == "numFmt") actual.NumberFormat.Should().Be("0.00");
+            else if (kind == "dLblPos") actual.Position.Should().Be(DataLabelPosition.Center);
+            else actual.TextStyle!.FontSizePt.Should().Be(12);
+        }
+        Check(labels);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        Check(reloaded.Series[0].DataLabels!);
+    }
+
+    [Fact]
+    public void ReadWriteRead_ComboLabels_RemainWithTheirPlotGroups()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var bar = xml.Descendants(ChartNs + "barChart").First();
+            var original = bar.Element(ChartNs + "ser")!;
+            var series = new XElement(original);
+            series.Element(ChartNs + "idx")!.SetAttributeValue("val", 1);
+            series.Element(ChartNs + "order")!.SetAttributeValue("val", 1);
+            series.Element(ChartNs + "invertIfNegative")?.Remove();
+            series.Element(ChartNs + "dLbls")?.Remove();
+            var labels = XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:x val="0.6"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:showVal val="1"/>
+                </c:dLbls>
+                """);
+            var line = new XElement(ChartNs + "lineChart",
+                new XElement(ChartNs + "grouping", new XAttribute("val", "standard")),
+                series, labels, bar.Elements(ChartNs + "axId").Select(e => new XElement(e)));
+            bar.AddAfterSelf(line);
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.AdditionalPlotGroups.Should().HaveCount(1);
+        chart.AdditionalPlotGroups[0].ChartType.Should().BeOneOf(ChartType.Line, ChartType.LineMarkers);
+        chart.AdditionalPlotGroups[0].PointDataLabels[1].ManualLayout!.X.Should().Be(0.6);
+        chart.Series[1].PlotGroupIndex.Should().Be(1);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var line = xml.Descendants(ChartNs + "lineChart").Single();
+            line.Element(ChartNs + "dLbls")!.Element(ChartNs + "dLbl")!
+                .Element(ChartNs + "layout")!.Descendants(ChartNs + "x").Single()
+                .Attribute("val")!.Value.Should().Be("0.6");
+            xml.Descendants(ChartNs + "barChart").Single().Element(ChartNs + "dLbls").Should().BeNull();
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.Series[1].PlotGroupIndex.Should().Be(1);
+        reloaded.AdditionalPlotGroups[0].PointDataLabels[1].ManualLayout!.X.Should().Be(0.6);
+    }
+
+    [Fact]
+    public void ReadWriteRead_ChartAndSeriesPointLabels_KeepScopeAndSchemaOrder()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            var chartLabels = XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout><c:x val="0.1"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:y val="0.2"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:showVal val="1"/><c:separator> | </c:separator><c:showLeaderLines val="1"/>
+                </c:dLbls>
+                """);
+            series.Parent!.Element(ChartNs + "dLbls")?.Remove();
+            series.AddAfterSelf(chartLabels);
+            series.Element(ChartNs + "dLbls")?.Remove();
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout><c:x val="0.7"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                </c:dLbls>
+                """));
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.PointDataLabels[0].ManualLayout!.X.Should().Be(0.1);
+        chart.Series[0].PointStyles[0].DataLabels!.ManualLayout!.X.Should().Be(0.7);
+        chart.Series[0].PointStyles.ContainsKey(1).Should().BeFalse();
+        var clone = SlideCloner.CloneSlide(loaded.Slides[0]).Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        clone.PointDataLabels[0].ManualLayout!.X = 0.9;
+        chart.PointDataLabels[0].ManualLayout!.X.Should().Be(0.1);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var series = LoadXml(archive, "ppt/charts/chart1.xml").Descendants(ChartNs + "ser").First();
+            var labels = series.Parent!.Element(ChartNs + "dLbls")!;
+            labels.Elements(ChartNs + "dLbl").Should().HaveCount(2);
+            series.Element(ChartNs + "dLbls")!.Elements(ChartNs + "dLbl").Should().HaveCount(1);
+            labels.Elements().TakeLast(2).Select(e => e.Name)
+                .Should().Equal(ChartNs + "separator", ChartNs + "showLeaderLines");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.PointDataLabels[1].ManualLayout!.Y.Should().Be(0.2);
+        reloaded.Series[0].PointStyles[0].DataLabels!.ManualLayout!.X.Should().Be(0.7);
+    }
+
+    [Fact]
+    public void ReadWriteRead_PointLabelLayouts_RetainIndicesModesAndCloneIsolation()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            series.Element(ChartNs + "dLbls")?.Remove();
+            var labels = XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="1"/><c:layout><c:manualLayout>
+                    <c:xMode val="edge"/><c:yMode val="factor"/>
+                    <c:x val="0.25"/><c:y val="-0.1"/>
+                  </c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout>
+                    <c:xMode val="futureMode"/><c:x val="0.4"/><c:y val="0.2"/>
+                  </c:manualLayout></c:layout></c:dLbl>
+                  <c:showVal val="1"/>
+                </c:dLbls>
+                """);
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(labels);
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var slide = loaded.Slides[0];
+        var chart = slide.Shapes.Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        var layout = chart.Series[0].PointStyles[1].DataLabels!.ManualLayout!;
+        layout.XMode.Should().Be(ChartManualLayoutMode.Edge);
+        layout.Y.Should().Be(-0.1);
+        chart.Series[0].PointStyles[0].DataLabels!.ManualLayout!.RawXModeToken.Should().Be("futureMode");
+        var clone = SlideCloner.CloneSlide(slide).Shapes.Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        clone.Series[0].PointStyles[1].DataLabels!.ManualLayout!.X = 0.9;
+        layout.X.Should().Be(0.25);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var labels = LoadXml(archive, "ppt/charts/chart1.xml")
+                .Descendants(ChartNs + "ser").First().Element(ChartNs + "dLbls")!;
+            labels.Elements().First().Name.Should().Be(ChartNs + "dLbl");
+            var point = labels.Elements(ChartNs + "dLbl").Single(e => (string?)e.Element(ChartNs + "idx")?.Attribute("val") == "1");
+            point.Elements().Take(2).Select(e => e.Name).Should().Equal(ChartNs + "idx", ChartNs + "layout");
+            labels.Descendants(ChartNs + "xMode").Select(e => (string?)e.Attribute("val"))
+                .Should().Contain("futureMode");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes
+            .Single(shape => shape.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.Series[0].PointStyles[1].DataLabels!.ManualLayout!.X.Should().Be(0.25);
+        reloaded.Series[0].PointStyles[0].DataLabels!.ManualLayout!.XMode.Should().Be(ChartManualLayoutMode.Unsupported);
+    }
+
     [Fact]
     public void ReadWriteRead_ChartManualLayoutAndLegendOverlay_RetainsModeledChartPackageSemantics()
     {
