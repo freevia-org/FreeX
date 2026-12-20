@@ -22681,13 +22681,13 @@ public sealed partial class DocumentView : Control
     public ProofingDiagnostic? CurrentProofingDiagnostic => CurrentProofingDiagnosticAtCaret();
 
     private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words)
-            .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
+        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions)
+            .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
-    private IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words)
-            .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
+    internal IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
+        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions)
+            .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
     // Each flagged character and the indicator it gets. A misspelling inside a grammar range keeps its
