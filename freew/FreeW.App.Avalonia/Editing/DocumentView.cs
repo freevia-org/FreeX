@@ -3826,7 +3826,7 @@ public sealed partial class DocumentView : Control
             // Convert px -> pt and flip to PDF y-up. The glyph Y is the top of the line box; the text
             // baseline sits roughly at top + fontSize, so the PDF baseline (y-up) is page bottom minus that.
             // runY is in page-space Y (discrete multi-page layout); invert to get within-page offset.
-            var xPt = (runStartX - _pageLeft) / PxPerPoint;
+            var xPt = PdfPageX(runStartX);
             // Offset within this page's page-space rectangle:
             //   pageTop(pageSpace) = DeskPadding + pageIndex*(pageHeightPx+PageGap)
             //   yWithinPagePx = runY - pageTop(pageSpace) = runY - DeskPadding - pageIndex*(pageHeightPx+PageGap)
@@ -4096,7 +4096,7 @@ public sealed partial class DocumentView : Control
 
             pageNamedDestinations[destinationPageIndex].Add(new Free.Shared.Pdf.PdfNamedDestination(
                 location.Name,
-                Math.Max(0, (target.X - _pageLeft) / PxPerPoint),
+                Math.Max(0, PdfPageX(target.X)),
                 Math.Max(0, (target.Y - _surfacePlan.PageTopDip(destinationPageIndex)) / PxPerPoint)));
         }
 
@@ -4170,8 +4170,8 @@ public sealed partial class DocumentView : Control
             void AddLine(double offsetDip)
             {
                 var (x1Dip, y1Dip, x2Dip, y2Dip) = Points(offsetDip);
-                var x1Pt = (x1Dip - _pageLeft) / PxPerPoint;
-                var x2Pt = (x2Dip - _pageLeft) / PxPerPoint;
+                var x1Pt = PdfPageX(x1Dip);
+                var x2Pt = PdfPageX(x2Dip);
                 var y1Pt = pageHeightPt - ((y1Dip - pageTopDip) / PxPerPoint);
                 var y2Pt = pageHeightPt - ((y2Dip - pageTopDip) / PxPerPoint);
                 ops.Add(new Free.Shared.Pdf.PdfLine(
@@ -4214,7 +4214,7 @@ public sealed partial class DocumentView : Control
                 clippedRight - clippedLeft,
                 clippedBottom - clippedTop);
             var ops = tableOpsByPage[pageIndex];
-            var xPt = (clippedRect.Left - _pageLeft) / PxPerPoint;
+            var xPt = PdfPageX(clippedRect.Left);
             var yPt = pageHeightPt - ((clippedRect.Bottom - pageTopDip) / PxPerPoint);
             var widthPt = clippedRect.Width / PxPerPoint;
             var heightPt = clippedRect.Height / PxPerPoint;
@@ -4235,7 +4235,7 @@ public sealed partial class DocumentView : Control
                     && sourceRect.Bottom <= pageBottomDip + 0.01;
                 if (fullyInsidePage)
                 {
-                    var sourceXPt = (sourceRect.Left - _pageLeft) / PxPerPoint;
+                    var sourceXPt = PdfPageX(sourceRect.Left);
                     var sourceYPt = pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint);
                     ops.Add(new Free.Shared.Pdf.PdfStrokeRect(
                         sourceXPt,
@@ -4295,7 +4295,7 @@ public sealed partial class DocumentView : Control
                     var clipped = TableCellBorderVisualPlanner.ClipSegment(stroke,
                         clippedRect.Left, clippedRect.Top, clippedRect.Right, clippedRect.Bottom);
                     if (clipped is null) continue;
-                    double X(double x) => (x - _pageLeft) / PxPerPoint;
+                    double X(double x) => PdfPageX(x);
                     double Y(double y) => pageHeightPt - (y - pageTopDip) / PxPerPoint;
                     strokes.Add(new Free.Shared.Pdf.PdfLine(X(clipped.X1Dip), Y(clipped.Y1Dip),
                         X(clipped.X2Dip), Y(clipped.Y2Dip), color, width));
@@ -4658,7 +4658,7 @@ public sealed partial class DocumentView : Control
             var sourceFontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
             var fontSizePt = fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
                 ? sourceFontSizePt * SuperSubScale : sourceFontSizePt;
-            var xPt = (xDip - _pageLeft) / PxPerPoint;
+            var xPt = PdfPageX(xDip);
             var yWithinPagePx = yDip - _surfacePlan.PageTopDip(pageIndex);
             var yPt = pageHeightPt - (yWithinPagePx / PxPerPoint + fontSizePt) + fmt.PositionPt;
             var face = (fmt.Bold, fmt.Italic) switch
@@ -4680,7 +4680,7 @@ public sealed partial class DocumentView : Control
 
             EnsurePage(pageIndex);
             var pageTop = _surfacePlan.PageTopDip(pageIndex);
-            double X(double dip) => (dip - _pageLeft) / PxPerPoint;
+            double X(double dip) => PdfPageX(dip);
             double Y(double dip) => pageHeightPt - (dip - pageTop) / PxPerPoint;
             var target = new EquationPaintTarget(
                 (a, b) => pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
@@ -4802,7 +4802,7 @@ public sealed partial class DocumentView : Control
                 while (pageLinkOverlays.Count <= pageIndex)
                     pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
                 pageLinkOverlays[pageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
-                    Math.Max(0, (alignedX - _pageLeft) / PxPerPoint),
+                    Math.Max(0, PdfPageX(alignedX)),
                     Math.Max(0, (item.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint),
                     textWidth / PxPerPoint,
                     Math.Max(1, item.LineHeight) / PxPerPoint,
@@ -4847,8 +4847,8 @@ public sealed partial class DocumentView : Control
             EnsurePage(pageIndex);
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
             var yPt = pageHeightPt - ((yDip - pageTopDip) / PxPerPoint);
-            var x1Pt = (x1Dip - _pageLeft) / PxPerPoint;
-            var x2Pt = (x2Dip - _pageLeft) / PxPerPoint;
+            var x1Pt = PdfPageX(x1Dip);
+            var x2Pt = PdfPageX(x2Dip);
             pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
                 Math.Max(0, x1Pt), yPt, Math.Max(0, x2Pt), yPt,
                 new Free.Shared.Pdf.PdfColor(0x70, 0x70, 0x70), 0.5));
@@ -5289,7 +5289,7 @@ public sealed partial class DocumentView : Control
             var xDip = item.GutterRight - formatted.WidthIncludingTrailingWhitespace;
             var yDip = item.Y + Math.Max(0, (item.LineHeight - formatted.Height) / 2);
             var pageTopDip = _surfacePlan.PageTopDip(item.PageIndex);
-            var xPt = (xDip - _pageLeft) / PxPerPoint;
+            var xPt = PdfPageX(xDip);
             var yPt = pageHeightPt - ((yDip - pageTopDip) / PxPerPoint + fontSizePt);
             if (!byPage.TryGetValue(item.PageIndex, out var ops))
             {
@@ -5333,7 +5333,7 @@ public sealed partial class DocumentView : Control
                     + (columnIndex + 1) * (_colWidth + _colGap)
                     - _colGap / 2;
                 var pixelCenteredDip = Math.Floor(gapCenterDip) - 0.5;
-                var x = (pixelCenteredDip - _pageLeft) / PxPerPoint;
+                var x = PdfPageX(pixelCenteredDip);
                 ops.Add(new Free.Shared.Pdf.PdfLine(
                     x,
                     yBottom,
@@ -5371,7 +5371,7 @@ public sealed partial class DocumentView : Control
                 byPage[pageIndex] = ops;
             }
 
-            var x = (clipped.Left - _pageLeft) / PxPerPoint;
+            var x = PdfPageX(clipped.Left);
             var y = pageHeightPt - (clipped.Bottom - pageTopDip) / PxPerPoint;
             var width = clipped.Width / PxPerPoint;
             var height = clipped.Height / PxPerPoint;
@@ -5621,7 +5621,7 @@ public sealed partial class DocumentView : Control
         }
 
         var yPt = pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint);
-        var xPt = (sourceRect.Left - _pageLeft) / PxPerPoint;
+        var xPt = PdfPageX(sourceRect.Left);
         var reflection = PictureEffectVisualPlanner.BuildReflectionPlan(image);
         var needsTransformGroup = image.FlipH || image.FlipV || image.HasBorder || reflection is not null;
         var pdfImage = new PdfImage(
@@ -5796,7 +5796,7 @@ public sealed partial class DocumentView : Control
             return [];
 
         var groupRect = ToAvaloniaRect(plan.Rect);
-        var xPt = (groupRect.Left - _pageLeft) / PxPerPoint;
+        var xPt = PdfPageX(groupRect.Left);
         var yPt = pageHeightPt - ((groupRect.Bottom - pageTopDip) / PxPerPoint);
         var widthPt = groupRect.Width / PxPerPoint;
         var heightPt = groupRect.Height / PxPerPoint;
@@ -5830,7 +5830,7 @@ public sealed partial class DocumentView : Control
         ops.Add(new PdfStrokeRect(frame.X, frame.Y, frame.Width, frame.Height, ParseColor("#BBBBBB"), 1 / PxPerPoint));
 
         PdfPoint Point(double xDip, double yDip) => new(
-            (sourceRect.Left + xDip - _pageLeft) / PxPerPoint,
+            PdfPageX(sourceRect.Left + xDip),
             pageHeightPt - ((sourceRect.Top + yDip - pageTopDip) / PxPerPoint));
         PdfRectValue Rect(ChartSceneRect rect) => PdfRect(
             sourceRect,
@@ -6037,12 +6037,12 @@ public sealed partial class DocumentView : Control
         var baselineOffsetDip = text.Anchor is ChartSceneTextAnchor.Center or ChartSceneTextAnchor.CenterRight
             ? text.FontSize * 0.35
             : text.FontSize;
-        var xPt = (sourceRect.Left + xDip - _pageLeft) / PxPerPoint;
+        var xPt = PdfPageX(sourceRect.Left + xDip);
         var yPt = pageHeightPt - ((sourceRect.Top + text.Y + baselineOffsetDip - pageTopDip) / PxPerPoint);
         var textOp = new PdfText(xPt, yPt, fontSizePt, PdfFontFace.Regular, ParseColor(text.ColorHex), text.Text);
         if (Math.Abs(text.RotationDegrees) > 0.001)
         {
-            var centerX = (sourceRect.Left + text.X - _pageLeft) / PxPerPoint;
+            var centerX = PdfPageX(sourceRect.Left + text.X);
             var centerY = pageHeightPt - ((sourceRect.Top + text.Y - pageTopDip) / PxPerPoint);
             ops.Add(new PdfRotationGroup(centerX, centerY, text.RotationDegrees, [textOp]));
         }
@@ -6053,6 +6053,10 @@ public sealed partial class DocumentView : Control
     }
 
     private readonly record struct PdfPoint(double X, double Y);
+
+    private double PdfPageX(double dip) => _laidOutWidth < 0
+        ? (dip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt
+        : (dip - _pageLeft) / PxPerPoint;
 
     internal readonly record struct PdfRectValue(double X, double Y, double Width, double Height);
 
@@ -6065,7 +6069,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt) =>
         new(
-            (sourceRect.Left + xDip - _pageLeft) / PxPerPoint,
+            PdfPageX(sourceRect.Left + xDip),
             pageHeightPt - ((sourceRect.Top + yDip + heightDip - pageTopDip) / PxPerPoint),
             widthDip / PxPerPoint,
             heightDip / PxPerPoint);
@@ -6126,7 +6130,7 @@ public sealed partial class DocumentView : Control
                     continue;
 
                 var points = WordColorfulProcessGeometry.Arrow(index).Select(p => new PdfPathPoint(
-                    (sourceRect.Left + p.X * sx - _pageLeft) / PxPerPoint,
+                    PdfPageX(sourceRect.Left + p.X * sx),
                     pageHeightPt - ((sourceRect.Top + p.Y * sy - pageTopDip) / PxPerPoint))).ToList();
                 var contour = new PdfPathContour(points[0], points.Skip(1).Select(PdfPathSegment.LineTo).ToArray(), true);
                 ops.Add(new PdfPath([contour], ParseColor(WordColorfulProcessGeometry.ConnectorHex), null, 0));
@@ -6162,7 +6166,7 @@ public sealed partial class DocumentView : Control
             if (polygon is { Count: >= 3 })
             {
                 var points = polygon.Select(point => new PdfPathPoint(
-                    (sourceRect.Left + point.X - _pageLeft) / PxPerPoint,
+                    PdfPageX(sourceRect.Left + point.X),
                     pageHeightPt - ((sourceRect.Top + point.Y - pageTopDip) / PxPerPoint))).ToList();
                 contours = [new PdfPathContour(points[0], points.Skip(1).Select(PdfPathSegment.LineTo).ToArray(), true)];
             }
@@ -6214,10 +6218,10 @@ public sealed partial class DocumentView : Control
                 return;
 
             var start = new PdfPoint(
-                (sourceRect.Left + x1Dip - _pageLeft) / PxPerPoint,
+                PdfPageX(sourceRect.Left + x1Dip),
                 pageHeightPt - ((sourceRect.Top + y1Dip - pageTopDip) / PxPerPoint));
             var end = new PdfPoint(
-                (sourceRect.Left + x2Dip - _pageLeft) / PxPerPoint,
+                PdfPageX(sourceRect.Left + x2Dip),
                 pageHeightPt - ((sourceRect.Top + y2Dip - pageTopDip) / PxPerPoint));
             var node = smartArt.Nodes[nodeIndex];
             var width = Math.Max(0.1, node.BorderThickness / PxPerPoint);
@@ -6393,7 +6397,7 @@ public sealed partial class DocumentView : Control
         var x = xDip - widthDip / 2;
         var baseline = pageHeightPt - ((sourceRect.Top + yDip + fontSizePt * PxPerPoint - pageTopDip) / PxPerPoint);
         var textOp = new PdfText(
-            (sourceRect.Left + x - _pageLeft) / PxPerPoint,
+            PdfPageX(sourceRect.Left + x),
             baseline,
             Math.Max(1, fontSizePt),
             bold ? PdfFontFace.Bold : PdfFontFace.Regular,
@@ -6620,7 +6624,7 @@ public sealed partial class DocumentView : Control
         DrawingObjectOutlinePlan outline)
     {
         var fontSizePt = fontSizeDip / PxPerPoint;
-        var centerXPt = (sourceRect.Left + centerXDip - _pageLeft) / PxPerPoint;
+        var centerXPt = PdfPageX(sourceRect.Left + centerXDip);
         var centerYPt = pageHeightPt - ((sourceRect.Top + centerYDip - pageTopDip) / PxPerPoint);
         var glyphWidthPt = widthDip / PxPerPoint;
         var baseline = centerYPt - fontSizePt * 0.35;
@@ -6669,7 +6673,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var xPt = (sourceRect.Left - _pageLeft) / PxPerPoint;
+        var xPt = PdfPageX(sourceRect.Left);
         var yPt = pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint);
         var widthPt = sourceRect.Width / PxPerPoint;
         var heightPt = sourceRect.Height / PxPerPoint;
@@ -6833,7 +6837,7 @@ public sealed partial class DocumentView : Control
                 ? currentFormatting.Italic ? PdfFontFace.BoldItalic : PdfFontFace.Bold
                 : currentFormatting.Italic ? PdfFontFace.Italic : PdfFontFace.Regular;
             ops.Add(new PdfText(
-                (currentX - _pageLeft) / PxPerPoint,
+                PdfPageX(currentX),
                 baselinePt,
                 fontSizePt,
                 face,
@@ -6871,7 +6875,7 @@ public sealed partial class DocumentView : Control
             {
                 ops.RemoveRange(ops.Count - textOps.Count, textOps.Count);
                 ops.Add(new PdfRotationGroup(
-                    (sourceRect.X - _pageLeft) / PxPerPoint + sourceRect.Width / PxPerPoint / 2,
+                    PdfPageX(sourceRect.X) + sourceRect.Width / PxPerPoint / 2,
                     pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint) + sourceRect.Height / PxPerPoint / 2,
                     plan.Text.Direction == ShapeTextDirection.Rotate90 ? 90 : -90,
                     textOps));
@@ -14470,7 +14474,7 @@ public sealed partial class DocumentView : Control
         double pageTopDip,
         double pageHeightPt)
     {
-        var xPt = (sourceRect.Left - _pageLeft) / PxPerPoint;
+        var xPt = PdfPageX(sourceRect.Left);
         var yPt = pageHeightPt - ((sourceRect.Bottom - pageTopDip) / PxPerPoint);
         var widthPt = sourceRect.Width / PxPerPoint;
         var heightPt = sourceRect.Height / PxPerPoint;
