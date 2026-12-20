@@ -820,3 +820,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Repeating AutoFilter actions on another sheet rebuilds the command against the destination sheet, including sort protection and table bounds. Selections without the requested filter column are rejected. Focused service and shared workflow checks passed. No WPF tests ran.
 
 - 2026-12-20: Avalonia Quick Analysis recognizes numeric cells with date/time formats as dates when offering the Date Occurring rule. Ordinary numbers retain numeric suggestions. Focused Quick Analysis checks passed 252/252 and the Avalonia build passed with zero warnings and errors. No WPF tests ran.
+
+- 2026-12-20: Date Occurring rules and Avalonia Quick Analysis previews interpret serials using the workbook’s 1900 or 1904 date system. Focused calculation checks passed 142 with 4 benchmark skips, preview checks passed 2/2, and the Avalonia build passed. No WPF tests ran.
