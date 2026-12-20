@@ -1133,10 +1133,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         Deactivated += (_, _) => ScheduleNativeEditMenuRefresh();
         RefreshShell(_session.StartupStatus);
-        if (_session.LoadWarnings.Count > 0)
+        if (_session.LoadWarnings.Count > 0 || _session.CurrentXlsxFeatureReport?.HasUnsupportedFeatures == true)
         {
             var startupWarnings = _session.LoadWarnings;
-            base.Opened += (_, _) => RunGuarded(() => ShowOpenWarningsAsync(startupWarnings));
+            var startupFeatureReport = _session.CurrentXlsxFeatureReport;
+            base.Opened += (_, _) => RunGuarded(() => ShowWorkbookOpenWarningsAsync(startupFeatureReport, startupWarnings));
         }
     }
 
@@ -31525,7 +31526,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // ApplyWorkbookReadOnlyOpenPolicy (MainWindow.Backstage.cs), called at the same
             // point in the open sequence, right after the session/shell refresh.
             ApplyWorkbookReadOnlyOpenPolicy(_session.Workbook, target.Path);
-            await ShowOpenWarningsAsync(result.LoadWarnings);
+            await ShowWorkbookOpenWarningsAsync(_session.CurrentXlsxFeatureReport, result.LoadWarnings);
             }
         }
         catch (OperationCanceledException) when (operationCancellation.Token.IsCancellationRequested)
@@ -32615,6 +32616,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     partial void ResolveSaveFailureNoticeHandler(ref Action<string, string, UserMessageIcon>? handler);
 
+    private async Task ShowWorkbookOpenWarningsAsync(XlsxFeatureReport? report, IReadOnlyList<string> warnings)
+    {
+        if (report?.HasUnsupportedFeatures == true)
+        {
+            var message = DeferredCommandMessageResolver.Resolve(
+                DeferredCommandMessagePlanner.UnsupportedXlsxFeatureOpenWarning(report),
+                AvaloniaPlannerTextResources.Text);
+            await ShowOpenWarningMessageAsync(message.Title, message.Body);
+        }
+
+        await ShowOpenWarningsAsync(warnings);
+    }
+
     private async Task ShowOpenWarningsAsync(IReadOnlyList<string> warnings)
     {
         if (warnings.Count == 0)
@@ -32628,6 +32642,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (warnings.Count > maxShown)
             message += UiText.Format("MainWindowMessage_XlsxLoadWarningsMoreFormat", warnings.Count - maxShown);
 
+        await ShowOpenWarningMessageAsync(title, message);
+    }
+
+    private async Task ShowOpenWarningMessageAsync(string title, string message)
+    {
         Action<string, string, UserMessageIcon>? handler = null;
         ResolveSaveFailureNoticeHandler(ref handler);
         try
