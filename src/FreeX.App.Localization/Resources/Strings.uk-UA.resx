@@ -7676,7 +7676,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Номер</value>
+    <value>Номер</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7704,7 +7704,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Вирівнювання</value>
+    <value>Вирівнювання</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7736,7 +7736,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Шрифт</value>
+    <value>Шрифт</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7824,7 +7824,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Заливка</value>
+    <value>Заливка</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8016,7 +8016,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Межа</value>
+    <value>Межа</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8160,7 +8160,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Захист</value>
+    <value>Захист</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8396,19 +8396,19 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Сторінка</value>
+    <value>Сторінка</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Орієнтація:</value>
+    <value>Орієнтація:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Портрет</value>
+    <value>_Портрет</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Пейзаж</value>
+    <value>_Пейзаж</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8460,7 +8460,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Поля</value>
+    <value>Поля</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8496,7 +8496,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Верхній/нижній колонтитул</value>
+    <value>Верхній/нижній колонтитул</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8600,7 +8600,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Лист</value>
+    <value>Лист</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8660,15 +8660,15 @@
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Порядок сторінок:</value>
+    <value>Порядок сторінок:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Вниз, потім знову</value>
+    <value>_Вниз, потім знову</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Над, потім вниз</value>
+    <value>_Над, потім вниз</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13651,49 +13651,49 @@
     <value>_Назва:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Видалити стовпці</value>
+    <value>_Видалити стовпці</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Видалити рядки</value>
+    <value>_Видалити рядки</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Редагувати об'єкти</value>
+    <value>_Редагувати об'єкти</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Редагувати сценарії</value>
+    <value>_Редагувати сценарії</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Формат клітинок</value>
+    <value>_Формат клітинок</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Формат стовпців</value>
+    <value>_Формат стовпців</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Формат рядків</value>
+    <value>_Формат рядків</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Вставте стовпці</value>
+    <value>_Вставте стовпці</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Вставити гіперпосилання</value>
+    <value>_Вставити гіперпосилання</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Вставити рядки</value>
+    <value>_Вставити рядки</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Виберіть заблоковані клітинки</value>
+    <value>_Виберіть заблоковані клітинки</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Виберіть розблоковані клітинки</value>
+    <value>_Виберіть розблоковані клітинки</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Сортування</value>
+    <value>_Сортування</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Використовуйте автофільтр</value>
+    <value>_Використовуйте автофільтр</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Використовуйте звіти зведена таблиця</value>
+    <value>_Використовуйте звіти зведена таблиця</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Захисний лист</value>
@@ -20117,10 +20117,10 @@ and {0} more.</value>
     <value>Зняття захисту книги</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Структуру</value>
+    <value>_Структуру</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Вікна</value>
+    <value>_Вікна</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Структуру цієї книги захищено. Введіть пароль, щоб зняти захист.</value>

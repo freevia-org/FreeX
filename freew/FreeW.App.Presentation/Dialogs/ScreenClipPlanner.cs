@@ -84,6 +84,20 @@ public static class ScreenClipPlanner
 {
     public const double MaxWidthPt = 400;
 
+    public static ScreenPixelRect? IntersectDesktop(ScreenPixelRect selection, ScreenPixelRect desktop)
+    {
+        if (selection.IsEmpty || desktop.IsEmpty)
+            return null;
+
+        var left = Math.Max((long)selection.X, desktop.X);
+        var top = Math.Max((long)selection.Y, desktop.Y);
+        var right = Math.Min((long)selection.X + selection.Width, (long)desktop.X + desktop.Width);
+        var bottom = Math.Min((long)selection.Y + selection.Height, (long)desktop.Y + desktop.Height);
+        return right <= left || bottom <= top
+            ? null
+            : new ScreenPixelRect((int)left, (int)top, (int)(right - left), (int)(bottom - top));
+    }
+
     public static ScreenPixelRect? BuildPhysicalSelection(
         double startX,
         double startY,

@@ -90,6 +90,9 @@
    {
     "select": "A1"
    }
+  ],
+  "knownGaps": [
+   "Excel's Clear All is Alt+C and its Cancel button has no Alt letter; FreeX's Cancel takes C (shared OK/Cancel labels carry mnemonics), so Clear All stays Alt+L."
   ]
  },
  {

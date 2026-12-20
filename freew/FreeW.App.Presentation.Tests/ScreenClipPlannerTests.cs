@@ -4,6 +4,32 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class ScreenClipPlannerTests
 {
+    [Theory]
+    [InlineData(-120, -30, 200, 100, -100, 0, 180, 70)]
+    [InlineData(60, 50, 80, 90, 60, 50, 20, 50)]
+    [InlineData(-200, -100, 20, 20, 0, 0, 0, 0)]
+    [InlineData(0, 0, 0, 20, 0, 0, 0, 0)]
+    public void DesktopIntersectionClipsCapturedPixels(
+        int x, int y, int width, int height, int expectedX, int expectedY, int expectedWidth, int expectedHeight)
+    {
+        var result = ScreenClipPlanner.IntersectDesktop(
+            new ScreenPixelRect(x, y, width, height), new ScreenPixelRect(-100, 0, 180, 100));
+
+        if (expectedWidth == 0)
+            result.Should().BeNull();
+        else
+            result.Should().Be(new ScreenPixelRect(expectedX, expectedY, expectedWidth, expectedHeight));
+    }
+
+    [Fact]
+    public void DesktopIntersectionDoesNotOverflowAtLargeCoordinates()
+    {
+        ScreenClipPlanner.IntersectDesktop(
+                new ScreenPixelRect(int.MaxValue - 10, 0, 100, 10),
+                new ScreenPixelRect(int.MaxValue - 5, 0, 20, 10))
+            .Should().Be(new ScreenPixelRect(int.MaxValue - 5, 0, 20, 10));
+    }
+
     [Fact]
     public void SelectionSession_NormalizesReverseDragAndCompletesLifecycle()
     {

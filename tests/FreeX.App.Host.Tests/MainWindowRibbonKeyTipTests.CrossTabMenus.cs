@@ -22,7 +22,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.OpenRibbonMenu(Key.M, Key.K);
             harness.SelectedRibbonTabHeader.Should().Be("Formulas");
             harness.KeyTipScope.Should().Be("Menu");
-            harness.ActiveMenuItemGestureText("Error Checking...").Should().Be("E");
+            harness.ActiveMenuItemGestureText("Error Checking...").Should().Be("K");
             harness.ActiveMenuItemGestureText("Error Checking Options...").Should().Be("O");
             harness.HandleKeyTip(Key.Escape);
 

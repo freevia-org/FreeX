@@ -7605,7 +7605,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Hücreleri Biçimlendir</value>
   </data>
   <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Sayı</value>
+    <value>Sayı</value>
   </data>
   <data name="FormatCells_Category" xml:space="preserve">
     <value>_Kategori:</value>
@@ -7626,7 +7626,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Negatif sayılar:</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Hizalama</value>
+    <value>Hizalama</value>
   </data>
   <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
     <value>_Yatay hizalama:</value>
@@ -7650,7 +7650,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Metin döndürme (-90 ila 90 veya 255):</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Yazı tipi</value>
+    <value>Yazı tipi</value>
   </data>
   <data name="FormatCells_Font2" xml:space="preserve">
     <value>_Yazı tipi:</value>
@@ -7716,7 +7716,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>AaBbCcYyZz</value>
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Doldur</value>
+    <value>Doldur</value>
   </data>
   <data name="FormatCells_BackgroundColor" xml:space="preserve">
     <value>Arka Plan Rengi:</value>
@@ -7860,7 +7860,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Desen</value>
   </data>
   <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Sınır</value>
+    <value>Sınır</value>
   </data>
   <data name="FormatCells_Presets" xml:space="preserve">
     <value>Ön ayarlar</value>
@@ -7968,7 +7968,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Sol kenarlık rengi (R,G,B)</value>
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Koruma</value>
+    <value>Koruma</value>
   </data>
   <data name="FormatCells_Locked" xml:space="preserve">
     <value>_Kilitli</value>
@@ -8145,16 +8145,16 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Sayfa Yapısı</value>
   </data>
   <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Sayfa</value>
+    <value>Sayfa</value>
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Oryantasyon:</value>
+    <value>Oryantasyon:</value>
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Portre</value>
+    <value>_Portre</value>
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Manzara</value>
+    <value>_Manzara</value>
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">
     <value>_Kağıt boyutu:</value>
@@ -8193,7 +8193,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Baskı kalitesi:</value>
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Marjlar</value>
+    <value>Marjlar</value>
   </data>
   <data name="PageSetup_Left" xml:space="preserve">
     <value>_Sol:</value>
@@ -8220,7 +8220,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Dikey olarak ortala</value>
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Üstbilgi/Altbilgi</value>
+    <value>Üstbilgi/Altbilgi</value>
   </data>
   <data name="PageSetup_HeaderPreset" xml:space="preserve">
     <value>_Başlık ön ayarı:</value>
@@ -8298,7 +8298,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Sayfa kenar boşluklarıyla hizala</value>
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Sayfa</value>
+    <value>Sayfa</value>
   </data>
   <data name="PageSetup_PrintArea" xml:space="preserve">
     <value>_Yazdırma alanı:</value>
@@ -8343,13 +8343,13 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>_Satır ve sütun başlıklarını yazdırma</value>
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Sayfa sırası:</value>
+    <value>Sayfa sırası:</value>
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Aşağı, sonra bitti</value>
+    <value>_Aşağı, sonra bitti</value>
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Bitti, sonra aşağı</value>
+    <value>_Bitti, sonra aşağı</value>
   </data>
   <data name="PageSetup_BlackAndWhite" xml:space="preserve">
     <value>_Siyah ve beyaz</value>
@@ -12802,49 +12802,49 @@ Hücre değerini değiştirme: {2}</value>
     <value>_Başlık:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Sütunları sil</value>
+    <value>_Sütunları sil</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Satırları sil</value>
+    <value>_Satırları sil</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Nesneleri düzenle</value>
+    <value>_Nesneleri düzenle</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Senaryoları düzenle</value>
+    <value>_Senaryoları düzenle</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Hücreleri biçimlendirme</value>
+    <value>_Hücreleri biçimlendirme</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Sütunları biçimlendir</value>
+    <value>_Sütunları biçimlendir</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Satırları biçimlendir</value>
+    <value>_Satırları biçimlendir</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Sütun ekle</value>
+    <value>_Sütun ekle</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Köprüler ekle</value>
+    <value>_Köprüler ekle</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Satır ekle</value>
+    <value>_Satır ekle</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Kilitli hücreleri seç</value>
+    <value>_Kilitli hücreleri seç</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Kilidi açılmış hücreleri seç</value>
+    <value>_Kilidi açılmış hücreleri seç</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sırala</value>
+    <value>_Sırala</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Otomatik Filtreyi Kullan</value>
+    <value>_Otomatik Filtreyi Kullan</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>PivotTable raporlarını kullanma</value>
+    <value>_PivotTable raporlarını kullanma</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Sayfayı Koru</value>
@@ -19253,10 +19253,10 @@ and {0} more.</value>
     <value>Çalışma Kitabı Korumasını Kaldır</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Yapı</value>
+    <value>_Yapı</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Pencereler</value>
+    <value>_Pencereler</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Bu çalışma kitabının yapısı korunuyor. Korumayı kaldırmak için parolayı girin.</value>

@@ -14,6 +14,31 @@ namespace FreeX.App.Avalonia.Tests;
 
 public sealed class SkiaPdfDocumentExporterTests
 {
+    [Fact]
+    public void WordArtExportUsesTheResolvedFontForShaping()
+    {
+        using var measurer = new SkiaPdfTextMeasurer();
+        var clusters = measurer.ShapeClusters("سلام", "Arial", Free.Shared.Pdf.PdfFontFace.Regular, 24);
+        clusters.Should().NotBeEmpty();
+        clusters.SelectMany(cluster => cluster.Glyphs).Should().NotBeEmpty();
+        clusters.Sum(cluster => cluster.Width).Should().BeGreaterThan(0);
+
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "سلام",
+            WarpPreset = "textWave1"
+        });
+        using var stream = new MemoryStream();
+        AvaloniaPdfDocumentExporter.Save(workbook, CreateExportPlanFromPageSetup(workbook, sheetIndex: 0), stream)
+            .Backend.Should().Be(PdfExportBackend.Skia);
+        using var pdf = PdfDocument.Open(stream.ToArray());
+        pdf.NumberOfPages.Should().BeGreaterThan(0);
+    }
+
     [Theory]
     [InlineData(ExportQuality.Standard, false, 816, 1056)]
     [InlineData(ExportQuality.Standard, true, 816, 1056)]

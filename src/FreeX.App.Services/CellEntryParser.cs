@@ -284,6 +284,12 @@ public static class CellEntryParser
             return new NumberValue(fractionValue);
         }
 
+        if (TryParseClockDurationEntry(text, out var clockValue, out var clockFormat))
+        {
+            inferredNumberFormat = clockFormat;
+            return new DateTimeValue(clockValue);
+        }
+
         // Excel's fictitious 1900 leap day ("2/29/1900" / "1900-02-29") cannot be represented as
         // a real .NET DateTime (1900 is not a leap year), so it must be special-cased directly
         // to serial 60 before the general DateTime-based parse below - which would otherwise
@@ -352,6 +358,12 @@ public static class CellEntryParser
         // (en-US ',', de-DE '.'), so those cultures are untouched.
         text = ExcelTextNumberParser.NormalizeGroupSeparatorSpaceVariants(
             text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator);
+
+        if (!HasWellFormedDigitGroups(text, CultureInfo.CurrentCulture.NumberFormat))
+        {
+            number = 0;
+            return false;
+        }
 
         if (double.TryParse(text, NumberEntryStyles, CultureInfo.CurrentCulture, out number) &&
             double.IsFinite(number))
@@ -518,6 +530,84 @@ public static class CellEntryParser
         }
 
         value = ExcelNumericPrecision.CapSignificantDigits(negative ? -value : value);
+        return true;
+    }
+
+    // Excel reads a thousands separator only when at least three digits follow it: "1,234",
+    // "1234,567" and even "1,234,5678" are numbers, but "1,2,3" or "12,34" stay text (checked in
+    // desktop Excel, en-US).
+    private static bool HasWellFormedDigitGroups(string text, NumberFormatInfo format)
+    {
+        var group = format.NumberGroupSeparator;
+        if (string.IsNullOrEmpty(group) || !text.Contains(group, StringComparison.Ordinal) || char.IsWhiteSpace(group[0]))
+            return true;
+
+        var decimalIndex = text.IndexOf(format.NumberDecimalSeparator, StringComparison.Ordinal);
+        var integerPart = decimalIndex >= 0 ? text[..decimalIndex] : text;
+        var exponentIndex = integerPart.IndexOfAny(['E', 'e']);
+        if (exponentIndex >= 0)
+            integerPart = integerPart[..exponentIndex];
+        if (decimalIndex >= 0 && text.IndexOf(group, decimalIndex, StringComparison.Ordinal) >= 0)
+            return false;
+
+        var groups = integerPart.Split(group);
+        for (var i = 1; i < groups.Length; i++)
+        {
+            var digits = groups[i].TrimEnd(')', ' ');
+            if (digits.Length < 3 || !digits.All(char.IsAsciiDigit))
+                return false;
+        }
+
+        return groups[0].Any(char.IsAsciiDigit);
+    }
+
+    // A clock entry with no AM/PM that DateTime parsing rejects or misreads, matched to Excel:
+    // "24:30" or "100:00" (hours past a day) is a duration shown as [h]:mm:ss, "10:" is 10:00
+    // shown as h:mm, and "13:00:00.5" (fractional seconds) is shown as mm:ss.0.
+    private static bool TryParseClockDurationEntry(string text, out double value, out string? format)
+    {
+        value = 0;
+        format = null;
+        if (CultureInfo.CurrentCulture.DateTimeFormat.TimeSeparator != ":")
+            return false;
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text.Trim(),
+            @"^(\d{1,4}):(?:(\d{1,2})(?::(\d{1,2})(\.\d+)?)?)?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!match.Success)
+            return false;
+
+        var hours = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        var hasMinutes = match.Groups[2].Success;
+        var minutes = hasMinutes ? int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
+        var seconds = match.Groups[3].Success ? int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) : 0;
+        var hasFraction = match.Groups[4].Success;
+        var fraction = hasFraction ? double.Parse("0" + match.Groups[4].Value, CultureInfo.InvariantCulture) : 0;
+        if (minutes > 59 || seconds > 59)
+            return false;
+
+        if (hours >= 24)
+        {
+            if (hasFraction)
+                return false;
+            format = "[h]:mm:ss";
+        }
+        else if (hasFraction)
+        {
+            format = "mm:ss.0";
+        }
+        else if (!hasMinutes)
+        {
+            format = "h:mm";
+        }
+        else
+        {
+            // An ordinary h:mm or h:mm:ss clock time; the DateTime path below already reads it.
+            return false;
+        }
+
+        value = (hours * 3600d + minutes * 60d + seconds + fraction) / 86400d;
         return true;
     }
 

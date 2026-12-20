@@ -67,7 +67,7 @@ public static class HomeRibbonDefinition
                     ["Font", "Font Size"],
                     ["Bold", "Italic", "Underline", "Increase Font Size", "Decrease Font Size"],
                     ["Strikethrough", "Borders", "Fill Color", "Font Color"])
-                .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.")
+                .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.", "FN")
                 .ComboBox("Font", "Font", c => c with
                 {
                     Width = 120,
@@ -107,7 +107,7 @@ public static class HomeRibbonDefinition
                     ["Top Align", "Middle Align", "Bottom Align", "Wrap Text"],
                     ["Align Left", "Center", "Align Right", "Merge & Center"],
                     ["Decrease Indent", "Increase Indent", "Orientation"])
-                .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.")
+                .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.", "FA")
                 .IconToggle("Top Align", "Top Align", Ico.Align, "AT")
                 .IconToggle("Middle Align", "Middle Align", Ico.Align, "AM")
                 .IconToggle("Bottom Align", "Bottom Align", Ico.Align, "AB")
@@ -131,7 +131,7 @@ public static class HomeRibbonDefinition
                     ["Number Format"],
                     ["Accounting Number Format", "Percent Style", "Comma Style"],
                     ["Increase Decimal Places", "Decrease Decimal Places"])
-                .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.")
+                .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.", "FM")
                 .ComboBox("Number Format", "Number Format", c => c with
                 {
                     Width = 124,

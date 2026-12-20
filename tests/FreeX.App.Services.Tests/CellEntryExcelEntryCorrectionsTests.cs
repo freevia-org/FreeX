@@ -69,6 +69,10 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     [InlineData("3 PM", 0.625, "h:mm AM/PM")]
     [InlineData("12:30:45", 0.5213541666666667, "h:mm:ss")]
     [InlineData("3:45:30 PM", 0.6565972222222223, "h:mm:ss AM/PM")]
+    [InlineData("24:30", 1.0208333333333333, "[h]:mm:ss")]
+    [InlineData("100:00", 4.166666666666667, "[h]:mm:ss")]
+    [InlineData("10:", 0.4166666666666667, "h:mm")]
+    [InlineData("13:00:00.5", 0.5416724537037037, "mm:ss.0")]
     public void CreateCell_InfersExcelTimeFormatFromTheTypedShape(string typed, double serial, string format)
     {
         using var cultureScope = TestCultureScope.CurrentCulture("en-US");
@@ -214,5 +218,33 @@ public sealed class CellEntryExcelEntryCorrectionsTests
         var cell = CellEntryParser.CreateCell(typed, new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook);
 
         ((NumberValue)cell.Value).Value.Should().BeApproximately(expected, 1e-12);
+    }
+
+    // Desktop Excel (en-US) keeps these as text: the separators are not between groups of three.
+    [Theory]
+    [InlineData("1,2,3")]
+    [InlineData("12,34")]
+    [InlineData("1,234,56")]
+    public void CreateCell_KeepsMisgroupedNumbersAsText(string typed)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+
+        CellEntryParser.CreateCell(typed, Anchor, useR1C1ReferenceStyle: false)
+            .Value.Should().Be(new TextValue(typed));
+    }
+
+    [Theory]
+    [InlineData("1,234", 1234d)]
+    [InlineData("12,345,678.5", 12345678.5d)]
+    [InlineData("(1,000)", -1000d)]
+    [InlineData("1234,567", 1234567d)]
+    [InlineData("1,234,5678", 12345678d)]
+    [InlineData("-1,000", -1000d)]
+    public void CreateCell_ReadsWellGroupedNumbers(string typed, double expected)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+
+        CellEntryParser.CreateCell(typed, Anchor, useR1C1ReferenceStyle: false)
+            .Value.Should().Be(new NumberValue(expected));
     }
 }

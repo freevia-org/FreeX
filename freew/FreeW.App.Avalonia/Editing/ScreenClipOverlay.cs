@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Controls.Shapes;
+using Avalonia.Threading;
 using FreeW.App.Presentation.Dialogs;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -55,8 +56,9 @@ internal sealed partial class ScreenClipOverlay : Window
         Opened += (_, _) => Focus();
     }
 
-    public Task<ScreenPixelRect?> ShowSelectionAsync()
+    public async Task<ScreenPixelRect?> ShowSelectionAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_completion is not null)
             throw new InvalidOperationException("The screen clipping overlay is already active.");
 
@@ -64,7 +66,12 @@ internal sealed partial class ScreenClipOverlay : Window
             TaskCreationOptions.RunContinuationsAsynchronously);
         Show();
         Activate();
-        return _completion.Task;
+        using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_completion.TrySetCanceled(cancellationToken))
+                Close();
+        }));
+        return await _completion.Task;
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs args)
@@ -105,7 +112,7 @@ internal sealed partial class ScreenClipOverlay : Window
             return;
 
         args.Pointer.Capture(null);
-        _result = ScreenClipPlanner.BuildPhysicalSelection(
+        var selection = ScreenClipPlanner.BuildPhysicalSelection(
             completion.Origin.X,
             completion.Origin.Y,
             completion.Current.X,
@@ -113,6 +120,10 @@ internal sealed partial class ScreenClipOverlay : Window
             _virtualBounds.X,
             _virtualBounds.Y,
             RenderScaling);
+        _result = selection is { } selected
+            ? ScreenClipPlanner.IntersectDesktop(selected, new ScreenPixelRect(
+                _virtualBounds.X, _virtualBounds.Y, _virtualBounds.Width, _virtualBounds.Height))
+            : null;
         args.Handled = true;
         Close();
     }

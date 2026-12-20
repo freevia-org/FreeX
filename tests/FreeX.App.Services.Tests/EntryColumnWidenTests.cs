@@ -70,6 +70,26 @@ public sealed class EntryColumnWidenTests
         sheet.ColumnWidths[1].Should().Be(5);
     }
 
+    [Theory]
+    [InlineData("d-mmm-yy", "45000", 8.71)]
+    [InlineData("$#,##0.00", "1234567", 11.71)]
+    [InlineData("d-mmm-yy", "5", null)]
+    public void NumberTypedIntoAnAlreadyFormattedCell_WidensWhenItWouldShowHashes(string format, string typed, double? expectedWidth)
+    {
+        // Excel (E2E run): Ctrl+Shift+# on F2, then 45000 shows 15-Mar-23 in a widened column.
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+        var workbook = session.Workbook;
+        sheet.SetStyleOnly(1, 1, workbook.RegisterStyle(new CellStyle { NumberFormat = format }));
+
+        session.CommitCellText(typed).Success.Should().BeTrue();
+
+        if (expectedWidth is { } width)
+            sheet.ColumnWidths[1].Should().BeGreaterThan(sheet.DefaultColumnWidth).And.BeApproximately(width, 0.6);
+        else
+            sheet.ColumnWidths.Should().NotContainKey(1u);
+    }
+
     private static (WorkbookSession Session, Sheet Sheet) CreateSession()
     {
         var workbook = new Workbook("Book");

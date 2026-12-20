@@ -37,8 +37,8 @@ public sealed class ZoomAndGoToSpecialMnemonicTests
                 var fit = Find<RadioButton>(controls, ZoomDialogVisualMetrics.FitSelectionButtonAutomationId);
                 var percentage = Find<TextBox>(controls, ZoomDialogVisualMetrics.CustomPercentBoxAutomationId);
 
-                SendKey(dialog, Key.S, KeyModifiers.None).Handled.Should().BeFalse();
-                SendKey(dialog, Key.S, KeyModifiers.Alt).Handled.Should().BeTrue();
+                SendKey(dialog, Key.F, KeyModifiers.None).Handled.Should().BeFalse();
+                SendKey(dialog, Key.F, KeyModifiers.Alt).Handled.Should().BeTrue();
                 fit.IsChecked.Should().BeTrue();
                 SendKey(dialog, Key.C, KeyModifiers.Alt).Handled.Should().BeTrue();
                 custom.IsChecked.Should().BeTrue();

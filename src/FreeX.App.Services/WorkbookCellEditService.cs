@@ -441,7 +441,12 @@ public sealed class WorkbookCellEditService
 
         var newCell = edits[0].NewCell;
         var previousStyleId = sheet.GetCell(address.Row, address.Col)?.StyleId ?? StyleId.Default;
-        var style = workbook.GetStyle(newCell.StyleId);
+        // A typed value keeps the format already on the cell, its row or its column (a style-only
+        // cell), so measure with that when the edit itself carries no style.
+        var effectiveStyleId = newCell.StyleId == StyleId.Default
+            ? sheet.GetEffectiveStyleId(address.Row, address.Col)
+            : newCell.StyleId;
+        var style = workbook.GetStyle(effectiveStyleId);
         var isGeneral = string.IsNullOrEmpty(style.NumberFormat) ||
             string.Equals(style.NumberFormat, "General", StringComparison.OrdinalIgnoreCase);
 
@@ -474,7 +479,9 @@ public sealed class WorkbookCellEditService
 
         // A typed date shows as the short date even in a General cell.
         var isTypedDate = isGeneral && value is DateTimeValue { Value: >= 1 };
-        if (!isTypedDate && (newCell.StyleId == previousStyleId || isGeneral))
+        // A number typed into a cell already formatted (a date, currency) widens the same way
+        // when it would otherwise show "####", as in Excel.
+        if (!isTypedDate && (isGeneral || (newCell.HasFormula && newCell.StyleId == previousStyleId)))
             return null;
 
         // Built-in format 14 (and a typed date) shows the Windows short date, as the grid draws it.

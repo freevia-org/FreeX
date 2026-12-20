@@ -10,13 +10,13 @@ public sealed class ShellStringAdapterTests
     {
         var strings = StaticShellStrings.NeutralEnglish;
 
-        strings.Ok.Should().Be("_OK");
-        strings.Cancel.Should().Be("_Cancel");
+        strings.Ok.Should().Be("OK");
+        strings.Cancel.Should().Be("Cancel");
         strings.ErrorTitle.Should().Be("Error");
         strings.WarningTitle.Should().Be("Warning");
         strings.InformationTitle.Should().Be("Information");
         strings.ConfirmTitle.Should().Be("Confirm");
-        strings.CreateAutomationName("_OK").Should().Be("OK");
+        strings.CreateAutomationName("OK").Should().Be("OK");
     }
 
     [Fact]
@@ -24,8 +24,8 @@ public sealed class ShellStringAdapterTests
     {
         var strings = StaticShellStrings.ForProductTitle("FreeP");
 
-        strings.Ok.Should().Be("_OK");
-        strings.Cancel.Should().Be("_Cancel");
+        strings.Ok.Should().Be("OK");
+        strings.Cancel.Should().Be("Cancel");
         strings.ErrorTitle.Should().Be("FreeP");
         strings.WarningTitle.Should().Be("FreeP");
         strings.InformationTitle.Should().Be("FreeP");

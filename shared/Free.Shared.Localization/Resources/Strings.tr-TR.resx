@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>{0}'ı aç</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>{0}'ı sabitle</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>{0}'nın sabitlemesini kaldır</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_İptal</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>İptal</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Onayla</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Hata</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Bilgi</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_Tamam</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>Tamam</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Uyarı</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>İngilizce (Amerika Birleşik Devletleri)</value></data>
 </root>

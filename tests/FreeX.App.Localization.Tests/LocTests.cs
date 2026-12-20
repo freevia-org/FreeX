@@ -32,7 +32,7 @@ public sealed class LocTests
     public void Get_NeutralCulture_ReturnsEnglish()
     {
         // Common_Cancel carries the WPF access-key underscore (canonical from Host); Avalonia strips it at render time.
-        WithUiCulture("en-US", () => Loc.Get("Common_Cancel")).Should().Be("_Cancel");
+        WithUiCulture("en-US", () => Loc.Get("Common_Cancel")).Should().Be("Cancel");
     }
 
     [Fact]
@@ -55,15 +55,15 @@ public sealed class LocTests
     [Fact]
     public void Get_FrenchCulture_ReturnsTranslation()
     {
-        // fr-FR satellite has "_Annuler" (with WPF access-key mnemonic — canonical from Host).
-        WithUiCulture("fr-FR", () => Loc.Get("Common_Cancel")).Should().Be("_Annuler");
+        // fr-FR satellite has "Annuler" (no access key, as in Excel).
+        WithUiCulture("fr-FR", () => Loc.Get("Common_Cancel")).Should().Be("Annuler");
     }
 
     [Fact]
     public void Get_FrenchCulture_FallsBackToNeutralForUntranslatedKey()
     {
-        // fr-FR satellite carries "_OK" (with WPF access-key mnemonic — canonical from Host).
-        WithUiCulture("fr-FR", () => Loc.Get("Common_Ok")).Should().Be("_OK");
+        // fr-FR satellite carries "OK" (no access key, as in Excel).
+        WithUiCulture("fr-FR", () => Loc.Get("Common_Ok")).Should().Be("OK");
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class LocTests
     {
         var pseudo = WithUiCulture(Loc.PseudoLocalizationCultureName, () => Loc.Get("Common_Cancel"));
         pseudo.Should().StartWith("[[").And.EndWith("]]");
-        // Neutral value is "_Cancel"; pseudo-loc expands letters including the prefix, so "Cancel" doubled letters appear.
+        // Neutral value is "Cancel"; pseudo-loc expands its letters, so "Cancel" doubled letters appear.
         pseudo.Should().Contain("CCaanncceell");
     }
 
@@ -99,8 +99,8 @@ public sealed class LocTests
     [Fact]
     public void GetNeutral_AlwaysReturnsEnglishRegardlessOfCulture()
     {
-        // "_Cancel" is the canonical neutral value (includes WPF access-key mnemonic).
-        WithUiCulture("fr-FR", () => Loc.GetNeutral("Common_Cancel")).Should().Be("_Cancel");
+        // "Cancel" is the canonical neutral value (no access key, as in Excel).
+        WithUiCulture("fr-FR", () => Loc.GetNeutral("Common_Cancel")).Should().Be("Cancel");
     }
 
     [Fact]
@@ -144,15 +144,15 @@ public sealed class LocTests
     [Fact]
     public void LocalizedUiText_ExposesCommonFacadeSurface()
     {
-        WithUiCulture("en-US", () => LocalizedUiText.Ok).Should().Be("_OK");
-        WithUiCulture("en-US", () => LocalizedUiText.Cancel).Should().Be("_Cancel");
+        WithUiCulture("en-US", () => LocalizedUiText.Ok).Should().Be("OK");
+        WithUiCulture("en-US", () => LocalizedUiText.Cancel).Should().Be("Cancel");
         WithUiCulture("en-US", () => LocalizedUiText.ErrorTitle).Should().Be("Error");
         WithUiCulture("en-US", () => LocalizedUiText.WarningTitle).Should().Be("Warning");
         WithUiCulture("en-US", () => LocalizedUiText.InformationTitle).Should().Be("Information");
         WithUiCulture("en-US", () => LocalizedUiText.ConfirmTitle).Should().Be("Confirm");
 
-        WithUiCulture("fr-FR", () => LocalizedUiText.GetNeutral("Common_Cancel")).Should().Be("_Cancel");
-        WithUiCulture("fr-FR", () => LocalizedUiText.Get("Common_Cancel")).Should().Be("_Annuler");
+        WithUiCulture("fr-FR", () => LocalizedUiText.GetNeutral("Common_Cancel")).Should().Be("Cancel");
+        WithUiCulture("fr-FR", () => LocalizedUiText.Get("Common_Cancel")).Should().Be("Annuler");
         WithUiCulture("en-US", () => LocalizedUiText.Format("PivotOptions_Title", "Sales"))
             .Should()
             .Be("PivotTable Options (Sales)");
@@ -232,8 +232,8 @@ public sealed class LocTests
         var frenchKeys = WithUiCulture("fr-FR", () =>
         {
             // Round-trip a representative key to confirm the satellite loads at all.
-            // fr-FR carries "_Annuler" (canonical from Host, with WPF access-key mnemonic).
-            Loc.Get("Common_Cancel").Should().Be("_Annuler");
+            // fr-FR carries "Annuler" (no access key, as in Excel).
+            Loc.Get("Common_Cancel").Should().Be("Annuler");
             return neutral;
         });
         frenchKeys.Should().NotBeEmpty();

@@ -52,8 +52,16 @@ internal sealed class AvaloniaScreenClipService : IScreenClipService
                 DispatcherPriority.ApplicationIdle);
             await Task.Delay(150, cancellationToken);
 
+            if (OperatingSystem.IsLinux() && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            {
+                var portal = await WaylandScreenClipPortal.TryCaptureAsync(cancellationToken);
+                if (portal.Handled)
+                    return portal.Capture;
+            }
+
             var overlay = new ScreenClipOverlay(bounds, scale);
-            var region = await overlay.ShowSelectionAsync();
+            var region = await overlay.ShowSelectionAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             if (region is not { } selected || selected.IsEmpty)
                 return null;
 

@@ -142,7 +142,7 @@ public sealed class ReviewDialogFocusAccessibilityTests
             {
                 ShowAndPump(dialog);
 
-                Keyboard.FocusedElement.Should().Match<Button>(button => button.IsDefault && Equals(button.Content, "_OK"));
+                Keyboard.FocusedElement.Should().Match<Button>(button => button.IsDefault && Equals(button.Content, "OK"));
                 var summary = WpfTestTree.FindVisualSelfAndDescendants<TextBox>(dialog)
                     .FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == "WorkbookStatisticsSummary");
                 summary.Should().NotBeNull();

@@ -6246,7 +6246,58 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(dropdown, "WorksheetDataValidationDropdown");
         AutomationProperties.SetName(dropdown, UiText.Get("DataValidation_List"));
         AutomationProperties.SetHelpText(dropdown, UiText.Get("DataValidation_SelectAValueFromList"));
-        dropdown.SelectionChanged += DataValidationDropdown_SelectionChanged;
+        // The narrow cell affordance is a picker. Arrow keys move the pending
+        // selection, and Enter accepts it. Escape leaves the cell unchanged.
+        var movingSelection = false;
+        var accepted = false;
+        dropdown.SelectionChanged += (sender, args) =>
+        {
+            if (!movingSelection)
+            {
+                accepted = true;
+                DataValidationDropdown_SelectionChanged(sender, args);
+            }
+        };
+        dropdown.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (!dropdown.IsDropDownOpen || e.KeyModifiers != KeyModifiers.None)
+                return;
+
+            if (e.Key is Key.Up or Key.Down)
+            {
+                var count = plan.Items.Count;
+                if (count > 0)
+                {
+                    var next = dropdown.SelectedIndex < 0
+                        ? (e.Key == Key.Down ? 0 : count - 1)
+                        : Math.Clamp(dropdown.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, count - 1);
+                    movingSelection = true;
+                    try { dropdown.SelectedIndex = next; }
+                    finally { movingSelection = false; }
+                }
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                dropdown.IsDropDownOpen = false;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && dropdown.SelectedItem is string selected)
+            {
+                accepted = true;
+                dropdown.IsDropDownOpen = false;
+                CommitDataValidationDropdownSelection(selected);
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        dropdown.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != ComboBox.IsDropDownOpenProperty || change.NewValue is not false || accepted)
+                return;
+            movingSelection = true;
+            try { dropdown.SelectedItem = plan.SelectedItem; }
+            finally { movingSelection = false; }
+        };
         return dropdown;
     }
 
