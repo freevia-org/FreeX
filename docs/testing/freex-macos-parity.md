@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Connected scatter charts can be selected along straight and smooth rendered lines. Marker-only charts retain point selection. Focused shared selection checks passed 61/61 on macOS. No WPF tests ran.
+
 - 2026-12-20: Smooth line chart selection follows the rendered curve while retaining source-point hit targets. Focused shared selection checks passed 58/58 on macOS. No WPF tests ran.
 
 - 2026-12-20: Projected faces of 3-D area and line charts are selectable using the same geometry as the renderer. Focused shared selection checks passed 57/57 on macOS. No WPF tests ran.
