@@ -8,8 +8,107 @@ namespace FreeW.App.Host.Tests;
 
 public sealed class MirrorIndentPaginationTests
 {
+    [StaFact]
+    public void NegativeColumnEdgesPreserveOriginalColumnOriginsAndGaps()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Page.ColumnCount = 2;
+        doc.Page.ColumnSpacingPt = 36;
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("body")
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = -12 }
+        });
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(doc));
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var flow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+        Assert.Equal(12 * 96.0 / 72.0, flow.ColumnGap, 5);
+        Assert.Equal((doc.Page.MarginLeftPt - 12) * 96.0 / 72.0, flow.PagePadding.Left + paragraph.Margin.Left, 5);
+
+        var modelParagraph = (FreeW.Core.Model.Paragraph)doc.Blocks[0];
+        modelParagraph.Formatting = modelParagraph.Formatting with { IndentRightPt = -600 };
+        editor.LoadModel(doc);
+        segments.Clear();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var virtualFlow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
+        Assert.True(virtualFlow.PageWidth > doc.Page.WidthPt * 96.0 / 72.0);
+        var printed = segments[0].Paginator.GetPage(0);
+        Assert.Equal(doc.Page.WidthPt * 96.0 / 72.0, printed.Size.Width, 5);
+        Assert.Equal(-600, modelParagraph.Formatting.IndentRightPt);
+    }
+
+    [StaFact]
+    public void ColumnFlowChangesEdgesOnlyAtPhysicalPageBoundary()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Page.ColumnCount = 2;
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(
+            string.Join(" ", Enumerable.Range(1, 2200).Select(i => $"word{i:0000}")))
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = 6 }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, segments);
+        Assert.True(pages >= 2);
+        foreach (var segment in segments.Take(2))
+        {
+            var flow = Assert.IsType<FlowDocument>(segment.Paginator.Source);
+            Assert.True(double.IsFinite(flow.ColumnWidth));
+            var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+            Assert.Equal((segment.PageOffset % 2 == 0 ? 6 : 24) * 96.0 / 72.0, paragraph.Margin.Left, 5);
+        }
+    }
+
+    [StaFact]
+    public void OddSectionStartUsesPhysicalPageAfterParityBlank()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("cover")
+        {
+            SectionBreak = new FreeW.Core.Model.Section(new PageSettings(), SectionBreakKind.OddPage)
+        });
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("mirrored")
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12 }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var flow = Assert.IsType<FlowDocument>(segments.First(s => s.PageOffset == 1).Paginator.Source);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+        Assert.Equal(12 * 96.0 / 72.0, paragraph.Margin.Left, 5);
+        Assert.Equal(48 * 96.0 / 72.0, paragraph.Margin.Right, 5);
+    }
+
+    [StaFact]
+    public void NegativeSingleColumnEdgeExpandsContentBoxWithoutMovingTextOrigin()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph("body")
+        {
+            Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24, IndentRightPt = -12 }
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out _, segments);
+        var flow = Assert.IsType<FlowDocument>(segments[0].Paginator.Source);
+        var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+        Assert.Equal((doc.Page.MarginLeftPt - 12) * 96.0 / 72.0, flow.PagePadding.Left + paragraph.Margin.Left, 5);
+    }
+
     [Fact]
-    public void PagewisePathRejectsUnsupportedGeometry()
+    public void PagewisePathAcceptsSectionsColumnsAndSingleColumnNegativeEdges()
     {
         static TextDocument Mirrored()
         {
@@ -24,17 +123,19 @@ public sealed class MirrorIndentPaginationTests
 
         var columns = Mirrored();
         columns.Page.ColumnCount = 2;
-        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(columns));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(columns));
 
         var sections = Mirrored();
         ((FreeW.Core.Model.Paragraph)sections.Blocks[0]).SectionBreak =
             new FreeW.Core.Model.Section(new PageSettings());
-        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(sections));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(sections));
 
         var negative = Mirrored();
         var paragraph = (FreeW.Core.Model.Paragraph)negative.Blocks[0];
         paragraph.Formatting = paragraph.Formatting with { IndentRightPt = -12 };
-        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(negative));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
+        negative.Page.ColumnCount = 2;
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(negative));
         Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(Mirrored()));
     }
 
