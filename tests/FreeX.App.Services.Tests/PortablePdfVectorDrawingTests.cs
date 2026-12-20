@@ -491,6 +491,56 @@ public sealed class PortablePdfVectorDrawingTests
         lines[0].X2.Should().Be(lines[1].X2);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuildWithPageSetup_RightToLeftRichTextPositionsStyledRunsInVisualOrder(bool rightToLeftOnly)
+    {
+        var workbook = new Workbook { Name = "RtlTextBox.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "שלום ", style: new(Bold: true)),
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, rightToLeftOnly ? "עולם" : "world", style: new(Italic: true))
+        ], rightToLeft: true)]);
+        var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, Text = document.PlainText, RotationDegrees = 45 };
+        typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(box, document);
+        sheet.TextBoxes.Add(box);
+        var pdf = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer());
+        var texts = pdf.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>())
+            .SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().HaveCount(2);
+        if (rightToLeftOnly)
+        {
+            texts[0].Text.Should().Be("עולם");
+            texts[0].Face.Should().Be(PdfFontFace.Italic);
+            texts[1].Text.Should().Be("שלום ");
+            texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+        }
+        else
+        {
+            texts[0].Text.Should().Be("שלום ");
+            texts[1].Text.Should().Be("world");
+            texts.Should().OnlyContain(t => t.Glyphs == null);
+        }
+        texts[0].X.Should().BeLessThan(texts[1].X);
+    }
+
+    private sealed class TestClusterMeasurer : FreeX.App.Presentation.Text.ITextMeasurer, IPdfTextClusterShaper
+    {
+        public FreeX.App.Presentation.Text.TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic)
+            => new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
+
+        public IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size)
+            => text.Reverse().Select(c => new PdfTextCluster(c.ToString(), size / 2,
+                [new PdfGlyphPlacement((ushort)c, 0, 0)])).ToArray();
+    }
+
     [Fact]
     public void BuildWithPageSetup_TextBoxPreservesFormattingAndRotation()
     {
