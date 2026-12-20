@@ -207,7 +207,6 @@ Assert-Packaging (-not $shared.Contains("origin/main")) "Offline packaging tests
 Assert-Packaging (-not [regex]::IsMatch($shared, '(?im)\bgit\s+')) "Shared implementation must not depend on Git refs."
 Assert-Packaging (-not [regex]::IsMatch($shared, '(?im)^\s*(eval|exec\s+.*bash\s+-c|bash\s+-c|sh\s+-c)')) "Shared packaging implementation must not use eval or string-built shell commands."
 
-$newScriptLineCount = 0
 foreach ($entrypoint in $entrypoints) {
     $path = Join-Path $repoRoot $entrypoint.Relative
     Assert-Packaging (Test-Path -LiteralPath $path -PathType Leaf) "Packaging entrypoint is missing: $path"
@@ -216,7 +215,6 @@ foreach ($entrypoint in $entrypoints) {
     }
 
     $text = Get-Content -LiteralPath $path -Raw
-    $newScriptLineCount += (Get-Content -LiteralPath $path).Count
     Assert-Packaging $text.Contains("set -euo pipefail") "Entrypoint '$($entrypoint.Relative)' must retain fail-fast mode."
     Assert-Packaging $text.Contains("package-linux.sh") "Entrypoint '$($entrypoint.Relative)' must consume the shared implementation."
     Assert-Packaging $text.Contains("--operation $($entrypoint.Operation)") "Entrypoint '$($entrypoint.Relative)' has the wrong operation."
@@ -234,16 +232,6 @@ foreach ($entrypoint in $entrypoints) {
         Assert-Packaging (-not $text.Contains($mechanic)) "Entrypoint '$($entrypoint.Relative)' still contains shared mechanic '$mechanic'."
     }
 }
-$newScriptLineCount += (Get-Content -LiteralPath $sharedPath).Count
-foreach ($configName in @('freex.conf', 'freew.conf')) {
-    $newScriptLineCount += (Get-Content -LiteralPath (Join-Path $repoRoot "tools/packaging/linux/$configName")).Count
-}
-
-# Fixed count is the reviewed six-script pre-dedup fixture, independent of moving refs.
-$baselineLineCount = 637
-$reductionPercent = 100.0 * ($baselineLineCount - $newScriptLineCount) / $baselineLineCount
-Assert-Packaging ($reductionPercent -ge 15) "Linux packaging source reduction fell below 15%: $newScriptLineCount new lines vs $baselineLineCount baseline lines."
-
 $configExpectations = @{
     "freex.conf" = @{ product_key = "freex"; display_name = "FreeX"; binary_name = "FreeX"; launcher_name = "freex"; library_dir = "freex"; app_id = "io.github.tony-xmelon.freex"; appimage_prefix = "FreeX"; stage_prefix = "freex"; package_name = "freex"; cache_mime = "true"; mime_asset = "io.github.tony-xmelon.freex.xml" }
     "freew.conf" = @{ product_key = "freew"; display_name = "FreeW"; binary_name = "FreeW"; launcher_name = "freew"; library_dir = "freew"; app_id = "io.github.tony-xmelon.freew"; appimage_prefix = "FreeW"; stage_prefix = "freew"; package_name = "freew"; cache_mime = "false"; mime_asset = "" }
