@@ -260,13 +260,36 @@ public static partial class BuiltInFunctions
     private static ScalarValue Index(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e0) return e0;
+        var union = args[0] as UnionValue;
+        if (union is not null)
+        {
+            // INDEX's reference form accepts nonadjacent areas on one worksheet only.
+            var sheetName = union.Areas[0].SheetName ?? ctx.CurrentSheet?.Name;
+            if (union.Areas.Any(area => !string.Equals(area.SheetName ?? ctx.CurrentSheet?.Name, sheetName, StringComparison.OrdinalIgnoreCase)))
+                return ErrorValue.Value;
+        }
         var table = args[0] is RangeValue tableRange
             ? tableRange
             : new RangeValue(new ScalarValue[1, 1] { { args[0] } });
         var columnArg = args.Count > 2 ? args[2] : BlankValue.Instance;
         var areaArg = args.Count > 3 ? args[3] : BlankValue.Instance;
         return MapScalarArgsGrowBroadcast([args[1], columnArg, areaArg],
-            values => IndexScalar(table, values[0], values[1], values[2], args.Count == 2));
+            values => union is null
+                ? IndexScalar(table, values[0], values[1], values[2], args.Count == 2)
+                : IndexUnionScalar(union, values[0], values[1], values[2], args.Count == 2));
+    }
+
+    private static ScalarValue IndexUnionScalar(UnionValue union, ScalarValue row, ScalarValue column, ScalarValue area, bool singleIndexArgument)
+    {
+        if (row is ErrorValue rowError) return rowError;
+        if (column is ErrorValue columnError) return columnError;
+        if (area is ErrorValue areaError) return areaError;
+        double rawArea = area is BlankValue ? 1 : ToNumber(area);
+        if (!double.IsFinite(rawArea) || rawArea < int.MinValue || rawArea > int.MaxValue) return ErrorValue.Value;
+        int areaIndex = (int)rawArea;
+        if (areaIndex < 1) return ErrorValue.Value;
+        if (areaIndex > union.Areas.Count) return ErrorValue.Ref;
+        return IndexScalar(union.Areas[areaIndex - 1], row, column, BlankValue.Instance, singleIndexArgument);
     }
 
     private static ScalarValue IndexScalar(RangeValue table, ScalarValue rowValue, ScalarValue columnValue, ScalarValue areaValue, bool singleIndexArgument)
