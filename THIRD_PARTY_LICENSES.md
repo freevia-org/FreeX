@@ -10,6 +10,8 @@ LGPL-3.0-only, GPL-3.0-only (incorporated by LGPL 3.0), and MS-PL.
 
 ## MIT License Text
 
+Tmds.DBus.Protocol and Tmds.DBus.Generator: Copyright Tom Deseyn.
+
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
 the Software without restriction, including without limitation the rights to use,

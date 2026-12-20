@@ -78,6 +78,9 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia" />
+    <PackageReference Include="Tmds.DBus.Protocol" />
+    <PackageReference Include="Tmds.DBus.Generator" PrivateAssets="all" />
+    <AdditionalFiles Include="Editing/PortalScreenshot.xml" Namespace="FreeW.App.Avalonia.Portal" DBusGeneratorMode="Proxy" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
