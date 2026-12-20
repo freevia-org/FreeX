@@ -9960,10 +9960,6 @@ public sealed partial class DocumentView : RichTextBox
         // FlowDocument margins cannot distinguish inherited spacing from an explicit zero.
         public ParagraphFormatting? AuthoredSpacing { get; init; }
 
-        // Native FlowDocument has one margin per paragraph, not one per page fragment.
-        public ParagraphFormatting? MirrorIndentFormatting { get; init; }
-        public int? MirrorIndentPhysicalPage { get; init; }
-
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
 
@@ -9982,37 +9978,6 @@ public sealed partial class DocumentView : RichTextBox
         /// these back instead of the collapsed render values so the model keeps its spacing.
         /// </summary>
         public CollapsedParagraphLayout? CollapsedLayout { get; init; }
-    }
-
-    /// <summary>
-    /// Projects detached, page-owned editable blocks after pagination. Do not call on the
-    /// continuous source editor: a paragraph there can span pages with different edges.
-    /// Table paragraphs retain their native margins.
-    /// </summary>
-    internal static void ProjectMirrorIndentsForPhysicalPage(
-        IEnumerable<System.Windows.Documents.Block> blocks, int physicalPage)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(physicalPage, 1);
-        foreach (var block in blocks)
-        {
-            switch (block)
-            {
-                case WpfParagraph paragraph when paragraph.Tag is ParagraphTag { MirrorIndentFormatting: { } formatting } tag:
-                    var edges = ParagraphIndentPlanner.Resolve(formatting, physicalPage);
-                    var margin = paragraph.Margin;
-                    paragraph.Margin = new Thickness(Math.Max(0, edges.LeftPt * PxPerPoint), margin.Top,
-                        Math.Max(0, edges.RightPt * PxPerPoint), margin.Bottom);
-                    paragraph.Tag = tag with { MirrorIndentPhysicalPage = physicalPage };
-                    break;
-                case WpfList list:
-                    foreach (var item in list.ListItems)
-                        ProjectMirrorIndentsForPhysicalPage(item.Blocks, physicalPage);
-                    break;
-                case System.Windows.Documents.Section section:
-                    ProjectMirrorIndentsForPhysicalPage(section.Blocks, physicalPage);
-                    break;
-            }
-        }
     }
 
     private sealed record CollapsedParagraphLayout(
@@ -13060,7 +13025,6 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             AuthoredSpacing = paragraph.Formatting,
-            MirrorIndentFormatting = paraFmt.MirrorIndents == true ? paraFmt : null,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
         };
@@ -20945,12 +20909,6 @@ public sealed partial class DocumentView : RichTextBox
             // verbatim from the Tag stamped by BuildParagraph (see comment there); empty if none.
             TabStops = paragraph.Tag is ParagraphTag { TabStops: var tabStops } ? tabStops : []
         };
-        if (tag?.MirrorIndentPhysicalPage is int page)
-        {
-            // Undo the display-only swap before committing an edited page fragment.
-            var edges = ParagraphIndentPlanner.Resolve(result with { MirrorIndents = true }, page);
-            result = result with { IndentLeftPt = edges.LeftPt, IndentRightPt = edges.RightPt };
-        }
         return result;
     }
 
