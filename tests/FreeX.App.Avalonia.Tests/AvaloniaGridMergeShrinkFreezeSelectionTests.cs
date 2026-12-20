@@ -83,7 +83,7 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true, bool trackActiveCell = true)");
+            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true, bool trackActiveCell = true, bool renderOnly = false)");
         source.Should().Contain("var selected = includeSelection && IsSelectedCell(address, mergeRegion);");
     }
 

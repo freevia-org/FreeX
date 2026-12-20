@@ -37,6 +37,48 @@ public static class DocumentPasswordOpenPolicy
     /// <summary>Upper bound on prompts for one open, so a host callback that never cancels cannot loop forever.</summary>
     public const int MaxAttempts = 100;
 
+    /// <summary>Runs a synchronous reader with an asynchronous host prompt without blocking the UI.</summary>
+    public static async Task<T> WithPromptAsync<T>(
+        Func<Func<DocumentPasswordRequest, string?>, T> open,
+        Func<DocumentPasswordRequest, Task<string?>> prompt,
+        CancellationToken cancellationToken = default)
+    {
+        string? password = null;
+        for (var attempt = 1; attempt <= MaxAttempts + 1; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            DocumentPasswordRequest? requested = null;
+            var supplied = false;
+            try
+            {
+                return open(request =>
+                {
+                    if (password is not null && !supplied)
+                    {
+                        supplied = true;
+                        return password;
+                    }
+                    requested = request;
+                    return null;
+                });
+            }
+            catch (DocumentPasswordCanceledException) when (requested is not null)
+            {
+                if (attempt > MaxAttempts)
+                    break;
+                password = await prompt(requested with
+                {
+                    Attempt = attempt,
+                    PreviousPasswordWasIncorrect = attempt > 1,
+                });
+                if (password is null)
+                    throw new DocumentPasswordCanceledException();
+            }
+        }
+        throw new OoxmlPackageEncryptionException(
+            OoxmlPackageEncryptionFailure.InvalidPassword, "The password is incorrect.");
+    }
+
     public static TextDocument Load(
         IDocumentFileAdapter adapter,
         Stream stream,
