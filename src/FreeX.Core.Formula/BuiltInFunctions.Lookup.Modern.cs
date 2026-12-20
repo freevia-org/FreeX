@@ -319,7 +319,7 @@ public static partial class BuiltInFunctions
         for (int i = start; i != end; i += step)
         {
             var candidate = lookupVector[i];
-            if (candidate is ErrorValue err) return err;
+            if (candidate is ErrorValue) continue;
             if (MatchExactValue(candidate, lookupValue))
                 return XlookupReturnAt(returnArr, i, lookupIsVertical);
         }
@@ -344,7 +344,7 @@ public static partial class BuiltInFunctions
             for (int i = start; i != end; i += step)
             {
                 var candidate = lookupVector[i];
-                if (candidate is ErrorValue err) return err;
+                if (candidate is ErrorValue) continue;
                 if (ScalarEqualsExactLookup(candidate, lookupValue))
                     return XlookupReturnAt(returnArr, i, lookupIsVertical);
             }
@@ -356,7 +356,7 @@ public static partial class BuiltInFunctions
             for (int i = start; i != end; i += step)
             {
                 var candidate = lookupVector[i];
-                if (candidate is ErrorValue err) return err;
+                if (candidate is ErrorValue) continue;
                 if (MatchExactValue(candidate, lookupValue))
                     return XlookupReturnAt(returnArr, i, lookupIsVertical);
             }

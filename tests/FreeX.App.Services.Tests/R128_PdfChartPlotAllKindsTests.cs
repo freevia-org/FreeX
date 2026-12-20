@@ -1451,6 +1451,31 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_FilledRadarHonorsNoFillWithStoredColor()
+    {
+        var workbook = new Workbook { Name = "UnfilledRadar.pdf" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var fill = new CellColor(210, 30, 50);
+        var stroke = new CellColor(20, 45, 80);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            RadarFilled = true,
+            ShowLegend = false,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: fill, StrokeColor: stroke, NoFill: true)],
+        });
+
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Should().ContainSingle().Subject;
+        var paths = Flatten(page.Ops).OfType<PdfPath>().ToArray();
+        paths.Should().NotContain(path => path.FillColor == new PdfColor(fill.R, fill.G, fill.B));
+        paths.Should().Contain(path => path.StrokeColor == new PdfColor(stroke.R, stroke.G, stroke.B));
+    }
+
+    [Fact]
     public void BuildWithPageSetup_ColumnAndLineChartPlotOpsAreUnaffectedByNewChartKinds()
     {
         // No-regression sibling: the two chart kinds AddChartPlotOps already handled (Columns/Bars via

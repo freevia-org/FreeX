@@ -1111,7 +1111,7 @@ public sealed class AvaloniaChartRenderer
         foreach (var p in series.Points)
             sourcePoints.Add(new AvaloniaPoint(p.Position.X, p.Position.Y));
 
-        if (isFilledRadar)
+        if (isFilledRadar && format?.NoFill != true)
         {
             canvas.Children.Add(new AvaloniaPolygon
             {
