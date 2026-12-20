@@ -7131,7 +7131,7 @@ public sealed partial class DocumentView : Control
         };
         var sections = _layoutSections = _doc.Sections;
         if (_surfacePlan.IsPrintLayout && !_doc.DoNotDisplayPageBoundaries
-            && _doc.Footnotes.Count == 0 && _doc.Endnotes.Count == 0
+            && _doc.Footnotes.Count == 0
             && sections.Count > 1 && sections.All(section => section.Page.ColumnCount <= 1)
             && sections.Take(sections.Count - 1).Select((section, index) =>
                 section.BreakKind != SectionBreakKind.Continuous
@@ -7224,8 +7224,7 @@ public sealed partial class DocumentView : Control
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
         var textAreaHeight = _surfacePlan.TextAreaHeightDip;
         _sectionBodyBounds = null;
-        if (_surfacePlan.IsPrintLayout && _colCount == 1 && _doc.Footnotes.Count == 0
-            && _doc.Endnotes.Count == 0)
+        if (_surfacePlan.IsPrintLayout && _colCount == 1 && _doc.Footnotes.Count == 0)
         {
             if (sections.Count > 1
                 && (sections.Take(sections.Count - 1).All(s => s.BreakKind != SectionBreakKind.Continuous)
@@ -7315,7 +7314,10 @@ public sealed partial class DocumentView : Control
         if (_viewMode == DocumentViewMode.PrintLayout)
         {
             BuildFootnoteItems();
+            var pagesBeforeEndnotes = _pageCount;
             BuildEndnoteItems();
+            if (_surfacePlan.PageStack is not null && _pageCount != pagesBeforeEndnotes)
+                _pageSectionPlans = ComputePageSectionMap(_pageCount);
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (!_doc.DoNotDisplayPageBoundaries)
             {
@@ -9648,20 +9650,21 @@ public sealed partial class DocumentView : Control
 
         var lineHeight = Math.Max(1, Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height);
         var page = _pageCount - 1;
-        if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight))
+        var (left, width, top, bottomMargin) = EndnotePageGeometry(page);
+        if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight, top, bottomMargin))
         {
             page++;
-            separatorY = _surfacePlan.PageTopDip(page) + _marginTopDip;
+            separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
         var firstTextItem = _noteItems.Count;
         var textStart = separatorY + EndnoteSeparatorToTextGap;
-        LayoutEndnoteRegion(separatorY);
+        LayoutEndnoteRegion(separatorY, left, width);
 
         // Move whole lines together; continuation pages do not repeat number markers.
         var sourceTop = textStart;
         var targetTop = textStart;
-        var bottom = _surfacePlan.PageTopDip(page) + _marginTopDip + _surfacePlan.TextAreaHeightDip;
+        var bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
         for (var index = firstTextItem; index < _noteItems.Count; index++)
         {
             var item = _noteItems[index];
@@ -9671,11 +9674,11 @@ public sealed partial class DocumentView : Control
             {
                 page++;
                 sourceTop = sourceY;
-                var pageTop = _surfacePlan.PageTopDip(page) + _marginTopDip;
-                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-                _noteSeparators.Add((_contentLeft, _contentLeft + separator, pageTop));
+                var pageTop = _surfacePlan.PageTopDip(page) + top;
+                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
+                _noteSeparators.Add((left, left + separator, pageTop));
                 targetTop = pageTop + EndnoteSeparatorToTextGap;
-                bottom = pageTop + _surfacePlan.TextAreaHeightDip;
+                bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
                 targetY = targetTop;
             }
             item.Y = targetY;
@@ -9683,7 +9686,19 @@ public sealed partial class DocumentView : Control
         _pageCount = Math.Max(_pageCount, page + 1);
     }
 
-    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY, double lineHeight)
+    private (double Left, double Width, double Top, double Bottom) EndnotePageGeometry(int page)
+    {
+        if (_surfacePlan.PageStack is null || _pageSectionPlans.Count == 0)
+            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip);
+
+        var settings = _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings;
+        var (left, top, right, bottom) = PageLayout.MarginsDip(
+            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+        return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+            LayoutPaperSizeAt(page).Width - left - right), top, bottom);
+    }
+
+    private bool TryGetFinalPageEndnoteSeparatorY(out double separatorY, double lineHeight, double top, double bottomMargin)
     {
         separatorY = 0;
         var finalPage = Math.Max(0, _pageCount - 1);
@@ -9696,16 +9711,16 @@ public sealed partial class DocumentView : Control
             return false;
 
         var pageTop = _surfacePlan.PageTopDip(finalPage);
-        var usableBottom = pageTop + _pageHeightPx - _marginBottomDip;
-        separatorY = Math.Max(pageTop + _marginTopDip, finalBodyBottom + EndnoteAfterBodyGap);
+        var usableBottom = pageTop + LayoutPaperSizeAt(finalPage).Height - bottomMargin;
+        separatorY = Math.Max(pageTop + top, finalBodyBottom + EndnoteAfterBodyGap);
         return separatorY + EndnoteSeparatorToTextGap + lineHeight <= usableBottom;
     }
 
 
-    private void LayoutEndnoteRegion(double separatorY)
+    private void LayoutEndnoteRegion(double separatorY, double left, double width)
     {
-        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-        _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, separatorY));
+        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
+        _noteSeparators.Add((left, left + separatorWidth, separatorY));
         var y = separatorY + EndnoteSeparatorToTextGap;
         var options = _doc.EndnoteNumbering;
         var ids = _doc.Endnotes.Keys.OrderBy(id => id).ToList();
@@ -9722,7 +9737,7 @@ public sealed partial class DocumentView : Control
             var displayNumber = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequence, options)
                 : string.Empty;
-            y = LayoutNoteContent(displayNumber, content, _contentLeft, y, _contentWidth);
+            y = LayoutNoteContent(displayNumber, content, left, y, width);
             if (index < ids.Count - 1)
                 y += EndnoteInterNoteSpacing;
         }

@@ -10,6 +10,56 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSectionStoryGeometryTests
 {
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
+    public async Task Mixed_paper_sizes_keep_endnotes_on_final_section_paper(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.MarginLeftPt = 100;
+            doc.Page.MarginRightPt = 80;
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final footer");
+            doc.Blocks.Add(new Paragraph("First section")
+            {
+                SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                    SectionBreakKind.NextPage)
+            });
+            var body = new Paragraph("Final section ");
+            body.Runs.Add(Run.EndnoteReference(1));
+            doc.Blocks.Add(body);
+            var note = new Endnote(1);
+            for (var index = 0; index < 100; index++)
+                note.Content.Add(new Paragraph($"Endnote{index:000}"));
+            doc.Endnotes[1] = note;
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(2);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            foreach (var page in pages.Skip(1))
+            {
+                page.WidthPoints.Should().Be(finalWidth);
+                page.HeightPoints.Should().Be(finalHeight);
+                var text = page.Ops.OfType<PdfText>().ToArray();
+                text.Should().Contain(item => item.Text == "Final footer");
+                text.Where(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal))
+                    .Should().OnlyContain(item => item.X >= 99 && item.X < finalWidth - 80
+                        && item.Y >= 72 && item.Y <= finalHeight - 72);
+            }
+            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Count(item => item.Text.StartsWith("Endnote", StringComparison.Ordinal)).Should().Be(100);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Mixed_paper_sizes_reflow_each_section_across_its_own_pages()
     {
