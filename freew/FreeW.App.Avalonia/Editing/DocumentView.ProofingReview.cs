@@ -1,3 +1,4 @@
+using Free.Shared.Ribbon;
 using FreeW.App.Presentation.Proofing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -6,8 +7,21 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IProofingSpellingProvider? SpellingProvider { get; init; }
     private readonly HashSet<string> _proofingReviewIgnoredRules = new(StringComparer.Ordinal);
     private readonly HashSet<(string RuleId, string ParagraphText, int Offset)> _proofingReviewIgnoredOccurrences = [];
+    private GrammarCheckOptions _grammarOptions = GrammarCheckOptions.Default;
+
+    /// <summary>Controls individual grammar rules in review, context menus and visual indicators.</summary>
+    public GrammarCheckOptions GrammarOptions
+    {
+        get => _grammarOptions;
+        set
+        {
+            _grammarOptions = value ?? GrammarCheckOptions.Default;
+            InvalidateVisual();
+        }
+    }
 
     internal IProofingReviewHost CreateProofingReviewHost() => new ProofingReviewHost(this);
 
@@ -37,15 +51,15 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<ProofingReviewIssue> CollectProofingReviewIssues()
     {
-        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions)
+        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
             .Where(IsActiveProofingDiagnostic)
             .Select(ProofingReviewIssue.FromDiagnostic)
             .ToArray();
     }
 
     private GrammarCheckOptions EffectiveGrammarOptions => _proofingReviewIgnoredRules.Count == 0
-        ? GrammarCheckOptions.Default
-        : new GrammarCheckOptions(_proofingReviewIgnoredRules);
+        ? _grammarOptions
+        : new GrammarCheckOptions(_grammarOptions.DisabledRuleIds.Concat(_proofingReviewIgnoredRules));
 
     private bool IsActiveProofingDiagnostic(ProofingDiagnostic diagnostic)
     {
@@ -165,6 +179,32 @@ public sealed partial class DocumentView
         _proofingReviewIgnoredRules.Add(ruleId);
         _proofingReviewIgnoredOccurrences.RemoveWhere(item => item.RuleId == ruleId);
         InvalidateVisual();
+    }
+
+    private bool ExecuteGrammarContextMenuCommand(ProofingReviewIssue issue, RibbonCommandId commandId)
+    {
+        if (ProofingContextMenuPlanner.TryParseReplacement(commandId, out var index))
+        {
+            if (index < issue.Suggestions.Count)
+            {
+                var suggestion = issue.Suggestions[index];
+                ApplyProofingReviewReplacements([new ProofingReviewReplacement(
+                    issue.BlockIndex, suggestion.Offset, suggestion.Length, suggestion.Replacement)]);
+            }
+            return true;
+        }
+
+        switch (commandId.Value)
+        {
+            case ProofingContextMenuPlanner.GrammarIgnoreOnce:
+                IgnoreProofingReviewOnce(issue);
+                return true;
+            case ProofingContextMenuPlanner.GrammarIgnoreRule when issue.RuleId is { } ruleId:
+                IgnoreProofingReviewRule(ruleId);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private sealed class ProofingReviewHost(DocumentView editor) : IProofingReviewHost

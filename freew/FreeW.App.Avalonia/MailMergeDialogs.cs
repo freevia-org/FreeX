@@ -19,6 +19,62 @@ internal static class MailMergeDialogs
 {
     private static readonly AvaloniaCompactDialogChromeStyle DialogChromeStyle = AvaloniaCompactDialogChrome.WindowsStyle;
 
+    public static async Task<MergeData?> AskRecipientSourceAsync(Window owner, RecipientSourceImportSession session)
+    {
+        var dialog = new MailMergeDialogWindow
+        {
+            Title = session.Title, Width = 540, Height = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
+        var preview = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var ok = new Button { Content = MailMergeDialogMetadata.OkLabel, IsDefault = true };
+        panel.Children.Add(new TextBlock { Text = session.FileLabel });
+        if (session.ShowsTables || session.ShowsDelimiters)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = session.ShowsTables ? MailMergeRecipientSourceText.TableLabel : MailMergeRecipientSourceText.DelimiterLabel,
+            });
+            var choices = session.ShowsTables ? session.Tables.Select(x => x.Label) : session.Delimiters.Select(x => x.Label);
+            var combo = new ComboBox
+            {
+                ItemsSource = choices.ToArray(),
+                SelectedIndex = session.ShowsTables ? session.SelectedTableIndex : session.SelectedDelimiterIndex,
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (session.ShowsTables) session.SelectTable(combo.SelectedIndex);
+                else session.SelectDelimiter(combo.SelectedIndex);
+                Refresh();
+            };
+            panel.Children.Add(combo);
+        }
+        if (session.SourceNote is { } note)
+            panel.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap });
+        var headers = new CheckBox { Content = MailMergeRecipientSourceText.FirstRowHeaders, IsChecked = session.FirstRowIsHeader };
+        panel.Children.Add(headers);
+        panel.Children.Add(new TextBlock { Text = MailMergeRecipientSourceText.PreviewLabel });
+        panel.Children.Add(new ScrollViewer { Content = preview, MaxHeight = 140 });
+        var cancel = new Button { Content = MailMergeDialogMetadata.CancelLabel, IsCancel = true };
+        void Refresh()
+        {
+            var state = session.Preview;
+            preview.Text = state.Summary + (state.IsValid ? "\n" + string.Join("\n", new[] { string.Join(" | ", state.Header) }
+                .Concat(state.Rows.Select(row => string.Join(" | ", row)))) : string.Empty);
+            ok.IsEnabled = state.IsValid;
+        }
+        headers.IsCheckedChanged += (_, _) => { session.SetFirstRowIsHeader(headers.IsChecked == true); Refresh(); };
+        MergeData? result = null;
+        ok.Click += (_, _) => { result = session.Accept(); if (result is not null) dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close();
+        panel.Children.Add(AvaloniaCompactDialogChrome.CreateActionRow([ok, cancel], new Thickness(0, 8, 0, 0)));
+        Refresh();
+        dialog.Content = new ScrollViewer { Content = panel };
+        await dialog.ShowDialog(owner);
+        return result;
+    }
+
     /// <summary>
     /// Recipient-list dialog: a multi-line CSV editor (first line = column headers). When the document
     /// already has merge fields, <paramref name="seedHeader"/> pre-fills the header line as a hint. Returns

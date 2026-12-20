@@ -144,6 +144,57 @@ public sealed class AvaloniaClickedCellContextActionTests
     });
 
     [Fact]
+    public Task LocalFileHyperlink_UsesDesktopLauncherForNonWorkbookFiles() => Run(async window =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var address = Address(sheet, 2, 2);
+        var path = Path.Combine(Path.GetTempPath(), "linked report.pdf");
+        sheet.Hyperlinks[address] = path;
+        window.Session.TryGetHyperlinkPlan(address, out var plan).Should().BeTrue();
+        plan!.Kind.Should().Be(HyperlinkNavigationKind.LocalFile);
+
+        string? launched = null;
+        await window.OpenLocalFileHyperlinkAsync(plan, (file, kind) =>
+        {
+            kind.Should().Be(Free.Shared.AppServices.DesktopPathItemKind.File);
+            launched = file;
+            return Task.FromResult(new Free.Shared.AppServices.DesktopPathLaunchResult(
+                Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched));
+        });
+
+        launched.Should().Be(path);
+        window.Session.CanUndo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task LocalFolderHyperlink_OpensDirectoryEvenWithWorkbookSuffix() => Run(async window =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"freex-linked-{Guid.NewGuid():N}.xlsx");
+        Directory.CreateDirectory(path);
+        try
+        {
+            var sheet = window.Session.ActiveSheet;
+            var address = Address(sheet, 2, 2);
+            sheet.Hyperlinks[address] = path;
+            window.Session.TryGetHyperlinkPlan(address, out var plan).Should().BeTrue();
+            plan!.Kind.Should().Be(HyperlinkNavigationKind.LocalFile);
+            Free.Shared.AppServices.DesktopPathItemKind? launchedKind = null;
+            await window.OpenLocalFileHyperlinkAsync(plan, (target, kind) =>
+            {
+                target.Should().Be(path);
+                launchedKind = kind;
+                return Task.FromResult(new Free.Shared.AppServices.DesktopPathLaunchResult(
+                    Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched));
+            });
+            launchedKind.Should().Be(Free.Shared.AppServices.DesktopPathItemKind.Directory);
+        }
+        finally
+        {
+            Directory.Delete(path);
+        }
+    });
+
+    [Fact]
     public Task OpenHyperlink_FollowsTheClickedCellsWorkbookDestination() => Run(async window =>
     {
         var sheet = window.Session.ActiveSheet;

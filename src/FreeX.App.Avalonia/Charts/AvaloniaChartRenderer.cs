@@ -82,6 +82,7 @@ public sealed class AvaloniaChartRenderer
 
     // The plot rectangle of the layout being painted ("to max" column shapes run up to its edge).
     private LayoutRect _plotArea;
+    private LayoutPoint? _threeDBarDepth;
     private AxisScale? _categoryAxisScale;
     private AxisScale? _stockPriceScale;
 
@@ -110,6 +111,9 @@ public sealed class AvaloniaChartRenderer
         _canvasWidth = Math.Max(1, width);
         _canvasHeight = Math.Max(1, height);
         _plotArea = layout.PlotArea;
+        _threeDBarDepth = _chart.Type is ModelChartType.ThreeDColumn or ModelChartType.ThreeDBar
+            ? ChartBarShapeGeometry.ResolveChartDepth(layout, _chart.Type == ModelChartType.ThreeDBar, _chart.ThreeDView)
+            : null;
         _categoryAxisScale = layout.CategoryAxis?.Scale;
         _stockPriceScale = layout.SecondaryValueAxis?.Scale ?? layout.ValueAxis?.Scale;
 
@@ -569,13 +573,15 @@ public sealed class AvaloniaChartRenderer
                 : Brushes.Transparent;
 
             // Cylinder / cone / pyramid columns replace the box (front face plus facets) entirely.
+            var horizontal = _chart.Type == ModelChartType.ThreeDBar;
+            var depth = ChartBarShapeGeometry.ResolveBarDepth(_threeDBarDepth, horizontal, bar.Value);
             var shape = isThreeD ? _chart.ResolveBarShape(series.SeriesIndex) : ChartBarShape.Box;
             if (shape != ChartBarShape.Box)
             {
                 if (barColor is { } shapeFill)
                 {
                     foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
-                                 shape, _chart.Type == ModelChartType.ThreeDBar, bar.Rect, bar.Value, _plotArea))
+                                 shape, horizontal, bar.Rect, bar.Value, _plotArea, _threeDBarDepth))
                     {
                         var faceColor = ChartBarShapeGeometry.Shade(shapeFill, face.Shade);
                         canvas.Children.Add(new AvaloniaPolygon
@@ -595,7 +601,7 @@ public sealed class AvaloniaChartRenderer
             // Paint only the Office-style depth facets here, in the host that owns pixel geometry,
             // so WPF/Avalonia retain identical values, axes, and hit targets.
             if (isThreeD && barColor is { } threeDFill)
-                AddThreeDSideFacet(canvas, bar.Rect, threeDFill, fillAlpha);
+                AddThreeDSideFacet(canvas, bar.Rect, threeDFill, fillAlpha, depth);
 
             var (pointStroke, pointThickness) = PointOutline(series.SeriesIndex, bar.PointIndex, stroke, barStrokeThickness);
             var rect = new AvaloniaRectangle
@@ -611,7 +617,7 @@ public sealed class AvaloniaChartRenderer
             canvas.Children.Add(rect);
 
             if (isThreeD && barColor is { } topFill)
-                AddThreeDTopFacet(canvas, bar.Rect, topFill, fillAlpha);
+                AddThreeDTopFacet(canvas, bar.Rect, topFill, fillAlpha, depth);
         }
 
         // Waterfall connector lines are the Excel "Series Lines" option and are off by default.
@@ -619,16 +625,16 @@ public sealed class AvaloniaChartRenderer
             RenderWaterfallConnectors(canvas, series.WaterfallConnectors);
     }
 
-    private void AddThreeDSideFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha)
+    private void AddThreeDSideFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha, LayoutPoint? depth)
     {
-        var (side, _) = ChartBarShapeGeometry.BuildBoxPixelFacets(rect);
+        var (side, _) = depth is { } d ? ChartBarShapeGeometry.BuildBoxPixelFacets(rect, d) : ChartBarShapeGeometry.BuildBoxPixelFacets(rect);
         canvas.Children.Add(CreateThreeDFacet(side.Select(p => new AvaloniaPoint(p.X, p.Y)),
             ChartBarShapeGeometry.ShadePixelFacet(fill, 0.66), alpha));
     }
 
-    private void AddThreeDTopFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha)
+    private void AddThreeDTopFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha, LayoutPoint? depth)
     {
-        var (_, top) = ChartBarShapeGeometry.BuildBoxPixelFacets(rect);
+        var (_, top) = depth is { } d ? ChartBarShapeGeometry.BuildBoxPixelFacets(rect, d) : ChartBarShapeGeometry.BuildBoxPixelFacets(rect);
         canvas.Children.Add(CreateThreeDFacet(top.Select(p => new AvaloniaPoint(p.X, p.Y)),
             ChartBarShapeGeometry.ShadePixelFacet(fill, 0.82), alpha));
     }

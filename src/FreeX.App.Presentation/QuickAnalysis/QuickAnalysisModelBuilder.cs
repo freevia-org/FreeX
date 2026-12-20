@@ -62,9 +62,15 @@ public static class QuickAnalysisModelBuilder
                         items.Add(QuickAnalysisCatalog.BuildDisplayItem(id));
                 }
             }
+            if (group.Group == QuickAnalysisGroup.Formatting)
+                items.Add(QuickAnalysisCatalog.BuildDisplayItem("format.clear"));
             if (group.Group == QuickAnalysisGroup.Charts)
                 items.Add(QuickAnalysisCatalog.BuildDisplayItem("chart.more"));
         }
+
+        // Clearing rules also applies to selections with no data-driven formatting suggestions.
+        if (!selection.IsEmpty && !suggestedModel.Groups.Any(group => group.Group == QuickAnalysisGroup.Formatting))
+            items.Insert(0, QuickAnalysisCatalog.BuildDisplayItem("format.clear"));
 
         return QuickAnalysisDisplayModel.FromItems(items);
     }

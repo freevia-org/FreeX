@@ -2640,6 +2640,47 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.NoWrap,
         };
 
+        if (instruction.RichParagraph is { } paragraph)
+        {
+            text.Text = null;
+            text.FlowDirection = paragraph.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            text.TextAlignment = paragraph.Alignment switch
+            {
+                DrawingShapeTextHAlign.Center => TextAlignment.Center,
+                DrawingShapeTextHAlign.Right => TextAlignment.Right,
+                _ => TextAlignment.Left
+            };
+            text.TextWrapping = TextWrapping.Wrap;
+            text.Width = Math.Max(0, instruction.Width);
+            foreach (var inline in paragraph.Inlines)
+            {
+                foreach (var segment in ShapeTextUnderlineSegments.Split(
+                    inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text, inline.Style.Underline))
+                {
+                    var run = new global::Avalonia.Controls.Documents.Run(segment.Text);
+                    var style = inline.Style;
+                    if (!string.IsNullOrWhiteSpace(style.FontFamily))
+                        run.FontFamily = new FontFamily(ResolvePreviewFontFamily(style.FontFamily, style.Bold == true, style.Italic == true));
+                    if (style.FontSizePoints is { } points && double.IsFinite(points) && points > 0)
+                        run.FontSize = points * (96d / 72) * instruction.TextScale;
+                    if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
+                    if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
+                    if (!transparent && !instruction.ForceBlackText && style.Color is { } color)
+                        run.Foreground = PreviewBrush(PresentationRgb.FromCellColor(color));
+                    if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
+                    run.TextDecorations = CreateShapeTextUnderline(segment.Underline);
+                    if (style.Baseline is { } shift && shift != 0)
+                    {
+                        run.BaselineAlignment = shift > 0
+                            ? BaselineAlignment.Superscript
+                            : BaselineAlignment.Subscript;
+                        run.FontSize = (style.FontSizePoints is { } size ? size * (96d / 72) * instruction.TextScale : font.FontSize) * (2d / 3);
+                    }
+                    text.Inlines!.Add(run);
+                }
+            }
+        }
+
         var left = instruction.Left;
         var top = instruction.Top;
         if (instruction.TextBoxBlock is { } textBox)
@@ -2666,7 +2707,7 @@ public sealed partial class MainWindow
                 transform.Children.Add(new RotateTransform(textBox.RotationDegrees));
                 text.RenderTransform = transform;
             }
-            canvas.RegisterText(instructionIndex, text, instruction.TextSource);
+            canvas.RegisterLogicalText(instructionIndex, text, instruction.TextSource, instruction.Text);
             if (textBox.BodyClip is { } bodyClip)
                 AddPreviewTextBoxVisual(canvas, text, left, top, bodyClip);
             else
@@ -2691,7 +2732,7 @@ public sealed partial class MainWindow
 
         Canvas.SetLeft(text, left);
         Canvas.SetTop(text, top);
-        canvas.RegisterText(instructionIndex, text, instruction.TextSource);
+        canvas.RegisterLogicalText(instructionIndex, text, instruction.TextSource, instruction.Text);
         if (instruction.TextBoxTextClip is { } textClip)
         {
             if (Math.Abs(instruction.RotationDegrees) <= 0.001 && instruction.Clip is { } body)

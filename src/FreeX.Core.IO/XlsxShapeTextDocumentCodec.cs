@@ -37,7 +37,7 @@ internal static class XlsxShapeTextDocumentCodec
             var level = int.TryParse(properties?.Attribute("lvl")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLevel)
                 && parsedLevel is >= 0 and <= 8 ? parsedLevel : (int?)null;
             paragraphs.Add(new DrawingShapeTextParagraph(inlines, ReadAlignment(properties),
-                ReadStyle(properties?.Element(A + "defRPr"), relationships), level)
+                ReadStyle(properties?.Element(A + "defRPr"), relationships), level, ReadRightToLeft(properties))
                 { SourceXml = paragraph.ToString(SaveOptions.DisableFormatting) });
         }
         var listStyle = body.Element(A + "lstStyle");
@@ -49,6 +49,9 @@ internal static class XlsxShapeTextDocumentCodec
         return new DrawingShapeTextDocument(paragraphs, defaultParagraph, levels) { SourceXml = body.ToString(SaveOptions.DisableFormatting) };
     }
 
+    private static bool? ReadRightToLeft(XElement? properties) =>
+        OoxmlBooleanLexical.TryParse(properties?.Attribute("rtl")?.Value);
+
     private static DrawingShapeTextHAlign? ReadAlignment(XElement? properties) => properties?.Attribute("algn")?.Value switch
     {
         "l" => DrawingShapeTextHAlign.Left, "ctr" => DrawingShapeTextHAlign.Center,
@@ -57,7 +60,7 @@ internal static class XlsxShapeTextDocumentCodec
 
     private static DrawingShapeTextParagraphDefaults? ReadDefaults(XElement? properties,
         IReadOnlyDictionary<string, (string Target, string? TargetMode)>? relationships) => properties is null ? null :
-        new DrawingShapeTextParagraphDefaults(ReadAlignment(properties), ReadStyle(properties.Element(A + "defRPr"), relationships));
+        new DrawingShapeTextParagraphDefaults(ReadAlignment(properties), ReadStyle(properties.Element(A + "defRPr"), relationships), ReadRightToLeft(properties));
 
     private static DrawingShapeTextRunStyle? ReadStyle(XElement? properties,
         IReadOnlyDictionary<string, (string Target, string? TargetMode)>? relationships)
@@ -219,9 +222,9 @@ internal static class XlsxShapeTextDocumentCodec
             {
                 if (paragraph.SourceXml is { } paragraphXml) { result.Add(XElement.Parse(paragraphXml, LoadOptions.PreserveWhitespace)); continue; }
                 var p = new XElement(A + "p");
-                if (paragraph.Alignment is not null || paragraph.DefaultRunStyle is not null || paragraph.Level is not null)
+                if (paragraph.Alignment is not null || paragraph.DefaultRunStyle is not null || paragraph.Level is not null || paragraph.RightToLeft is not null)
                 {
-                    var properties = WriteDefaults("pPr", new DrawingShapeTextParagraphDefaults(paragraph.Alignment, paragraph.DefaultRunStyle), authoredIds.GetValueOrDefault(paragraph));
+                    var properties = WriteDefaults("pPr", new DrawingShapeTextParagraphDefaults(paragraph.Alignment, paragraph.DefaultRunStyle, paragraph.RightToLeft), authoredIds.GetValueOrDefault(paragraph));
                     if (paragraph.Level is { } level) properties.SetAttributeValue("lvl", level);
                     p.Add(properties);
                 }
@@ -252,6 +255,7 @@ internal static class XlsxShapeTextDocumentCodec
     private static XElement WriteDefaults(string name, DrawingShapeTextParagraphDefaults defaults, string? relationshipId)
     {
         var properties = new XElement(A + name);
+        if (defaults.RightToLeft is { } rtl) properties.SetAttributeValue("rtl", rtl ? "1" : "0");
         if (defaults.Alignment is { } align) properties.SetAttributeValue("algn", align switch
         { DrawingShapeTextHAlign.Center => "ctr", DrawingShapeTextHAlign.Right => "r", _ => "l" });
         if (defaults.RunStyle is { } style)

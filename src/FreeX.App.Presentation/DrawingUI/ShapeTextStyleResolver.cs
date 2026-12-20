@@ -3,6 +3,28 @@ using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.DrawingUI;
 
+/// <summary>Splits word-only underlining while retaining the original text.</summary>
+public static class ShapeTextUnderlineSegments
+{
+    public static IEnumerable<(string Text, string? Underline)> Split(string text, string? underline)
+    {
+        if (underline != "words" || text.Length == 0)
+        {
+            yield return (text, underline);
+            yield break;
+        }
+
+        for (var start = 0; start < text.Length;)
+        {
+            var whitespace = char.IsWhiteSpace(text[start]);
+            var end = start + 1;
+            while (end < text.Length && char.IsWhiteSpace(text[end]) == whitespace) end++;
+            yield return (text[start..end], whitespace ? null : "sng");
+            start = end;
+        }
+    }
+}
+
 /// <summary>Resolved properties of a shape text inline; absent values require host defaults.</summary>
 /// <remarks>Font size is in points; baseline remains the authored DrawingML value. This model
 /// describes formatting only and does not measure, shape, wrap, or position glyphs.</remarks>
@@ -36,7 +58,10 @@ public sealed record ResolvedShapeTextParagraph(
     DrawingShapeTextHAlign? Alignment,
     int Level,
     ResolvedShapeTextStyle DefaultStyle,
-    ImmutableArray<ResolvedShapeTextInline> Inlines);
+    ImmutableArray<ResolvedShapeTextInline> Inlines)
+{
+    public bool RightToLeft { get; init; }
+}
 
 /// <summary>Resolves DrawingML text defaults without inheriting formatting from sibling runs.</summary>
 public static class ShapeTextStyleResolver
@@ -84,7 +109,10 @@ public static class ShapeTextStyleResolver
                 inlines.Add(new ResolvedShapeTextInline(inline.Kind, inline.Text, inline.FieldId, inline.FieldType,
                     ResolveStyle(Merge(defaults, inline.Style), theme)));
             }
-            result.Add(new ResolvedShapeTextParagraph(alignment, level, ResolveStyle(defaults, theme), inlines.MoveToImmutable()));
+            result.Add(new ResolvedShapeTextParagraph(alignment, level, ResolveStyle(defaults, theme), inlines.MoveToImmutable())
+            {
+                RightToLeft = paragraph.RightToLeft ?? levelDefaults?.RightToLeft ?? document.DefaultParagraph?.RightToLeft ?? false
+            });
         }
         return result.MoveToImmutable();
     }

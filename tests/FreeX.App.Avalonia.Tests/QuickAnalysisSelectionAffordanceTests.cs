@@ -201,6 +201,53 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisClearPreviewRestoresStoredCellAppearanceWithoutEditingRules()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var address = new CellAddress(sheet.Id, 1, 1);
+                var cell = Cell.FromValue(new NumberValue(0.75));
+                cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" });
+                sheet.SetCell(address, cell);
+                sheet.ConditionalFormats.Add(new ConditionalFormat
+                {
+                    AppliesTo = new GridRange(address, address), RuleType = CfRuleType.CellValue,
+                    Operator = CfOperator.GreaterThan, Value1 = "0",
+                    FormatIfTrue = new CellStyle { Bold = true, FillColor = new CellColor(200, 30, 40) }
+                });
+                var range = new GridRange(address, new CellAddress(sheet.Id, 2, 1));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "format.clear");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                layer.Children.OfType<Border>().Where(border => border.Child is not null).Should().ContainSingle();
+                window.Session.ResolveDisplayCellWithoutConditionalFormats(address)!.Value.Style!.Bold.Should().BeFalse();
+                window.Session.ResolveDisplayCell(address)!.Value.Style!.Bold.Should().BeTrue();
+                sheet.ConditionalFormats.Should().ContainSingle();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuickAnalysisTablePreviewShowsHeaderAndBandsWithoutCreatingATable()
     {
         await Session.Dispatch(async () =>

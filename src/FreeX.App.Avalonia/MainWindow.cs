@@ -6950,6 +6950,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             bounds.ShapeTextWrap, defaultFontSize, defaultBrush, zoomFactor, inset, verticalAlignment);
     }
 
+    private static TextDecorationCollection? CreateShapeTextUnderline(string? underline)
+    {
+        if (underline is null or "none") return null;
+        if (underline != "dbl") return TextDecorations.Underline;
+        return new TextDecorationCollection
+        {
+            new TextDecoration { Location = TextDecorationLocation.Underline, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize, StrokeOffset = 0.10 },
+            new TextDecoration { Location = TextDecorationLocation.Underline, StrokeOffsetUnit = TextDecorationUnit.FontRenderingEmSize, StrokeOffset = 0.22 }
+        };
+    }
+
     private static Control CreateResolvedShapeRichTextOverlay(IReadOnlyList<ResolvedShapeTextParagraph> resolved,
         string defaultFamily, bool wrap, double defaultFontSize, IBrush defaultBrush, double zoomFactor, Thickness inset,
         AvaloniaVerticalAlignment verticalAlignment, bool blackAndWhite = false)
@@ -6968,6 +6979,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var block = new TextBlock
             {
                 Tag = paragraph,
+                FlowDirection = paragraph.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
                 FontFamily = CreateWorksheetFontFamily(defaultFamily),
                 FontSize = defaultFontSize,
                 Foreground = defaultBrush,
@@ -6982,24 +6994,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             };
             foreach (var inline in paragraph.Inlines)
             {
-                var run = new Run(inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text);
-                var style = inline.Style;
-                if (!string.IsNullOrWhiteSpace(style.FontFamily)) run.FontFamily = CreateWorksheetFontFamily(style.FontFamily);
-                if (style.FontSizePoints is { } size && double.IsFinite(size) && size > 0)
-                    run.FontSize = size * (96.0 / 72.0) * zoomFactor;
-                if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
-                if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
-                if (!blackAndWhite && style.Color is { } color) run.Foreground = Brush(color);
-                if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
-                if (style.Underline is { } underline && underline != "none") run.TextDecorations = TextDecorations.Underline;
-                if (style.Baseline is { } baseline)
+                foreach (var segment in ShapeTextUnderlineSegments.Split(
+                    inline.Kind == DrawingShapeTextInlineKind.Break ? "\n" : inline.Text, inline.Style.Underline))
                 {
-                    run.BaselineAlignment = baseline > 0 ? BaselineAlignment.Superscript :
-                        baseline < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Baseline;
-                    if (baseline != 0) run.FontSize = (double.IsFinite(style.FontSizePoints ?? 0) && style.FontSizePoints > 0
-                        ? style.FontSizePoints.Value * (96.0 / 72.0) * zoomFactor : defaultFontSize) * (2.0 / 3.0);
+                    var run = new Run(segment.Text);
+                    var style = inline.Style;
+                    if (!string.IsNullOrWhiteSpace(style.FontFamily)) run.FontFamily = CreateWorksheetFontFamily(style.FontFamily);
+                    if (style.FontSizePoints is { } size && double.IsFinite(size) && size > 0)
+                        run.FontSize = size * (96.0 / 72.0) * zoomFactor;
+                    if (style.Bold is { } bold) run.FontWeight = bold ? FontWeight.Bold : FontWeight.Normal;
+                    if (style.Italic is { } italic) run.FontStyle = italic ? FontStyle.Italic : FontStyle.Normal;
+                    if (!blackAndWhite && style.Color is { } color) run.Foreground = Brush(color);
+                    if (style.FillOverride?.Kind == DrawingShapeTextFillKind.NoFill) run.Foreground = Brushes.Transparent;
+                    run.TextDecorations = CreateShapeTextUnderline(segment.Underline);
+                    if (style.Baseline is { } baseline)
+                    {
+                        run.BaselineAlignment = baseline > 0 ? BaselineAlignment.Superscript :
+                            baseline < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Baseline;
+                        if (baseline != 0) run.FontSize = (double.IsFinite(style.FontSizePoints ?? 0) && style.FontSizePoints > 0
+                            ? style.FontSizePoints.Value * (96.0 / 72.0) * zoomFactor : defaultFontSize) * (2.0 / 3.0);
+                    }
+                    block.Inlines!.Add(run);
                 }
-                block.Inlines!.Add(run);
             }
             if (paragraph.Inlines.Length == 0) block.MinHeight = defaultFontSize;
             paragraphs.Children.Add(block);
@@ -16997,7 +17013,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
     }
 
-    private async Task OpenLocalFileHyperlinkAsync(HyperlinkNavigationPlan plan)
+    internal async Task OpenLocalFileHyperlinkAsync(
+        HyperlinkNavigationPlan plan,
+        Func<string, Free.Shared.AppServices.DesktopPathItemKind, Task<Free.Shared.AppServices.DesktopPathLaunchResult>>? launchPath = null)
     {
         if (string.IsNullOrWhiteSpace(plan.LocalPath))
         {
@@ -17005,16 +17023,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out var message) &&
-            target is not null)
+        // A directory can have a workbook-looking suffix, so check it before
+        // resolving the path against workbook file formats.
+        var isDirectory = Directory.Exists(plan.LocalPath);
+
+        // PDF is an import format in FreeX. A hyperlink to a PDF should open the
+        // document in its desktop viewer instead of importing its tables.
+        if (!isDirectory && _fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out _) &&
+            target is not null && target.Adapter is not FreeX.Core.IO.PdfFileAdapter)
         {
             await OpenWorkbookPathAsync(target.Path);
             return;
         }
 
-        ShowEditIssue(string.IsNullOrWhiteSpace(message)
-            ? UiText.Get("MainLoc_OpenHyperlinkRequiresWorkbook")
-            : message);
+        var kind = isDirectory
+            ? Free.Shared.AppServices.DesktopPathItemKind.Directory
+            : Free.Shared.AppServices.DesktopPathItemKind.File;
+        Free.Shared.AppServices.DesktopPathLaunchResult result;
+        if (launchPath is not null)
+            result = await launchPath(plan.LocalPath, kind);
+        else
+        {
+            var launcher = TopLevel.GetTopLevel(this)?.Launcher;
+            Func<Free.Shared.AppServices.DesktopPathLaunchTarget, Task<bool>>? open =
+                launcher is null ? null : item => launcher.LaunchUriAsync(item.LaunchUri);
+            result = isDirectory
+                ? await Free.Shared.AppServices.DesktopPathLauncher.OpenDirectoryAsync(plan.LocalPath, open)
+                : await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(plan.LocalPath, open);
+        }
+        if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
+            ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
     }
 
     private async Task OpenExternalHyperlinkAsync(string target)

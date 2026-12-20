@@ -40,6 +40,7 @@ jobs:
       FREEW_RUNTIME: ${{ matrix.runtime }}
       FREEW_ARCH: ${{ matrix.arch }}
       LIBGL_ALWAYS_SOFTWARE: "1"
+      FREEW_REQUIRE_SYSTEM_SPELLING: "1"
 
     steps:
       - name: Checkout
@@ -74,7 +75,9 @@ jobs:
             shared-mime-info \
             appstream \
             fonts-noto-core \
-            librsvg2-bin
+            librsvg2-bin \
+            libenchant-2-2 \
+            hunspell-en-us
 
       - name: Test FreeW core (portable) on Linux
         shell: bash

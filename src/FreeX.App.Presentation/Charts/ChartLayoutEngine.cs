@@ -601,7 +601,7 @@ public static class ChartLayoutEngine
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
         var center = plot.ToRect().Center;
-        var projection = chart.Type == ChartType.ThreeDPie ? ThreeDPieProjection.Fit(plot.ToRect()) : default;
+        var projection = chart.Type == ChartType.ThreeDPie ? ThreeDPieProjection.Fit(plot.ToRect(), chart.ThreeDView) : default;
         var outerRadius = chart.Type == ChartType.ThreeDPie ? projection.Radius : Math.Max(0, Math.Min(plot.Width, plot.Height) / 2);
         if (chart.Type == ChartType.ThreeDPie)
             center = projection.Center;
@@ -643,7 +643,7 @@ public static class ChartLayoutEngine
 
             var slices = new List<SeriesSlice>(values.Count);
             // Angles measured clockwise from 12 o'clock, starting at the chart's first-slice angle.
-            var angle = chart.FirstSliceAngle;
+            var angle = chart.ResolveFirstSliceAngle();
             for (var s = 0; s < values.Count; s++)
             {
                 var (index, value, label) = values[s];
@@ -662,12 +662,12 @@ public static class ChartLayoutEngine
                     var offset = ringOuterRadius * chart.ExplodedSliceDistance;
                     sliceCenter = PolarToPixel(center, mid, offset);
                     if (chart.Type == ChartType.ThreeDPie)
-                        sliceCenter = sliceCenter with { Y = center.Y + (sliceCenter.Y - center.Y) * ThreeDPieProjection.VerticalScale };
+                        sliceCenter = sliceCenter with { Y = center.Y + (sliceCenter.Y - center.Y) * projection.VerticalScale };
                 }
 
                 var arc = new LayoutArc(sliceCenter, ringOuterRadius, ringInnerRadius, angle, sweep)
                 {
-                    VerticalScale = chart.Type == ChartType.ThreeDPie ? ThreeDPieProjection.VerticalScale : 1,
+                    VerticalScale = chart.Type == ChartType.ThreeDPie ? projection.VerticalScale : 1,
                     Depth = chart.Type == ChartType.ThreeDPie ? projection.Depth : 0
                 };
                 slices.Add(new SeriesSlice(index, value, fraction, label, arc));
@@ -1504,7 +1504,7 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.Line,
             Points = points,
             LineDepthOffset = chart.Type == ChartType.ThreeDLine
-                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect(), chart.ThreeDView)
                 : default,
             CurvePoints = emitGapBreakPoint && ChartStylePlanner.IsSeriesSmooth(chart, series.SeriesIndex)
                 ? ChartCurveSmoother.Smooth(points)
@@ -1553,7 +1553,7 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.Area,
             Points = line.Points,
             AreaDepthOffset = request.Chart.Type == ChartType.ThreeDArea
-                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect())
+                ? ThreeDAreaProjection.DepthOffset(request.PlotArea.ToRect(), request.Chart.ThreeDView)
                 : default,
             AreaBaseline = baselineY,
         };

@@ -8,6 +8,39 @@ namespace FreeX.Core.Calc.Tests;
 public class ViewportStyleTests
 {
     [Fact]
+    public void ResolveWithoutConditionalFormats_PreservesStoredFormattingAndValue()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = Cell.FromValue(new NumberValue(0.75));
+        cell.StyleId = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00", FillColor = new CellColor(20, 40, 60) });
+        sheet.SetCell(address, cell);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(address, address), RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.GreaterThan, Value1 = "0",
+            FormatIfTrue = new CellStyle { Bold = true, FillColor = new CellColor(200, 30, 40) }
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(address, address), RuleType = CfRuleType.DataBar, Priority = 2
+        });
+        var viewport = new ViewportService();
+        var normal = viewport.ResolveDisplayCell(workbook, address)!.Value;
+        var stored = viewport.ResolveDisplayCellWithoutConditionalFormats(workbook, address)!.Value;
+        normal.Style!.Bold.Should().BeTrue();
+        normal.ConditionalDataBar.Should().NotBeNull();
+        stored.Style!.Bold.Should().BeFalse();
+        stored.Style.FillColor.Should().Be(new CellColor(20, 40, 60));
+        stored.DisplayText.Should().Be("0.75");
+        stored.ConditionalDataBar.Should().BeNull();
+        stored.ConditionalIcon.Should().BeNull();
+        sheet.ConditionalFormats.Should().HaveCount(2);
+        viewport.ResolveDisplayCell(workbook, address)!.Value.Style!.Bold.Should().BeTrue();
+    }
+
+    [Fact]
     public void GetViewport_CellWithBoldStyle_PopulatesStyleOnDisplayCell()
     {
         var workbook = new Workbook("test");

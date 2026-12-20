@@ -112,7 +112,10 @@ public static partial class PivotTableRefreshService
 
     private static bool IsValidValueFilter(PivotValueFilterModel filter, PivotTableModel pivotTable) =>
         filter.DataFieldIndex >= 0 && filter.DataFieldIndex < pivotTable.DataFields.Count &&
-        (filter.Kind is not (PivotValueFilterKind.Top or PivotValueFilterKind.Bottom) || filter.Count > 0);
+        (filter.Kind is not (PivotValueFilterKind.Top or PivotValueFilterKind.Bottom) ||
+         (filter.TopBottomUnit == PivotTopBottomFilterUnit.Items ? filter.Count > 0 :
+          filter.TopBottomValue is { } amount && double.IsFinite(amount) && amount > 0 &&
+          (filter.TopBottomUnit != PivotTopBottomFilterUnit.Percent || amount <= 100)));
 
     // A field filter ranks items within each parent. Aggregate the source rows of every
     // descendant at that field level before deciding which complete leaf keys survive.
@@ -131,12 +134,28 @@ public static partial class PivotTableRefreshService
                 candidates[index] = (candidates[index].Items, aggregate(candidates[index].Items));
 
             var average = candidates.Count == 0 ? 0 : candidates.Average(item => item.Value);
-            var cutoffIndex = Math.Min(filter.Count, candidates.Count) - 1;
-            var cutoff = cutoffIndex >= 0 && filter.Kind is PivotValueFilterKind.Top or PivotValueFilterKind.Bottom
-                ? (filter.Kind == PivotValueFilterKind.Top
+            var cutoff = 0.0;
+            if (candidates.Count > 0 && filter.Kind is PivotValueFilterKind.Top or PivotValueFilterKind.Bottom)
+            {
+                var ordered = (filter.Kind == PivotValueFilterKind.Top
                     ? candidates.OrderByDescending(item => item.Value)
-                    : candidates.OrderBy(item => item.Value)).ElementAt(cutoffIndex).Value
-                : 0;
+                    : candidates.OrderBy(item => item.Value)).ToArray();
+                if (filter.TopBottomUnit == PivotTopBottomFilterUnit.Items)
+                    cutoff = ordered[Math.Min(filter.Count, ordered.Length) - 1].Value;
+                else
+                {
+                    var target = filter.TopBottomUnit == PivotTopBottomFilterUnit.Percent
+                        ? candidates.Sum(item => item.Value) * (filter.TopBottomValue ?? 0) / 100
+                        : filter.TopBottomValue ?? 0;
+                    var accumulated = 0.0;
+                    foreach (var item in ordered)
+                    {
+                        cutoff = item.Value;
+                        accumulated += item.Value;
+                        if (accumulated >= target) break;
+                    }
+                }
+            }
             IEnumerable<(List<T> Items, double Value)> selected = filter.Kind switch
             {
                 PivotValueFilterKind.Bottom => candidates.Where(item => item.Value <= cutoff),

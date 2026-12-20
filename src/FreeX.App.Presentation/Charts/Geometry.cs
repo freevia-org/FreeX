@@ -1,4 +1,5 @@
 using Free.Shared.Drawing;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Charts;
 
@@ -65,29 +66,53 @@ public readonly record struct LayoutArc(
 /// <summary>Projection shared by the 3-D pie face, labels and hit testing.</summary>
 public static class ThreeDPieProjection
 {
-    public const double VerticalScale = 0.65;
+    public const double DefaultRotationX = 30;
 
-    public static (LayoutPoint Center, double Radius, double Depth) Fit(LayoutRect plot)
+    public static (LayoutPoint Center, double Radius, double Depth, double VerticalScale) Fit(
+        LayoutRect plot, Chart3DViewModel? view = null)
     {
-        var radius = Math.Max(0, Math.Min(plot.Width / 2, plot.Height / (2 * VerticalScale + 0.22)));
-        var depth = radius * 0.22;
-        return (new LayoutPoint(plot.Center.X, plot.Center.Y - depth / 2), radius, depth);
+        // A horizontal disc viewed at the authored elevation projects to an ellipse.
+        var elevation = Math.Clamp(view?.RotationX ?? DefaultRotationX, -90, 90);
+        var verticalScale = Math.Abs(Math.Sin(elevation * Math.PI / 180));
+        const double depthRatio = 0.22;
+        var radius = Math.Max(0, Math.Min(plot.Width / 2, plot.Height / (2 * verticalScale + depthRatio)));
+        var depth = radius * depthRatio;
+        return (new LayoutPoint(plot.Center.X, plot.Center.Y - depth / 2), radius, depth, verticalScale);
+    }
+}
+
+/// <summary>Depth direction relative to the default 3-D chart view.</summary>
+public static class ThreeDDepthProjection
+{
+    public static LayoutPoint ResolveFactors(Chart3DViewModel? view)
+    {
+        var scale = Math.Clamp(view?.DepthPercent ?? 100, 20, 2000) / 100.0;
+        var x = Math.Clamp(view?.RotationX ?? 15, -90, 90) * Math.PI / 180;
+        var y = (view?.RotationY ?? 20) * Math.PI / 180;
+        var defaultX = 15 * Math.PI / 180;
+        var defaultY = 20 * Math.PI / 180;
+        var across = Math.Sin(y) / Math.Sin(defaultY);
+        var vertical = Math.Sin(x) * Math.Cos(y) / (Math.Sin(defaultX) * Math.Cos(defaultY));
+        if (Math.Abs(across) < 1e-12) across = 0;
+        if (Math.Abs(vertical) < 1e-12) vertical = 0;
+        return new LayoutPoint(scale * across, scale * vertical);
     }
 }
 
 /// <summary>Visible top and end faces of an extruded area, split at missing values.</summary>
 public static class ThreeDAreaProjection
 {
-    public static LayoutPoint DepthOffset(LayoutRect plot)
+    public static LayoutPoint DepthOffset(LayoutRect plot, Chart3DViewModel? view = null)
     {
         var depth = Math.Clamp(Math.Min(plot.Width, plot.Height) * 0.045, 0, 12);
-        return new LayoutPoint(depth, -depth * 0.65);
+        var factors = ThreeDDepthProjection.ResolveFactors(view);
+        return new LayoutPoint(depth * factors.X, -depth * 0.65 * factors.Y);
     }
 
     public static IEnumerable<(bool EndFace, IReadOnlyList<LayoutPoint> Points)> Faces(SeriesLayout series)
     {
         var offset = series.AreaDepthOffset;
-        if (offset.X <= 0 || offset.Y >= 0)
+        if (offset.X == 0 && offset.Y == 0)
             yield break;
 
         LayoutPoint Back(LayoutPoint p) => new(p.X + offset.X, p.Y + offset.Y);
@@ -113,7 +138,7 @@ public static class ThreeDAreaProjection
                 for (var i = end - 1; i >= start; i--)
                     top.Add(Back(series.Points[i].Position));
                 yield return (false, top);
-                var last = series.Points[end - 1].Position;
+                var last = series.Points[offset.X < 0 ? start : end - 1].Position;
                 var baseline = new LayoutPoint(last.X, series.AreaBaseline);
                 yield return (true, new[] { last, baseline, Back(baseline), Back(last) });
             }
@@ -128,7 +153,7 @@ public static class ThreeDLineProjection
     public static IEnumerable<IReadOnlyList<LayoutPoint>> Ribbons(SeriesLayout series)
     {
         var offset = series.LineDepthOffset;
-        if (offset.X <= 0 || offset.Y >= 0)
+        if (offset.X == 0 && offset.Y == 0)
             yield break;
 
         var points = series.CurvePoints.Count > 1

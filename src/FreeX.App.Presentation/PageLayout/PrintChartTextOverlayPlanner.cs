@@ -1059,7 +1059,7 @@ public static class PrintChartTextOverlayPlanner
         if (total <= 0)
             return;
 
-        var accumulatedAngle = chart.FirstSliceAngle;
+        var accumulatedAngle = chart.ResolveFirstSliceAngle();
         foreach (var point in pieSeries.Points)
         {
             var positiveValue = Math.Max(0, point.Value);
@@ -1125,10 +1125,10 @@ public static class PrintChartTextOverlayPlanner
         var verticalScale = 1.0;
         if (chart.Type == ChartType.ThreeDPie)
         {
-            var projection = ThreeDPieProjection.Fit(plotRect);
+            var projection = ThreeDPieProjection.Fit(plotRect, chart.ThreeDView);
             center = projection.Center;
             radius = projection.Radius;
-            verticalScale = ThreeDPieProjection.VerticalScale;
+            verticalScale = projection.VerticalScale;
         }
         if (chart.Type == ChartType.Doughnut)
         {

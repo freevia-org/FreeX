@@ -92,6 +92,10 @@ public sealed class XlsxChartSchemaOrderingTests
         var chartXml = LoadChartXml(saved);
         var pieChart = chartXml.Descendants(ChartNs + "pie3DChart").Single();
         pieChart.Element(ChartNs + "firstSliceAng").Should().BeNull();
+        chartXml.Descendants(ChartNs + "view3D").Single().Element(ChartNs + "rotY")!
+            .Attribute("val")!.Value.Should().Be("45");
+        AssertReloadedSingleChart(saved, ChartType.ThreeDPie, "Share", "A1", "B4")
+            .ResolveFirstSliceAngle().Should().Be(45);
     }
 
     [Fact]

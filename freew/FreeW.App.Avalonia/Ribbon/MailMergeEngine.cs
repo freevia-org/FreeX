@@ -88,12 +88,29 @@ internal sealed class MailMergeEngine
     public MailMergeSessionTransition LoadRecipientsCsvWithTransition(string csv) =>
         LoadRecipientsCsvCore(csv).Transition;
 
+    public MailMergeSessionTransition LoadRecipientsWithTransition(MergeData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var transition = _workflow.LoadRecipients(data);
+        Realize(transition);
+        return transition;
+    }
+
+    public RecipientListSelectionSession? CreateRecipientSelection() =>
+        Session.SourceData is { } source ? new(source, _workflow.ActiveSourceIndexes()) : null;
+
+    public MailMergeSessionTransition ApplyRecipientSelection(IReadOnlyList<int> indexes)
+    {
+        var transition = _workflow.ApplyRecipientSelection(indexes);
+        Realize(transition);
+        return transition;
+    }
+
     private (MergeData Data, MailMergeSessionTransition Transition) LoadRecipientsCsvCore(string csv)
     {
         ArgumentNullException.ThrowIfNull(csv);
         var data = MergeData.FromCsv(csv);
-        var transition = _workflow.LoadRecipients(data);
-        Realize(transition);
+        var transition = LoadRecipientsWithTransition(data);
         return (data, transition);
     }
 

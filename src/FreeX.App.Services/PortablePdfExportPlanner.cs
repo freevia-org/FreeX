@@ -125,6 +125,49 @@ public static class PortablePdfExportPlanner
         return true;
     }
 
+    /// <summary>Expands a print-ready document into collated or uncollated copies.</summary>
+    internal static PortablePdfExportPlan ApplyPrintCopies(PortablePdfExportPlan plan, int copies, bool collate)
+    {
+        if (!plan.IsReady || copies <= 1 || plan.TotalPageCount == 0)
+            return plan;
+
+        if ((long)plan.TotalPageCount * copies > int.MaxValue)
+            return plan with
+            {
+                Status = PortablePdfExportPlanStatus.InvalidPageGrid,
+                StatusText = "The requested print copies exceed the supported page count.",
+                PageRequests = []
+            };
+
+        return plan with { PageRequests = new PrintCopyPages(plan.PageRequests, copies, collate) };
+    }
+
+    private sealed class PrintCopyPages(
+        IReadOnlyList<PortablePdfExportPageRequest> pages, int copies, bool collate)
+        : IReadOnlyList<PortablePdfExportPageRequest>
+    {
+        public int Count => pages.Count * copies;
+
+        public PortablePdfExportPageRequest this[int index]
+        {
+            get
+            {
+                if ((uint)index >= (uint)Count)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                var sourceIndex = collate ? index % pages.Count : index / copies;
+                return pages[sourceIndex] with { ExportPageNumber = index + 1 };
+            }
+        }
+
+        public IEnumerator<PortablePdfExportPageRequest> GetEnumerator()
+        {
+            for (var index = 0; index < Count; index++)
+                yield return this[index];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     public static PortablePdfExportPlan ApplyPageRange(
         PortablePdfExportPlan exportPlan,
         ExportPageRange? pageRange)
