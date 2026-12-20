@@ -9962,7 +9962,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return lookup;
     }
 
-    private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true, bool trackActiveCell = true)
+    private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true, bool trackActiveCell = true, bool renderOnly = false)
     {
         var hasCell = cell.Row != 0 && cell.Col != 0;
         var address = new CellAddress(_session.ActiveSheet.Id, row, col);
@@ -10013,7 +10013,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     (_inlineCellEditAddress is { } editAddress && mergeRegion?.Contains(editAddress) == true)
                     ? ResolveAvaloniaCellFontFamily(null, _session.Workbook.Theme)
                     : null,
-                trackActiveCell: includeSelection && trackActiveCell);
+                trackActiveCell: includeSelection && trackActiveCell,
+                renderOnly: renderOnly);
         }
 
         var style = cell.Style;
@@ -10120,7 +10121,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             commentDisplay: cell.CommentDisplay,
             fontFamily: fontFamily,
             isFormula: !string.IsNullOrEmpty(cell.Formula),
-            trackActiveCell: includeSelection && trackActiveCell);
+            trackActiveCell: includeSelection && trackActiveCell,
+            renderOnly: renderOnly);
     }
 
     private static FontFamily ResolveAvaloniaCellFontFamily(CellStyle? style, WorkbookTheme theme) =>
@@ -10351,7 +10353,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         CellCommentDisplay? commentDisplay = null,
         FontFamily? fontFamily = null,
         bool isFormula = false,
-        bool trackActiveCell = true)
+        bool trackActiveCell = true,
+        bool renderOnly = false)
     {
         var applySelectionFill = selected &&
             address != _session.ActiveCell &&
@@ -10420,6 +10423,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain interactive.
         if (border.Child is { } cellContent)
             cellContent.IsHitTestVisible = false;
+
+        if (renderOnly)
+        {
+            border.IsHitTestVisible = false;
+            return border;
+        }
 
         // Comment/note corner indicator + hover card: mirrors WPF's GridView.Rendering.cs
         // DrawCommentIndicator (small top-right triangle, red for a legacy note, purple for a
