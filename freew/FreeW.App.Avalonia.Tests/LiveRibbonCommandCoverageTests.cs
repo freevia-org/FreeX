@@ -1,0 +1,66 @@
+using System.Threading;
+using Avalonia.Headless;
+using Free.Shared.Ribbon;
+using FreeW.App.Avalonia;
+using FreeW.App.Presentation.Ribbon;
+using FreeW.Core.IO.RecipientSources;
+using FreeW.Ribbon.Definitions;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class LiveRibbonCommandCoverageTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public Task Selected_recipient_source_table_loads_into_the_live_merge_session() => Session.Dispatch(() =>
+    {
+        var source = new RecipientSourceImportSession("addresses.xlsx",
+            new RecipientSourceInfo(RecipientSourceKind.Workbook,
+                [new("first", "First", RecipientSourceTableKind.Worksheet),
+                 new("second", "Second", RecipientSourceTableKind.Worksheet)], ',', ""),
+            options => options.TableKey == "second"
+                ? [["Name"], ["Grace"]] : [["Name"], ["Ada"]]);
+        source.SelectTable(1);
+        var data = source.Accept();
+        data.Should().NotBeNull();
+        data!.Rows[0]["Name"].Should().Be("Grace");
+        var window = new MainWindow([]);
+        try
+        {
+            window.MailMergeForTests.LoadRecipientsWithTransition(data!);
+            window.MailMergeForTests.Session.Data!.Count.Should().Be(1);
+            window.MailMergeForTests.Session.Data.Should().BeSameAs(data);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Visible_ribbon_commands_have_host_implementations() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            var registry = window.RibbonRegistryForTests!;
+            var unavailable = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia).Tabs
+                .Where(tab => tab.Id != "file")
+                .SelectMany(tab => tab.Groups.SelectMany(group => group.Controls)
+                    .Select(control => (tab.Id, Control: control)))
+                .Where(entry => entry.Control is not RibbonRowBreak and not RibbonSeparator)
+                .Where(entry => !registry.TryGet(entry.Control.CommandId, out var command)
+                    || ReferenceEquals(command, FreeWRibbonExecutionProfile.UnavailableCommand))
+                .Select(entry => $"{entry.Id}: {entry.Control.CommandId.Value}")
+                .Distinct()
+                .ToArray();
+            unavailable.Should().BeEmpty();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+}
