@@ -125,6 +125,43 @@ public sealed class PrintPreviewPictureInstructionTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(DrawingShapeEffectPreset.Shadow)]
+    [InlineData(DrawingShapeEffectPreset.Glow)]
+    [InlineData(DrawingShapeEffectPreset.SoftEdges)]
+    [InlineData(DrawingShapeEffectPreset.Reflection)]
+    [InlineData(DrawingShapeEffectPreset.Bevel)]
+    [InlineData(DrawingShapeEffectPreset.ThreeDRotation)]
+    public Task ShapePreviewRendersAuthoredEffects(DrawingShapeEffectPreset preset)
+    {
+        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, EffectPreset = preset };
+        var bounds = new LayoutRect(20, 20, 160, 80);
+        var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+            DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, WorkbookTheme.Office),
+            null, new PageTextFont("Arial", 14, false, false, new PresentationRgb(0, 0, 0)),
+            DrawingShapeTextHAlign.Left, DrawingShapeTextVAnchor.Middle, true)
+        {
+            BodyClip = new LayoutRect(0, 0, 200, 120),
+            Effect = FreeX.Core.Calc.ViewportService.BuildShapeEffect(model, WorkbookTheme.Office)
+        };
+        var layout = new PageContentLayout(1, new(0, 0, 200, 120), new(0, 0, 200, 120), new(0, 0, 0, 0),
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [], TextBoxes: [],
+            HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { Shapes = [shape] };
+        return Session.Dispatch(() =>
+        {
+            var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+            var visual = canvas.Children.OfType<Canvas>().Single().Children.Single();
+            if (preset is DrawingShapeEffectPreset.Reflection or DrawingShapeEffectPreset.Bevel or DrawingShapeEffectPreset.ThreeDRotation)
+                ((Canvas)visual).Children.Count.Should().BeGreaterThan(1);
+            else
+                visual.Effect.Should().NotBeNull();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public Task ShapePreviewPreservesIndependentRunFormatting()
     {

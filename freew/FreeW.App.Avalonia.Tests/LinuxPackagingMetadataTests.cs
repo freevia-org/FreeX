@@ -5,6 +5,15 @@ public sealed class LinuxPackagingMetadataTests
     private const string AppId = "io.github.tony-xmelon.freew";
 
     [Fact]
+    public void AppImagePackaging_UsesPngForDirectoryIcon()
+    {
+        var script = File.ReadAllText(SharedPackagingFile());
+        script.Should().Contain("rsvg-convert --width 256 --height 256 --output \"$appdir/$app_id.png\" \"$icon_file\"");
+        script.Should().Contain("ln -sf \"$app_id.png\" \"$appdir/.DirIcon\"");
+        script.Should().Contain("share/icons/hicolor/scalable/apps/$app_id.svg");
+    }
+
+    [Fact]
     public void DesktopEntry_DeclaresLauncherIdentityAndDocumentMimeAssociations()
     {
         var entries = ParseDesktopEntry(PackagingFile($"{AppId}.desktop"));

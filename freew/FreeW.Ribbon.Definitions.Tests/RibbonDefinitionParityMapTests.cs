@@ -57,14 +57,14 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
             .Where(tab => tab.IsContextual)
             .Select(tab => tab.Id)
             .Should().Equal(
-                "table-design",
-                "table-layout",
-                "header-footer-design",
-                "picture-format",
                 "drawing-format",
+                "picture-format",
                 "chart-design",
                 "chart-format",
                 "smartart-design",
+                "table-design",
+                "table-layout",
+                "header-footer-design",
                 "equation");
     }
 

@@ -2195,10 +2195,35 @@ public sealed partial class MainWindow
             path.Fill = CreateDrawingShapeGradientBrush(shape.Appearance.Paint.Fill, gradient);
         if (GetShapeOutlineDashArray(shape.Appearance.Outline.Dash) is { } dash)
             path.StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double>(dash);
-        ApplyDrawingObjectTransform(path, shape.Appearance.Transform.RotationDegrees, shape.Appearance.Transform.FlipHorizontal, shape.Appearance.Transform.FlipVertical);
-        Canvas.SetLeft(path, bounds.Left - clip.Left);
-        Canvas.SetTop(path, bounds.Top - clip.Top);
-        layer.Children.Add(path);
+        Control CreateEffectCopy(IBrush fill, IBrush? stroke, double thickness, double width, double height)
+        {
+            var sx = width / Math.Max(1, bounds.Width);
+            var sy = height / Math.Max(1, bounds.Height);
+            Free.Shared.Drawing.LayoutPoint Scale(Free.Shared.Drawing.LayoutPoint p)
+            {
+                var local = Local(p);
+                return new(local.X * sx, local.Y * sy);
+            }
+            var geometry = new Free.Shared.Drawing.ShapeGeometry(shape.Geometry.Contours.Select(contour =>
+                new Free.Shared.Drawing.ShapeContour(Scale(contour.Start), contour.Segments.Select(segment => segment with
+                {
+                    End = Scale(segment.End), Control1 = Scale(segment.Control1), Control2 = Scale(segment.Control2)
+                }).ToArray(), contour.Closed, contour.Filled)).ToArray());
+            return new global::Avalonia.Controls.Shapes.Path
+            {
+                Width = width, Height = height, Fill = fill, Stroke = stroke, StrokeThickness = thickness,
+                Data = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(geometry, global::Avalonia.Media.FillRule.NonZero),
+                Stretch = Stretch.None
+            };
+        }
+        var paint = shape.Appearance.Paint;
+        var visual = ComposeDrawingShapeEffects(path, CreateEffectCopy, shape.Effect,
+            paint.HasFill ? paint.Fill : null, paint.HasOutline ? paint.Outline : null,
+            shape.Appearance.IsLineLike, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
+        ApplyDrawingObjectTransform(visual, shape.Appearance.Transform.RotationDegrees, shape.Appearance.Transform.FlipHorizontal, shape.Appearance.Transform.FlipVertical);
+        Canvas.SetLeft(visual, bounds.Left - clip.Left);
+        Canvas.SetTop(visual, bounds.Top - clip.Top);
+        layer.Children.Add(visual);
         foreach (var arrow in shape.Arrowheads)
         {
             var arrowPath = new global::Avalonia.Controls.Shapes.Path

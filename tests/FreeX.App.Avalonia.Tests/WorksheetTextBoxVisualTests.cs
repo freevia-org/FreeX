@@ -49,6 +49,44 @@ public sealed class WorksheetTextBoxVisualTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task WorksheetShapeKeepsTextReadableWhenFlipped(bool horizontal, bool vertical)
+    {
+        return Session.Dispatch(() =>
+        {
+            var bounds = new DrawingObjectBounds(SelectionPaneObjectKind.Shape, Guid.NewGuid(), "Shape",
+                1, 1, 0, 0, 200, 100, FlipHorizontal: horizontal, FlipVertical: vertical,
+                ShapeKind: DrawingShapeKind.Rectangle, ShapeText: "Readable text");
+            var plan = new DrawingObjectRenderPlan(bounds, DrawingObjectRenderPrimitiveKind.Shape);
+            var method = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow).GetMethod(
+                "CreateDrawingObjectVisual", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var grid = (Grid)method.Invoke(null, [plan, 200d, 100d, WorkbookTheme.Office, false, 1d, true])!;
+            var text = grid.Children.Last();
+            if (horizontal || vertical)
+            {
+                var textLayer = (Grid)text;
+                textLayer.Width.Should().Be(200);
+                textLayer.Height.Should().Be(100);
+                textLayer.Children.Should().ContainSingle();
+                var outer = (TransformGroup)grid.RenderTransform!;
+                var inner = (TransformGroup)textLayer.RenderTransform!;
+                var outerScale = (ScaleTransform)outer.Children[0];
+                var innerScale = (ScaleTransform)inner.Children[0];
+                (outerScale.ScaleX * innerScale.ScaleX).Should().Be(1);
+                (outerScale.ScaleY * innerScale.ScaleY).Should().Be(1);
+            }
+            else
+            {
+                text.RenderTransform.Should().BeNull();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public Task WorksheetTextBoxRendersAuthoredFormattingAndKeepsFlippedTextReadable()
     {
