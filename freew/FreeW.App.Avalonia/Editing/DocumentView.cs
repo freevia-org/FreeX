@@ -13248,7 +13248,7 @@ public sealed partial class DocumentView : Control
         }
 
         // AV-VIEW: horizontal + vertical ruler strips on the first page (Print Layout only).
-        if (_showRuler && _viewMode == DocumentViewMode.PrintLayout)
+        if (_showRuler && !_viewportRulerHosted && _viewMode == DocumentViewMode.PrintLayout)
             DrawRuler(context);
 
         foreach (var (rect, shadingHex, border) in _paragraphDecorations)
@@ -18832,7 +18832,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryBeginRulerInteraction(Point point, IPointer pointer)
     {
-        if (!_showRuler || _viewMode != DocumentViewMode.PrintLayout)
+        if (!_showRuler || _viewportRulerHosted || _viewMode != DocumentViewMode.PrintLayout)
             return false;
 
         var pageTop = _surfacePlan.PageTopDip(0);
@@ -18911,7 +18911,7 @@ public sealed partial class DocumentView : Control
 
     private bool UpdateRulerHoverCursor(Point point)
     {
-        if (!_showRuler || _viewMode != DocumentViewMode.PrintLayout)
+        if (!_showRuler || _viewportRulerHosted || _viewMode != DocumentViewMode.PrintLayout)
             return false;
 
         if (HorizontalRulerRect().Contains(point) && RulerHorizontalMetrics() is { } horizontal)
@@ -23519,6 +23519,7 @@ public sealed partial class DocumentView : Control
             if (_showRuler == value)
                 return;
             _showRuler = value;
+            RulerVisibilityChanged?.Invoke();
             if (!value && _rulerDrag is not null)
                 CancelRulerInteraction();
             InvalidateVisual();

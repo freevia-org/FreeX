@@ -230,7 +230,8 @@ public sealed class ViewTabDepthTests
             limitation = window.ViewDepthLimitation;
             hasSplitGrid = window.WorkspaceContentForTests is Grid;
             if (window.WorkspaceContentForTests is Grid grid)
-                hasSecondEditor = grid.Children.OfType<ScrollViewer>()
+                hasSecondEditor = grid.Children.OfType<DocumentRulerWorkspace>()
+                    .SelectMany(workspace => workspace.Children.OfType<ScrollViewer>())
                     .Select(scroller => scroller.Content)
                     .Any(content => content is DocumentView
                         || content is LayoutTransformControl { Child: DocumentView });
