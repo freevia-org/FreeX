@@ -13,6 +13,59 @@ public sealed class DocumentViewSectionStoryGeometryTests
     [Theory]
     [InlineData(612, 792, 792, 612)]
     [InlineData(792, 612, 612, 792)]
+    public async Task Long_footnotes_do_not_cross_into_a_different_section_paper(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.MarginLeftPt = 90;
+            var first = new Paragraph("FirstBody ");
+            first.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(first);
+            for (var index = 0; index < 35; index++)
+                doc.Blocks.Add(new Paragraph($"FirstLine{index:000}"));
+            doc.Blocks.Add(new Paragraph("Section boundary")
+            {
+                SectionBreak = new Section(new PageSettings
+                {
+                    WidthPt = firstWidth, HeightPt = firstHeight, MarginLeftPt = 120
+                }, SectionBreakKind.NextPage)
+            });
+            var final = new Paragraph("FinalBody ");
+            final.Runs.Add(Run.FootnoteReference(2));
+            doc.Blocks.Add(final);
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            doc.Footnotes[2] = new Footnote(2, "FinalFootnote");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            var firstPages = pages.Where(page => page.WidthPoints == firstWidth).ToArray();
+            var finalPages = pages.Where(page => page.WidthPoints == finalWidth).ToArray();
+            firstPages.Length.Should().BeGreaterThan(1);
+            finalPages.Length.Should().BeGreaterThan(0);
+            firstPages.Should().OnlyContain(page => page.HeightPoints == firstHeight);
+            finalPages.Should().OnlyContain(page => page.HeightPoints == finalHeight);
+            var firstWords = firstPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
+            firstWords.Should().HaveCount(800);
+            firstWords.Distinct().Should().HaveCount(800);
+            finalPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Select(item => item.Text).Should().Contain("FinalFootnote");
+            finalPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Select(item => item.Text).Should().NotContain(text => text.StartsWith("fn", StringComparison.Ordinal));
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
     public async Task Long_final_section_footnotes_keep_continuation_pages_on_final_paper(
         int firstWidth, int firstHeight, int finalWidth, int finalHeight)
     {
