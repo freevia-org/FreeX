@@ -2382,6 +2382,8 @@ public sealed partial class MainWindow : Window
                 .Where(tab => !string.Equals(tab.Id, "file", StringComparison.Ordinal))
                 .ToArray(),
         };
+        definition = FreeWAvaloniaKeyTipProjection.Apply(definition, FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf));
+        _ribbonKeyTipDefinition = definition;
         _ribbonControl = AvaloniaRibbonRenderer.BuildRibbon(
             definition,
             registry,
@@ -3344,39 +3346,6 @@ public sealed partial class MainWindow : Window
             case Key.OemMinus or Key.Subtract: ApplyZoom(_zoomScale - 0.1); e.Handled = true; break;
             case Key.D0 or Key.NumPad0: ApplyZoom(1.0); e.Handled = true; break;
         }
-    }
-
-    private bool TryHandleRibbonKeyTips(KeyEventArgs args)
-    {
-        var transition = AvaloniaRibbonKeyTipInputPlanner.ResolveModeTransition(
-            args.Key,
-            args.KeyModifiers,
-            _ribbonKeyTipsVisible);
-        if (transition.ModeVisible is { } modeVisible)
-            SetRibbonKeyTipsVisible(modeVisible);
-        if (!transition.ShouldRouteToken)
-        {
-            if (transition.Handled)
-                args.Handled = true;
-            return transition.Handled;
-        }
-
-        if (_ribbonControl is null)
-            return false;
-
-        if (!AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(_ribbonControl, transition.Token!))
-            return false;
-
-        SetRibbonKeyTipsVisible(false);
-        args.Handled = true;
-        return true;
-    }
-
-    private void SetRibbonKeyTipsVisible(bool visible)
-    {
-        _ribbonKeyTipsVisible = visible;
-        if (_ribbonControl is not null)
-            AvaloniaRibbonRenderer.SetTopLevelKeyTipsVisible(_ribbonControl, visible);
     }
 
     // Meta policy: Command (Meta) acts as Control for editor shortcuts on macOS, so it folds to Control.
