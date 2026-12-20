@@ -179,7 +179,9 @@ public sealed class MirrorIndentPaginationTests
             var flow = Assert.IsType<FlowDocument>(segment.Paginator.Source);
             Assert.True(double.IsFinite(flow.ColumnWidth));
             var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
-            Assert.Equal((segment.PageOffset % 2 == 0 ? 6 : 24) * 96.0 / 72.0, paragraph.Margin.Left, 5);
+            var expected = (segment.PageOffset % 2 == 0 ? 6 : 24) * 96.0 / 72.0;
+            Assert.True(Math.Abs(expected - paragraph.Margin.Left) < 0.00001,
+                $"Page offset {segment.PageOffset}, pages {segment.PageCount}, margin {paragraph.Margin.Left}, expected {expected}");
         }
     }
 

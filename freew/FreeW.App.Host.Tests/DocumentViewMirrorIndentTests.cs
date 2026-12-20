@@ -3,7 +3,6 @@ using FreeW.Core.Model;
 using System.Linq;
 using System.Windows.Documents;
 using System.Windows;
-using Paragraph = FreeW.Core.Model.Paragraph;
 using Xunit;
 
 namespace FreeW.App.Host.Tests;
@@ -136,7 +135,7 @@ public sealed class DocumentViewMirrorIndentTests
         if (changeOtherEdge)
             paragraph.Margin = new Thickness(page == 1 ? 56 : margin.Left, margin.Top,
                 page != 1 ? 56 : margin.Right, margin.Bottom);
-        paragraph.Inlines.Add(new Run(" edited"));
+        paragraph.Inlines.Add(new System.Windows.Documents.Run(" edited"));
         view.CommitToModel();
         var edited = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks));
         Assert.Equal("Body edited", edited.PlainText);

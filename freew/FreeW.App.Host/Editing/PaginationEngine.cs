@@ -1089,7 +1089,9 @@ internal static class PaginationEngine
         var columns = Math.Max(1, segment.Page.ColumnCount);
         var virtualSheet = columns == 1 && negativeEdgeDip > Math.Min(padding.Left, padding.Right);
         var gapDip = Math.Max(0, segment.Page.ColumnSpacingPt * 96.0 / 72.0);
-        var availableExpansion = columns > 1 ? Math.Min(Math.Max(0, padding.Left), gapDip / 2) : negativeEdgeDip;
+        var availableExpansion = columns > 1
+            ? Math.Min(negativeEdgeDip, Math.Min(Math.Max(0, padding.Left), gapDip / 2))
+            : negativeEdgeDip;
         var leftExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Left), availableExpansion);
         var rightExpansion = virtualSheet ? negativeEdgeDip : Math.Min(Math.Max(0, padding.Right), availableExpansion);
         var layoutSize = virtualSheet ? new Size(pageSize.Width + 2 * negativeEdgeDip, pageSize.Height) : pageSize;
@@ -1914,10 +1916,14 @@ internal static class PaginationEngine
             case FreeW.Core.Model.Table table:
                 foreach (var row in table.Rows)
                     foreach (var cell in row.Cells)
+                    {
                         foreach (var paragraph in cell.Paragraphs)
-                            foreach (var run in paragraph.Runs)
-                                if (run.FootnoteId is { } id)
-                                    yield return id;
+                            foreach (var id in FootnoteIdsInModelBlock(paragraph))
+                                yield return id;
+                        foreach (var nested in cell.NestedTables)
+                            foreach (var id in FootnoteIdsInModelBlock(nested))
+                                yield return id;
+                    }
                 break;
         }
     }
