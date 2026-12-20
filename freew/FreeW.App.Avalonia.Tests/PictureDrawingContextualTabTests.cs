@@ -215,10 +215,12 @@ public sealed class PictureDrawingContextualTabTests
             "freew.shape-fill",
             "freew.shape-outline",
             "freew.shape-effects",
-            "freew.shape-change",
-            "freew.shape-edit-shape",
-            "freew.shape-text-direction",
         }, "Drawing Format should expose the WPF shape-format menus");
+
+        draw.Groups.Single(g => g.Id == "drawing-insert").Controls.Select(control => GetCommandId(control)?.Value)
+            .Should().Equal("freew.shape-change", "freew.shape-edit-shape");
+        draw.Groups.Single(g => g.Id == "drawing-text").Controls.Select(control => GetCommandId(control)?.Value)
+            .Should().Equal("freew.shape-text-direction");
 
         var drawingArrangeIds = draw.Groups.Single(g => g.Id == "drawing-arrange").Controls
             .Select(control => GetCommandId(control)?.Value)
