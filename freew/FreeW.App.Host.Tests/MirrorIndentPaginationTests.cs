@@ -1,0 +1,77 @@
+using System.Linq;
+using System.Windows.Documents;
+using FreeW.App.Host;
+using FreeW.App.Host.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Host.Tests;
+
+public sealed class MirrorIndentPaginationTests
+{
+    [Fact]
+    public void PagewisePathRejectsUnsupportedGeometry()
+    {
+        static TextDocument Mirrored()
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new FreeW.Core.Model.Paragraph("body")
+            {
+                Formatting = new ParagraphFormatting { MirrorIndents = true, IndentLeftPt = 24 }
+            });
+            return doc;
+        }
+
+        var columns = Mirrored();
+        columns.Page.ColumnCount = 2;
+        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(columns));
+
+        var sections = Mirrored();
+        ((FreeW.Core.Model.Paragraph)sections.Blocks[0]).SectionBreak =
+            new FreeW.Core.Model.Section(new PageSettings());
+        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(sections));
+
+        var negative = Mirrored();
+        var paragraph = (FreeW.Core.Model.Paragraph)negative.Blocks[0];
+        paragraph.Formatting = paragraph.Formatting with { IndentRightPt = -12 };
+        Assert.False(PaginationEngine.UsesPagewiseMirrorIndents(negative));
+        Assert.True(PaginationEngine.UsesPagewiseMirrorIndents(Mirrored()));
+    }
+
+    [StaFact]
+    public void SplitBodyParagraphIsRemeasuredWithEachPagesPhysicalEdges()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Styles["Mirrored"] = new DocumentStyle
+        {
+            Id = "Mirrored", Name = "Mirrored",
+            Paragraph = new ParagraphFormatting
+            {
+                MirrorIndents = true, IndentLeftPt = 48, IndentRightPt = 12
+            }
+        };
+        doc.Blocks.Add(new FreeW.Core.Model.Paragraph(
+            string.Join(" ", Enumerable.Range(1, 1800).Select(i => $"word{i:0000}")))
+        {
+            StyleId = "Mirrored"
+        });
+        var editor = new DocumentView();
+        editor.LoadModel(doc);
+        var segments = new System.Collections.Generic.List<PaginationEngine.SegmentPagination>();
+        PaginationEngine.ComputeBlockPageAssignment(editor, out var pages, segments);
+        Assert.True(pages >= 3);
+        Assert.True(segments.Count >= 3);
+        foreach (var segment in segments.Take(3))
+        {
+            var flow = Assert.IsType<FlowDocument>(segment.Paginator.Source);
+            var paragraph = Assert.IsType<System.Windows.Documents.Paragraph>(flow.Blocks.FirstBlock);
+            var odd = segment.PageOffset % 2 == 0;
+            Assert.Equal((odd ? 12 : 48) * 96.0 / 72.0, paragraph.Margin.Left, 5);
+            Assert.Equal((odd ? 48 : 12) * 96.0 / 72.0, paragraph.Margin.Right, 5);
+            if (segment.PageOffset > 0)
+                Assert.Equal(0, paragraph.TextIndent);
+        }
+        Assert.IsType<SectionAwareDocumentPaginator>(PrintLayout.BuildPaginator(editor));
+    }
+}

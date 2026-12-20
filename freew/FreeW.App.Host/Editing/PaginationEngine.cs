@@ -13,6 +13,19 @@ namespace FreeW.App.Host.Editing;
 /// </summary>
 internal static class PaginationEngine
 {
+    // The pagewise compositor can reflow a single-column body without changing the editable flow.
+    // Section parity blanks and multiple columns require a separate physical-page mapping.
+    // WPF block margins cannot represent negative physical edges without a different projection.
+    internal static bool UsesPagewiseMirrorIndents(TextDocument document)
+    {
+        if (document.Sections.Count > 1 || document.Page.ColumnCount > 1)
+            return false;
+        var mirrored = document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+            .Select(p => DocumentParagraphFormattingResolver.Resolve(document, p))
+            .Where(f => f.MirrorIndents == true).ToArray();
+        return mirrored.Length > 0 && mirrored.All(f => f.IndentLeftPt >= 0 && f.IndentRightPt >= 0);
+    }
+
     /// <summary>
     /// Test-only switch: when set (per thread), <see cref="ComputeBlockPageAssignment(DocumentView, out int, List{SegmentPagination}?)"/>
     /// runs its original, un-optimised path -- the whole-document footnote body reserve pass and the
@@ -713,7 +726,7 @@ internal static class PaginationEngine
 
         // A single-column section with footnotes is paginated one page at a time, each page reserving
         // only its own notes -- see PaginateWithPerPageFootnoteReserve.
-        if (footnoteReserveDip > 0 && segment.Page.ColumnCount <= 1)
+        if ((footnoteReserveDip > 0 || UsesPagewiseMirrorIndents(document)) && segment.Page.ColumnCount <= 1)
         {
             return PaginateWithPerPageFootnoteReserve(
                 sourceFlow, scratchBlocks, modelBlocks, document, segment, end,
@@ -1018,9 +1031,29 @@ internal static class PaginationEngine
             return Math.Floor(low);
         }
 
+        var mirrorIndents = UsesPagewiseMirrorIndents(document);
         var localPage = 0;
         while (pending.Count > 0)
         {
+            if (mirrorIndents)
+            {
+                // Measure the remaining flow with this physical page's edges before locating its
+                // overflow. The next pass remeasures the split remainder with the opposite edges.
+                foreach (var entry in pending)
+                {
+                    if (entry.Block is not System.Windows.Documents.Paragraph paragraph
+                        || modelBlocks[entry.ModelIndex] is not FreeW.Core.Model.Paragraph modelParagraph)
+                        continue;
+                    var formatting = DocumentParagraphFormattingResolver.Resolve(document, modelParagraph);
+                    if (formatting.MirrorIndents != true)
+                        continue;
+                    var edges = ParagraphIndentPlanner.Resolve(formatting, pageOffset + localPage + 1);
+                    var margin = paragraph.Margin;
+                    paragraph.Margin = new Thickness(
+                        Math.Max(0, edges.LeftPt * 96.0 / 72.0), margin.Top,
+                        Math.Max(0, edges.RightPt * 96.0 / 72.0), margin.Bottom);
+                }
+            }
             // Each pass starts a fresh page, so a page break before its first block is already honoured;
             // left set, WPF would emit an empty page ahead of it.
             if (pending[0].Block.BreakPageBefore)

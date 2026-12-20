@@ -9,6 +9,7 @@ public sealed class MirrorIndentsRoundTripTests
     public void ParagraphAndStylePreserveAbsentOnAndOff()
     {
         var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
         doc.Styles["Mirrored"] = new DocumentStyle
         {
             Id = "Mirrored", Name = "Mirrored",
