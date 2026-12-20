@@ -8778,7 +8778,11 @@ public sealed partial class WorkbookSession : IDisposable
                         address.Col - range.Start.Col,
                         displayCell.DisplayText,
                         displayCell.Style?.Clone(),
-                        displayCell.RawValue is NumberValue or DateTimeValue)));
+                        displayCell.RawValue is NumberValue or DateTimeValue)
+                    {
+                        ConditionalIcon = displayCell.ConditionalIcon,
+                        ConditionalDataBar = displayCell.ConditionalDataBar
+                    }));
                 continue;
             }
 
