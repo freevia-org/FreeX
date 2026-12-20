@@ -492,6 +492,38 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_RightToLeftRichCellTextUsesShapedGlyphs()
+    {
+        var workbook = new Workbook { Name = "RtlRichCell.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("שלום עולם"));
+        sheet.RichTextRuns[address] = [
+            new("שלום ", true, null, null, null, "Arial", 12, null),
+            new("עולם", null, true, null, null, "Arial", 12, null)
+        ];
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestClusterMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch { PdfClipGroup clip => clip.Ops, PdfRotationGroup rotation => rotation.Ops, _ => null };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var texts = Texts(page.Ops).Where(t => t.Text is "שלום " or "עולם").ToArray();
+        texts.Should().HaveCount(2);
+        texts[0].X.Should().BeGreaterThan(texts[1].X);
+        texts.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_RightToLeftCellTextUsesShapedGlyphs()
     {
         var workbook = new Workbook { Name = "RtlCells.xlsx" };

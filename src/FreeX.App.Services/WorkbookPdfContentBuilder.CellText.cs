@@ -136,8 +136,9 @@ public static partial class WorkbookPdfContentBuilder
                 foreach (var span in rich.Spans)
                 {
                     var spanColor = ToPdfColor(span.Font.Color);
-                    richOps.Add(new PdfText(span.X, -span.Baseline, span.Font.FontSize,
-                        ToPdfFontFace(span.Font.Bold, span.Font.Italic), spanColor, span.Text, span.Font.FontFamily));
+                    var text = new PdfText(span.X, -span.Baseline, span.Font.FontSize,
+                        ToPdfFontFace(span.Font.Bold, span.Font.Italic), spanColor, span.Text, span.Font.FontFamily);
+                    richOps.Add(span.RightToLeft ? ShapePdfText(text, span.Font.FontSize, 1, measurer) : text);
                     var thickness = Math.Max(0.5, span.Font.FontSize / 16);
                     if (span.Underline || span.DoubleUnderline)
                         richOps.Add(new PdfLine(span.X, -span.Baseline - span.Font.FontSize * 0.1,
@@ -161,7 +162,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var line in layout.Lines)
         {
             var text = new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName);
-            lineOps.Add(IsRightToLeftOnlyText(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
+            lineOps.Add(TextDirection.IsRightToLeftOnly(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
         }
         foreach (var decoration in layout.Decorations)
             lineOps.Add(new PdfLine(decoration.X1, -decoration.Y, decoration.X2, -decoration.Y, color, decoration.Thickness));
