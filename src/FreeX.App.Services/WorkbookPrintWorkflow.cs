@@ -80,6 +80,11 @@ public static class WorkbookPrintWorkflow
                 portablePlan, new ExportPageRange(job.FirstPage, job.LastPage));
         }
 
+        // A saved PDF has no printer ticket to express copies or collation.
+        if (nativePlan.RouteKind == PrintExportNativePrintRouteKind.PrintReadyPdfFallback &&
+            portablePlan is { IsReady: true })
+            portablePlan = PortablePdfExportPlanner.ApplyPrintCopies(portablePlan, job.Copies, job.Collate);
+
         return new WorkbookPrintWorkflowPlan(readiness, portablePlan);
     }
 

@@ -762,3 +762,13 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Cell and drawing hyperlinks share local file opening. Workbook formats open in FreeX, PDF links open in the desktop viewer, and other files use the validated desktop launcher. Focused Avalonia hyperlink checks passed 45/45. Native launcher interaction remains unverified. No WPF tests ran.
 - 2026-12-20: Cell and drawing hyperlinks to existing folders open through the desktop directory launcher, including folders with workbook-like names. Focused Avalonia hyperlink checks passed 46/46. Native launcher interaction remains unverified. No WPF tests ran.
 - 2026-12-20: DrawingML paragraph and list-level reading direction is retained through workbook round trips and text edits. Avalonia shape text uses the resolved direction for each paragraph. Focused IO, resolver and Avalonia checks passed 23/23, 8/8 and 1/1. Print and PDF bidirectional layout remain open. No WPF tests ran.
+
+- 2026-12-20: PDF text boxes position styled runs in visual order for right-to-left-only lines and use shaped glyphs when the PDF font backend supports them. Focused service checks cover styled RTL and mixed-direction fallback. Full mixed-direction itemization and native comparison remain open. No WPF tests ran.
+
+- 2026-12-20: PDF shape text uses the same visual ordering and shaped glyphs as text boxes for RTL-only styled lines. Mixed-direction itemization and native comparison remain open. No WPF tests ran.
+
+- 2026-12-20: PDF worksheet cell lines containing only RTL letters use shaped glyphs when the font backend supports them. Mixed-direction text retains the existing fallback. Focused service checks cover RTL, Latin and mixed cell text. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Styled RTL-only worksheet cell runs retain logical source offsets and use visual positions in print preview and PDF. PDF uses shaped glyphs when available. Focused planner and PDF checks passed and the Avalonia build succeeded. Mixed-direction itemization and native comparison remain open. No WPF tests ran.
+
+- 2026-12-20: On macOS, plain worksheet PDF cell lines use ICU visual runs and directional font shaping for mixed RTL/LTR text. Other platforms and unavailable font backends retain the previous fallback. Focused PDF tests cover visual ordering and Arabic joining. Rich mixed-direction cells and drawing text remain open. No WPF tests ran.

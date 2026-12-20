@@ -115,6 +115,39 @@ public sealed partial class PivotTableRefreshServiceTests
         Number(sheet, "F5").Should().Be(50);
     }
 
+    [Theory]
+    [InlineData(PivotValueFilterKind.Top, PivotTopBottomFilterUnit.Percent, 65, 90)]
+    [InlineData(PivotValueFilterKind.Bottom, PivotTopBottomFilterUnit.Percent, 20, 40)]
+    [InlineData(PivotValueFilterKind.Top, PivotTopBottomFilterUnit.Sum, 70, 90)]
+    [InlineData(PivotValueFilterKind.Bottom, PivotTopBottomFilterUnit.Sum, 15, 40)]
+    public void Refresh_TopBottomByValueUsesCumulativeMeasure(
+        PivotValueFilterKind kind, PivotTopBottomFilterUnit unit, double amount, double expectedTotal)
+    {
+        var workbook = new Workbook("Ranked measures");
+        var sheet = workbook.AddSheet("Data");
+        string[] names = ["East", "West", "North"];
+        double[] amounts = [60, 30, 10];
+        sheet.SetCell(Addr(sheet, "A1"), new TextValue("Region"));
+        sheet.SetCell(Addr(sheet, "B1"), new TextValue("Amount"));
+        for (var index = 0; index < names.Length; index++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)index + 2, 1), new TextValue(names[index]));
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)index + 2, 2), new NumberValue(amounts[index]));
+        }
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "B4"), TargetRange = Range(sheet, "D2", "G9")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum"));
+        pivot.ValueFilters.Add(new PivotValueFilterModel(0, kind, SourceFieldIndex: 0,
+            TopBottomUnit: unit, TopBottomValue: amount));
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+        var totalRow = Enumerable.Range(3, 7).Single(row => Text(sheet, $"D{row}") == "Grand Total");
+        Number(sheet, $"E{totalRow}").Should().Be(expectedTotal);
+    }
+
     [Fact]
     public void Refresh_MatrixAppliesLabelFiltersToColumnFields()
     {

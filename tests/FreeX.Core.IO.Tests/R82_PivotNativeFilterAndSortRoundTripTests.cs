@@ -94,6 +94,41 @@ public sealed class R82_PivotNativeFilterAndSortRoundTripTests
             new PivotValueFilterModel(DataFieldIndex: 0, PivotValueFilterKind.AboveAverage, SourceFieldIndex: 0));
     }
 
+    [Theory]
+    [InlineData(PivotValueFilterKind.Top, PivotTopBottomFilterUnit.Percent, "percent", 25.5)]
+    [InlineData(PivotValueFilterKind.Bottom, PivotTopBottomFilterUnit.Sum, "sum", 12.5)]
+    public void TopBottomValueUnits_RoundTripNativeFilter(
+        PivotValueFilterKind kind, PivotTopBottomFilterUnit unit, string token, double amount)
+    {
+        var workbook = CreateFreshRegionPivotWorkbook();
+        var filter = new PivotValueFilterModel(0, kind, SourceFieldIndex: 0, TopBottomUnit: unit, TopBottomValue: amount);
+        workbook.GetSheetAt(0).PivotTables.Single().ValueFilters.Add(filter);
+        using var saved = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(workbook, saved);
+        var native = XlsxPackageTestHelper.ReadPackageXml(saved, "xl/pivotTables/pivotTable1.xml").Root!
+            .Element(WorkbookNs + "filters")!.Element(WorkbookNs + "filter")!;
+        native.Attribute("type")!.Value.Should().Be(token);
+        var top = native.Descendants(WorkbookNs + "top10").Single();
+        top.Attribute("val")!.Value.Should().Be(amount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        top.Attribute("top")?.Value.Should().Be(kind == PivotValueFilterKind.Bottom ? "0" : null);
+        top.Attribute("percent")?.Value.Should().Be(unit == PivotTopBottomFilterUnit.Percent ? "1" : null);
+        saved.Position = 0;
+        var loaded = adapter.Load(saved);
+        loaded.GetSheetAt(0).PivotTables.Single().ValueFilters.Should().ContainSingle().Which.Should().Be(filter);
+        using var resaved = new MemoryStream();
+        adapter.Save(loaded, resaved);
+        resaved.Position = 0;
+        adapter.Load(resaved).GetSheetAt(0).PivotTables.Single().ValueFilters.Should().ContainSingle().Which.Should().Be(filter);
+
+        using var nativeJson = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, nativeJson);
+        nativeJson.Position = 0;
+        nativeAdapter.Load(nativeJson).GetSheetAt(0).PivotTables.Single().ValueFilters
+            .Should().ContainSingle().Which.Should().Be(filter);
+    }
+
     private static Workbook CreateFreshRegionPivotWorkbook()
     {
         var workbook = new Workbook("R82PivotNativeFilterWorkbook");

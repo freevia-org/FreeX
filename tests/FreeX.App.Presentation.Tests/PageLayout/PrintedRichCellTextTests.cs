@@ -8,6 +8,30 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PrintedRichCellTextTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RightToLeftRichRunsKeepLogicalOffsetsAndPositionVisualOrder(bool rtlOnly)
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12 };
+        var first = "שלום ";
+        var second = rtlOnly ? "עולם" : "world";
+        var text = first + second;
+        var runs = CellRichRunLayoutPlanner.Resolve(
+            [new(first, true, null, null, null, "Arial", 12, null),
+             new(second, null, true, null, null, "Arial", 12, null)], style, workbook.Theme, workbook.IndexedColors);
+        var layout = new PrintedCellTextLayout([new(text, 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan(text, runs, layout, style, true, null,
+            new FakeTextMeasurer(), new LayoutRect(0, 0, 200, 80), 1, 0)!;
+        Assert.Equal(2, plan.Spans.Count);
+        Assert.Equal(0, plan.Spans[0].SourceOffset);
+        Assert.Equal(first.Length, plan.Spans[1].SourceOffset);
+        Assert.Equal(rtlOnly, plan.Spans[0].RightToLeft);
+        Assert.Equal(rtlOnly, plan.Spans[1].RightToLeft);
+        Assert.Equal(rtlOnly, plan.Spans[0].X > plan.Spans[1].X);
+    }
+
+    [Theory]
     [InlineData(CellTextRunVertAlign.Superscript, -0.33)]
     [InlineData(CellTextRunVertAlign.Subscript, 0.14)]
     public void ScriptOffsetUsesEachRunsOriginalFontSize(CellTextRunVertAlign alignment, double shift)

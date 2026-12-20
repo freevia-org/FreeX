@@ -760,6 +760,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(dataFieldBox, "PivotValueFilterDataFieldBox");
         AutomationProperties.SetName(dataFieldBox, UiText.Get("PivotValueFieldSettings_SummarizeByAutomationName"));
 
+        var unitBox = new ComboBox();
+        foreach (var key in new[] { "AutoFilter_Items", "AutoFilter_Percent", "PivotValueFieldSettings_SummarySum" })
+            unitBox.Items.Add(UiText.Get(key));
+        unitBox.SelectedIndex = (int)(existing?.TopBottomUnit ?? PivotTopBottomFilterUnit.Items);
+        ApplyPivotComboBoxChrome(unitBox);
+        AutomationProperties.SetAutomationId(unitBox, "PivotValueFilterUnitBox");
+
         var primary = new TextBox
         {
             Text = existing is null
@@ -784,12 +791,14 @@ public sealed partial class MainWindow
         AddPivotFilterFormHeading(form, UiText.Get("PivotValueFilter_ShowItemsForWhichTheValue"));
         AddPivotFilterFormRow(form, UiText.Get("PivotFilter_SummarizeBy"), dataFieldBox, bottom: 8);
         AddPivotFilterFormRow(form, UiText.Get("PivotValueFilter_Operator"), kindBox, bottom: 8);
+        var unitLabel = AddPivotFilterFormRow(form, UiText.Get("FormatCells_Type"), unitBox, bottom: 8);
         var primaryLabel = AddPivotFilterFormRow(form, UiText.Get("PivotValueFilter_Value"), primary);
         var secondaryLabel = AddPivotFilterFormRow(form, UiText.Get("PivotValueFilter_And"), secondary, top: 8);
 
         void SyncInputs()
         {
             var kind = PivotFieldFilterPlanner.ValueKindFromIndex(kindBox.SelectedIndex);
+            unitBox.IsVisible = unitLabel.IsVisible = PivotFieldFilterPlanner.ValueKindIsTopBottom(kind);
             primary.IsVisible = PivotFieldFilterPlanner.ValueKindNeedsPrimaryInput(kind);
             primaryLabel.IsVisible = primary.IsVisible;
             secondary.IsVisible = PivotFieldFilterPlanner.ValueKindNeedsSecondValue(kind);
@@ -814,6 +823,17 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(dialog, "PivotValueFilterDialog");
 
+        bool TryBuildFilter(out PivotValueFilterModel? filter, out string? error)
+        {
+            var kind = PivotFieldFilterPlanner.ValueKindFromIndex(kindBox.SelectedIndex);
+            return PivotFieldFilterPlanner.ValueKindIsTopBottom(kind)
+                ? PivotFieldFilterPlanner.TryCreateTopBottomFilter(target.SourceFieldIndex, dataFieldBox.SelectedIndex,
+                    kind, (PivotTopBottomFilterUnit)Math.Max(0, unitBox.SelectedIndex), primary.Text,
+                    System.Globalization.CultureInfo.CurrentCulture, out filter, out error)
+                : PivotFieldFilterPlanner.TryCreateValueFilter(target.SourceFieldIndex, dataFieldBox.SelectedIndex,
+                    kind, primary.Text, secondary.Text, out filter, out error);
+        }
+
         var ok = new Button { Content = UiText.Get("Common_Ok"), IsDefault = true };
         ApplyPivotButtonChrome(ok, 74, isDefault: true);
         ok.Width = 74;
@@ -825,15 +845,7 @@ public sealed partial class MainWindow
         cancel.Click += (_, _) => dialog.Close(0);
         ok.Click += (_, _) =>
         {
-            var kind = PivotFieldFilterPlanner.ValueKindFromIndex(kindBox.SelectedIndex);
-            if (!PivotFieldFilterPlanner.TryCreateValueFilter(
-                    target.SourceFieldIndex,
-                    dataFieldBox.SelectedIndex,
-                    kind,
-                    primary.Text,
-                    secondary.Text,
-                    out _,
-                    out var error))
+            if (!TryBuildFilter(out _, out var error))
             {
                 ShowEditIssue(error ?? PivotFieldFilterPlanner.NumericValueRequiredMessage);
                 return;
@@ -851,15 +863,7 @@ public sealed partial class MainWindow
         if (result != 1)
             return;
 
-        var kind = PivotFieldFilterPlanner.ValueKindFromIndex(kindBox.SelectedIndex);
-        if (!PivotFieldFilterPlanner.TryCreateValueFilter(
-                target.SourceFieldIndex,
-                dataFieldBox.SelectedIndex,
-                kind,
-                primary.Text,
-                secondary.Text,
-                out var filter,
-                out var error))
+        if (!TryBuildFilter(out var filter, out var error))
         {
             ShowEditIssue(error ?? PivotFieldFilterPlanner.NumericValueRequiredMessage);
             return;
