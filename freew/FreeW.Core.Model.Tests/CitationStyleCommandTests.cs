@@ -16,7 +16,7 @@ public sealed class CitationStyleCommandTests
 
     [Theory]
     [InlineData(" CITATION Sm24 \\m Missing ")]
-    [InlineData(" CITATION Sm24 \\n ")]
+    [InlineData(" CITATION Sm24 \\z ")]
     [InlineData(" CITATION Sm24 \\f ")]
     public void RefreshCitation_UnsupportedOrMissingInformationRetainsCachedText(string instruction)
     {
@@ -25,6 +25,33 @@ public sealed class CitationStyleCommandTests
         var run = Run.ComplexFieldRun(instruction, "original citation");
 
         Citations.ResolveCitationField(document, run.ComplexField!, run.Text).Should().Be("original citation");
+    }
+
+    [Theory]
+    [InlineData(" CITATION Sm24 \\n ", "(2024)")]
+    [InlineData(" CITATION Sm24 \\y ", "(Smith)")]
+    [InlineData(" CITATION Sm24 \\p \"12-14\" ", "(Smith, 2024, pp. 12-14)")]
+    [InlineData(" CITATION Sm24 \\n \\p 12 \\m Jo23 \\y ", "(2024, p. 12; Jones)")]
+    public void RefreshCitation_ResolvesPerSourceSuppressionAndPages(string instruction, string expected)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "Jo23", Author = "Jones", Year = "2023" });
+        var field = new ComplexField(instruction);
+        Citations.ResolveCitationField(document, field, "cached").Should().Be(expected);
+    }
+
+    [Fact]
+    public void RefreshCitation_TitleSuppressionAndMlaLocatorsRespectStyle()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Work", Title = "A Work", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        Citations.ResolveCitationField(document, new ComplexField(" CITATION Work \\t "), "cached")
+            .Should().Be("(2024)");
+        document.BibliographyStyle = CitationStyle.Mla;
+        Citations.ResolveCitationField(document, new ComplexField(" CITATION Sm24 \\p 12 "), "cached")
+            .Should().Be("(Smith 12)");
     }
 
     [Fact]
