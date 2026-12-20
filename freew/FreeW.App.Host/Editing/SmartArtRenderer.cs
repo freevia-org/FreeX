@@ -29,7 +29,7 @@ internal static class SmartArtRenderer
         var targetWidth = Math.Max(1, smartArt.WidthPt * pixelsPerPoint);
         var targetHeight = Math.Max(1, smartArt.HeightPt * pixelsPerPoint);
 
-        if (IsWordSimpleColorfulProcess(smartArt, plan))
+        if (WordColorfulProcessGeometry.Matches(smartArt, plan))
             return BuildWordSimpleColorfulProcessLayout(plan, targetWidth, targetHeight);
 
         return Build(
@@ -75,15 +75,6 @@ internal static class SmartArtRenderer
         };
     }
 
-    private static bool IsWordSimpleColorfulProcess(SmartArt smartArt, SmartArtVisualPlan plan) =>
-        string.Equals(plan.LayoutId, "process1", StringComparison.OrdinalIgnoreCase)
-        && string.Equals(smartArt.ColorSchemeId, "colorful1", StringComparison.OrdinalIgnoreCase)
-        // The DOCX writer emits Word's simple1 quick-style payload for the FreeW subtle1 gallery
-        // selection. Word resolves that serialized process signature to the same native visual.
-        && (string.Equals(smartArt.StyleId, "simple1", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(smartArt.StyleId, "subtle1", StringComparison.OrdinalIgnoreCase))
-        && plan.Nodes.Count == 3;
-
     // Word's 96-DPI gallery raster renders this native process signature as three solid accent nodes.
     // The calibrated 216pt by 90pt geometry is scaled here for other sizes.
     private static FrameworkElement BuildWordSimpleColorfulProcessLayout(
@@ -91,16 +82,10 @@ internal static class SmartArtRenderer
         double targetWidth,
         double targetHeight)
     {
-        const double nativeWidth = 288;
-        const double nativeHeight = 120;
-        const double nodeWidth = 76;
-        const double nodeHeight = 46;
-        const double nodeTop = 22.4;
-        const double nodeStride = 106;
-        var scaleX = targetWidth / nativeWidth;
-        var scaleY = targetHeight / nativeHeight;
+        var scaleX = targetWidth / WordColorfulProcessGeometry.Width;
+        var scaleY = targetHeight / WordColorfulProcessGeometry.Height;
         var baseColor = ParseHex(plan.ColorScheme.Color1Hex);
-        var connectorColor = Color.FromRgb(0xB2, 0xC1, 0xDB);
+        var connectorColor = ParseHex(WordColorfulProcessGeometry.ConnectorHex);
         var canvas = new Canvas
         {
             Width = Math.Max(1, targetWidth),
@@ -111,19 +96,19 @@ internal static class SmartArtRenderer
 
         for (var index = 0; index < plan.Nodes.Count; index++)
         {
-            var left = index * nodeStride * scaleX;
-            var top = nodeTop * scaleY;
+            var left = WordColorfulProcessGeometry.NodeLeft(index) * scaleX;
+            var top = WordColorfulProcessGeometry.NodeTop * scaleY;
             var node = new Border
             {
-                Width = nodeWidth * scaleX,
-                Height = nodeHeight * scaleY,
+                Width = WordColorfulProcessGeometry.NodeWidth * scaleX,
+                Height = WordColorfulProcessGeometry.NodeHeight * scaleY,
                 Background = new SolidColorBrush(baseColor),
                 CornerRadius = new CornerRadius(5 * Math.Min(scaleX, scaleY)),
                 Child = new TextBlock
                 {
                     Text = plan.Nodes[index].Text,
                     Foreground = Brushes.White,
-                    FontSize = 16 * Math.Min(scaleX, scaleY),
+                    FontSize = WordColorfulProcessGeometry.FontSize * Math.Min(scaleX, scaleY),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextAlignment = System.Windows.TextAlignment.Center,
@@ -137,6 +122,7 @@ internal static class SmartArtRenderer
             if (index >= plan.Nodes.Count - 1)
                 continue;
 
+            var points = WordColorfulProcessGeometry.Arrow(index);
             var arrow = new Polygon
             {
                 Points = new PointCollection([
@@ -149,8 +135,8 @@ internal static class SmartArtRenderer
                 Height = 14 * scaleY,
                 Stretch = Stretch.Fill
             };
-            Canvas.SetLeft(arrow, left + nodeWidth * scaleX + 8 * scaleX);
-            Canvas.SetTop(arrow, top + 16 * scaleY);
+            Canvas.SetLeft(arrow, points[0].X * scaleX);
+            Canvas.SetTop(arrow, points[0].Y * scaleY);
             canvas.Children.Add(arrow);
         }
 
