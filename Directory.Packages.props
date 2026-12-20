@@ -3,8 +3,8 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.2" />
-    <PackageVersion Include="Tmds.DBus.Generator" Version="0.95.2" />
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.92.0" />
+    <PackageVersion Include="Tmds.DBus.Generator" Version="0.92.0" />
     <!-- HTML/MHTML reading (FreeW.Core.IO HtmlFileAdapter/MhtmlFileAdapter): AngleSharp = HTML5 DOM
          parser/tree-construction; MimeKit = multipart/related MIME (MHTML) wrapper. Both MIT. -->
     <PackageVersion Include="AngleSharp" Version="1.11.1" />

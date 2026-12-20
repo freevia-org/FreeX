@@ -41,7 +41,13 @@ internal static class WaylandScreenClipPortal
         var request = new PortalRequest(connection, Destination, requestPath);
         var completion = new TaskCompletionSource<(uint Response, Dictionary<string, VariantValue> Results)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        using var observer = await request.WatchResponseAsync(response => completion.TrySetResult(response), false);
+        using var observer = await request.WatchResponseAsync((error, response) =>
+        {
+            if (error is not null)
+                completion.TrySetException(error);
+            else
+                completion.TrySetResult(response);
+        }, false);
         var options = new Dictionary<string, VariantValue>
         {
             ["handle_token"] = VariantValue.String(token),
