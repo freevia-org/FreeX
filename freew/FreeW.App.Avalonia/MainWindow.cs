@@ -446,8 +446,8 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(_notesPane, Dock.Bottom);
         workArea.Children.Add(_notesPane);
 
-        _liveWorkspaceContent = _scroller;
-        _workspace.Child = _scroller;
+        _liveWorkspaceContent = new DocumentRulerWorkspace(_editor, _scroller);
+        _workspace.Child = _liveWorkspaceContent;
         workArea.Children.Add(_workspace);
 
         _editor.DocumentChanged += () => OnDocumentEditorChanged(_editor);
@@ -1880,8 +1880,9 @@ public sealed partial class MainWindow : Window
             Padding = new Thickness(FreeWSplitEditorGeometry.SplitScrollerPaddingDip),
             Content = new LayoutTransformControl { LayoutTransform = _zoom, Child = splitEditor },
         };
-        Grid.SetRow(splitScroller, 2);
-        splitGrid.Children.Add(splitScroller);
+        var splitWorkspace = new DocumentRulerWorkspace(splitEditor, splitScroller);
+        Grid.SetRow(splitWorkspace, 2);
+        splitGrid.Children.Add(splitWorkspace);
 
         _splitPreviewGrid = splitGrid;
         _splitEditor = splitEditor;
@@ -1921,7 +1922,7 @@ public sealed partial class MainWindow : Window
         _sideToSidePreviewScrollViewer = _scroller;
         UpdateSideToSidePairScrollStride(plan);
         _workspace.Child = null;
-        _workspace.Child = BuildSideToSideNavigationHost(_scroller);
+        _workspace.Child = BuildSideToSideNavigationHost(_liveWorkspaceContent!);
         ApplySideToSideNavigationToScrollViewer(plan);
     }
 
@@ -1986,7 +1987,7 @@ public sealed partial class MainWindow : Window
         return scroller;
     }
 
-    private Control BuildSideToSideNavigationHost(ScrollViewer scroller)
+    private Control BuildSideToSideNavigationHost(Control workspace)
     {
         var host = new DockPanel { LastChildFill = true };
         var toolbar = new StackPanel
@@ -2012,7 +2013,7 @@ public sealed partial class MainWindow : Window
 
         DockPanel.SetDock(toolbar, Dock.Top);
         host.Children.Add(toolbar);
-        host.Children.Add(scroller);
+        host.Children.Add(workspace);
         SyncSideToSideNavigationControls();
         return host;
     }
