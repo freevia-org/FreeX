@@ -29,6 +29,24 @@ public static class PrintedRichCellTextPlanner
     private sealed record Piece(string Text, double Width, PageTextFont Font, ResolvedCellTextRun Run);
     private sealed record Line(int Start, int Length, double Baseline, double X, double Width);
 
+    /// <summary>Uses the shared span layout for plain text whose expanded spaces cross bidi runs.</summary>
+    public static IReadOnlyList<ResolvedCellTextRun>? CreateExpandedPlainRuns(
+        string text, CellStyle style, bool rightToLeft, ITextMeasurer measurer, WorkbookTheme theme)
+    {
+        if (style.TextRotation != 0 ||
+            style.HorizontalAlignment is not (HorizontalAlignment.Justify or HorizontalAlignment.Distributed) ||
+            measurer is not IBidirectionalTextMeasurer bidi ||
+            !text.Split(['\r', '\n']).Any(line =>
+                bidi.GetBidiRuns(line, rightToLeft)?.Any(run => run.RightToLeft) == true))
+            return null;
+
+        return [new ResolvedCellTextRun(text, style.Bold, style.Italic,
+            style.Underline && !style.AccountingUnderline, style.Strikethrough,
+            style.ResolveEffectiveFontName(theme), style.FontSize, style.FontSize,
+            style.ResolveFontColor(theme), CellTextRunVertAlign.None)
+        { DoubleUnderline = style.DoubleUnderline && !style.AccountingUnderline }];
+    }
+
     public static PrintedRichCellTextLayout? Plan(
         string displayText, IReadOnlyList<ResolvedCellTextRun> runs, PrintedCellTextLayout layout,
         CellStyle style, bool rightToLeft, PresentationRgb? forcedColor, ITextMeasurer measurer,
@@ -281,11 +299,28 @@ public static class PrintedRichCellTextPlanner
             }
             else
                 linePieces.AddRange(Pieces(line.Start, line.Length));
-            // Resolve mixed-direction lines before splitting them into styled spans.
-            // Keep source offsets in logical order for preview selection and search.
-            if (extraSpace == 0 && measurer is IBidirectionalTextMeasurer bidi &&
-                bidi.GetBidiRuns(displayText.Substring(line.Start, line.Length), rightToLeft) is { Count: > 1 } visualRuns)
+            // Resolve direction before placing styled spans, including justified lines.
+            // Separate spaces when expanding them so their extra width follows visual order.
+            if (measurer is IBidirectionalTextMeasurer bidi &&
+                bidi.GetBidiRuns(displayText.Substring(line.Start, line.Length), rightToLeft) is { } visualRuns &&
+                (visualRuns.Count > 1 || (extraSpace > 0 && visualRuns.Count == 1 && visualRuns[0].RightToLeft)))
             {
+                List<Piece> VisualPieces(int start, int length)
+                {
+                    if (extraSpace <= 0) return Pieces(start, length);
+                    var result = new List<Piece>();
+                    var end = start + length;
+                    for (var position = start; position < end;)
+                    {
+                        var space = displayText.IndexOf(' ', position, end - position);
+                        var stop = space < 0 ? end : space;
+                        if (stop > position) result.AddRange(Pieces(position, stop - position));
+                        if (space < 0) break;
+                        result.AddRange(Pieces(space, 1).Select(piece => piece with { Width = piece.Width + extraSpace }));
+                        position = space + 1;
+                    }
+                    return result;
+                }
                 var positioned = new List<PrintedRichCellTextSpan>();
                 var cursor = line.X;
                 foreach (var visual in visualRuns)
@@ -296,7 +331,7 @@ public static class PrintedRichCellTextPlanner
                         break;
                     }
                     var offset = line.Start + visual.Start;
-                    var pieces = Pieces(offset, visual.Length);
+                    var pieces = VisualPieces(offset, visual.Length);
                     var indexed = new List<(Piece Piece, int Offset)>();
                     foreach (var piece in pieces)
                     {
@@ -331,8 +366,8 @@ public static class PrintedRichCellTextPlanner
             }
             // Keep spans in logical order for selection and search while positioning
             // RTL-only styled pieces from the right edge of the line.
-            var rtl = extraSpace == 0 && TextDirection.IsRightToLeftOnly(displayText.Substring(line.Start, line.Length));
-            if (rtl) x += line.Width;
+            var rtl = TextDirection.IsRightToLeftOnly(displayText.Substring(line.Start, line.Length));
+            if (rtl) x += linePieces.Sum(piece => piece.Width);
             foreach (var piece in linePieces)
             {
                 if (rtl) x -= piece.Width;

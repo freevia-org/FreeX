@@ -792,3 +792,17 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Warped WordArt PDF export shapes mixed-direction text in visual run order before positioning glyph clusters. Paragraph direction is retained for explicit line breaks. Portable backends retain their existing fallback. Focused PDF regression checks passed on macOS. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Avalonia WordArt warping uses authored paragraph direction for worksheet and print preview text shaping. Straight-warp raster checks cover mixed Hebrew, Arabic and Latin text, including an RTL paragraph. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Unwarped WordArt PDF text now uses directional glyph shaping and visual run order when the font backend supports it. Text outlines and fills remain attached to the shaped text. Focused PDF drawing checks passed 77/77. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
+
+- 2026-12-20: Charts with independently referenced series now honor each source range’s hidden rows and columns. Shared hidden positions are removed, individual hidden points become gaps, and point formatting follows the remaining positions. Show Data in Hidden Rows and Columns restores all values. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Stock charts retain price data when an independently referenced volume or open column is hidden. Hidden optional dimensions are omitted from the legend and data table. Hiding a required price dimension removes the stock series. Show Data in Hidden Rows and Columns restores all dimensions. Focused chart checks passed on macOS. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Outlined and unwarped WordArt honor authored paragraph reading direction in the worksheet and print preview. Each explicit line retains its own direction. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Justified and distributed rich worksheet text preserves bidirectional visual order in print preview and PDF. Expanded spaces follow visual runs while selection retains logical offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Plain justified and distributed worksheet text also uses bidirectional visual runs in print preview and PDF on macOS. Expanded spaces retain their visual positions and logical selection offsets. Native comparison remains open. No WPF tests ran.

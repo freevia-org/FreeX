@@ -1804,9 +1804,15 @@ public sealed class SetCellBordersCommand(
         var bottom = (edges & CellBorderEdges.Bottom) != 0 ? edge : existing?.Bottom;
         var left   = (edges & CellBorderEdges.Left)   != 0 ? edge : existing?.Left;
         var right  = (edges & CellBorderEdges.Right)  != 0 ? edge : existing?.Right;
-        if (top is null && bottom is null && left is null && right is null)
-            return null;
-        return new CellBorders { Top = top, Bottom = bottom, Left = left, Right = right };
+        var result = (existing ?? new CellBorders()) with
+        {
+            Top = top, Bottom = bottom, Left = left, Right = right,
+            NoTop = (edges & CellBorderEdges.Top) == 0 && (existing?.NoTop ?? false),
+            NoBottom = (edges & CellBorderEdges.Bottom) == 0 && (existing?.NoBottom ?? false),
+            NoLeft = (edges & CellBorderEdges.Left) == 0 && (existing?.NoLeft ?? false),
+            NoRight = (edges & CellBorderEdges.Right) == 0 && (existing?.NoRight ?? false)
+        };
+        return result.IsEmpty ? null : result;
     }
 }
 

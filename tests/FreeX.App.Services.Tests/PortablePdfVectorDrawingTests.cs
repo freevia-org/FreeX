@@ -596,6 +596,36 @@ public sealed class PortablePdfVectorDrawingTests
         string.Concat(glyphs.Select(g => g.Text)).Should().Be("abc123םולש");
     }
 
+    [Fact]
+    public void BuildWithPageSetup_UnwarpedWordArtShapesMixedDirectionText()
+    {
+        const string text = "abc שלום 123";
+        var workbook = new Workbook { Name = "FlatWordArt.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = text,
+            ShapeTextOutlineColor = new CellColor(255, 0, 0),
+            ShapeTextDocument = new DrawingShapeTextDocument([
+                new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, text)])
+            ])
+        });
+        var measurer = new TestDirectionalMeasurer();
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer);
+        var glyph = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>())
+            .Single(item => item.Text == text);
+        measurer.Directions.Should().Equal(false, false, true);
+        glyph.Glyphs!.Select(g => (char)g.GlyphId).Should().Equal("abc 123 םולש".ToCharArray());
+        glyph.StrokeColor.Should().NotBeNull();
+    }
+
     private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];
@@ -649,6 +679,48 @@ public sealed class PortablePdfVectorDrawingTests
         spans[0].X.Should().BeLessThan(spans[2].X);
         spans[2].X.Should().BeLessThan(spans[1].X);
         spans.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_DistributedMixedCellUsesVisualPositions(bool rich)
+    {
+        var workbook = new Workbook { Name = "DistributedRich.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ColumnWidths[1] = 40;
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = Cell.FromValue(new TextValue("abc שלום 123"));
+        cell.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            FontSize = 12, HorizontalAlignment = HorizontalAlignment.Distributed
+        });
+        sheet.SetCell(address, cell);
+        if (rich) sheet.RichTextRuns[address] = [
+            new("abc ", true, null, null, null, "Arial", 12, null),
+            new("שלום ", null, true, null, null, "Arial", 12, null),
+            new("123", null, null, null, null, "Arial", 12, null)
+        ];
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: new TestDirectionalMeasurer()).Pages.Single();
+
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch { PdfClipGroup clip => clip.Ops, PdfRotationGroup rotation => rotation.Ops, _ => null };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+
+        var spans = Texts(page.Ops).Where(text => text.Text is "abc" or "שלום" or "123").ToArray();
+        spans.Should().HaveCount(3);
+        spans.Single(text => text.Text == "abc").X.Should().BeLessThan(spans.Single(text => text.Text == "123").X);
+        spans.Single(text => text.Text == "123").X.Should().BeLessThan(spans.Single(text => text.Text == "שלום").X);
+        spans.Should().OnlyContain(text => text.Glyphs != null && text.Glyphs.Count > 0);
     }
 
     [Fact]
