@@ -46,7 +46,9 @@ public sealed class VideoDirectionalTransitionRasterTests
             };
             Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, x, y));
             Assert.Equal(new byte[] { 255, 0, 0, 255 }, kind == TransitionKind.PageCurlDouble
-                ? Pixel(middle, 4, 4) : Pixel(middle, 7 - x, 7 - y));
+            ? Pixel(middle, direction is TransitionDirection.Left or TransitionDirection.Right ? 4 : 1,
+                direction is TransitionDirection.Left or TransitionDirection.Right ? 1 : 4)
+            : Pixel(middle, 7 - x, 7 - y));
         }, CancellationToken.None);
     }
 
