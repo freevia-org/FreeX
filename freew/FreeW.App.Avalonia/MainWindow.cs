@@ -216,6 +216,12 @@ public sealed partial class MainWindow : Window
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
+        _documentPersistence.RequestPasswordAsync ??= request =>
+        {
+            var text = BackstageInfoSafetyPanePlanner.ResolveText(UiText.Get);
+            return PasswordPromptDialog.ShowAsync(this, text.OpenPasswordTitle,
+                EncryptDocumentDialogPlanner.FormatOpenPrompt(request, text));
+        };
         _screenClipService = screenClipService ?? new AvaloniaScreenClipService();
         _platformClipboard = platformClipboard ?? new AvaloniaPlatformClipboard(
             () => TopLevel.GetTopLevel(this)?.Clipboard);
@@ -482,7 +488,9 @@ public sealed partial class MainWindow : Window
         // this one is shown (below), mirroring OpenNewWindow()'s window-creation pattern.
         var startupPlan = FreeWApplicationStartup.PlanStartupDocuments(startupArguments, _documentPersistence);
         var primaryStartupEntry = startupPlan.Entries.FirstOrDefault(entry => !entry.OpenInNewWindow);
-        var startupDocument = primaryStartupEntry is null
+        var deferredProtectedPath = primaryStartupEntry is not null && _documentPersistence.IsPasswordProtected(primaryStartupEntry.Path)
+            ? primaryStartupEntry.Path : null;
+        var startupDocument = primaryStartupEntry is null || deferredProtectedPath is not null
             ? null
             : FreeWApplicationStartup.TryOpenStartupDocument(primaryStartupEntry, _documentPersistence);
         _additionalStartupEntries = startupPlan.Entries
@@ -495,7 +503,7 @@ public sealed partial class MainWindow : Window
         // the second case should alert, so gate on there having been an actual argument to try (NOT on
         // whether a plan entry was found -- a startup argument that failed planning entirely, e.g. a
         // missing file, must still alert, matching the WPF host's equivalent gesture).
-        _startupOpenFailed = startupDocument is null && startupArguments.Count > 0;
+        _startupOpenFailed = startupDocument is null && deferredProtectedPath is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
         if (startupDocument is null)
             LoadDocumentAsSaved(SampleDocument.Create(), path: null);
@@ -529,6 +537,8 @@ public sealed partial class MainWindow : Window
                 // for the same reason the recovery offer below is -- AvaloniaUserMessageDialog.ShowDialog
                 // needs an owner window that is already shown.
                 await ShowStartupOpenFailureIfAnyAsync();
+                if (deferredProtectedPath is not null)
+                    await _fileCommands.OpenSelectedPathAsync(deferredProtectedPath);
                 if (!suppressStartupRecoveryOffer)
                     await _autosave.OfferRecoveryAsync(this);
                 await RefreshPrinterDiscoveryAsync();
@@ -4746,6 +4756,7 @@ public sealed partial class MainWindow : Window
             EditProperties: () => RunUiTask(OpenPropertiesAsync),
             MarkAsFinal: ToggleMarkAsFinal,
             RestrictEditing: () => RunUiTask(OpenRestrictEditingAsync),
+            EncryptWithPassword: () => RunUiTask(OpenEncryptWithPasswordAsync),
             InspectDocument: () => RunUiTask(InspectDocumentAsync),
             CheckAccessibility: () => RunUiTask(CheckAccessibilityAsync),
             OpenOptions: () => RunUiTask(OpenOptionsAsync),
@@ -4789,6 +4800,17 @@ public sealed partial class MainWindow : Window
         _status.Text = _editor.IsMarkedAsFinal
             ? text.MarkedAsFinalStatus
             : text.NotMarkedAsFinalStatus;
+        _editor.Focus();
+    }
+
+    private async Task OpenEncryptWithPasswordAsync()
+    {
+        var text = BackstageInfoSafetyPanePlanner.ResolveText(UiText.Get);
+        var dialog = new EncryptDocumentDialog(text);
+        await dialog.ShowDialog(this);
+        if (dialog.Result is { } decision &&
+            EncryptDocumentDialogPlanner.Apply(_mailMerge?.Session.Template ?? _editor.Document, decision))
+            _fileWorkflow.MarkDirty();
         _editor.Focus();
     }
 
