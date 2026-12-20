@@ -82,7 +82,6 @@ public sealed class AvaloniaDrawingShapeGeometryFactoryTests
     }
     [Theory]
     [InlineData("AvaloniaDrawingShapeGeometryFactory.cs", 1)]
-    // Print preview builds the shape, its effect copy, and each arrowhead with nonzero fill.
     [InlineData("MainWindow.PrintPreview.cs", 3)]
     public void FreeXAvaloniaCallSites_UseNonZeroLikeTheWpfAdapter(string file, int expectedCalls)
     {
