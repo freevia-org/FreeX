@@ -169,7 +169,8 @@ public static class PresentationVideoFramePackageExecutor
         Presentation presentation,
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
-        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null)
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(renderSlideToPng);
@@ -182,7 +183,10 @@ public static class PresentationVideoFramePackageExecutor
         var frameDigits = Math.Max(4, storyboard.Segments.Count.ToString().Length);
         var slideDigits = Math.Max(2, presentation.Slides.Count.ToString().Length);
         var frames = new List<PresentationVideoFramePackageFrame>(storyboard.Segments.Count);
-        var frameBytes = new List<(PresentationVideoFramePackageFrame Frame, byte[] Bytes)>(storyboard.Segments.Count);
+        using var stream = new MemoryStream();
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        byte[]? previous = null;
+        var budget = PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage;
 
         for (var index = 0; index < storyboard.Segments.Count; index++)
         {
@@ -195,38 +199,49 @@ public static class PresentationVideoFramePackageExecutor
             if (bytes.Length == 0)
                 throw new InvalidOperationException($"Video frame renderer returned no bytes for slide {segment.SlideNumber}.");
 
-            var fileName =
-                $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(index + 1).ToString($"D{frameDigits}")}.png";
-            var frame = new PresentationVideoFramePackageFrame(
-                index,
-                segment.SlideIndex,
-                segment.SlideNumber,
-                segment.SlideTitle,
-                fileName,
-                bytes.Length,
-                storyboard.OutputWidthPx,
-                storyboard.OutputHeightPx,
-                segment.StartTime,
-                segment.Duration,
-                segment.TimingSource);
-
-            frames.Add(frame);
-            frameBytes.Add((frame, bytes));
+            var transition = previous is null || renderFade is null
+                ? null : presentation.Slides[segment.SlideIndex].Transition;
+            var samples = segment.Duration > TimeSpan.Zero
+                ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, budget)
+                : new[] { new PresentationVideoTimelineSample(TimeSpan.Zero, segment.Duration, null) };
+            foreach (var sample in samples)
+            {
+                var image = sample.FadeProgress is double progress
+                    ? renderFade!(previous!, bytes, progress)
+                    : bytes;
+                if (image.Length == 0)
+                    throw new InvalidOperationException("Video timeline renderer returned an empty frame.");
+                var frameIndex = frames.Count;
+                var fileName =
+                    $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(frameIndex + 1).ToString($"D{frameDigits}")}.png";
+                var frame = new PresentationVideoFramePackageFrame(
+                    frameIndex, segment.SlideIndex, segment.SlideNumber, segment.SlideTitle,
+                    fileName, image.Length, storyboard.OutputWidthPx, storyboard.OutputHeightPx,
+                    segment.StartTime + sample.Offset, sample.Duration, segment.TimingSource);
+                frames.Add(frame);
+                WriteBytesEntry(archive, fileName, image);
+                if (sample.FadeProgress.HasValue)
+                    budget--;
+            }
+            previous = bytes;
         }
 
-        var packageBytes = BuildZipPackage(plan, frames, frameBytes);
-        return new PresentationVideoFramePackage(plan, frames, packageBytes);
+        WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
+        WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
+        archive.Dispose();
+        return new PresentationVideoFramePackage(plan, frames, stream.ToArray());
     }
 
     public static PresentationVideoFramePackageArtifact BuildPackageWithDiagnostics(
         Presentation presentation,
         PresentationVideoExportRequest? request,
         PresentationSlideImageRenderer renderSlideToPng,
-        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null)
+        PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
+        Func<byte[], byte[], double, byte[]>? renderFade = null)
     {
         var imageDiagnostics = new List<string>();
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
-        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities);
+        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade);
         return new PresentationVideoFramePackageArtifact(package, imageDiagnostics);
     }
 
@@ -457,27 +472,6 @@ public static class PresentationVideoFramePackageExecutor
             PresentationVideoExportHandoffStatus.HostEncoderReady => $"{hostName}: host MP4 encoder ready",
             _ => $"{hostName}: MP4 encoder deferred; frame package ready",
         };
-
-    private static byte[] BuildZipPackage(
-        PresentationVideoFramePackagePlan plan,
-        IReadOnlyList<PresentationVideoFramePackageFrame> frames,
-        IReadOnlyList<(PresentationVideoFramePackageFrame Frame, byte[] Bytes)> frameBytes)
-    {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            WriteTextEntry(
-                archive,
-                "manifest.json",
-                JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
-            WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
-
-            foreach (var (frame, bytes) in frameBytes)
-                WriteBytesEntry(archive, frame.FileName, bytes);
-        }
-
-        return stream.ToArray();
-    }
 
     private static PresentationVideoFramePackageManifest BuildManifest(
         PresentationVideoFramePackagePlan plan,

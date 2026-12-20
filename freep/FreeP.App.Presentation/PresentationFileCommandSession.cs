@@ -367,6 +367,7 @@ public interface IPresentationFilePickerPort
 public interface IPresentationFileRenderPort
 {
     PresentationSlideImageRenderer RenderSlideToPng { get; }
+    Func<byte[], byte[], double, byte[]>? RenderVideoFade => null;
     PresentationSlideImageRendererWithPrintMarkup? RenderSlideToPngWithPrintMarkup { get; }
     PresentationRasterPdfWriter WriteRasterPdf { get; }
     PresentationPdfContentWriter WriteVectorPdf { get; }
@@ -1130,7 +1131,8 @@ public sealed class PresentationFileCommandSession
                 _getPresentation(),
                 request,
                 _render.RenderSlideToPng,
-                _video.Capabilities);
+                _video.Capabilities,
+                _render.RenderVideoFade);
 
         LastVideoFramePackage = artifact.Package;
         LastVideoFrameImageDiagnostics = artifact.ImageDiagnostics;

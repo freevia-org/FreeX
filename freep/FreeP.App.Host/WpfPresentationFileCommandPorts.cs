@@ -159,6 +159,7 @@ internal sealed class WpfPresentationFilePickerPort : IPresentationFilePickerPor
 
 internal sealed class WpfPresentationFileRenderPort : IPresentationFileRenderPort
 {
+    public Func<byte[], byte[], double, byte[]> RenderVideoFade => WpfVideoFadeRenderer.Render;
     public PresentationSlideImageRenderer RenderSlideToPng =>
         WpfPresentationSlideImageRenderer.RenderSlideToPng;
     public PresentationSlideImageRendererWithPrintMarkup RenderSlideToPngWithPrintMarkup =>

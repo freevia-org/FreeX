@@ -134,6 +134,7 @@ public sealed partial class MainWindow
 
     private sealed class AvaloniaPresentationFileRenderPort : IPresentationFileRenderPort
     {
+        public Func<byte[], byte[], double, byte[]> RenderVideoFade => AvaloniaVideoFadeRenderer.Render;
         public PresentationSlideImageRenderer RenderSlideToPng => SlideRenderer.RenderToBytes;
         public PresentationSlideImageRendererWithPrintMarkup RenderSlideToPngWithPrintMarkup =>
             SlideRenderer.RenderToBytesWithPrintMarkup;
