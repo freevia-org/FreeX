@@ -6626,14 +6626,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Control shapeControl = drawingObject.ShapeKind switch
         {
             DrawingShapeKind.Ellipse => CreateEllipseShapeVisual(fill, strokeBrush, strokeThickness, dashArray, w, h),
-            _ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h),
+            _ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h, drawingObject.AdjustValues),
         };
 
         shapeControl = ComposeDrawingShapeEffects(
             shapeControl,
             (copyFill, copyStroke, copyThickness, copyW, copyH) => drawingObject.ShapeKind == DrawingShapeKind.Ellipse
                 ? CreateEllipseShapeVisual(copyFill, copyStroke, copyThickness, null, copyW, copyH)
-                : CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, copyFill, copyStroke, copyThickness, null, copyW, copyH),
+                : CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, copyFill, copyStroke, copyThickness, null, copyW, copyH, drawingObject.AdjustValues),
             drawingObject.Effect,
             metadata.FillColor,
             metadata.OutlineColor,
@@ -7070,10 +7070,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double strokeThickness,
         double[]? dashArray,
         double w,
-        double h)
+        double h,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         if (shapeKind is { } kind &&
-            AvaloniaDrawingShapeGeometryFactory.CreateGeometry(kind, w, h) is { } geometry)
+            AvaloniaDrawingShapeGeometryFactory.CreateGeometry(kind, w, h, adjustments) is { } geometry)
         {
             var path = new global::Avalonia.Controls.Shapes.Path
             {

@@ -203,6 +203,7 @@ public sealed record DrawingObjectBounds(
     long ShapeTextGradientAngle = 5400000)
 {
     public bool ShapeHasNoFill { get; init; }
+    public IReadOnlyList<DrawingShapeAdjustValue>? AdjustValues { get; init; }
     public string? WordArtWarpPreset { get; init; }
     public IReadOnlyList<DrawingShapeAdjustValue>? WordArtWarpAdjustValues { get; init; }
     public DrawingShapeTextInsets? ShapeTextInsets { get; init; }
