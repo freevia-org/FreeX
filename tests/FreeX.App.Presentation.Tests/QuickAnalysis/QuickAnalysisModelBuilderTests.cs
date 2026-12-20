@@ -488,6 +488,23 @@ public sealed class QuickAnalysisModelBuilderTests
     }
 
     [Fact]
+    public void BuildDisplayModel_OffersAdditionalNumericRulesWithoutDuplicates()
+    {
+        var selection = Selection(1, 1, 6, 2, hasHeaderRow: false, Numeric(2));
+        var formatting = QuickAnalysisModelBuilder.BuildDisplayModel(selection)
+            .ItemsFor(QuickAnalysisGroup.Formatting);
+
+        formatting.Select(item => item.Id).Should().OnlyHaveUniqueItems()
+            .And.Contain([
+                "format.databars", "format.colorscale", "format.iconset", "format.greaterthan",
+                "format.lessthan", "format.between", "format.equalto", "format.top10",
+                "format.top10percent", "format.bottom10", "format.bottom10percent",
+                "format.aboveaverage", "format.belowaverage", "format.duplicatevalues"
+            ]);
+        formatting.Should().OnlyContain(item => item.Route.Kind == QuickAnalysisCommandKind.ConditionalFormat);
+    }
+
+    [Fact]
     public void BuildDisplayModel_AddsFullChartPickerAfterDataDrivenChartSuggestions()
     {
         var selection = Selection(1, 1, 6, 2, hasHeaderRow: true, Numeric(2));
