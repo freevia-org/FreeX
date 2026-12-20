@@ -62,7 +62,7 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
-                    var geometry = new GeometryGroup();
+                    var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
                     foreach (var polygon in frame.SampleOutgoingPage(to.PixelSize.Width, to.PixelSize.Height))
                     {
                         if (polygon.Points.Count < 3) continue;

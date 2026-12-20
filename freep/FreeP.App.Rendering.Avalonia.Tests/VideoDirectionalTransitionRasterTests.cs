@@ -63,6 +63,21 @@ public sealed class VideoDirectionalTransitionRasterTests
         Assert.Throws<ObjectDisposedException>(() => renderer.Render([], [], frame));
     }
 
+    [Theory]
+    [InlineData(TransitionDirection.Right, 4, 4)]
+    [InlineData(TransitionDirection.Down, 7, 4)]
+    public async Task DoubleCurlKeepsOverlappingFoldsFilled(TransitionDirection direction, int x, int y)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.PageCurlDouble, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            var image = renderer.Render(Solid(Colors.Red), Solid(Colors.Blue), frame with { Progress = 0.1 });
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(image, x, y));
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ThroughBlackReachesBlackAtMidpoint()
     {
