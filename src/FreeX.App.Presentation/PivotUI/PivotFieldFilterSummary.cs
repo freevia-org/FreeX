@@ -188,10 +188,16 @@ public static class PivotFieldFilterSummary
         IReadOnlyList<PivotDataFieldModel> dataFields)
     {
         var dataField = DataFieldName(dataFields, filter.DataFieldIndex);
+        var topAmount = filter.TopBottomUnit switch
+        {
+            PivotTopBottomFilterUnit.Percent => $"{FormatNumber(filter.TopBottomValue)}%",
+            PivotTopBottomFilterUnit.Sum => $"sum {FormatNumber(filter.TopBottomValue)}",
+            _ => filter.Count.ToString()
+        };
         return filter.Kind switch
         {
-            PivotValueFilterKind.Top => $"Top {filter.Count} by {dataField}",
-            PivotValueFilterKind.Bottom => $"Bottom {filter.Count} by {dataField}",
+            PivotValueFilterKind.Top => $"Top {topAmount} by {dataField}",
+            PivotValueFilterKind.Bottom => $"Bottom {topAmount} by {dataField}",
             PivotValueFilterKind.GreaterThan => $"{dataField} > {FormatNumber(filter.ComparisonValue)}",
             PivotValueFilterKind.GreaterThanOrEqual => $"{dataField} >= {FormatNumber(filter.ComparisonValue)}",
             PivotValueFilterKind.LessThan => $"{dataField} < {FormatNumber(filter.ComparisonValue)}",

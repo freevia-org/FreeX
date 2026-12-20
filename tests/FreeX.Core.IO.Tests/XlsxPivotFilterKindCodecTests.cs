@@ -221,7 +221,13 @@ public sealed class XlsxPivotFilterKindCodecTests
         var loaded = adapter.Load(source);
         var loadedFilter = loaded.GetSheetAt(0).PivotTables.Single().ValueFilters.Single();
         loadedFilter.Kind.Should().Be(expectedKind);
-        loadedFilter.Count.Should().Be(value);
+        var unit = nativeType == "percent" ? PivotTopBottomFilterUnit.Percent :
+            nativeType == "sum" ? PivotTopBottomFilterUnit.Sum : PivotTopBottomFilterUnit.Items;
+        loadedFilter.TopBottomUnit.Should().Be(unit);
+        if (unit == PivotTopBottomFilterUnit.Items)
+            loadedFilter.Count.Should().Be(value);
+        else
+            loadedFilter.TopBottomValue.Should().Be(value);
 
         using var saved = new MemoryStream();
         adapter.Save(loaded, saved);
@@ -239,7 +245,11 @@ public sealed class XlsxPivotFilterKindCodecTests
         var reloaded = adapter.Load(saved);
         var reloadedFilter = reloaded.GetSheetAt(0).PivotTables.Single().ValueFilters.Single();
         reloadedFilter.Kind.Should().Be(expectedKind);
-        reloadedFilter.Count.Should().Be(value);
+        reloadedFilter.TopBottomUnit.Should().Be(unit);
+        if (unit == PivotTopBottomFilterUnit.Items)
+            reloadedFilter.Count.Should().Be(value);
+        else
+            reloadedFilter.TopBottomValue.Should().Be(value);
     }
 
     [Fact]

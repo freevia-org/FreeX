@@ -2529,31 +2529,8 @@ public sealed partial class MainWindow : Window
     {
         if (_mailMerge is null)
             return;
-        var csv = await MailMergeDialogs.AskRecipientCsvAsync(this, string.Empty);
-        if (string.IsNullOrWhiteSpace(csv))
-            return;
-        var data = MergeData.FromCsv(csv);
-        var filters = MailMergeRecipientSourcePlanner.SaveFilters;
-        using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = MailMergeRecipientSourceText.SaveTitle,
-            SuggestedFileName = MailMergeRecipientSourceText.DefaultFileName,
-            DefaultExtension = "csv",
-            FileTypeChoices = filters.Select(filter => new FilePickerFileType(filter.Label)
-                { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() }).ToArray(),
-        });
-        if (file is null)
-            return;
-        try
-        {
-            await using var stream = await file.OpenWriteAsync();
-            FreeW.Core.IO.RecipientSources.RecipientListFile.Save(stream, Path.GetExtension(file.Name), data);
+        if (await RecipientListEditorDialog.AskAsync(this) is { } data)
             _status.Text = _mailMerge.LoadRecipientsWithTransition(data).Message;
-        }
-        catch (Exception exception) when (exception is FreeW.Core.IO.RecipientSources.RecipientSourceException or IOException or UnauthorizedAccessException)
-        {
-            _status.Text = MailMergeRecipientSourceText.SaveError(MailMergeRecipientSourcePlanner.DescribeFailure(exception));
-        }
         _editor.Focus();
     }
 

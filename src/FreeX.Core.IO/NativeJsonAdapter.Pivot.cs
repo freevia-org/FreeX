@@ -300,7 +300,9 @@ public sealed partial class NativeJsonAdapter
                 Math.Max(0, dto.Count),
                 dto.ComparisonValue,
                 dto.ComparisonValue2,
-                dto.SourceFieldIndex is >= 0 ? dto.SourceFieldIndex : null);
+                dto.SourceFieldIndex is >= 0 ? dto.SourceFieldIndex : null,
+                ValidEnumOrDefault(dto.TopBottomUnit, PivotTopBottomFilterUnit.Items),
+                dto.TopBottomValue);
 
     private static PivotSortModel? ToPivotSort(PivotSortDto? dto) =>
         dto is null || dto.FieldIndex < 0 || dto.DataFieldIndex < 0
@@ -516,6 +518,8 @@ public sealed partial class NativeJsonAdapter
             DataFieldIndex = filter.DataFieldIndex,
             Kind = filter.Kind,
             Count = filter.Count,
+            TopBottomUnit = filter.TopBottomUnit,
+            TopBottomValue = filter.TopBottomValue,
             ComparisonValue = filter.ComparisonValue,
             ComparisonValue2 = filter.ComparisonValue2,
             SourceFieldIndex = filter.SourceFieldIndex
