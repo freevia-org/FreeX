@@ -2247,6 +2247,25 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_NativeColorfulProcessUsesFullAnchorWithoutDiagnosticChrome() =>
+        Session.Dispatch(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.Process, ["Plan", "Build", "Review"]);
+            art.LayoutId = "process1";
+            art.ColorSchemeId = "colorful1";
+            art.StyleId = "simple1";
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+            ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Plan").And.Contain("Build").And.Contain("Review");
+            ops.OfType<PdfText>().Select(text => text.Text).Should().NotContain("SmartArt (Process)");
+            ops.OfType<PdfPath>().Should().HaveCount(5, "three nodes and two filled arrowheads are vector paths");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_UsesResolvedLinkedPreviewWithoutEmbeddingItInTheModel() =>
         Session.Dispatch(() =>
         {
