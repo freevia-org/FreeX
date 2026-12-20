@@ -14,7 +14,7 @@ public sealed class BulgarianLocalizationTests
     {
         using var cultureScope = TestCultureScope.CurrentUICultureAndDefaultThreadUICulture("bg-BG");
 
-        UiText.Get("Common_Ok").Should().Be("_ОК");
+        UiText.Get("Common_Ok").Should().Be("ОК");
         UiText.Get("Options_ChooseDisplayLanguage").Should().Be("Изберете език на показване");
         UiText.Get("Options_AppLanguageSystemDefault").Should().Be("Използване на системния език");
         UiText.Get("Startup_CrashReportsTitle").Should().Be("Отчети за сривове на FreeX");

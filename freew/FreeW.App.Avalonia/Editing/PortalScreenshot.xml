@@ -1,0 +1,18 @@
+<node>
+  <interface name="org.freedesktop.portal.Screenshot">
+    <method name="Screenshot">
+      <arg name="parent_window" type="s" direction="in" />
+      <arg name="options" type="a{sv}" direction="in" />
+      <arg name="handle" type="o" direction="out" />
+    </method>
+    <property name="version" type="u" access="read" />
+    <property name="AvailableTargets" type="u" access="read" />
+  </interface>
+  <interface name="org.freedesktop.portal.Request">
+    <method name="Close" />
+    <signal name="Response">
+      <arg name="response" type="u" />
+      <arg name="results" type="a{sv}" />
+    </signal>
+  </interface>
+</node>

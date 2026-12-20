@@ -50,7 +50,7 @@ public sealed partial class ColorPickerDialogTests
         document.Descendants(presentation + "Button")
             .Select(element => element.Attribute("Content")?.Value)
             .Should()
-            .Contain(["_No Color", "_OK", "_Cancel"]);
+            .Contain(["_No Color", "OK", "Cancel"]);
     }
 
     [Fact]

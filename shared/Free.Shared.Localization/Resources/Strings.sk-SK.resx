@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Otvorte {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Pripnúť {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Zrušiť pripnutie {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Zrušiť</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Zrušiť</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Potvrdenie</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Chyba</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Informácie</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_OK</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Upozornenie</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>angličtina (Spojené štáty)</value></data>
 </root>

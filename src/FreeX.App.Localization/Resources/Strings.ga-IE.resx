@@ -7676,7 +7676,7 @@
   </data>
 
 <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Uimhir</value>
+    <value>Uimhir</value>
   </data>
 
 <data name="FormatCells_Category" xml:space="preserve">
@@ -7704,7 +7704,7 @@
   </data>
 
 <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Uirlis</value>
+    <value>Uirlis</value>
   </data>
 
 <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
@@ -7736,7 +7736,7 @@
   </data>
 
 <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Font</value>
+    <value>Font</value>
   </data>
 
 <data name="FormatCells_Font2" xml:space="preserve">
@@ -7824,7 +7824,7 @@
   </data>
 
 <data name="FormatCells_Fill" xml:space="preserve">
-    <value>F_ill</value>
+    <value>Fill</value>
   </data>
 
 <data name="FormatCells_BackgroundColor" xml:space="preserve">
@@ -8016,7 +8016,7 @@
   </data>
 
 <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Beilge</value>
+    <value>Beilge</value>
   </data>
 
 <data name="FormatCells_Presets" xml:space="preserve">
@@ -8160,7 +8160,7 @@
   </data>
 
 <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_Cosaint</value>
+    <value>Cosaint</value>
   </data>
 
 <data name="FormatCells_Locked" xml:space="preserve">
@@ -8396,19 +8396,19 @@
   </data>
 
 <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Leathanach</value>
+    <value>Leathanach</value>
   </data>
 
 <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Aisoráid:</value>
+    <value>Aisoráid:</value>
   </data>
 
 <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Phortráid</value>
+    <value>_Phortráid</value>
   </data>
 
 <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Tírscáil</value>
+    <value>_Tírscáil</value>
   </data>
 
 <data name="PageSetup_PaperSize" xml:space="preserve">
@@ -8460,7 +8460,7 @@
   </data>
 
 <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Imeallanna</value>
+    <value>Imeallanna</value>
   </data>
 
 <data name="PageSetup_Left" xml:space="preserve">
@@ -8496,7 +8496,7 @@
   </data>
 
 <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Cinnlíne/Fótair</value>
+    <value>Cinnlíne/Fótair</value>
   </data>
 
 <data name="PageSetup_HeaderPreset" xml:space="preserve">
@@ -8600,7 +8600,7 @@
   </data>
 
 <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Bileog</value>
+    <value>Bileog</value>
   </data>
 
 <data name="PageSetup_PrintArea" xml:space="preserve">
@@ -8660,15 +8660,15 @@
   </data>
 
 <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>Orduigh pa_ge:</value>
+    <value>Orduigh page:</value>
   </data>
 
 <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Síos, ansin thar</value>
+    <value>_Síos, ansin thar</value>
   </data>
 
 <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Thar, ansin síos</value>
+    <value>_Thar, ansin síos</value>
   </data>
 
 <data name="PageSetup_BlackAndWhite" xml:space="preserve">
@@ -13617,49 +13617,49 @@
     <value>_Title:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Scrios colúin</value>
+    <value>_Scrios colúin</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Scrios rónna</value>
+    <value>_Scrios rónna</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Cuir rudaí in eagar</value>
+    <value>_Cuir rudaí in eagar</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Cuir cásanna in eagar</value>
+    <value>_Cuir cásanna in eagar</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Formáid cealla</value>
+    <value>_Formáid cealla</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Formáid colúin</value>
+    <value>_Formáid colúin</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Formáid rónna</value>
+    <value>_Formáid rónna</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Ionsáigh colúin</value>
+    <value>_Ionsáigh colúin</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Cuir isteach hipearnaisc</value>
+    <value>_Cuir isteach hipearnaisc</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Ionsáigh rónna</value>
+    <value>_Ionsáigh rónna</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Roghnaigh cealla faoi ghlas</value>
+    <value>_Roghnaigh cealla faoi ghlas</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Roghnaigh cealla díghlasáilte</value>
+    <value>_Roghnaigh cealla díghlasáilte</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Sórtáil</value>
+    <value>_Sórtáil</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Úsáid Uathscag</value>
+    <value>_Úsáid Uathscag</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Úsáid PivotTable tuarascálacha</value>
+    <value>_Úsáid PivotTable tuarascálacha</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Díon an Tábla</value>
@@ -20085,10 +20085,10 @@ and {0} more.</value>
     <value>Díchosain Leabhar Oibre</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Struchtúr</value>
+    <value>_Struchtúr</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Fuinneoga</value>
+    <value>_Fuinneoga</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Tá struchtúr an leabhair oibre seo cosanta. Iontráil an pasfhocal chun é a dhíchosaint.</value>

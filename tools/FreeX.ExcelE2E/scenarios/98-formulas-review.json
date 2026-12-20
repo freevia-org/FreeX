@@ -1,5 +1,5 @@
 [
- {"name":"formulas-name-manager-new","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"M M D"},{"wait":900,"shot":"dialog"},{"type":"Qtys"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
+ {"name":"formulas-name-manager-new","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"M M D"},{"wait":900,"shot":"dialog"},{"type":"Qtys"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}],"knownGaps":["Excel's Comment box is Alt+O and its OK button has no Alt letter; FreeX's OK takes O (shared OK/Cancel labels carry mnemonics), so Comment stays Alt+C."]},
  {"name":"formulas-create-from-selection","area":"Formulas/Names","seedPreset":"table","steps":[{"select":"A1:B4"},{"keys":"^+{F3}"},{"wait":800,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"F1"}]},
  {"name":"formulas-math-trig-sum","area":"Formulas/Library","seedPreset":"table","steps":[{"select":"F1"},{"type":"=SUMPRODUCT(B2:B4,C2:C4)"},{"keys":"{ENTER}"},{"type":"=ROUND(F1/3,2)"},{"keys":"{ENTER}"},{"type":"=MOD(B3,5)"},{"keys":"{ENTER}"},{"select":"F1"}]},
  {"name":"formulas-text-join","area":"Formulas/Library","seedPreset":"table","steps":[{"select":"F1"},{"type":"=TEXTJOIN(\", \",TRUE,A2:A4)"},{"keys":"{ENTER}"},{"type":"=CONCAT(A2,\"-\",B2)"},{"keys":"{ENTER}"},{"select":"F1"}]},

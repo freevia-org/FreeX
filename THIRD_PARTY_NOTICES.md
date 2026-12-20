@@ -119,7 +119,8 @@ obtained.
 | System.Security.Cryptography.Pkcs | 10.0.14 | MIT | https://dot.net/ |
 | System.Security.Cryptography.Xml | 10.0.14 | MIT | https://dot.net/ |
 | System.Speech | 10.0.0 | MIT | https://dot.net/ |
-| Tmds.DBus.Protocol | 0.92.0 | MIT |  |
+| Tmds.DBus.Generator | 0.92.0 | MIT | https://github.com/tmds/Tmds.DBus |
+| Tmds.DBus.Protocol | 0.92.0 | MIT | https://github.com/tmds/Tmds.DBus |
 | UglyToad.PdfPig | 1.7.0-custom-5 | Apache-2.0 | https://github.com/UglyToad/PdfPig |
 | UglyToad.PdfPig.Core | 1.7.0-custom-5 | Apache-2.0 | https://github.com/UglyToad/PdfPig |
 | UglyToad.PdfPig.DocumentLayoutAnalysis | 1.7.0-custom-5 | Apache-2.0 | https://github.com/UglyToad/PdfPig |

@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Atvērt {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Piespraust {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Atspraust {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Atcelt</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Atcelt</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Apstiprināt</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Kļūda</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Informācija</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_Labi</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>Labi</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Brīdinājums</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>angļu (Amerikas Savienotās Valstis)</value></data>
 </root>

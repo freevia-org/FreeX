@@ -227,6 +227,49 @@ public sealed class AutoFilterCriteriaFlyoutTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildingDateGroupsPreservesKeyboardFocus(bool expand)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+            [
+                DateTimeValue.FromDateTime(new DateTime(2024, 1, 3)),
+                DateTimeValue.FromDateTime(new DateTime(2024, 2, 1))
+            ]);
+            var panel = fixture.Open();
+            fixture.DetachFlyout();
+            var host = new Window { Content = panel, Width = 340, Height = 650 };
+            host.Show();
+            try
+            {
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var key = AutoFilterChecklistHierarchyPlanner.YearKey(2024);
+                Control FindTarget() => expand
+                    ? panel.GetVisualDescendants().OfType<Button>().Single(button => button.GetType() == typeof(Button) && Equals(button.Tag, key))
+                    : panel.GetVisualDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, key));
+                var original = FindTarget();
+                Assert.True(original.Focus());
+                if (expand)
+                    original.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else
+                    ((CheckBox)original).IsChecked = false;
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var replacement = FindTarget();
+                Assert.NotSame(original, replacement);
+                Assert.Same(replacement, host.FocusManager?.GetFocusedElement());
+            }
+            finally
+            {
+                host.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task SelectingOneDayIncludesEveryTimeOnThatDate()
     {
@@ -424,6 +467,15 @@ public sealed class AutoFilterCriteriaFlyoutTests
         {
             OpenFlyout.Invoke(_window, [_window, new CellAddress(Sheet.Id, 1, 1)]);
             return Assert.IsAssignableFrom<Control>(Assert.IsType<Flyout>(CurrentFlyout.GetValue(_window)).Content);
+        }
+
+        public void DetachFlyout()
+        {
+            if (CurrentFlyout.GetValue(_window) is Flyout flyout)
+            {
+                flyout.Hide();
+                flyout.Content = null;
+            }
         }
 
         public void Dispose()

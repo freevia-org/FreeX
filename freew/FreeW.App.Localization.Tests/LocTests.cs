@@ -28,15 +28,15 @@ public sealed class LocTests
     [Fact]
     public void Get_NeutralCulture_ReturnsEnglishShellStrings()
     {
-        WithUiCulture("en-US", () => Loc.Get("Common_Cancel")).Should().Be("_Cancel");
+        WithUiCulture("en-US", () => Loc.Get("Common_Cancel")).Should().Be("Cancel");
         WithUiCulture("en-US", () => LocalizedUiText.ErrorTitle).Should().Be("Error");
     }
 
     [Fact]
     public void Get_FrenchCulture_ReturnsTranslationAndFallsBackToNeutral()
     {
-        WithUiCulture("fr-FR", () => Loc.Get("Common_Cancel")).Should().Be("_Annuler");
-        WithUiCulture("fr-FR", () => Loc.Get("Common_Ok")).Should().Be("_OK");
+        WithUiCulture("fr-FR", () => Loc.Get("Common_Cancel")).Should().Be("Annuler");
+        WithUiCulture("fr-FR", () => Loc.Get("Common_Ok")).Should().Be("OK");
         WithUiCulture("fr-FR", () => Loc.Get("Common_Location")).Should().Be("Emplacement");
         WithUiCulture("fr-FR", () => Loc.Get("Common_FindReplace_NoMatchesFound"))
             .Should().Be("Aucune correspondance trouv\u00e9e.");

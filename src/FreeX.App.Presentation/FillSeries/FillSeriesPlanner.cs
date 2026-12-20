@@ -145,6 +145,32 @@ public static class FillSeriesPlanner
     public static bool IsRangeTooLargeToFill(GridRange range) => range.CellCount > MaxFillSeriesCellCount;
 
     /// <summary>
+    /// Excel fills from a single selected cell when a Stop value is given: the series runs right
+    /// (Series in Rows) or down (Series in Columns) until the next term would pass the stop. This
+    /// returns the run to fill, reaching to the sheet edge; the series builders stop at the stop
+    /// value themselves. Any other selection is returned unchanged.
+    /// </summary>
+    public static GridRange ExtendSingleCellToStopValue(GridRange range, FillSeriesOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (range.Start != range.End || options.StopValue is null || options.Trend ||
+            options.Type == FillSeriesType.AutoFill)
+        {
+            return range;
+        }
+
+        var start = range.Start;
+        if (options.SeriesIn == FillSeriesDirection.Rows)
+        {
+            var lastCol = (uint)Math.Min(CellAddress.MaxCol, start.Col + MaxFillSeriesCellCount - 1);
+            return new GridRange(start, new CellAddress(start.Sheet, start.Row, lastCol));
+        }
+
+        var lastRow = (uint)Math.Min(CellAddress.MaxRow, start.Row + MaxFillSeriesCellCount - 1);
+        return new GridRange(start, new CellAddress(start.Sheet, lastRow, start.Col));
+    }
+
+    /// <summary>
     /// Describes the <see cref="IsRangeTooLargeToFill"/> rejection. Not resource-localized,
     /// matching <see cref="AutofillCommand"/>'s and <see cref="PasteCommandFactory"/>'s own
     /// plain-English message for the identical too-large-to-tile rejection.
@@ -587,6 +613,7 @@ public static class FillSeriesPlanner
         var stepIndex = 0;
         var hasValue = false;
         var lineStopped = false;
+        var writeAsNumber = false;
         foreach (var address in EnumerateSeriesAddresses(sheet.Id, range, seriesIn))
         {
             // Same per-line-seed handling as BuildLinearSeriesEdits/BuildGrowthSeriesEdits: a
@@ -602,8 +629,18 @@ public static class FillSeriesPlanner
             if (IsSeriesLineStart(address, range, seriesIn))
             {
                 lineStopped = false;
-                if (sheet.GetValue(address.Row, address.Col) is DateTimeValue lineSeed)
+                // Excel reads a plain number as a date serial too, and the filled cells stay
+                // plain numbers (no date format is added).
+                var lineSeedValue = sheet.GetValue(address.Row, address.Col);
+                DateTimeValue? lineSeed = lineSeedValue switch
                 {
+                    DateTimeValue date => date,
+                    NumberValue { Value: >= 1 and < 2958466 } number => new DateTimeValue(Math.Floor(number.Value)),
+                    _ => null,
+                };
+                if (lineSeed is not null)
+                {
+                    writeAsNumber = lineSeedValue is NumberValue;
                     seed = lineSeed.Value;
                     preserveEndOfMonth = IsLastDayOfMonth(lineSeed.ToDateTime());
                     stepIndex = 1;
@@ -630,7 +667,7 @@ public static class FillSeriesPlanner
                 continue;
             }
 
-            edits.Add((address, Cell.FromValue(new DateTimeValue(value))));
+            edits.Add((address, Cell.FromValue(writeAsNumber ? new NumberValue(value) : new DateTimeValue(value))));
             stepIndex++;
             value = NextDateSerial(seed, value, step, dateUnit, preserveEndOfMonth, stepIndex);
         }

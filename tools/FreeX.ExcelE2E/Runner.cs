@@ -33,6 +33,8 @@ internal sealed class Runner(RunOptions options)
 {
     private ExcelDriver? _excel;
     private string? _currentDir;
+    // Access keys ("Alt+S" -> S) of the controls in the dialog open at a "dialog" shot, by app.
+    private readonly Dictionary<string, Dictionary<string, string>> _dialogAccessKeys = new(StringComparer.Ordinal);
 
     public ExcelDriver Excel => _excel ??= new ExcelDriver();
 
@@ -49,6 +51,7 @@ internal sealed class Runner(RunOptions options)
         System.IO.Directory.CreateDirectory(dir);
         result.Directory = dir;
         _currentDir = dir;
+        _dialogAccessKeys.Clear();
         var seed = Path.Combine(dir, "seed.xlsx");
         var excelFile = Path.Combine(dir, "excel.xlsx");
         var freexFile = Path.Combine(dir, "freex.xlsx");
@@ -122,6 +125,16 @@ internal sealed class Runner(RunOptions options)
                 result.DialogDiffs.Add(new Discrepancy("window", "(ui)", $"after step {i} ({scenario.Steps[i]})",
                     e.Windows.Count > 0 ? string.Join("; ", e.Windows) : "(none)",
                     f.Windows.Count > 0 ? string.Join("; ", f.Windows) : "(none)"));
+            }
+        }
+
+        if (_dialogAccessKeys.TryGetValue("Excel", out var excelKeys) &&
+            _dialogAccessKeys.TryGetValue("FreeX", out var freexKeys))
+        {
+            foreach (var (name, key) in excelKeys)
+            {
+                if (freexKeys.TryGetValue(name, out var freexKey) && !string.Equals(key, freexKey, StringComparison.OrdinalIgnoreCase))
+                    result.DialogDiffs.Add(new Discrepancy("accessKey", "(dialog)", name, key, freexKey));
             }
         }
 
@@ -271,6 +284,17 @@ internal sealed class Runner(RunOptions options)
         {
             Win32.CaptureScreen(Win32.GetBounds(app.MainWindow), Path.Combine(_currentDir, $"{app.Name.ToLowerInvariant()}-{step.Shot}.png"));
             File.AppendAllText(Path.Combine(_currentDir, "focus.log"), $"{app.Name} {step.Shot}: {DescribeFocus()}{Environment.NewLine}");
+            if (string.Equals(step.Shot, "dialog", StringComparison.OrdinalIgnoreCase) && !_dialogAccessKeys.ContainsKey(app.Name))
+            {
+                var accessKeys = DialogAccessKeys(app);
+                if (accessKeys.Count > 0)
+                {
+                    _dialogAccessKeys[app.Name] = accessKeys;
+                    File.WriteAllLines(
+                        Path.Combine(_currentDir, $"{app.Name.ToLowerInvariant()}-dialog-keys.txt"),
+                        accessKeys.Select(k => k.Key + "\t" + k.Value));
+                }
+            }
         }
 
         switch (step.Dialog?.ToLowerInvariant())
@@ -357,6 +381,47 @@ internal sealed class Runner(RunOptions options)
             return "(unavailable: " + ex.Message + ")";
         }
     }
+
+    /// <summary>
+    /// The access key of each labelled control in the app's open dialog, keyed by its label with
+    /// the mnemonic marker and trailing colon or ellipsis removed, so the two apps' dialogs can
+    /// be compared by label.
+    /// </summary>
+    private static Dictionary<string, string> DialogAccessKeys(IAppDriver app)
+    {
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var dialog = Win32.VisibleTopWindows(app.ProcessId)
+                .FirstOrDefault(w => w.Handle != app.MainWindow && !w.IsPopup && w.Title.Length > 0);
+            if (dialog is null)
+                return keys;
+
+            var root = System.Windows.Automation.AutomationElement.FromHandle(dialog.Handle);
+            foreach (System.Windows.Automation.AutomationElement e in root.FindAll(
+                         System.Windows.Automation.TreeScope.Descendants,
+                         System.Windows.Automation.Condition.TrueCondition))
+            {
+                var accessKey = e.Current.AccessKey;
+                var name = NormalizeDialogLabel(e.Current.Name);
+                if (string.IsNullOrEmpty(accessKey) || name.Length == 0)
+                    continue;
+
+                var key = accessKey.Split('+', ',', ' ').Last(part => part.Length > 0).Trim().ToUpperInvariant();
+                keys.TryAdd(name, key);
+            }
+        }
+        catch (Exception)
+        {
+            // A dialog that closes while being read simply has no access keys to compare.
+        }
+
+        return keys;
+    }
+
+    private static string NormalizeDialogLabel(string name) =>
+        name.Replace("_", "", StringComparison.Ordinal).Replace("&", "", StringComparison.Ordinal)
+            .Trim().TrimEnd(':', '.', '…').Trim();
 
     private static List<string> OpenWindows(IAppDriver app) =>
         Win32.VisibleTopWindows(app.ProcessId)

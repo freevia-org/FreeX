@@ -121,4 +121,53 @@ public sealed class PrintPreviewTextRotationTests
             window.Close();
         }
     }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ClippedTextCannotBeSelectedByClickingOutsideTheClip(bool clipAncestor) => Session.Dispatch(() =>
+    {
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var canvasType = main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!;
+        var canvas = (Canvas)Activator.CreateInstance(canvasType)!;
+        canvas.Width = canvas.Height = 300;
+        var host = new Canvas { Width = 200, Height = 100 };
+        var text = new SelectableTextBlock
+        {
+            Text = "A long printed line",
+            FontSize = 16,
+            Width = 150,
+            Height = 30,
+            RenderTransform = new RotateTransform(10),
+            RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute)
+        };
+        if (clipAncestor)
+            host.Clip = new RectangleGeometry(new Rect(20, 10, 35, 40));
+        else
+            text.Clip = new RectangleGeometry(new Rect(0, 0, 35, 30));
+        Canvas.SetLeft(host, 50);
+        Canvas.SetTop(host, 50);
+        Canvas.SetLeft(text, 20);
+        Canvas.SetTop(text, 10);
+        host.Children.Add(text);
+        canvas.Children.Add(host);
+        canvasType.GetMethod("RegisterText")!.Invoke(canvas, [0, text, null]);
+        var window = new Window { Width = 300, Height = 300, Content = canvas };
+        window.Show();
+        window.Measure(new Size(300, 300));
+        window.Arrange(new Rect(0, 0, 300, 300));
+        try
+        {
+            var hit = canvasType.GetMethod("HitText", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var visible = text.TranslatePoint(new Point(5, 5), canvas)!.Value;
+            var clipped = text.TranslatePoint(new Point(80, 5), canvas)!.Value;
+            Assert.NotNull(hit.Invoke(canvas, [visible, true]));
+            Assert.Null(hit.Invoke(canvas, [clipped, true]));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
 }

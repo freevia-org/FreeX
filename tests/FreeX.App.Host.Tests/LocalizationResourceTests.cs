@@ -16,8 +16,8 @@ public sealed partial class LocalizationResourceTests
     {
         using var cultureScope = TestCultureScope.CurrentCultureAndUICulture(currentCulture: "ja-JP", currentUICulture: "ja-JP");
 
-        UiText.Ok.Should().Be("_OK");
-        UiText.Cancel.Should().Be("_Cancel");
+        UiText.Ok.Should().Be("OK");
+        UiText.Cancel.Should().Be("Cancel");
         UiText.ErrorTitle.Should().Be("Error");
         UiText.WarningTitle.Should().Be("Warning");
         UiText.InformationTitle.Should().Be("Information");
@@ -33,7 +33,7 @@ public sealed partial class LocalizationResourceTests
     [Fact]
     public void UiText_SharedHelpers_MatchLocalizationCatalog()
     {
-        UiText.CreateAutomationName("_Cancel").Should().Be(LocalizedTextCatalog.CreateAutomationName("_Cancel"));
+        UiText.CreateAutomationName("Cancel").Should().Be(LocalizedTextCatalog.CreateAutomationName("Cancel"));
         UiText.CreateMissingText("Missing_Key").Should().Be(LocalizedTextCatalog.CreateMissingText("Missing_Key"));
         UiText.GetNeutralResourceKeys().Should().Contain("Common_Cancel");
     }
@@ -73,7 +73,7 @@ public sealed partial class LocalizationResourceTests
         new LocExtension("Common_Ok")
             .ProvideValue(serviceProvider: null!)
             .Should()
-            .Be("_OK");
+            .Be("OK");
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed partial class LocalizationResourceTests
             AppLocalization.Bootstrap.InstallSharedSeams();
             AppLocalization.Bootstrap.ApplyAppLanguage("fr-FR");
 
-            ShellStrings.Current.Cancel.Should().Be("_Annuler");
+            ShellStrings.Current.Cancel.Should().Be("Annuler");
             BackstageStrings.Current.Format("File_CommandFailedFormat", "Open", "Denied")
                 .Should()
                 .Be("Open failed: Denied");

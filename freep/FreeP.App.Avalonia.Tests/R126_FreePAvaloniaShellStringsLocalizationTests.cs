@@ -34,8 +34,8 @@ public sealed class R126_FreePAvaloniaShellStringsLocalizationTests : IDisposabl
     {
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr-FR");
 
-        ShellStrings.Current.Cancel.Should().Be("_Cancel");
-        ShellStrings.Current.Ok.Should().Be("_OK");
+        ShellStrings.Current.Cancel.Should().Be("Cancel");
+        ShellStrings.Current.Ok.Should().Be("OK");
     }
 
     [Fact]
@@ -45,8 +45,8 @@ public sealed class R126_FreePAvaloniaShellStringsLocalizationTests : IDisposabl
 
         AvaloniaAppLocalizationBootstrap.InstallSharedSeams(UiText.Get, UiText.Format, UiText.CreateAutomationName);
 
-        ShellStrings.Current.Cancel.Should().Be("_Annuler");
-        ShellStrings.Current.Ok.Should().Be("_OK");
+        ShellStrings.Current.Cancel.Should().Be("Annuler");
+        ShellStrings.Current.Ok.Should().Be("OK");
         ShellStrings.Current.ErrorTitle.Should().Be("Erreur");
         ShellStrings.Current.CreateAutomationName("_Open _File").Should().Be("Open File");
     }

@@ -30,7 +30,7 @@ public sealed class AboutDialogTests
             okButton.IsDefault.Should().BeTrue();
             okButton.IsCancel.Should().BeTrue();
             AutomationProperties.GetName(okButton).Should().Be("OK");
-            AutomationProperties.GetAcceleratorKey(okButton).Should().Be("Alt+O");
+            AutomationProperties.GetAcceleratorKey(okButton).Should().BeNullOrEmpty();
         });
     }
 

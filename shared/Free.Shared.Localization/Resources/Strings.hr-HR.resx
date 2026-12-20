@@ -17,11 +17,11 @@
   <data name="Backstage_Recent_OpenAutomationHelpText" xml:space="preserve"><value>Otvorite {0}</value></data>
   <data name="Backstage_Recent_PinAutomationName" xml:space="preserve"><value>Pin {0}</value></data>
   <data name="Backstage_Recent_UnpinAutomationName" xml:space="preserve"><value>Otkvači {0}</value></data>
-  <data name="Common_Cancel" xml:space="preserve"><value>_Odustani</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Odustani</value></data>
   <data name="Common_ConfirmTitle" xml:space="preserve"><value>Potvrda</value></data>
   <data name="Common_ErrorTitle" xml:space="preserve"><value>Pogreška</value></data>
   <data name="Common_InformationTitle" xml:space="preserve"><value>Informacije</value></data>
-  <data name="Common_Ok" xml:space="preserve"><value>_U redu</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>U redu</value></data>
   <data name="Common_WarningTitle" xml:space="preserve"><value>Upozorenje</value></data>
   <data name="Options_AppLanguageEnglishUnitedStates" xml:space="preserve"><value>Engleski (Sjedinjene Američke Države)</value></data>
 </root>

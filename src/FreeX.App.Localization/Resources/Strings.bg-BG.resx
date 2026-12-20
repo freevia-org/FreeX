@@ -7564,7 +7564,7 @@
     <value>Форматиране на клетки</value>
   </data>
   <data name="FormatCells_Number" xml:space="preserve">
-    <value>_Номер</value>
+    <value>Номер</value>
   </data>
   <data name="FormatCells_Category" xml:space="preserve">
     <value>_категория:</value>
@@ -7585,7 +7585,7 @@
     <value>_Отрицателни числа:</value>
   </data>
   <data name="FormatCells_Alignment" xml:space="preserve">
-    <value>_Подравняване</value>
+    <value>Подравняване</value>
   </data>
   <data name="FormatCells_HorizontalAlignment" xml:space="preserve">
     <value>_Хоризонтално подравняване:</value>
@@ -7609,7 +7609,7 @@
     <value>_Завъртане на текст (-90 до 90 или 255):</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
-    <value>_Шрифт</value>
+    <value>Шрифт</value>
   </data>
   <data name="FormatCells_Font2" xml:space="preserve">
     <value>_Шрифт:</value>
@@ -7675,7 +7675,7 @@
     <value>AaBbCcYyZz</value>
   </data>
   <data name="FormatCells_Fill" xml:space="preserve">
-    <value>_Напълнете</value>
+    <value>Напълнете</value>
   </data>
   <data name="FormatCells_BackgroundColor" xml:space="preserve">
     <value>Цвят на фона:</value>
@@ -7819,7 +7819,7 @@
     <value>Модел</value>
   </data>
   <data name="FormatCells_Border" xml:space="preserve">
-    <value>_Граница</value>
+    <value>Граница</value>
   </data>
   <data name="FormatCells_Presets" xml:space="preserve">
     <value>Предварителни настройки</value>
@@ -7927,7 +7927,7 @@
     <value>Цвят на лявата граница (R,G,B)</value>
   </data>
   <data name="FormatCells_Protection" xml:space="preserve">
-    <value>_защита</value>
+    <value>защита</value>
   </data>
   <data name="FormatCells_Locked" xml:space="preserve">
     <value>_Заключено</value>
@@ -8104,16 +8104,16 @@
     <value>Настройка на страницата</value>
   </data>
   <data name="PageSetup_Page" xml:space="preserve">
-    <value>_Страница</value>
+    <value>Страница</value>
   </data>
   <data name="PageSetup_Orientation" xml:space="preserve">
-    <value>_Ориентация:</value>
+    <value>Ориентация:</value>
   </data>
   <data name="PageSetup_Portrait" xml:space="preserve">
-    <value>Портрет</value>
+    <value>_Портрет</value>
   </data>
   <data name="PageSetup_Landscape" xml:space="preserve">
-    <value>Пейзаж</value>
+    <value>_Пейзаж</value>
   </data>
   <data name="PageSetup_PaperSize" xml:space="preserve">
     <value>_Размер на хартията:</value>
@@ -8152,7 +8152,7 @@
     <value>_Качество на печат:</value>
   </data>
   <data name="PageSetup_Margins" xml:space="preserve">
-    <value>_Маржове</value>
+    <value>Маржове</value>
   </data>
   <data name="PageSetup_Left" xml:space="preserve">
     <value>_ляво:</value>
@@ -8179,7 +8179,7 @@
     <value>_Центрирайте вертикално</value>
   </data>
   <data name="PageSetup_HeaderFooter" xml:space="preserve">
-    <value>_Горен/Долен колонтитул</value>
+    <value>Горен/Долен колонтитул</value>
   </data>
   <data name="PageSetup_HeaderPreset" xml:space="preserve">
     <value>_Предварителна настройка на заглавката:</value>
@@ -8257,7 +8257,7 @@
     <value>_Подравнете с полетата на страницата</value>
   </data>
   <data name="PageSetup_Sheet" xml:space="preserve">
-    <value>_Лист</value>
+    <value>Лист</value>
   </data>
   <data name="PageSetup_PrintArea" xml:space="preserve">
     <value>_Област за печат:</value>
@@ -8302,13 +8302,13 @@
     <value>_Отпечатайте заглавия на редове и колони</value>
   </data>
   <data name="PageSetup_PageOrder" xml:space="preserve">
-    <value>_Ред на страниците:</value>
+    <value>Ред на страниците:</value>
   </data>
   <data name="PageSetup_DownThenOver" xml:space="preserve">
-    <value>Надолу, после над</value>
+    <value>_Надолу, после над</value>
   </data>
   <data name="PageSetup_OverThenDown" xml:space="preserve">
-    <value>Над, после надолу</value>
+    <value>_Над, после надолу</value>
   </data>
   <data name="PageSetup_BlackAndWhite" xml:space="preserve">
     <value>_Черно и бяло</value>
@@ -12740,49 +12740,49 @@
     <value>_Заглавие:</value>
   </data>
   <data name="Protection_PermissionDeleteColumns" xml:space="preserve">
-    <value>Изтриване на колони</value>
+    <value>_Изтриване на колони</value>
   </data>
   <data name="Protection_PermissionDeleteRows" xml:space="preserve">
-    <value>Изтриване на редове</value>
+    <value>_Изтриване на редове</value>
   </data>
   <data name="Protection_PermissionEditObjects" xml:space="preserve">
-    <value>Редактиране на обекти</value>
+    <value>_Редактиране на обекти</value>
   </data>
   <data name="Protection_PermissionEditScenarios" xml:space="preserve">
-    <value>Редактиране на сценарии</value>
+    <value>_Редактиране на сценарии</value>
   </data>
   <data name="Protection_PermissionFormatCells" xml:space="preserve">
-    <value>Форматиране на клетки</value>
+    <value>_Форматиране на клетки</value>
   </data>
   <data name="Protection_PermissionFormatColumns" xml:space="preserve">
-    <value>Форматиране на колони</value>
+    <value>_Форматиране на колони</value>
   </data>
   <data name="Protection_PermissionFormatRows" xml:space="preserve">
-    <value>Форматиране на редове</value>
+    <value>_Форматиране на редове</value>
   </data>
   <data name="Protection_PermissionInsertColumns" xml:space="preserve">
-    <value>Вмъкване на колони</value>
+    <value>_Вмъкване на колони</value>
   </data>
   <data name="Protection_PermissionInsertHyperlinks" xml:space="preserve">
-    <value>Вмъкване на хипервръзки</value>
+    <value>_Вмъкване на хипервръзки</value>
   </data>
   <data name="Protection_PermissionInsertRows" xml:space="preserve">
-    <value>Вмъкване на редове</value>
+    <value>_Вмъкване на редове</value>
   </data>
   <data name="Protection_PermissionSelectLockedCells" xml:space="preserve">
-    <value>Изберете заключени клетки</value>
+    <value>_Изберете заключени клетки</value>
   </data>
   <data name="Protection_PermissionSelectUnlockedCells" xml:space="preserve">
-    <value>Изберете отключени клетки</value>
+    <value>_Изберете отключени клетки</value>
   </data>
   <data name="Protection_PermissionSort" xml:space="preserve">
-    <value>Сортиране</value>
+    <value>_Сортиране</value>
   </data>
   <data name="Protection_PermissionUseAutoFilter" xml:space="preserve">
-    <value>Използвайте AutoFilter</value>
+    <value>_Използвайте AutoFilter</value>
   </data>
   <data name="Protection_PermissionUsePivotTableReports" xml:space="preserve">
-    <value>Използвайте отчети с обобщена таблица</value>
+    <value>_Използвайте отчети с обобщена таблица</value>
   </data>
   <data name="Protection_ProtectSheetTitle" xml:space="preserve">
     <value>Защита на листа</value>
@@ -19251,10 +19251,10 @@ and {0} more.</value>
     <value>Премахване на защитата на работната книга</value>
   </data>
   <data name="ShellLoc_StructureCheckbox" xml:space="preserve">
-    <value>Структура</value>
+    <value>_Структура</value>
   </data>
   <data name="ShellLoc_WindowsCheckbox" xml:space="preserve">
-    <value>Прозорци</value>
+    <value>_Прозорци</value>
   </data>
   <data name="ShellLoc_WorkbookProtectedEnterPassword" xml:space="preserve">
     <value>Структурата на тази работна книга е защитена. Въведете паролата, за да премахнете защитата.</value>

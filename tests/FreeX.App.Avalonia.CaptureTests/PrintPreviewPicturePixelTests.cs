@@ -1977,4 +1977,61 @@ public sealed class PrintPreviewPicturePixelTests
             ?? throw new InvalidOperationException("The Avalonia chart/shape layering sample should rasterize.");
         return bitmap.GetPixel(60, 60);
     }
+
+    [Theory]
+    [InlineData("AV office")]
+    [InlineData("سلام")]
+    public Task StraightWordArtRetainsWholeLineShaping(string text) => Session.Dispatch(() =>
+    {
+        const int width = 320, height = 80;
+        var font = new FontFamily("Arial");
+        var type = typeof(MainWindow).Assembly.GetType("FreeX.App.Avalonia.WordArtWarpControl")!;
+        var warped = (Control)Activator.CreateInstance(type, text, "textSlantUp", 40d, font,
+            FontWeight.Normal, FontStyle.Normal, false, Brushes.Black, null,
+            new[] { new DrawingShapeAdjustValue("adj", "val 0") })!;
+        byte[] Capture(Control control)
+        {
+            control.Width = width;
+            control.Height = height;
+            control.Measure(new Size(width, height));
+            control.Arrange(new Rect(0, 0, width, height));
+            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96, 96));
+            bitmap.Render(control);
+            using var stream = new MemoryStream();
+            bitmap.Save(stream);
+            return stream.ToArray();
+        }
+
+        using var actual = SKBitmap.Decode(Capture(warped))!;
+        using var expected = SKBitmap.Decode(Capture(new ShapedLineReference(text, font)))!;
+        var intersection = 0;
+        var union = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var a = actual.GetPixel(x, y).Alpha > 100;
+            var b = expected.GetPixel(x, y).Alpha > 100;
+            if (a && b) intersection++;
+            if (a || b) union++;
+        }
+        union.Should().BeGreaterThan(100);
+        (intersection / (double)union).Should().BeGreaterThan(0.85,
+            "a straight warp should retain the shaped line's glyphs and positions");
+        return true;
+    }, CancellationToken.None);
+
+    private sealed class ShapedLineReference(string text, FontFamily font) : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            var formatted = new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, new Typeface(font), 40, Brushes.Black);
+            var geometry = formatted.BuildGeometry(new Point(0, 0));
+            using (context.PushTransform(Matrix.CreateScale(
+                       Bounds.Width / formatted.WidthIncludingTrailingWhitespace, Bounds.Height / formatted.Height)))
+                if (geometry is not null)
+                    context.DrawGeometry(Brushes.Black, null, geometry);
+        }
+    }
+
 }
