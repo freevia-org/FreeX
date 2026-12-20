@@ -108,6 +108,46 @@ public sealed class DocumentViewMirrorIndentTests
     }
 
     [StaTheory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void ProjectedNegativeIndent_SurvivesTextAndOtherEdgeEdits(int page, bool changeOtherEdge)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("Body")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                MirrorIndents = true, IndentLeftPt = -18, IndentRightPt = 30,
+                IndentLeftIsSet = true, IndentRightIsSet = true
+            }
+        });
+        var view = new DocumentView();
+        view.LoadModel(doc);
+        if (page > 0)
+            DocumentView.ProjectMirrorIndentsForPhysicalPage(view.Document.Blocks, page);
+        var paragraph = view.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single();
+        var margin = paragraph.Margin;
+        Assert.Equal(0, page == 1 ? margin.Right : margin.Left, 5);
+        if (changeOtherEdge)
+            paragraph.Margin = new Thickness(page == 1 ? 56 : margin.Left, margin.Top,
+                page != 1 ? 56 : margin.Right, margin.Bottom);
+        paragraph.Inlines.Add(new Run(" edited"));
+        view.CommitToModel();
+        var edited = Assert.IsType<Paragraph>(Assert.Single(view.Model.Blocks));
+        Assert.Equal("Body edited", edited.PlainText);
+        Assert.True(edited.Formatting.MirrorIndents);
+        Assert.Equal(-18, edited.Formatting.IndentLeftPt, 5);
+        Assert.Equal(changeOtherEdge ? 42 : 30, edited.Formatting.IndentRightPt, 5);
+        Assert.True(edited.Formatting.IndentLeftIsSet);
+        Assert.True(edited.Formatting.IndentRightIsSet);
+    }
+
+    [StaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public void ContinuousEditor_RetainsAuthoredMirrorSettingAndLogicalEdges(bool mirrored)

@@ -20939,10 +20939,26 @@ public sealed partial class DocumentView : RichTextBox
             // verbatim from the Tag stamped by BuildParagraph (see comment there); empty if none.
             TabStops = paragraph.Tag is ParagraphTag { TabStops: var tabStops } ? tabStops : []
         };
-        if (tag?.MirrorIndentPhysicalPage is int page)
+        if (tag is { MirrorIndentFormatting: { } projected })
         {
-            var edges = ParagraphIndentPlanner.Resolve(result with { MirrorIndents = true }, page);
-            result = result with { IndentLeftPt = edges.LeftPt, IndentRightPt = edges.RightPt };
+            // Block.Margin cannot represent negative edges. Compare against the clamped
+            // projection, not the authored value, before interpreting a margin as an edit.
+            // The continuous flow has no physical page and uses logical edges (even parity).
+            var page = tag.MirrorIndentPhysicalPage ?? 2;
+            var edges = ParagraphIndentPlanner.Resolve(projected, page);
+            var leftChanged = Math.Abs(paragraph.Margin.Left - Math.Max(0, edges.LeftPt * PxPerPoint)) > 0.000001;
+            var rightChanged = Math.Abs(paragraph.Margin.Right - Math.Max(0, edges.RightPt * PxPerPoint)) > 0.000001;
+            var authored = tag.AuthoredSpacing ?? projected;
+            var swap = page % 2 == 1;
+            var logicalLeftChanged = swap ? rightChanged : leftChanged;
+            var logicalRightChanged = swap ? leftChanged : rightChanged;
+            result = result with
+            {
+                IndentLeftPt = logicalLeftChanged ? (swap ? paragraph.Margin.Right : paragraph.Margin.Left) / PxPerPoint : authored.IndentLeftPt,
+                IndentRightPt = logicalRightChanged ? (swap ? paragraph.Margin.Left : paragraph.Margin.Right) / PxPerPoint : authored.IndentRightPt,
+                IndentLeftIsSet = logicalLeftChanged || authored.IndentLeftIsSet,
+                IndentRightIsSet = logicalRightChanged || authored.IndentRightIsSet
+            };
         }
         return result;
     }
