@@ -1082,8 +1082,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _openService,
             request => RecentFileRegistrationService.RegisterIfNeeded(_recentFiles, request),
             recentFilesChanged: () => RefreshNativeOpenRecentMenu(!_isOpening && !_isSaving),
-            validateSaveTarget: target => _session.GetTruncatedSourceSaveWarning(target.Path) ??
-                WorkbookSaveTargetPolicy.BlockUnsupportedXlsxFeatures(target, _session.CurrentXlsxFeatureReport));
+            validateSaveTarget: target => _session.GetTruncatedSourceSaveWarning(target.Path));
 
         _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
         _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
@@ -4809,7 +4808,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // shared-progress-reporting F2: same lifetime as the Cancel button above.
         _fileOperationProgressBar.IsVisible = _fileOperationCancellationSession.IsActive;
         _openButton.IsEnabled = isIdle && StorageProvider.CanOpen;
-        _saveButton.IsEnabled = isIdle && _session.CanSaveCurrentSource(out _);
+        _saveButton.IsEnabled = isIdle && _fileWorkflow.ResolveExistingSaveTarget(_session.CurrentFilePath) is not null;
         _saveButton.Content = _session.IsDirty ? "Save*" : "Save";
         _saveAsButton.IsEnabled = isIdle && StorageProvider.CanSave;
         _newSheetButton.IsEnabled = isIdle;
@@ -32456,11 +32455,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ConfirmTargetAsync: (saveTarget, _) =>
                 {
                     var extension = Path.GetExtension(saveTarget.Path);
-                    var confirmed =
-                        !LossyFormatFeatureLossPlanner.RequiresFeatureLossConfirmation(
+                    var confirmed = string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase)
+                        ? ConfirmUnsupportedXlsxFeatureSave(sessionAtSaveStart.CurrentXlsxFeatureReport)
+                        : !LossyFormatFeatureLossPlanner.RequiresFeatureLossConfirmation(
                             sessionAtSaveStart.Workbook,
                             extension) ||
-                        ResolveLossyFormatFeatureLossConfirm(extension) == UserMessageResult.Yes;
+                          ResolveLossyFormatFeatureLossConfirm(extension) == UserMessageResult.Yes;
                     return Task.FromResult(confirmed);
                 },
                 ExecutionStarting: () =>
@@ -32557,6 +32557,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     partial void ResolveExternallyModifiedFileOverwriteConfirmHandler(
         ref Func<string, UserMessageResult>? handler);
+
+    private bool ConfirmUnsupportedXlsxFeatureSave(XlsxFeatureReport? report)
+    {
+        if (report?.HasUnsupportedFeatures != true)
+            return true;
+
+        var message = DeferredCommandMessageResolver.Resolve(
+            DeferredCommandMessagePlanner.UnsupportedXlsxFeatureSaveWarning(report),
+            AvaloniaPlannerTextResources.Text);
+        Func<string, string, UserMessageResult>? handler = null;
+        ResolveUnsupportedXlsxFeatureSaveConfirmHandler(ref handler);
+        if (handler is not null)
+            return handler(message.Title, message.Body) == UserMessageResult.Yes;
+        if (!IsVisible)
+        {
+            ShowSaveIssue(message.Body);
+            return false;
+        }
+
+        return AvaloniaSynchronousUserMessageDialog.ShowMessage(
+            this, new UserMessageRequest(message.Body, message.Title, UserMessageButtons.YesNo, UserMessageIcon.Warning),
+            UserMessageResult.No) == UserMessageResult.Yes;
+    }
+
+    partial void ResolveUnsupportedXlsxFeatureSaveConfirmHandler(
+        ref Func<string, string, UserMessageResult>? handler);
 
     private UserMessageResult ResolveLossyFormatFeatureLossConfirm(string extension)
     {
