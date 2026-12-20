@@ -537,6 +537,36 @@ public sealed class PortablePdfVectorDrawingTests
         measurer.Directions.Should().Equal(false, false, true);
     }
 
+    [Theory]
+    [InlineData(HorizontalAlignment.Left)]
+    [InlineData(HorizontalAlignment.Center)]
+    [InlineData(HorizontalAlignment.Right)]
+    public void BuildWithPageSetup_MixedDirectionPictureCellsUsePositionedVisualRuns(HorizontalAlignment alignment)
+    {
+        var workbook = new Workbook { Name = "PictureDirection.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Pictures.Add(new PictureModel
+        {
+            Kind = PictureKind.CellRangeSnapshot,
+            Anchor = new CellAddress(sheet.Id, 3, 3),
+            Width = 180, Height = 60, SourceRowCount = 1, SourceColumnCount = 1,
+            Cells = { new PictureCellSnapshot(0, 0, "abc שלום 123", new CellStyle { HorizontalAlignment = alignment }) }
+        });
+        var measurer = new TestDirectionalMeasurer();
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer).Pages.Single().Ops;
+        var group = ops.OfType<PdfClipGroup>().Single(g => g.Ops.OfType<PdfText>().Any(t => t.Text == "abc "));
+        var runs = group.Ops.OfType<PdfText>().ToArray();
+        runs.Select(t => t.Text).Should().Equal("abc ", "123", "שלום ");
+        runs.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
+        runs[0].X.Should().BeLessThan(runs[1].X);
+        runs[1].X.Should().BeLessThan(runs[2].X);
+        runs[0].X.Should().BeGreaterThan(group.X);
+        runs[2].X.Should().BeLessThan(group.X + group.Width);
+        measurer.Directions.Should().Equal(false, false, true);
+    }
+
     private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];

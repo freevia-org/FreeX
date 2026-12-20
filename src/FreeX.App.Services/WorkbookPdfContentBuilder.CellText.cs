@@ -171,7 +171,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var line in layout.Lines)
         {
             var text = new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName);
-            if (TryAddBidiCellText(lineOps, text, isEffectivelyRightToLeft, measurer))
+            if (TryAddBidiCellText(lineOps, text, isEffectivelyRightToLeft, measurer, out _))
                 continue;
             lineOps.Add(TextDirection.IsRightToLeftOnly(line.Text) ? ShapePdfText(text, layout.FontSize, 1, measurer) : text);
         }
@@ -185,8 +185,9 @@ public static partial class WorkbookPdfContentBuilder
         return layout;
     }
 
-    private static bool TryAddBidiCellText(List<PdfDrawOp> output, PdfText text, bool rightToLeft, ITextMeasurer measurer)
+    private static bool TryAddBidiCellText(List<PdfDrawOp> output, PdfText text, bool rightToLeft, ITextMeasurer measurer, out double totalWidth)
     {
+        totalWidth = 0;
         if (measurer is not IPdfBidirectionalTextShaper shaper || text.FontSize <= 0 ||
             shaper.GetVisualRuns(text.Text, rightToLeft) is not { Count: > 1 } runs)
             return false;
@@ -206,6 +207,7 @@ public static partial class WorkbookPdfContentBuilder
             positioned.Add(PositionPdfGlyphs(text with { X = x, Text = content }, clusters, text.FontSize, 1));
             x += width;
         }
+        totalWidth = x - text.X;
         output.AddRange(positioned);
         return true;
     }
