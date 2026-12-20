@@ -3058,7 +3058,8 @@ public sealed class MacOsAppReadinessPreflightTests
                     private string FormatWindowWorkbookTitle()
                     WindowTitlePlanner.Compose(
                     applicationName: ApplicationTitle
-                    groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : ""
+                    groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : "") +
+                        (_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : "")
                     applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication
                     Title = FormatWindowWorkbookTitle();
                     var isGroupedTab = tab.IsGrouped && _session.IsWorkbookGrouped;
