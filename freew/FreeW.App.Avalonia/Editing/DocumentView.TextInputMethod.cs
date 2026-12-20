@@ -1,0 +1,248 @@
+using Avalonia;
+using Avalonia.Input;
+using Avalonia.Input.TextInput;
+using Avalonia.Media;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    private DocumentTextInputClient? _textInputClient;
+    private string? _imePreedit;
+    private int? _imeCursor;
+    private bool _settingImeSelection;
+
+    private void InitializeTextInputMethod()
+    {
+        _textInputClient = new DocumentTextInputClient(this);
+        TextInputMethodClientRequested += (_, e) =>
+        {
+            if (!IsEditingLocked || CanEditContentControlTextAtCaret())
+                e.Client = _textInputClient;
+        };
+        CaretMoved += OnImePositionChanged;
+        DocumentChanged += OnImePositionChanged;
+        LayoutUpdated += (_, _) => _textInputClient?.NotifyCursorChanged();
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        ResetImePreedit();
+    }
+
+    private void OnImePositionChanged()
+    {
+        if (!_settingImeSelection)
+            ResetImePreedit();
+        _textInputClient?.NotifyPositionChanged();
+    }
+
+    private void ResetImePreedit()
+    {
+        if (_imePreedit is null)
+            return;
+        ClearImePreedit();
+        _textInputClient?.Reset();
+    }
+
+    private void ClearImePreedit()
+    {
+        if (_imePreedit is null)
+            return;
+        _imePreedit = null;
+        _imeCursor = null;
+        InvalidateVisual();
+        _textInputClient?.NotifyCursorChanged();
+    }
+
+    private void SetImePreedit(string? text, int? cursor)
+    {
+        _imePreedit = string.IsNullOrEmpty(text) ? null : text;
+        _imeCursor = _imePreedit is null ? null : Math.Clamp(cursor ?? _imePreedit.Length, 0, _imePreedit.Length);
+        InvalidateVisual();
+        _textInputClient?.NotifyCursorChanged();
+    }
+
+    private bool TryGetImeContext(out string text, out TextSelection selection)
+    {
+        text = string.Empty;
+        selection = default;
+        if (IsEditingLocked || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+            return false;
+
+        Paragraph? paragraph;
+        int anchor, caret;
+        if (_cellCaret is { } cell)
+        {
+            paragraph = _cellCaretParagraph;
+            var start = _cellAnchor ?? cell;
+            if (start.TableBlock != cell.TableBlock || start.Row != cell.Row || start.Col != cell.Col
+                || start.ParaIdx != cell.ParaIdx)
+                return false;
+            anchor = start.Offset;
+            caret = cell.Offset;
+        }
+        else
+        {
+            paragraph = CurrentParagraph();
+            var start = _selectionAnchor ?? _caret;
+            if (start.Block != _caret.Block)
+                return false;
+            anchor = start.Offset;
+            caret = _caret.Offset;
+        }
+
+        if (paragraph is null || (_cellCaret is not null ? !IsEditableCellParagraph(paragraph) : !IsEditable(paragraph)))
+            return false;
+        text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
+        selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
+        return true;
+    }
+
+    private void SetImeSelection(TextSelection selection)
+    {
+        if (!TryGetImeContext(out var text, out _))
+            return;
+        var anchor = Math.Clamp(selection.Start, 0, text.Length);
+        var caret = Math.Clamp(selection.End, 0, text.Length);
+        _settingImeSelection = true;
+        try
+        {
+            if (_cellCaret is { } cell)
+            {
+                _cellCaret = cell with { Offset = caret };
+                _cellAnchor = cell with { Offset = anchor };
+            }
+            else
+            {
+                _caret = _caret with { Offset = caret };
+                _selectionAnchor = _caret with { Offset = anchor };
+            }
+            CaretMoved?.Invoke();
+            InvalidateVisual();
+        }
+        finally
+        {
+            _settingImeSelection = false;
+        }
+    }
+
+    private bool TryGetImeAnchor(out Rect rect)
+    {
+        if (_hfCaret is not null)
+            return TryGetHfCaretRect(out rect);
+        if (_shapeCaret is not null)
+        {
+            if (TryGetActiveShapeCaretStop(out var stop))
+            {
+                rect = new Rect(stop.X, stop.Y, 1.5, stop.Height);
+                return true;
+            }
+            rect = default;
+            return false;
+        }
+        if (_nestedCaret is not null)
+            return TryGetCaretRect(out rect);
+
+        if (TryGetImeContext(out _, out var selection) && selection.Start != selection.End)
+        {
+            var offset = Math.Min(selection.Start, selection.End);
+            foreach (var pc in _placed)
+            {
+                var match = _cellCaret is { } cell
+                    ? pc.Block == cell.TableBlock && pc.CellRow == cell.Row && pc.CellCol == cell.Col
+                        && pc.CellParaIdx == cell.ParaIdx && pc.CellParaOffset == offset
+                    : pc.Block == _caret.Block && !pc.IsCell && pc.Offset == offset;
+                if (match)
+                {
+                    rect = new Rect(pc.CaretX, pc.Y, 1.5, pc.LineHeight);
+                    return true;
+                }
+            }
+        }
+        return TryGetCaretRect(out rect);
+    }
+
+    private Rect ImeCursorRectangle()
+    {
+        if (!TryGetImeAnchor(out var rect))
+            return default;
+        if (_imePreedit is not null)
+        {
+            var prefix = _imePreedit[..(_imeCursor ?? _imePreedit.Length)];
+            var width = Build(prefix, RunFormatting.Default).WidthIncludingTrailingWhitespace;
+            rect = new Rect(rect.X + width, rect.Y, rect.Width, rect.Height);
+        }
+        if (_shapeCaret is { } caret)
+        {
+            var shape = _floatingShapes.Concat(_inlineShapes).FirstOrDefault(s =>
+                s.BlockIndex == caret.BlockIndex && s.RunIndex == caret.RunIndex
+                && ShapeChildPathsEqual(s.ChildPath, _activeShapeTextChildPath));
+            if (shape is not null)
+            {
+                var center = new Point(shape.Rect.X + shape.Rect.Width / 2, shape.Rect.Y + shape.Rect.Height / 2);
+                var matrix = Matrix.Identity;
+                if (shape.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
+                {
+                    var angle = shape.TextDirection == ShapeTextDirection.Rotate90 ? Math.PI / 2 : -Math.PI / 2;
+                    matrix *= Matrix.CreateTranslation(-center.X, -center.Y)
+                        * Matrix.CreateRotation(angle) * Matrix.CreateTranslation(center.X, center.Y);
+                }
+                var outer = Matrix.CreateTranslation(-center.X, -center.Y);
+                if (shape.FlipH) outer *= new Matrix(-1, 0, 0, 1, 0, 0);
+                if (shape.FlipV) outer *= new Matrix(1, 0, 0, -1, 0, 0);
+                if (shape.RotationAngle != 0) outer *= Matrix.CreateRotation(shape.RotationAngle * Math.PI / 180);
+                outer *= Matrix.CreateTranslation(center.X, center.Y);
+                rect = rect.TransformToAABB(matrix * outer);
+            }
+        }
+        return rect;
+    }
+
+    private void DrawImePreedit(DrawingContext context)
+    {
+        if (!IsFocused || _imePreedit is null || _shapeCaret is not null || !TryGetImeAnchor(out var rect))
+            return;
+        DrawImePreeditAt(context, rect);
+    }
+
+    private void DrawImePreeditAt(DrawingContext context, Rect rect)
+    {
+        if (_imePreedit is null)
+            return;
+        var text = Build(_imePreedit, RunFormatting.Default);
+        var width = Math.Max(1, text.WidthIncludingTrailingWhitespace);
+        context.FillRectangle(Brushes.White, new Rect(rect.X, rect.Y, width, Math.Max(rect.Height, text.Height)));
+        context.DrawText(text, new Point(rect.X, rect.Y));
+        context.DrawLine(new Pen(Brushes.Black, 1), new Point(rect.X, rect.Y + text.Height),
+            new Point(rect.X + width, rect.Y + text.Height));
+        var prefix = Build(_imePreedit[..(_imeCursor ?? _imePreedit.Length)], RunFormatting.Default);
+        context.FillRectangle(Brushes.Black, new Rect(rect.X + prefix.WidthIncludingTrailingWhitespace, rect.Y, 1, text.Height));
+    }
+
+    private sealed class DocumentTextInputClient(DocumentView owner) : TextInputMethodClient
+    {
+        public override Visual TextViewVisual => owner;
+        public override bool SupportsPreedit => true;
+        public override bool SupportsSurroundingText => owner.TryGetImeContext(out _, out _);
+        public override string SurroundingText => owner.TryGetImeContext(out var text, out _) ? text : string.Empty;
+        public override Rect CursorRectangle => owner.ImeCursorRectangle();
+        public override TextSelection Selection
+        {
+            get => owner.TryGetImeContext(out _, out var selection) ? selection : default;
+            set => owner.SetImeSelection(value);
+        }
+        public override void SetPreeditText(string? text) => owner.SetImePreedit(text, null);
+        public override void SetPreeditText(string? text, int? cursorPos) => owner.SetImePreedit(text, cursorPos);
+        internal void NotifyCursorChanged() => RaiseCursorRectangleChanged();
+        internal void NotifyPositionChanged()
+        {
+            RaiseSurroundingTextChanged();
+            RaiseSelectionChanged();
+            RaiseCursorRectangleChanged();
+        }
+        internal void Reset() => RequestReset();
+    }
+}

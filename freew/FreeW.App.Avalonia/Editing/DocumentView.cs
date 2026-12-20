@@ -578,6 +578,7 @@ public sealed partial class DocumentView : Control
         CaretMoved += () => { if (_selectedEquation is not null && SelectedEquation() is null) _selectedEquation = null; };
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
+        InitializeTextInputMethod();
     }
 
     internal Func<bool>? CanPasteProvider { get; set; }
@@ -13935,6 +13936,7 @@ public sealed partial class DocumentView : Control
         else if (IsFocused && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null
             && TryGetCaretRect(out var caretRect))
             context.FillRectangle(Brushes.Black, caretRect);
+        DrawImePreedit(context);
     }
 
     private void DrawPageBordersForLayer(DrawingContext context, PageBorderRenderLayer layer)
@@ -14703,6 +14705,10 @@ public sealed partial class DocumentView : Control
                 {
                     context.FillRectangle(Brushes.Black, new Rect(caretStop.X, caretStop.Y, 1.5, caretStop.Height));
                 }
+                if (IsFocused && TryGetActiveShapeCaretStop(out var imeStop)
+                    && imeStop.BlockIndex == sd.BlockIndex && imeStop.RunIndex == sd.RunIndex
+                    && ShapeChildPathsEqual(imeStop.ChildPath, sd.ChildPath))
+                    DrawImePreeditAt(context, new Rect(imeStop.X, imeStop.Y, 1.5, imeStop.Height));
                 rotation?.Dispose();
             }
         }
@@ -19784,6 +19790,7 @@ public sealed partial class DocumentView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
+        ClearImePreedit();
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret())
         {
