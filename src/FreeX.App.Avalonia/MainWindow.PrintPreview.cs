@@ -2640,6 +2640,9 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.NoWrap,
         };
 
+        if (instruction.TextRightToLeft)
+            text.FlowDirection = FlowDirection.RightToLeft;
+
         if (instruction.RichParagraph is { } paragraph)
         {
             text.Text = null;

@@ -388,6 +388,28 @@ public sealed class ChartClipboardPixelTests
         });
 
     [Theory]
+    [InlineData(ChartType.ThreeDLine)]
+    [InlineData(ChartType.ThreeDArea)]
+    public Task CopyThreeDChart_RendersAuthoredLineAndAreaView(ChartType type) =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var chart = AddChart(sheet, sheet);
+            chart.Type = type;
+            await CopyAsync(window, chart);
+            using var original = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            chart.ThreeDView = new Chart3DViewModel { RotationX = 45, RotationY = 40, DepthPercent = 200 };
+            await CopyAsync(window, chart);
+            using var rotated = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
+            original.Should().NotBeNull();
+            rotated.Should().NotBeNull();
+            var changed = Enumerable.Range(0, original!.Width * original.Height)
+                .Count(i => original.GetPixel(i % original.Width, i / original.Width) !=
+                            rotated!.GetPixel(i % rotated.Width, i / rotated.Width));
+            changed.Should().BeGreaterThan(100, "the rendered ribbons and faces should follow the authored view");
+        });
+
+    [Theory]
     [InlineData(ChartType.ThreeDColumn)]
     [InlineData(ChartType.ThreeDBar)]
     public Task CopyThreeDBarChart_RendersAuthoredRotationAndDepth(ChartType type) =>

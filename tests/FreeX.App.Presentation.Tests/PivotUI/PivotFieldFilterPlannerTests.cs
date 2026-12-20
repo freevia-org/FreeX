@@ -213,6 +213,20 @@ public sealed class PivotFieldFilterPlannerTests
         filter.Should().Be(new PivotLabelFilterModel(7, PivotLabelFilterKind.Contains, "East", null));
     }
 
+    [Theory]
+    [InlineData(PivotTopBottomFilterUnit.Percent, "25.5", true)]
+    [InlineData(PivotTopBottomFilterUnit.Percent, "101", false)]
+    [InlineData(PivotTopBottomFilterUnit.Sum, "12.5", true)]
+    [InlineData(PivotTopBottomFilterUnit.Sum, "0", false)]
+    public void TryCreateTopBottomFilter_ValidatesUnitsAndRestoresInput(PivotTopBottomFilterUnit unit, string text, bool valid)
+    {
+        PivotFieldFilterPlanner.TryCreateTopBottomFilter(1, 0, PivotValueFilterKind.Bottom, unit, text,
+            CultureInfo.InvariantCulture, out var filter, out _).Should().Be(valid);
+        if (!valid) return;
+        filter!.TopBottomUnit.Should().Be(unit);
+        PivotFieldFilterPlanner.PrimaryInputText(filter, CultureInfo.InvariantCulture).Should().Be(text);
+    }
+
     [Fact]
     public void TryCreateValueFilter_ParsesTopCount()
     {
