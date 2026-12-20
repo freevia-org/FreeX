@@ -10,6 +10,139 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewSectionStoryGeometryTests
 {
+    [Fact]
+    public async Task Section_columns_preserve_footnote_continuations()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 792;
+            doc.Page.HeightPt = 612;
+            doc.Page.ColumnCount = 1;
+            var first = new Paragraph("FirstBody ");
+            first.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(first);
+            for (var index = 0; index < 45; index++)
+            {
+                var paragraph = new Paragraph($"FirstLine{index:000}");
+                if (index == 44)
+                    paragraph.SectionBreak = new Section(new PageSettings
+                    {
+                        WidthPt = 612, HeightPt = 792, ColumnCount = 2,
+                        ColumnSpacingPt = 24, ColumnsLineBetween = true
+                    }, SectionBreakKind.NextPage);
+                doc.Blocks.Add(paragraph);
+            }
+            doc.Blocks.Add(new Paragraph("FinalBody"));
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            var firstPages = pages.Where(page => page.WidthPoints == 612).ToArray();
+            firstPages.Length.Should().BeGreaterThan(1);
+            pages.Last().WidthPoints.Should().Be(792);
+            var words = firstPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
+            words.Should().HaveCount(800);
+            words.Distinct().Should().HaveCount(800);
+            pages.Last().Ops.OfType<PdfText>().Select(item => item.Text).Should().Contain("FinalBody");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(2, 1, 612, 792, 612, 792)]
+    [InlineData(1, 3, 612, 792, 792, 612)]
+    [InlineData(3, 2, 792, 612, 612, 792)]
+    public async Task Page_breaking_sections_use_their_own_column_counts_and_rules(
+        int firstColumns, int finalColumns, int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.ColumnCount = finalColumns;
+            doc.Page.ColumnSpacingPt = 30;
+            doc.Page.ColumnsLineBetween = true;
+            for (var index = 0; index < 85; index++)
+            {
+                var paragraph = new Paragraph($"First{index:000}");
+                if (index == 84)
+                    paragraph.SectionBreak = new Section(new PageSettings
+                    {
+                        WidthPt = firstWidth, HeightPt = firstHeight, ColumnCount = firstColumns,
+                        ColumnSpacingPt = 24, ColumnsLineBetween = true
+                    }, SectionBreakKind.NextPage);
+                doc.Blocks.Add(paragraph);
+            }
+            for (var index = 0; index < 85; index++)
+                doc.Blocks.Add(new Paragraph($"Final{index:000}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            foreach (var (prefix, count, width, height) in new[]
+                { ("First", firstColumns, firstWidth, firstHeight), ("Final", finalColumns, finalWidth, finalHeight) })
+            {
+                var sectionPages = pages.Where(page => page.Ops.OfType<PdfText>()
+                    .Any(text => text.Text.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
+                sectionPages.Should().NotBeEmpty();
+                sectionPages.Should().OnlyContain(page => page.WidthPoints == width && page.HeightPoints == height);
+                var text = sectionPages.SelectMany(page => page.Ops.OfType<PdfText>())
+                    .Where(item => item.Text.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+                text.Should().HaveCount(85);
+                text.Select(item => Math.Round(item.X)).Distinct().Should().HaveCount(count);
+                foreach (var page in sectionPages)
+                    page.Ops.OfType<PdfLine>().Should().HaveCount(count - 1);
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
+    public async Task Section_page_fields_include_owned_footnote_continuations(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            var firstField = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+            doc.Blocks.Add(new Paragraph { Runs = { firstField } });
+            var reference = new Paragraph("Reference ");
+            reference.Runs.Add(Run.FootnoteReference(1));
+            reference.SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                SectionBreakKind.NextPage);
+            doc.Blocks.Add(reference);
+            var finalField = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+            doc.Blocks.Add(new Paragraph { Runs = { finalField } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"FinalLine{index:000}"));
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            var firstCount = pages.Count(page => page.WidthPoints == firstWidth);
+            var finalCount = pages.Count(page => page.WidthPoints == finalWidth);
+            firstCount.Should().BeGreaterThan(1);
+            finalCount.Should().BeGreaterThan(1);
+            string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch)).Should().Be(firstCount.ToString());
+            string.Concat(view.GetPlacedForBlock(2).Select(item => item.Ch)).Should().Be(finalCount.ToString());
+            firstField.Text.Should().Be("stale");
+            finalField.Text.Should().Be("stale");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(612, 792, 792, 612)]
     [InlineData(792, 612, 612, 792)]

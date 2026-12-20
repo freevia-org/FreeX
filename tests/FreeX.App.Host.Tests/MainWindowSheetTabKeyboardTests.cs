@@ -363,6 +363,29 @@ public sealed class MainWindowSheetTabKeyboardTests
     }
 
     [Fact]
+    public void ArrowKeysOnInactiveFocusedSheetTab_NavigateFromFocusedTab()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.InsertNewSheet();
+            harness.InsertNewSheet();
+            harness.ActiveSheetTabName.Should().Be("Sheet3");
+
+            harness.FocusSheetTab("Sheet1").Should().BeTrue();
+            harness.FocusedSheetTabName.Should().Be("Sheet1");
+            harness.HandleFocusedSheetTabKeyboardNavigation(Key.Right).Should().BeTrue();
+            harness.ActiveSheetTabName.Should().Be("Sheet2");
+            harness.FocusedSheetTabName.Should().Be("Sheet2");
+
+            harness.FocusSheetTab("Sheet3").Should().BeTrue();
+            harness.HandleFocusedSheetTabKeyboardNavigation(Key.Left).Should().BeTrue();
+            harness.ActiveSheetTabName.Should().Be("Sheet2");
+            harness.FocusedSheetTabName.Should().Be("Sheet2");
+        });
+    }
+
+    [Fact]
     public void ArrowKeyOnFocusedSheetTab_RoutesAsSheetTabNavigation()
     {
         StaTestRunner.Run(() =>

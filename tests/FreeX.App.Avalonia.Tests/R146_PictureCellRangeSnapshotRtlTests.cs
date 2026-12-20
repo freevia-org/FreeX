@@ -61,8 +61,24 @@ public sealed class R146_PictureCellRangeSnapshotRtlTests
     {
         var outer = (Border)visual;
         var canvas = (Canvas)outer.Child!;
-        var textHost = canvas.Children.OfType<Border>().Single(b => b.Child is TextBlock);
-        return (TextBlock)textHost.Child!;
+        return FindTextBlocks(canvas).Single();
+    }
+
+    private static System.Collections.Generic.IEnumerable<TextBlock> FindTextBlocks(Control control)
+    {
+        if (control is TextBlock text)
+            yield return text;
+        else if (control is Border { Child: Control child })
+        {
+            foreach (var nested in FindTextBlocks(child))
+                yield return nested;
+        }
+        else if (control is Panel panel)
+        {
+            foreach (var item in panel.Children)
+                foreach (var nested in FindTextBlocks(item))
+                    yield return nested;
+        }
     }
 
     [Fact]
