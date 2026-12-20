@@ -7721,26 +7721,7 @@ public static partial class ChartRenderPlanner
     {
         double dataMin = 0;
         double dataMax = 0;
-        bool any = false;
-
-        foreach (var series in chart.Series)
-        {
-            if (chart.ChartType == ChartType.Bubble && (series.PlotGroupIndex != 0 || series.OverrideChartType.HasValue))
-                continue;
-            int pointCount = Math.Max(series.XValues.Count, series.Values.Count);
-            for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
-            {
-                if (pointIndex >= series.Values.Count || !series.Values[pointIndex].HasValue)
-                    continue;
-
-                double xValue = ResolveBubbleXValue(series, pointIndex);
-                dataMin = Math.Min(dataMin, xValue);
-                dataMax = Math.Max(dataMax, xValue);
-                any = true;
-            }
-        }
-
-        if (!any)
+        if (!AccumulateXyAxisValues(chart, chart.CategoryAxis, horizontal: true, ref dataMin, ref dataMax))
             return (0, 1, 1);
 
         double min = dataMin >= 0 ? 0 : dataMin;
@@ -8440,9 +8421,12 @@ public static partial class ChartRenderPlanner
         {
             foreach (var series in chart.Series)
             {
-                if (series.OnSecondaryAxis || series.OverrideChartType is ChartType.Scatter or ChartType.Bubble ||
-                    (chart.ChartType is ChartType.Scatter or ChartType.Bubble &&
-                     (series.PlotGroupIndex != 0 || series.OverrideChartType.HasValue)))
+                if (IsXySeries(chart, series))
+                {
+                    if (!SameChartAxis(ResolveSeriesValueAxis(chart, series), chart.ValueAxis))
+                        continue;
+                }
+                else if (series.OnSecondaryAxis)
                     continue;
 
                 AccumulateValues(series.Values, ref dataMin, ref dataMax);
@@ -8686,14 +8670,7 @@ public static partial class ChartRenderPlanner
         double dataMin = 0;
         double dataMax = 0;
 
-        foreach (var series in chart.Series)
-        {
-            if (chart.ChartType is ChartType.Scatter or ChartType.Bubble &&
-                (series.PlotGroupIndex != 0 || series.OverrideChartType.HasValue))
-                continue;
-            var values = useX ? series.XValues : series.Values;
-            AccumulateValues(values, ref dataMin, ref dataMax);
-        }
+        AccumulateXyAxisValues(chart, useX ? chart.CategoryAxis : chart.ValueAxis, useX, ref dataMin, ref dataMax);
 
         double min = useX ? chart.CategoryAxis.Min ?? dataMin : dataMin;
         double max = useX ? chart.CategoryAxis.Max ?? dataMax : dataMax;
@@ -9968,16 +9945,15 @@ public static partial class ChartRenderPlanner
             }
         }
         var fallbackX = new ChartAxis();
-        var secondaryGroups = ResolveSecondaryXyGroups(chart);
         foreach (var series in chart.Series)
         {
             if (series.OverrideChartType is not { } type || type is not (ChartType.Scatter or ChartType.Bubble) ||
                 !seen.Add((series.PlotGroupIndex, type, series.OnSecondaryAxis)))
                 continue;
             var group = AdditionalGroup(chart, series);
-            var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
-            var yAxis = ResolveComboXyYAxis(chart, group, series, secondaryGroups);
-            var (xScale, yScale) = ResolveComboXyScales(chart, series, type);
+            var xAxis = CanonicalChartAxis(chart, ResolveComboXyXAxis(chart, group, fallbackX));
+            var yAxis = ResolveSeriesValueAxis(chart, series);
+            var (xScale, yScale) = ResolveComboXyScales(chart, series);
             var ticks = new List<ChartGridLinePlan>();
             var labels = new List<ChartTextPlan>();
             int offset = plans.Count;
@@ -10048,57 +10024,98 @@ public static partial class ChartRenderPlanner
     private static ChartAxis ResolveComboXyXAxis(ChartShape chart, ChartPlotGroup? group, ChartAxis fallback) =>
         group?.XAxis ?? (chart.ChartType is ChartType.Scatter or ChartType.Bubble ? chart.CategoryAxis : fallback);
 
-    private static HashSet<int> ResolveSecondaryXyGroups(ChartShape chart) =>
-        chart.HasSecondaryAxisGroups()
-            ? chart.Series.Where(s => s.OnSecondaryAxis).Select(s => s.PlotGroupIndex).ToHashSet()
-            : [];
+    private static bool IsXySeries(ChartShape chart, ChartSeries series) =>
+        (AdditionalGroup(chart, series)?.ChartType ?? series.OverrideChartType ?? chart.ChartType)
+            is ChartType.Scatter or ChartType.Bubble;
 
-    private static ChartAxis ResolveComboXyYAxis(ChartShape chart, ChartPlotGroup? group, ChartSeries series,
-        HashSet<int> secondaryGroups)
+    private static bool SameChartAxis(ChartAxis first, ChartAxis second) =>
+        ReferenceEquals(first, second) || (first.AxisId is uint id && second.AxisId == id);
+
+    // Axis IDs denote the same OOXML axis even when imported as separate objects.
+    private static ChartAxis CanonicalChartAxis(ChartShape chart, ChartAxis axis)
     {
-        bool secondary = secondaryGroups.Contains(series.PlotGroupIndex);
-        return group?.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+        if (axis.AxisId is not uint id) return axis;
+        if (chart.CategoryAxis.AxisId == id) return chart.CategoryAxis;
+        if (chart.ValueAxis.AxisId == id) return chart.ValueAxis;
+        if (chart.HasSecondaryAxisGroups() && chart.SecondaryValueAxis?.AxisId == id)
+            return chart.SecondaryValueAxis;
+        foreach (var group in chart.AdditionalPlotGroups)
+        {
+            if (group.XAxis?.AxisId == id) return group.XAxis;
+            if (group.YAxis?.AxisId == id) return group.YAxis;
+        }
+        return axis;
     }
 
-    private static (XyScale X, XyScale Y) ResolveComboXyScales(ChartShape chart, ChartSeries series, ChartType type)
+    private static ChartAxis ResolveSeriesValueAxis(ChartShape chart, ChartSeries series)
+    {
+        var group = AdditionalGroup(chart, series);
+        if (IsXySeries(chart, series) && group?.YAxis is { } axis)
+            return CanonicalChartAxis(chart, axis);
+        bool secondary = chart.HasSecondaryAxisGroups() && (series.PlotGroupIndex > 0
+            ? chart.Series.Any(s => s.PlotGroupIndex == series.PlotGroupIndex && s.OnSecondaryAxis)
+            : series.OnSecondaryAxis);
+        return CanonicalChartAxis(chart, secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+    }
+
+    private static bool AccumulateXyAxisValues(ChartShape chart, ChartAxis axis, bool horizontal,
+        ref double min, ref double max, ChartAxis? fallbackX = null)
+    {
+        fallbackX ??= new ChartAxis();
+        axis = CanonicalChartAxis(chart, axis);
+        bool any = false;
+        foreach (var series in chart.Series)
+        {
+            bool xy = IsXySeries(chart, series);
+            if (horizontal && !xy) continue;
+            var group = AdditionalGroup(chart, series);
+            var memberAxis = horizontal
+                ? CanonicalChartAxis(chart, ResolveComboXyXAxis(chart, group, fallbackX))
+                : ResolveSeriesValueAxis(chart, series);
+            if (!SameChartAxis(axis, memberAxis)) continue;
+            if (!horizontal)
+            {
+                any |= series.Values.Any(v => v.HasValue);
+                AccumulateValues(series.Values, ref min, ref max);
+            }
+            else if ((group?.ChartType ?? series.OverrideChartType ?? chart.ChartType) == ChartType.Bubble)
+            {
+                for (int i = 0; i < series.Values.Count; i++)
+                {
+                    if (!series.Values[i].HasValue) continue;
+                    double x = ResolveBubbleXValue(series, i);
+                    min = Math.Min(min, x);
+                    max = Math.Max(max, x);
+                    any = true;
+                }
+            }
+            else
+            {
+                any |= series.XValues.Any(v => v.HasValue);
+                AccumulateValues(series.XValues, ref min, ref max);
+            }
+        }
+        return any;
+    }
+
+    private static (XyScale X, XyScale Y) ResolveComboXyScales(ChartShape chart, ChartSeries series)
     {
         var group = AdditionalGroup(chart, series);
         var fallbackX = new ChartAxis();
-        var secondaryGroups = ResolveSecondaryXyGroups(chart);
-        var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
-        var yAxis = ResolveComboXyYAxis(chart, group, series, secondaryGroups);
+        var xAxis = CanonicalChartAxis(chart, ResolveComboXyXAxis(chart, group, fallbackX));
+        var yAxis = ResolveSeriesValueAxis(chart, series);
         double xMin = 0, xMax = 0, yMin = 0, yMax = 0;
-        foreach (var member in chart.Series)
-        {
-            if (member.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble) ||
-                member.OverrideChartType is not { } memberType)
-                continue;
-            var memberGroup = AdditionalGroup(chart, member);
-            var memberX = ResolveComboXyXAxis(chart, memberGroup, fallbackX);
-            var memberY = ResolveComboXyYAxis(chart, memberGroup, member, secondaryGroups);
-            bool sameGroup = series.PlotGroupIndex > 0
-                ? member.PlotGroupIndex == series.PlotGroupIndex
-                : member.PlotGroupIndex == series.PlotGroupIndex && memberType == type && member.OnSecondaryAxis == series.OnSecondaryAxis;
-            bool sharedX = sameGroup || ReferenceEquals(xAxis, memberX) || (xAxis.AxisId is uint xId && memberX.AxisId == xId);
-            bool sharedY = sameGroup || ReferenceEquals(yAxis, memberY) || (yAxis.AxisId is uint yId && memberY.AxisId == yId);
-            if (sharedY)
-                AccumulateValues(member.Values, ref yMin, ref yMax);
-            if (!sharedX)
-                continue;
-            if (memberType == ChartType.Scatter)
-                AccumulateValues(member.XValues, ref xMin, ref xMax);
-            else
-                for (int i = 0; i < member.Values.Count; i++)
-                {
-                    if (!member.Values[i].HasValue)
-                        continue;
-                    double x = ResolveBubbleXValue(member, i);
-                    xMin = Math.Min(xMin, x);
-                    xMax = Math.Max(xMax, x);
-                }
-        }
-        var xRange = ResolveXyScale(xMin, xMax, xAxis, type == ChartType.Scatter && UsesImportedTextMetrics(chart) ? 6 : 4);
-        var yRange = ResolveXyScale(yMin, yMax, yAxis);
+        AccumulateXyAxisValues(chart, xAxis, horizontal: true, ref xMin, ref xMax, fallbackX);
+        AccumulateXyAxisValues(chart, yAxis, horizontal: false, ref yMin, ref yMax, fallbackX);
+        // A shared primary axis must use the exact range used by the primary ticks,
+        // including imported-chart padding and authored major units.
+        var xRange = ReferenceEquals(xAxis, chart.CategoryAxis) && chart.ChartType == ChartType.Bubble
+            ? ComputeBubbleXAxisRange(chart)
+            : ResolveXyScale(xMin, xMax, xAxis,
+                ReferenceEquals(xAxis, chart.CategoryAxis) && chart.ChartType == ChartType.Scatter && UsesImportedTextMetrics(chart) ? 6 : 4);
+        var yRange = ReferenceEquals(yAxis, chart.ValueAxis)
+            ? ComputePrimaryValueAxisRange(chart)
+            : ResolveXyScale(yMin, yMax, yAxis);
         return (new(xRange.min, xRange.max, xRange.majorUnit, xAxis.ReverseOrder),
             new(yRange.min, yRange.max, yRange.majorUnit, yAxis.ReverseOrder));
     }
@@ -10149,7 +10166,7 @@ public static partial class ChartRenderPlanner
         var series = chart.Series[seriesIndex];
         var group = AdditionalGroup(chart, series);
         var members = ComboXyMembers(chart, series, type);
-        var (xScale, yScale) = ResolveComboXyScales(chart, series, type);
+        var (xScale, yScale) = ResolveComboXyScales(chart, series);
         if (xScale.Max <= xScale.Min || yScale.Max <= yScale.Min)
             return (Array.Empty<ChartPlanPoint?>(), null, yScale.Max);
 

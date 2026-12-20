@@ -253,12 +253,90 @@ public sealed class ChartRenderCommandPlannerTests
         other.Values.Add(2000);
         other.BubbleSizes.Add(10000);
         chart.Series.Add(other);
-        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = type });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = type, XAxis = new ChartAxis(), YAxis = new ChartAxis()
+        });
         ChartRenderPlanner.ComputeScatterAxisRange(chart, useX: true).Should().Be(xRange);
         ChartRenderPlanner.ComputePrimaryValueAxisRange(chart).Should().Be(yRange);
         if (type == ChartType.Bubble)
             ChartRenderPlanner.BuildBubblePrimitivePlan(chart, plot).Bubbles
                 .Select(b => (b.Center, b.Radius)).Should().Equal(before);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter, ChartType.Scatter)]
+    [InlineData(ChartType.Scatter, ChartType.Bubble)]
+    [InlineData(ChartType.Bubble, ChartType.Scatter)]
+    [InlineData(ChartType.Bubble, ChartType.Bubble)]
+    public void SharedPrimaryXyAxes_UseOneRangeForMarksAndTicks(ChartType primaryType, ChartType otherType)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = primaryType,
+            CategoryAxis = new ChartAxis { AxisId = 101 },
+            ValueAxis = new ChartAxis { AxisId = 102 }
+        };
+        var primary = new ChartSeries();
+        primary.XValues.Add(10);
+        primary.Values.Add(20);
+        primary.BubbleSizes.Add(1);
+        chart.Series.Add(primary);
+        var shared = new ChartSeries { OverrideChartType = otherType, PlotGroupIndex = 1 };
+        shared.XValues.Add(80);
+        shared.Values.Add(90);
+        shared.BubbleSizes.Add(1);
+        chart.Series.Add(shared);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = otherType, XAxis = new ChartAxis { AxisId = 101 }, YAxis = new ChartAxis { AxisId = 102 }
+        });
+        var independent = new ChartSeries { OverrideChartType = otherType, PlotGroupIndex = 2, OnSecondaryAxis = true };
+        independent.XValues.Add(1000);
+        independent.Values.Add(2000);
+        independent.BubbleSizes.Add(1);
+        chart.Series.Add(independent);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup
+        {
+            ChartType = otherType, XAxis = new ChartAxis { Min = 0, Max = 1000 },
+            YAxis = new ChartAxis { Min = 0, Max = 2000 }
+        });
+
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var plot = scene.Frame.Plot;
+        var (xmin, xmax, _) = ChartRenderPlanner.ComputeScatterAxisRange(chart, true);
+        var (ymin, ymax, _) = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        xmax.Should().BeInRange(80, 999);
+        ymax.Should().BeInRange(90, 1999);
+        var first = primaryType == ChartType.Scatter
+            ? scene.Scatter!.Value.Series.Single().Points[0]!.Value
+            : scene.Bubble!.Value.Bubbles.Single().Center;
+        var second = otherType == ChartType.Scatter
+            ? scene.ComboScatterSeries.Single(s => s.SeriesIndex == 1).Points[0]!.Value
+            : scene.ComboBubbles.Single(b => b.SeriesIndex == 1).Center;
+        first.X.Should().BeApproximately(plot.X + (10 - xmin) / (xmax - xmin) * plot.Width, 0.0001);
+        second.X.Should().BeApproximately(plot.X + (80 - xmin) / (xmax - xmin) * plot.Width, 0.0001);
+        first.Y.Should().BeApproximately(plot.Bottom - (20 - ymin) / (ymax - ymin) * plot.Height, 0.0001);
+        second.Y.Should().BeApproximately(plot.Bottom - (90 - ymin) / (ymax - ymin) * plot.Height, 0.0001);
+        scene.ComboXyAxes.Should().HaveCount(1); // Only the independent axes need additional ticks.
+    }
+
+    [Fact]
+    public void ComboXy_SharedValueAxisIncludesPrimaryNonXySeries()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        var column = new ChartSeries();
+        column.Values.Add(80);
+        chart.Series.Add(column);
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1 };
+        xy.XValues.Add(5);
+        xy.Values.Add(20);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var (_, max, _) = ChartRenderPlanner.ComputePrimaryValueAxisRange(chart);
+        var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+        point.Y.Should().BeApproximately(scene.Frame.Plot.Bottom - 20 / max * scene.Frame.Plot.Height, 0.0001);
     }
 
     [Fact]
