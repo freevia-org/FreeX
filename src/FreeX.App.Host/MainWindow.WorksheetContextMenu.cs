@@ -387,7 +387,10 @@ public partial class MainWindow
         if (sheet is null)
             return WorksheetContextMenuState.Default;
 
-        return WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
+        var selections = SheetGrid.SelectedRanges is { Count: > 0 } ranges
+            ? ranges
+            : [SheetGrid.SelectedRange ?? new GridRange(address, address)];
+        return WorksheetContextMenuPlanner.ResolveWorksheetState(_workbook, sheet, address, selections) with
         {
             PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
                 _workbook, sheet, address),

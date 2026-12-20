@@ -272,6 +272,9 @@ public static class SlideShowMediaInteractionPlanner
         if (duration <= TimeSpan.Zero)
             return new SlideShowMediaTrimWindow(start, TimeSpan.MaxValue);
 
+        if (start > duration)
+            start = duration;
+
         var endTrim = PositiveMilliseconds(media.TrimEndMilliseconds);
         var end = duration - endTrim;
         if (end < start)
