@@ -98,7 +98,7 @@ public sealed class R208_WorkbookCommandDeclaresNoOpContractTests
             "delegates to AddPivotTableCommand after creating the sheet; both always add",
         ["AddSheetCommand"] = "always inserts a sheet (the existingId path is redo re-using an id)",
         ["AddSlicerCommand"] = "Workbook.Slicers.Add is unconditional",
-        ["AddSparklineCommand"] = "sheet.Sparklines.Add is unconditional",
+        ["AddSparklineCommand"] = "always inserts a new sparkline, replacing any at the same location",
         ["AddTextBoxCommand"] = "sheet.TextBoxes.Add is unconditional",
         ["AddThreadedCommentReplyCommand"] =
             "returns ThreadedCommentNotFound when there is no thread, and otherwise always appends "

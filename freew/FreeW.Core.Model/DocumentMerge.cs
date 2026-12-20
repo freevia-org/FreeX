@@ -53,7 +53,7 @@ public static class DocumentMerge
         RemapBookmarksAndInternalReferences(allParagraphs, existingBookmarkNames);
         var roots = allParagraphs
             .SelectMany(paragraph => paragraph.Runs)
-            .Select(run => run.PreservedDrawing)
+            .SelectMany(run => new[] { run.PreservedDrawing, run.Chart?.Source?.Drawing })
             .Where(drawing => drawing is not null)
             .SelectMany(drawing => drawing!.References)
             .Select(reference => reference.PreservedPartName)
@@ -205,14 +205,20 @@ public static class DocumentMerge
     {
         foreach (var paragraph in paragraphs)
             foreach (var run in paragraph.Runs)
+            {
                 if (run.PreservedDrawing is { } drawing)
-                    run.PreservedDrawing = new PreservedDrawing(
-                        drawing.Xml,
-                        drawing.References
-                            .Select(reference => partNames.TryGetValue(reference.PreservedPartName, out var partName)
-                                ? reference with { PreservedPartName = partName }
-                                : reference)
-                            .ToArray());
+                    run.PreservedDrawing = Rewrite(drawing);
+                if (run.Chart?.Source is { } source)
+                    run.Chart.Source = source with { Drawing = Rewrite(source.Drawing) };
+            }
+
+        PreservedDrawing Rewrite(PreservedDrawing drawing) => new(
+            drawing.Xml,
+            drawing.References
+                .Select(reference => partNames.TryGetValue(reference.PreservedPartName, out var partName)
+                    ? reference with { PreservedPartName = partName }
+                    : reference)
+                .ToArray());
     }
 
     private static void TransferStyles(
@@ -668,9 +674,16 @@ public static class DocumentMerge
             if (run.ComplexField is not { Keyword: "CITATION" } field)
                 continue;
 
-            var sourceTag = ComplexFieldEngine.Argument(field.Instruction).Trim();
+            var instruction = ComplexFieldEngine.RewriteCitationTags(field.Instruction, ResolveTag);
+            if (instruction != field.Instruction)
+                run.ComplexField = field with { Instruction = instruction };
+        }
+
+        string ResolveTag(string sourceTag)
+        {
+            sourceTag = sourceTag.Trim();
             if (sourceTag.Length == 0 || !sourceByTag.TryGetValue(sourceTag, out var sourceEntry))
-                continue;
+                return sourceTag;
 
             if (!mappings.TryGetValue(sourceTag, out var targetTag))
             {
@@ -696,8 +709,7 @@ public static class DocumentMerge
                 mappings[sourceTag] = targetTag;
             }
 
-            if (!string.Equals(sourceTag, targetTag, StringComparison.Ordinal))
-                run.ComplexField = field with { Instruction = ComplexFieldEngine.ReplaceArgument(field.Instruction, targetTag) };
+            return targetTag;
         }
 
         void AddTargetSource(Source entry, string tag)
