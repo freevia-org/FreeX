@@ -764,6 +764,8 @@ public sealed partial class MainWindow
 
     internal Func<string, UserMessageResult>? LossyFormatFeatureLossConfirmOverrideForTest;
 
+    internal Func<string, string, UserMessageResult>? UnsupportedXlsxFeatureSaveConfirmOverrideForTest;
+
     /// <summary>Test-only observer for <see cref="ShowBlockingSaveFailure"/> (shared-readonly-locking
     /// F2) -- headless tests cannot safely pump a real owned message dialog to completion, so this
     /// records the (title, message, icon) the production code would have shown instead of spawning
@@ -794,6 +796,10 @@ public sealed partial class MainWindow
     partial void ResolveExternallyModifiedFileOverwriteConfirmHandler(
         ref Func<string, UserMessageResult>? handler) =>
         handler = ExternallyModifiedFileOverwriteConfirmOverrideForTest;
+
+    partial void ResolveUnsupportedXlsxFeatureSaveConfirmHandler(
+        ref Func<string, string, UserMessageResult>? handler) =>
+        handler = UnsupportedXlsxFeatureSaveConfirmOverrideForTest;
 
     partial void ResolveLossyFormatFeatureLossConfirmHandler(
         ref Func<string, UserMessageResult>? handler) =>
