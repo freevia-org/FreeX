@@ -17,6 +17,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     private readonly List<(int InstructionIndex, SelectableTextBlock Block)> _runs = [];
     private readonly List<SelectableTextBlock> _selectedRuns = [];
     private readonly Dictionary<int, PreviewTextSource> _sources = [];
+    private readonly Dictionary<SelectableTextBlock, string> _logicalText = [];
     private string? _matchedText;
     private readonly List<IDisposable> _ownedResources = [];
     private bool _runsOrdered;
@@ -43,11 +44,15 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     }
 
     public void RegisterText(int instructionIndex, SelectableTextBlock block, PreviewTextSource? source = null)
+        => RegisterLogicalText(instructionIndex, block, source, block.Text);
+
+    public void RegisterLogicalText(int instructionIndex, SelectableTextBlock block, PreviewTextSource? source, string? logicalText)
     {
         block.IsHitTestVisible = false;
         block.Focusable = false;
         block.SelectionBrush = SelectionHighlight;
         _runs.Add((instructionIndex, block));
+        _logicalText[block] = logicalText ?? block.Text ?? "";
         if (source is not null) _sources[instructionIndex] = source;
         _runsOrdered = false;
     }
@@ -100,7 +105,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
                     !_sources.TryGetValue(entry.InstructionIndex, out var segment) || segment.GroupIndex != source.GroupIndex)
                     continue;
                 entry.Block.SelectionStart = entry.InstructionIndex == match.InstructionIndex ? match.Start : 0;
-                entry.Block.SelectionEnd = entry.InstructionIndex == endIndex ? endOffset : entry.Block.Text!.Length;
+                entry.Block.SelectionEnd = entry.InstructionIndex == endIndex ? endOffset : _logicalText[entry.Block].Length;
                 _selectedRuns.Add(entry.Block);
             }
             _matchedText = source.Text.Substring(match.SourceStart ?? (source.Offset + match.Start), match.Length);
@@ -120,7 +125,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
             return;
 
         SetSelection(new TextPosition(0, 0),
-            new TextPosition(_runs.Count - 1, _runs[^1].Block.Text?.Length ?? 0));
+            new TextPosition(_runs.Count - 1, _logicalText[_runs[^1].Block].Length));
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -242,7 +247,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
             {
                 var run = _runs[index].Block;
                 var start = index == first.Run ? first.Offset : 0;
-                var stop = index == last.Run ? last.Offset : run.Text!.Length;
+                var stop = index == last.Run ? last.Offset : _logicalText[run].Length;
                 if (start >= stop)
                     continue;
                 run.SelectionStart = start;
