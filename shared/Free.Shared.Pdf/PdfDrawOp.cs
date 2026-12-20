@@ -220,6 +220,18 @@ public sealed record PdfText(
     /// <summary>Horizontal displacement per unit of upward PDF text coordinates.</summary>
     public double HorizontalShear { get; init; }
     public PdfLinearGradient? FillGradient { get; init; }
+    /// <summary>Optional shaped glyphs, positioned in em units with a y-up baseline.</summary>
+    public IReadOnlyList<PdfGlyphPlacement>? Glyphs { get; init; }
+}
+
+public readonly record struct PdfGlyphPlacement(ushort GlyphId, double X, double Y);
+
+public sealed record PdfTextCluster(string Text, double Width, IReadOnlyList<PdfGlyphPlacement> Glyphs);
+
+/// <summary>Shapes a complete line into visual-order clusters for independently transformed text.</summary>
+public interface IPdfTextClusterShaper
+{
+    IReadOnlyList<PdfTextCluster> ShapeClusters(string text, string? family, PdfFontFace face, double size);
 }
 
 /// <summary>

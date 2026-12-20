@@ -550,7 +550,7 @@ public static class SkiaPdfWriter
                     textPaint.Style = SKPaintStyle.Stroke;
                     textPaint.StrokeWidth = (float)text.StrokeWidth;
                     textPaint.Color = ToSkColor(colorOverride ?? outline);
-                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
                     textPaint.Style = SKPaintStyle.Fill;
                     textPaint.Color = ToSkColor(colorOverride ?? text.Color);
                 }
@@ -559,7 +559,7 @@ public static class SkiaPdfWriter
                     if (!selectableTextOnly && colorOverride is null && text.FillGradient is { } gradient)
                         ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
                     using var shader = textPaint.Shader;
-                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
                     textPaint.Shader = null;
                 }
                 canvas.Restore();
@@ -1373,10 +1373,31 @@ public static class SkiaPdfWriter
             float baseline,
             SKTypeface baseTypeface,
             float sizePoints,
-            SKPaint paint)
+            SKPaint paint,
+            IReadOnlyList<PdfGlyphPlacement>? glyphs = null)
         {
             if (string.IsNullOrEmpty(text))
                 return;
+
+            if (glyphs is { Count: > 0 })
+            {
+                using var font = new SKFont(baseTypeface, sizePoints);
+                using var builder = new SKTextBlobBuilder();
+                var ids = glyphs.Select(glyph => glyph.GlyphId).ToArray();
+                var positions = glyphs.Select(glyph => new SKPoint(
+                    (float)(glyph.X * sizePoints), (float)(-glyph.Y * sizePoints))).ToArray();
+                // Supply the original UTF-8 cluster text as well as glyph positions so
+                // PDF backends can retain the logical text mapping for search and copy.
+                var utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+                var run = builder.AllocatePositionedTextRun(font, ids.Length, utf8.Length);
+                run.SetGlyphs(ids);
+                run.SetPositions(positions);
+                run.SetText(utf8);
+                run.Clusters.Clear();
+                using var blob = builder.Build();
+                canvas.DrawText(blob, x, baseline, paint);
+                return;
+            }
 
             var cursorX = x;
             var index = 0;

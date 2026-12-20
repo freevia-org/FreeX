@@ -1600,13 +1600,19 @@ public static partial class WorkbookPdfContentBuilder
                 var warpLines = shape.Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
                 for (var lineIndex = 0; lineIndex < warpLines.Length; lineIndex++)
                 {
-                    var elements = StringInfo.GetTextElementEnumerator(warpLines[lineIndex]);
-                    var glyphs = new List<(string Text, double Width)>();
-                    while (elements.MoveNext())
+                    var face = ToPdfFontFace(shape.TextFont.Bold, shape.TextFont.Italic);
+                    var glyphs = textMeasurer is IPdfTextClusterShaper shaper
+                        ? shaper.ShapeClusters(warpLines[lineIndex], shape.TextFont.FontFamily, face, size).ToList()
+                        : [];
+                    if (glyphs.Count == 0)
                     {
-                        var element = elements.GetTextElement();
-                        var width = textMeasurer.Measure(element, shape.TextFont.FontFamily, size, shape.TextFont.Bold, shape.TextFont.Italic).Width;
-                        glyphs.Add((element, width));
+                        var elements = StringInfo.GetTextElementEnumerator(warpLines[lineIndex]);
+                        while (elements.MoveNext())
+                        {
+                            var element = elements.GetTextElement();
+                            var width = textMeasurer.Measure(element, shape.TextFont.FontFamily, size, shape.TextFont.Bold, shape.TextFont.Italic).Width;
+                            glyphs.Add(new PdfTextCluster(element, width, []));
+                        }
                     }
                     var naturalWidth = glyphs.Sum(glyph => glyph.Width);
                     if (naturalWidth > 0 && double.IsFinite(naturalWidth))
@@ -1620,8 +1626,9 @@ public static partial class WorkbookPdfContentBuilder
                         var waveOffset = WordArtWarpPlanner.WaveHorizontalOffset(shape.WordArtWarpPreset, shape.WordArtWarpAdjustValues);
                         var baseline = shape.Bounds.Top + topInset + (availableHeight + size * 0.6) / 2;
                         double cursor = 0;
-                        foreach (var (element, width) in glyphs)
+                        foreach (var cluster in glyphs)
                         {
+                            var (element, width, _) = cluster;
                             var center = cursor + width * horizontalScale / 2;
                             double glyphSize = size, angle = 0, glyphBaseline, shear = 0, glyphScaleX = horizontalScale;
                             var glyphX = cursor;
@@ -1710,7 +1717,8 @@ public static partial class WorkbookPdfContentBuilder
                                     element, shape.TextFont.FontFamily)
                                 {
                                     HorizontalScale = glyphScaleX * size / glyphSize * scaleX / scaleY,
-                                    HorizontalShear = shear
+                                    HorizontalShear = shear,
+                                    Glyphs = cluster.Glyphs.Count > 0 ? cluster.Glyphs : null
                                 });
                                 var pivot = (shape.Bounds.Left + leftInset + (warpPivotX ?? (glyphX + width * horizontalScale / 2))) * scaleX;
                                 textOps.Add(new PdfRotationGroup(pivot, y, angle, [glyph]));
