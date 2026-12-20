@@ -91,11 +91,8 @@ public sealed partial class XlsxFileAdapter
         sheet.PrintCopies = layout.PrintCopies;
         sheet.FitToPage = layout.FitToPage;
         sheet.AutoPageBreaks = layout.AutoPageBreaks;
-        if (layout.PrintQualityDpi is { } printQualityDpi)
-            sheet.PrintQualityDpi = printQualityDpi;
-        sheet.PrintQualityVerticalDpi = layout.PrintQualityVerticalDpi == sheet.PrintQualityDpi
-            ? null
-            : layout.PrintQualityVerticalDpi;
+        sheet.PrintQualityDpi = layout.PrintQualityDpi;
+        sheet.PrintQualityVerticalDpi = layout.PrintQualityVerticalDpi;
         sheet.PageMarginsMetadata = layout.PageMarginsMetadata;
         sheet.PrintOptionsMetadata = layout.PrintOptionsMetadata;
         sheet.PageSetupMetadata = layout.PageSetupMetadata;

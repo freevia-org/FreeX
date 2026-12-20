@@ -2371,6 +2371,40 @@ public sealed partial class MainWindow
         if (canvas is PrintPreviewTextCanvas previewCanvas)
             previewCanvas.Own(bitmap);
 
+        if (instruction.ImageCrop is { } signedCrop &&
+            (signedCrop.Left < 0 || signedCrop.Top < 0 || signedCrop.Right < 0 || signedCrop.Bottom < 0))
+        {
+            var plan = Free.Shared.Drawing.SourceRectCropGeometry.Plan(
+                bitmap.PixelSize.Width, bitmap.PixelSize.Height,
+                signedCrop.Left, signedCrop.Top, signedCrop.Right, signedCrop.Bottom);
+            var frame = new Canvas
+            {
+                Width = width, Height = height, ClipToBounds = true, IsHitTestVisible = false,
+            };
+            var contentWidth = width * (1 - plan.DestinationInsetLeft - plan.DestinationInsetRight);
+            var contentHeight = height * (1 - plan.DestinationInsetTop - plan.DestinationInsetBottom);
+            var content = new Canvas
+            {
+                Width = contentWidth, Height = contentHeight, ClipToBounds = true, IsHitTestVisible = false,
+            };
+            var croppedImage = new AvaloniaImage
+            {
+                Source = bitmap,
+                Width = contentWidth * bitmap.PixelSize.Width / plan.SourceWidth,
+                Height = contentHeight * bitmap.PixelSize.Height / plan.SourceHeight,
+                Stretch = Stretch.Fill,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(croppedImage, -contentWidth * plan.SourceX / plan.SourceWidth);
+            Canvas.SetTop(croppedImage, -contentHeight * plan.SourceY / plan.SourceHeight);
+            content.Children.Add(croppedImage);
+            Canvas.SetLeft(content, width * plan.DestinationInsetLeft);
+            Canvas.SetTop(content, height * plan.DestinationInsetTop);
+            frame.Children.Add(content);
+            AddPreviewPictureVisual(canvas, frame, instruction);
+            return;
+        }
+
         var (leftCrop, topCrop, rightCrop, bottomCrop) = NormalizeImageCrop(instruction.ImageCrop);
         var visibleWidth = 1 - leftCrop - rightCrop;
         var visibleHeight = 1 - topCrop - bottomCrop;
