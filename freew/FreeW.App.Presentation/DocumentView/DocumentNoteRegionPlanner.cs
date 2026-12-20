@@ -587,7 +587,8 @@ public static class DocumentNoteRegionPlanner
     /// </summary>
     public static DocumentFootnotePhysicalPagePlan BuildFootnotePhysicalPagePlan(
         int bodyPageCount,
-        IReadOnlyDictionary<int, DocumentFootnoteContinuationPlan> continuationByBodyPage)
+        IReadOnlyDictionary<int, DocumentFootnoteContinuationPlan> continuationByBodyPage,
+        Func<int, int, bool>? canShareContinuationWithBodyPage = null)
     {
         ArgumentNullException.ThrowIfNull(continuationByBodyPage);
 
@@ -610,7 +611,8 @@ public static class DocumentNoteRegionPlanner
             var continuationPages = continuation.Pages.Skip(1).ToList();
             var nextBodyPageIndex = bodyPageIndex + 1;
             var canResumeOnNextBodyPage = nextBodyPageIndex < safeBodyPageCount
-                && !continuationByBodyPage.ContainsKey(nextBodyPageIndex);
+                && !continuationByBodyPage.ContainsKey(nextBodyPageIndex)
+                && (canShareContinuationWithBodyPage?.Invoke(bodyPageIndex, nextBodyPageIndex) ?? true);
             var continuationOnlyCount = canResumeOnNextBodyPage
                 ? Math.Max(0, continuationPages.Count - 1)
                 : continuationPages.Count;

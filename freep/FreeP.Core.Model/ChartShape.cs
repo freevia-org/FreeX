@@ -177,6 +177,8 @@ public sealed class Chart3DView
 /// <summary>Small modeled subset of OOXML chart <c>c:manualLayout</c>.</summary>
 public sealed class ChartManualLayout
 {
+    public ChartManualLayout Clone() => (ChartManualLayout)MemberwiseClone();
+
     /// <summary>Raw <c>c:layoutTarget/@val</c> value, such as <c>inner</c> or <c>outer</c>.</summary>
     public string? LayoutTarget { get; set; }
 
@@ -254,26 +256,35 @@ public enum DataLabelPosition
 /// </summary>
 public sealed class ChartDataLabels
 {
+    [Flags]
+    public enum Components { None = 0, Value = 1, Percent = 2, Category = 4, Series = 8, Legend = 16, Bubble = 32 }
+
+    private bool value, percent, category, series, legend, bubble;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Components SpecifiedComponents { get; set; }
+    /// <summary>Manual layout of an individual c:dLbl, not the label collection.</summary>
+    public ChartManualLayout? ManualLayout { get; set; }
+
     /// <summary>Optional explicit delete token for a native point-label override.</summary>
     public bool? Delete { get; set; }
 
     /// <summary>Show the numeric value of the data point.</summary>
-    public bool ShowValue { get; set; }
+    public bool ShowValue { get => value; set { this.value = value; SpecifiedComponents |= Components.Value; } }
 
     /// <summary>Show the slice percentage (primarily pie/doughnut charts).</summary>
-    public bool ShowPercent { get; set; }
+    public bool ShowPercent { get => percent; set { percent = value; SpecifiedComponents |= Components.Percent; } }
 
     /// <summary>Show the category name alongside the value.</summary>
-    public bool ShowCategoryName { get; set; }
+    public bool ShowCategoryName { get => category; set { category = value; SpecifiedComponents |= Components.Category; } }
 
     /// <summary>Show the series name alongside the value.</summary>
-    public bool ShowSeriesName { get; set; }
+    public bool ShowSeriesName { get => series; set { series = value; SpecifiedComponents |= Components.Series; } }
 
     /// <summary>Show the legend key (color swatch) next to the label.</summary>
-    public bool ShowLegendKey { get; set; }
+    public bool ShowLegendKey { get => legend; set { legend = value; SpecifiedComponents |= Components.Legend; } }
 
     /// <summary>Show the bubble-size value for bubble-chart points.</summary>
-    public bool ShowBubbleSize { get; set; }
+    public bool ShowBubbleSize { get => bubble; set { bubble = value; SpecifiedComponents |= Components.Bubble; } }
 
     /// <summary>Whether pie/doughnut data labels use leader lines.</summary>
     public bool? ShowLeaderLines { get; set; }
@@ -292,6 +303,7 @@ public sealed class ChartDataLabels
 
     /// <summary>Returns true if any label component is enabled.</summary>
     public bool HasAny =>
+        ManualLayout is not null ||
         Delete.HasValue ||
         ShowValue ||
         ShowPercent ||
@@ -490,6 +502,12 @@ public sealed class ChartSeriesFormulaReferences
 /// <summary>A single data series within a <see cref="ChartShape"/>.</summary>
 public sealed class ChartSeries
 {
+    /// <summary>Index into the chart's plot groups; zero denotes the primary group.</summary>
+    public int PlotGroupIndex { get; set; }
+
+    /// <summary>Tracks a series-level c:dLbls even when it has only point overrides.</summary>
+    public bool HasExplicitDataLabels { get; set; }
+
     /// <summary>Series name (from c:tx cache).</summary>
     public string Name { get; set; } = string.Empty;
 
@@ -582,6 +600,12 @@ public sealed class ChartSeries
 /// <summary>Configuration for one chart axis (category or value).</summary>
 public sealed class ChartAxis
 {
+    /// <summary>Source axis identity, when read from OOXML.</summary>
+    public uint? AxisId { get; set; }
+
+    /// <summary>Authored axis side (b, t, l, or r).</summary>
+    public string? AxisPosition { get; set; }
+
     /// <summary>Axis title text. Null if no title is set.</summary>
     public string? Title { get; set; }
 
@@ -968,11 +992,26 @@ public sealed class ChartShape
     /// <summary>Chart-level data label configuration. Applies to all series unless overridden per-series.</summary>
     public ChartDataLabels? DataLabels { get; set; }
 
+    /// <summary>Point overrides belonging to the plot group's c:dLbls.</summary>
+    public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
+
+    /// <summary>Additional plot groups in source order. The primary group uses the chart's label properties.</summary>
+    public List<ChartPlotGroup> AdditionalPlotGroups { get; } = new();
+
     /// <summary>Optional data table rendered below supported cartesian charts.</summary>
     public ChartDataTableSettings? DataTable { get; set; }
 
     /// <summary>Secondary value axis (right side for column/line; top for bar). Present when a combo chart has series on a second axis.</summary>
     public ChartAxis? SecondaryValueAxis { get; set; }
+
+    /// <summary>Whether the writer emits a separate secondary category/value axis pair.</summary>
+    public bool HasSecondaryAxisGroups() =>
+        SecondaryValueAxis is not null &&
+        ChartType is not (ChartType.Pie or ChartType.Doughnut or ChartType.OfPie or ChartType.Funnel or
+            ChartType.Unknown or ChartType.Scatter or ChartType.Bubble) &&
+        Series.Any(s => s.OnSecondaryAxis &&
+            (s.PlotGroupIndex <= 0 || s.PlotGroupIndex > AdditionalPlotGroups.Count ||
+             AdditionalPlotGroups[s.PlotGroupIndex - 1].ChartType is not (ChartType.Scatter or ChartType.Bubble)));
 
     /// <summary>
     /// True when modeled chart data changed after package load and the writer should emit
@@ -1043,4 +1082,17 @@ public sealed class ChartShape
     /// </summary>
     [JsonIgnore]
     public string? PreservedChartSpaceExtensionsXml { get; set; }
+}
+
+public sealed class ChartPlotGroup
+{
+    public ChartType ChartType { get; set; }
+    public ChartAxis? XAxis { get; set; }
+    public ChartAxis? YAxis { get; set; }
+    public ScatterStyle? ScatterStyle { get; set; }
+    public int? BubbleScalePercent { get; set; }
+    public BubbleSizeRepresentation? BubbleSizeRepresents { get; set; }
+    public bool? ShowNegativeBubbles { get; set; }
+    public ChartDataLabels? DataLabels { get; set; }
+    public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
 }

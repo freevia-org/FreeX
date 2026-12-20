@@ -225,6 +225,14 @@ public static class SlideCloner
 
     private static ChartShape CloneChart(ChartShape src)
     {
+        var axes = new Dictionary<ChartAxis, ChartAxis>();
+        ChartAxis CloneAxis(ChartAxis axis)
+        {
+            if (!axes.TryGetValue(axis, out var clone))
+                axes[axis] = clone = CloneChartAxis(axis);
+            return clone;
+        }
+
         var copy = new ChartShape
         {
             ChartType    = src.ChartType,
@@ -267,8 +275,8 @@ public static class SlideCloner
             ChartExLegendEditRequested = src.ChartExLegendEditRequested,
             ChartExPlotAreaEditRequested = src.ChartExPlotAreaEditRequested,
             VaryColors = src.VaryColors,
-            CategoryAxis = CloneChartAxis(src.CategoryAxis),
-            ValueAxis    = CloneChartAxis(src.ValueAxis),
+            CategoryAxis = CloneAxis(src.CategoryAxis),
+            ValueAxis    = CloneAxis(src.ValueAxis),
             DataTable    = src.DataTable is null ? null : CloneChartDataTableSettings(src.DataTable),
             DisplayBlanksAs = src.DisplayBlanksAs,
             PlotVisibleOnly = src.PlotVisibleOnly,
@@ -297,7 +305,7 @@ public static class SlideCloner
             ShowNegativeBubbles = src.ShowNegativeBubbles,
             RadarStyle = src.RadarStyle,
             DataLabels = CloneChartDataLabels(src.DataLabels),
-            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneChartAxis(src.SecondaryValueAxis),
+            SecondaryValueAxis = src.SecondaryValueAxis is null ? null : CloneAxis(src.SecondaryValueAxis),
             RegenerateWorkbookOnSave = src.RegenerateWorkbookOnSave,
             SourcePartPath = src.SourcePartPath,
             IsChartEx = src.IsChartEx,
@@ -314,6 +322,26 @@ public static class SlideCloner
             PreservedChartSpaceExtensionsXml = src.PreservedChartSpaceExtensionsXml,
         };
 
+        foreach (var (index, labels) in src.PointDataLabels)
+            copy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+        foreach (var group in src.AdditionalPlotGroups)
+        {
+            var groupCopy = new ChartPlotGroup
+            {
+                ChartType = group.ChartType,
+                XAxis = group.XAxis is null ? null : CloneAxis(group.XAxis),
+                YAxis = group.YAxis is null ? null : CloneAxis(group.YAxis),
+                ScatterStyle = group.ScatterStyle,
+                BubbleScalePercent = group.BubbleScalePercent,
+                BubbleSizeRepresents = group.BubbleSizeRepresents,
+                ShowNegativeBubbles = group.ShowNegativeBubbles,
+                DataLabels = CloneChartDataLabels(group.DataLabels)
+            };
+            foreach (var (index, labels) in group.PointDataLabels)
+                groupCopy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+            copy.AdditionalPlotGroups.Add(groupCopy);
+        }
+
         foreach (var c in src.Categories)
             copy.Categories.Add(c);
 
@@ -321,6 +349,8 @@ public static class SlideCloner
         {
             var sc = new ChartSeries
             {
+                PlotGroupIndex = s.PlotGroupIndex,
+                HasExplicitDataLabels = s.HasExplicitDataLabels,
                 Name              = s.Name,
                 ChartExLayoutId  = s.ChartExLayoutId,
                 FillColor         = s.FillColor,
@@ -417,6 +447,7 @@ public static class SlideCloner
             ? null
             : new ChartDataLabels
             {
+                ManualLayout = labels.ManualLayout?.Clone(),
                 Delete = labels.Delete,
                 ShowValue = labels.ShowValue,
                 ShowPercent = labels.ShowPercent,
@@ -429,6 +460,7 @@ public static class SlideCloner
                 NumberFormat = labels.NumberFormat,
                 Separator = labels.Separator,
                 TextStyle = CloneChartTextStyle(labels.TextStyle),
+                SpecifiedComponents = labels.SpecifiedComponents,
             };
 
     private static ChartErrorBars? CloneChartErrorBars(ChartErrorBars? bars) => bars is null
@@ -510,6 +542,8 @@ public static class SlideCloner
 
     private static ChartAxis CloneChartAxis(ChartAxis a) => new()
     {
+        AxisId            = a.AxisId,
+        AxisPosition      = a.AxisPosition,
         Title             = a.Title,
         TitleStyle        = CloneChartTextStyle(a.TitleStyle),
         NumberFormatCode  = a.NumberFormatCode,
