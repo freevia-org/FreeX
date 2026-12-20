@@ -2132,6 +2132,7 @@ public static class MailMerge
             doc.Styles[id] = style;
 
         doc.CompatibilityFlags.AddRange(template.CompatibilityFlags);
+        doc.CompatibilitySettings.AddRange(template.CompatibilitySettings);
         CopyDocumentState(template, doc, cloneBlock);
         doc.Preserved.CopyFrom(template.Preserved);
         CopyPageSettings(template.Page, doc.Page);

@@ -4335,6 +4335,9 @@ public sealed class TextDocument
     /// </summary>
     public List<string> CompatibilityFlags { get; } = [];
 
+    /// <summary>Named compatibility settings other than the separately modeled compatibility mode.</summary>
+    public List<WordCompatibilitySetting> CompatibilitySettings { get; } = [];
+
     /// <summary>
     /// Whether common system fonts should be included when fonts are embedded for this document.
     /// Maps to <c>w:settings/w:embedSystemFonts</c>. False is Word's default and is omitted from newly

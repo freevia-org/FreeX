@@ -100,6 +100,45 @@ public sealed class CompatibilityModeRoundTripTests
         Read(Write(document)).CompatibilityMode.Should().Be(TextDocument.CurrentCompatibilityMode);
     }
 
+    [Theory]
+    [InlineData("1")]
+    [InlineData("0")]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void MirrorCompatibilitySetting_PreservesValueAndOtherUri(string value)
+    {
+        const string otherUri = "urn:other-vendor";
+        var source = BuildPackage(new XElement(W + "compat",
+            CompatibilitySetting("doNotFlipMirrorIndents", value),
+            new XElement(W + "compatSetting", new XAttribute(W + "name", "doNotFlipMirrorIndents"),
+                new XAttribute(W + "uri", otherUri), new XAttribute(W + "val", "0"))));
+        var document = Read(source);
+        document.CompatibilitySettings.Should().Equal(
+            new WordCompatibilitySetting("doNotFlipMirrorIndents", WordUri, value),
+            new WordCompatibilitySetting("doNotFlipMirrorIndents", otherUri, "0"));
+        document.CompatibilitySettings.Count(setting => setting.IsWordSetting("doNotFlipMirrorIndents")).Should().Be(1);
+        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+    }
+
+    [Fact]
+    public void MirrorCompatibilitySetting_AbsentAndOtherUriAreNotWordSetting()
+    {
+        var document = Read(BuildPackage(new XElement(W + "compat",
+            new XElement(W + "compatSetting", new XAttribute(W + "name", "doNotFlipMirrorIndents"),
+                new XAttribute(W + "uri", "urn:other-vendor"), new XAttribute(W + "val", "1")))));
+        document.CompatibilitySettings.Should().NotContain(setting => setting.IsWordSetting("doNotFlipMirrorIndents"));
+        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+        new TextDocument().CompatibilitySettings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AuthoredMirrorCompatibilitySetting_WritesWithoutOriginalSettings()
+    {
+        var document = new TextDocument();
+        document.CompatibilitySettings.Add(new("doNotFlipMirrorIndents", WordUri, "0"));
+        Read(Write(document)).CompatibilitySettings.Should().Equal(document.CompatibilitySettings);
+    }
+
     private static XElement CompatibilitySetting(string name, string value) =>
         new(W + "compatSetting",
             new XAttribute(W + "name", name),

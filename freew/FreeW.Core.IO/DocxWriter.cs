@@ -272,7 +272,7 @@ public static partial class DocxWriter
             || hasBackground
             || hasEmbeddedFonts
             || hasPreservedSettings
-            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents) is not null
+            || BuildCompat(document.CompatibilityMode, document.CompatibilityFlags, document.CompatibilitySettings, document.DoNotFlipMirrorIndents) is not null
             || !document.FootnoteNumbering.IsDefault
             || !document.EndnoteNumbering.IsDefault;
 
@@ -346,7 +346,7 @@ public static partial class DocxWriter
         WritePart(archive, "word/styles.xml", BuildStyles(document, preservedNumbering));
         WritePart(archive, ThemePartName.TrimStart('/'), BuildTheme(document.Theme));
         if (hasSettings)
-            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags, document.DoNotFlipMirrorIndents));
+            WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags, document.CompatibilitySettings, document.DoNotFlipMirrorIndents));
         if (hasBibliography)
             WritePart(archive, BibliographyPartName.TrimStart('/'), BuildBibliographySources(document));
         // Embedded fonts: word/fontTable.xml + its rels + one obfuscated .odttf per embedded style.
@@ -9648,7 +9648,7 @@ public static partial class DocxWriter
     /// FreeW's features still apply.
     /// </para>
     /// </summary>
-    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null, bool? doNotFlipMirrorIndents = null)
+    private static XDocument BuildSettings(ProtectionSettings protection, bool doNotDisplayPageBoundaries, bool removePersonalInformation, bool hideSpellingErrors, bool hideGrammaticalErrors, bool automaticallyUpdateStylesFromTemplate, bool updateFieldsOnOpen, bool trackRevisions, bool doNotTrackMoves, bool doNotTrackFormatting, bool doNotAutoCompressPictures, bool embedSystemFonts, bool saveSubsetFonts, bool pageBordersDoNotSurroundHeader, bool pageBordersDoNotSurroundFooter, PageSettings page, bool displayBackground, bool embedTrueTypeFonts, NoteNumberingOptions footnoteNumbering, NoteNumberingOptions endnoteNumbering, XElement? original, bool anyDifferentOddEvenPages = false, int compatibilityMode = TextDocument.CurrentCompatibilityMode, IReadOnlyList<string>? compatibilityFlags = null, IReadOnlyList<WordCompatibilitySetting>? compatibilitySettings = null, bool? doNotFlipMirrorIndents = null)
     {
         var autoHyphenation = page.AutoHyphenation;
         // Use the caller-supplied flag (any-section OR) instead of just the final section's flag, so a
@@ -9739,7 +9739,7 @@ public static partial class DocxWriter
                 fresh.Add(freshEndnotePr);
             // Layout compatibility (w:compat) follows endnotePr in CT_Settings order; only a non-default mode or
             // explicit legacy flags are written, so a plain authored document stays minimal.
-            if (BuildCompat(compatibilityMode, compatibilityFlags, doNotFlipMirrorIndents) is { } freshCompat)
+            if (BuildCompat(compatibilityMode, compatibilityFlags, compatibilitySettings, doNotFlipMirrorIndents) is { } freshCompat)
                 fresh.Add(freshCompat);
             if (doNotAutoCompressPictures)
                 fresh.Add(new XElement(W + "doNotAutoCompressPictures"));
@@ -9751,6 +9751,7 @@ public static partial class DocxWriter
         // position; an element whose feature is off is simply removed, since the modelled value — not the
         // preserved one — is authoritative for these. Unmodelled settings keep their place.
         var settings = new XElement(original);
+        OverlayNamedCompatibilitySettings(settings, compatibilitySettings);
         OverlaySetting(settings, "removePersonalInformation", removePersonalInformation ? new XElement(W + "removePersonalInformation") : null);
         OverlaySetting(settings, "doNotDisplayPageBoundaries", doNotDisplayPageBoundaries ? new XElement(W + "doNotDisplayPageBoundaries") : null);
         OverlaySetting(settings, "embedTrueTypeFonts", embedTrueTypeFonts ? new XElement(W + "embedTrueTypeFonts") : null);
@@ -9791,17 +9792,46 @@ public static partial class DocxWriter
         return new XDocument(settings);
     }
 
+    private static WordCompatibilitySetting ReadNamedCompatibilitySetting(XElement element) =>
+        new(element.Attribute(W + "name")?.Value, element.Attribute(W + "uri")?.Value, element.Attribute(W + "val")?.Value);
+
+    private static XElement BuildNamedCompatibilitySetting(WordCompatibilitySetting setting)
+    {
+        var element = new XElement(W + "compatSetting");
+        if (setting.Name is not null) element.Add(new XAttribute(W + "name", setting.Name));
+        if (setting.Uri is not null) element.Add(new XAttribute(W + "uri", setting.Uri));
+        if (setting.Value is not null) element.Add(new XAttribute(W + "val", setting.Value));
+        return element;
+    }
+
+    private static void OverlayNamedCompatibilitySettings(XElement settings, IReadOnlyList<WordCompatibilitySetting>? named)
+    {
+        if (named is null) return;
+        var compat = settings.Element(W + "compat");
+        var existing = compat?.Elements(W + "compatSetting")
+            .Where(element => !ReadNamedCompatibilitySetting(element).IsWordSetting("compatibilityMode")).ToList() ?? [];
+        if (existing.Select(ReadNamedCompatibilitySetting).SequenceEqual(named)) return;
+        if (compat is null)
+        {
+            compat = new XElement(W + "compat");
+            OverlaySetting(settings, "compat", compat);
+        }
+        foreach (var element in existing) element.Remove();
+        foreach (var setting in named) compat.Add(BuildNamedCompatibilitySetting(setting));
+    }
+
     /// <summary>
     /// Builds w:compat for a freshly authored settings part: the enabled legacy flags (as empty toggles) and, when
     /// the mode is not the current default, the compatibilityMode compatSetting. Null when nothing needs writing.
     /// Mode 12 is the reader's default for a package without the setting, so it is emitted as flags only.
     /// </summary>
-    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags, bool? doNotFlipMirrorIndents = null)
+    private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags,
+        IReadOnlyList<WordCompatibilitySetting>? settings = null, bool? doNotFlipMirrorIndents = null)
     {
         var hasFlags = flags is { Count: > 0 };
         // A package without the setting reads back as 12 (Word's own rule), so 12 needs no element of its own and
         // an authored current-mode document without flags stays minimal; every other mode is explicit.
-        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags && doNotFlipMirrorIndents is null)
+        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags && settings is not { Count: > 0 } && doNotFlipMirrorIndents is null)
             return null;
 
         var writeMode = mode != 12;
@@ -9812,6 +9842,11 @@ public static partial class DocxWriter
             foreach (var flag in flags)
                 compat.Add(new XElement(W + flag));
         }
+
+        if (settings is not null)
+            foreach (var setting in settings)
+                if (!setting.IsWordSetting("doNotFlipMirrorIndents"))
+                    compat.Add(BuildNamedCompatibilitySetting(setting));
 
         if (writeMode)
         {

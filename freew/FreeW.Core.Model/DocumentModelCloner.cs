@@ -26,6 +26,8 @@ public static class DocumentModelCloner
         target.DoNotFlipMirrorIndents = source.DoNotFlipMirrorIndents;
         target.CompatibilityFlags.Clear();
         target.CompatibilityFlags.AddRange(source.CompatibilityFlags);
+        target.CompatibilitySettings.Clear();
+        target.CompatibilitySettings.AddRange(source.CompatibilitySettings);
         target.EmbedSystemFonts = source.EmbedSystemFonts;
         target.SaveSubsetFonts = source.SaveSubsetFonts;
         target.PageBordersDoNotSurroundHeader = source.PageBordersDoNotSurroundHeader;
