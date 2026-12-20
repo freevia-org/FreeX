@@ -674,8 +674,11 @@ public static class ChartElementMapPlanner
                     shapes.Add(new CirclesHitShape(points.Select(p => (p, MarkerHitRadius)).ToList()));
                     break;
                 default:
+                    var strokePoints = series.Kind == SeriesGeometryKind.Line && series.CurvePoints.Count >= 2
+                        ? series.CurvePoints
+                        : points;
                     shapes.Add(SegmentsHitShape.FromPolyline(
-                        points, SeriesLineTolerance, closed: series.Kind == SeriesGeometryKind.RadarPolyline));
+                        strokePoints, SeriesLineTolerance, closed: series.Kind == SeriesGeometryKind.RadarPolyline));
                     shapes.Add(new CirclesHitShape(points
                         .Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y))
                         .Select(p => (p, MarkerHitRadius))
