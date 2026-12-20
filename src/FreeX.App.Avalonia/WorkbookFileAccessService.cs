@@ -59,7 +59,7 @@ internal static class WorkbookFileAccessServiceFactory
 
 internal sealed class AvaloniaWorkbookFileAccessService : IWorkbookFileAccessService
 {
-    internal const string MacOsSecurityScopedBookmarkKind = TextImportAccessStore.MacOsBookmarkKind;
+    internal const string MacOsSecurityScopedBookmarkKind = "macos-security-scoped-bookmark";
 
     private readonly LocalAppDiagnostics? _diagnostics;
 
