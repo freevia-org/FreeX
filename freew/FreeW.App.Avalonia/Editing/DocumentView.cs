@@ -7136,7 +7136,8 @@ public sealed partial class DocumentView : Control
                 section.BreakKind != SectionBreakKind.Continuous
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid)
             && sections.Any(section => !SamePaperSize(section.Page, _doc.Page))
-            && (_doc.Footnotes.Count == 0 || FootnotesFitMixedSectionPages(sections)))
+            && (_doc.Footnotes.Count == 0 || FootnotesFitMixedSectionPages(sections)
+                || FootnotesBelongToFinalSection(sections.Count - 1)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -7288,6 +7289,14 @@ public sealed partial class DocumentView : Control
                 // Recompute page count from the second pass.
                 _bodyPageCount = CalculateBodyPageCount();
                 RebuildFootnotePhysicalPagePlan();
+                if (_surfacePlan.PageStack is not null && _footnoteContinuationByBodyPage.Count > 0)
+                {
+                    // Reposition body pages using the updated insertion map after reflow.
+                    ResetBodyLayoutArtifacts();
+                    RunBodyLayoutBlocks(textWidth);
+                    _bodyPageCount = CalculateBodyPageCount();
+                    RebuildFootnotePhysicalPagePlan();
+                }
                 _pageCount = _footnotePhysicalPagePlan.PhysicalPageCount;
                 _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             }
@@ -7457,7 +7466,7 @@ public sealed partial class DocumentView : Control
             var footnoteReservation = _footnoteBandHeightByPage.TryGetValue(logicalBodyPage, out var bandHeight)
                 ? bandHeight
                 : 0;
-            var section = _sectionBodyBounds is not null && _slotBodySections.TryGetValue(page, out var index)
+            var section = _sectionBodyBounds is not null && _slotBodySections.TryGetValue(logicalBodyPage, out var index)
                 ? Math.Clamp(index, 0, _sectionBodyBounds.Length - 1) : -1;
             var alignment = section >= 0 ? sections![section].Page.VerticalAlignment : _doc.Page.VerticalAlignment;
             var top = section >= 0 ? _sectionBodyBounds![section].Top : _marginTopDip;
@@ -8372,8 +8381,8 @@ public sealed partial class DocumentView : Control
             var logicalPage = Math.Clamp(
                 PageIndexFromPageSpaceY(pc.Y),
                 0,
-                Math.Max(0, _bodyPageCount - 1));
-            var pg = _footnotePhysicalPagePlan.PhysicalPageCount > 0
+                Math.Max(0, (_surfacePlan.PageStack is null ? _bodyPageCount : pageCount) - 1));
+            var pg = _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
                 ? PhysicalPageForBodyPage(logicalPage)
                 : logicalPage;
             blockPageAssignments[b] = Math.Clamp(pg, 0, pageCount - 1);
@@ -9757,10 +9766,26 @@ public sealed partial class DocumentView : Control
         ? bounds[Math.Clamp(_layoutSectionIndex, 0, bounds.Length - 1)].Height
         : _layoutTextAreaHeight;
 
+    private bool FootnotesBelongToFinalSection(int finalSection)
+    {
+        var found = new HashSet<int>();
+        for (var block = 0; block < _doc.Blocks.Count; block++)
+        {
+            foreach (var anchor in DocumentNoteAnchorPlanner.ReferencesInBlock(_doc.Blocks[block], block, footnote: true))
+            {
+                if (!_doc.Footnotes.ContainsKey(anchor.Id))
+                    continue;
+                if (block >= _bodyBlockSectionAssignments.Length || _bodyBlockSectionAssignments[block] != finalSection)
+                    return false;
+                found.Add(anchor.Id);
+            }
+        }
+        return found.Count == _doc.Footnotes.Count;
+    }
+
     private bool FootnotesFitMixedSectionPages(IReadOnlyList<Section> sections)
     {
-        // Continuation-only pages need their own section ownership and geometry. Keep the
-        // existing uniform-paper path unless even the narrowest, shortest page fits all notes.
+        // Short notes can also be handled when references span section boundaries.
         var minWidth = double.PositiveInfinity;
         var minHeight = double.PositiveInfinity;
         foreach (var section in sections)
@@ -9843,17 +9868,19 @@ public sealed partial class DocumentView : Control
         if (_sectionBodyBounds is { Length: > 0 } bounds && _layoutTextAreaHeight > 0)
         {
             var sectionSlot = Math.Max(0, (int)(contentY / _layoutTextAreaHeight));
+            var physicalSlot = _surfacePlan.PageStack is null ? sectionSlot : PhysicalPageForBodyPage(sectionSlot);
             if (!_slotBodySections.TryGetValue(sectionSlot, out var section))
             {
                 _slotBodySections[sectionSlot] = section = _layoutSectionIndex;
                 if (_surfacePlan.PageStack is { } stack)
                 {
                     var size = LayoutPaperSize(_layoutSections[section].Page);
-                    stack.SetPageSize(sectionSlot, size.Width, size.Height);
+                    stack.SetPageSize(physicalSlot, size.Width, size.Height);
                 }
             }
             var top = bounds[Math.Clamp(section, 0, bounds.Length - 1)].Top;
-            return _surfacePlan.PageTopDip(sectionSlot) + top + contentY - sectionSlot * _layoutTextAreaHeight;
+            return _surfacePlan.PageTopDip(physicalSlot)
+                + top + contentY - sectionSlot * _layoutTextAreaHeight;
         }
         if (!_surfacePlan.IsPrintLayout || _footnoteContinuationByBodyPage.Count == 0)
             return _surfacePlan.ContentYToPageSpaceY(contentY, _colCount);
@@ -9879,10 +9906,6 @@ public sealed partial class DocumentView : Control
 
     private void BuildFootnoteContinuationItems()
     {
-        const double DefaultHfDistancePt = 36.0;
-        var footerDistPt = _doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : DefaultHfDistancePt;
-        var footerDistDip = footerDistPt * PxPerPoint;
-        var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
         var sourceByNote = new Dictionary<int, (List<(string Text, RunFormatting Format, Equation? Equation)> Spans, int Offset)>();
 
         Paragraph FragmentParagraph(DocumentFootnoteContinuationFragment fragment)
@@ -9956,18 +9979,20 @@ public sealed partial class DocumentView : Control
 
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
+            var geometry = FootnotePageGeometry(logicalBodyPage);
+            var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
             for (var fragmentPageIndex = 0; fragmentPageIndex < continuation.Pages.Count; fragmentPageIndex++)
             {
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
-                var pageBottom = pageTop + _pageHeightPx;
-                var footnoteBottom = Math.Min(pageBottom - _marginBottomDip, pageBottom - footerDistDip);
-                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - (pageTop + _marginTopDip));
-                var bandTop = Math.Max(pageTop + _marginTopDip, footnoteBottom - bandHeight);
+                var pageBottom = pageTop + geometry.Height;
+                var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
+                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - (pageTop + geometry.Top));
+                var bandTop = Math.Max(pageTop + geometry.Top, footnoteBottom - bandHeight);
 
                 if (page.SeparatorKind != DocumentFootnoteSeparatorKind.None)
-                    _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, bandTop));
+                    _noteSeparators.Add((geometry.Left, geometry.Left + separatorWidth, bandTop));
 
                 var y = bandTop + FootnoteTopPadding;
                 foreach (var fragment in page.Fragments)
@@ -9975,9 +10000,9 @@ public sealed partial class DocumentView : Control
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
                         [FragmentParagraph(fragment)],
-                        _contentLeft,
+                        geometry.Left,
                         y,
-                        _contentWidth);
+                        geometry.Width);
                 }
             }
         }
@@ -9985,6 +10010,13 @@ public sealed partial class DocumentView : Control
 
     private int PhysicalPageForBodyPage(int logicalBodyPage)
     {
+        if (_surfacePlan.PageStack is null)
+            return _footnotePhysicalPagePlan.PhysicalPageForBodyPage(logicalBodyPage);
+        if (_footnoteContinuationByBodyPage.Count == 0)
+            return Math.Max(0, logicalBodyPage);
+        if (logicalBodyPage >= _footnotePhysicalPagePlan.BodyPageCount)
+            return Math.Max(0, logicalBodyPage + _footnotePhysicalPagePlan.PhysicalPageCount
+                - _footnotePhysicalPagePlan.BodyPageCount);
         return _footnotePhysicalPagePlan.PhysicalPageForBodyPage(logicalBodyPage);
     }
 
@@ -10021,9 +10053,14 @@ public sealed partial class DocumentView : Control
         if (page?.LogicalBodyPageIndex is int logicalBodyPage)
             return logicalBodyPage;
 
-        // A note reference cannot normally land inside a continuation-only page. Keep the nearest
-        // preceding body page as a defensive fallback for unusual zero-width source runs.
-        return Math.Clamp(physicalPage, 0, Math.Max(0, _bodyPageCount - 1));
+        // Continuation-only pages belong to the preceding body page's section.
+        if (_surfacePlan.PageStack is null)
+            return Math.Clamp(physicalPage, 0, Math.Max(0, _bodyPageCount - 1));
+        return _footnotePhysicalPagePlan.Pages
+            .Where(candidate => candidate.PhysicalPageIndex < physicalPage && candidate.LogicalBodyPageIndex.HasValue)
+            .Select(candidate => candidate.LogicalBodyPageIndex!.Value)
+            .DefaultIfEmpty(Math.Clamp(physicalPage, 0, Math.Max(0, _bodyPageCount - 1)))
+            .Last();
     }
 
     private void RebuildFootnotePhysicalPagePlan()

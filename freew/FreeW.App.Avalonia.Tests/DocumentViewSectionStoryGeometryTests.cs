@@ -13,6 +13,56 @@ public sealed class DocumentViewSectionStoryGeometryTests
     [Theory]
     [InlineData(612, 792, 792, 612)]
     [InlineData(792, 612, 612, 792)]
+    public async Task Long_final_section_footnotes_keep_continuation_pages_on_final_paper(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.FinalSectionHeadersFooters.Footer = new HeaderFooter("Final footer");
+            doc.Blocks.Add(new Paragraph("First section")
+            {
+                SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                    SectionBreakKind.NextPage)
+            });
+            var body = new Paragraph("Final section ");
+            body.Runs.Add(Run.FootnoteReference(1));
+            doc.Blocks.Add(body);
+            for (var index = 0; index < 85; index++)
+                doc.Blocks.Add(new Paragraph($"Body{index:000}"));
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThan(3);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            foreach (var page in pages.Skip(1))
+            {
+                page.WidthPoints.Should().Be(finalWidth);
+                page.HeightPoints.Should().Be(finalHeight);
+                page.Ops.OfType<PdfText>().Select(item => item.Text).Should().Contain("Final footer");
+            }
+            var words = pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .SelectMany(item => item.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Where(text => text.StartsWith("fn", StringComparison.Ordinal)).ToArray();
+            words.Should().HaveCount(800);
+            words.Distinct().Should().HaveCount(800);
+            pages.Count(page => page.Ops.OfType<PdfText>()
+                .Any(item => item.Text.StartsWith("fn", StringComparison.Ordinal))).Should().BeGreaterThan(1);
+            pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                .Count(item => item.Text.StartsWith("Body", StringComparison.Ordinal)).Should().Be(85);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
     public async Task Mixed_paper_sizes_place_short_footnotes_in_their_own_section(
         int firstWidth, int firstHeight, int finalWidth, int finalHeight)
     {
