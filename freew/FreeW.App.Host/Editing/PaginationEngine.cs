@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
+using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
@@ -1905,27 +1906,8 @@ internal static class PaginationEngine
 
     internal static IEnumerable<int> FootnoteIdsInModelBlock(FreeW.Core.Model.Block block)
     {
-        switch (block)
-        {
-            case FreeW.Core.Model.Paragraph paragraph:
-                foreach (var run in paragraph.Runs)
-                    if (run.FootnoteId is { } id)
-                        yield return id;
-                break;
-
-            case FreeW.Core.Model.Table table:
-                foreach (var row in table.Rows)
-                    foreach (var cell in row.Cells)
-                    {
-                        foreach (var paragraph in cell.Paragraphs)
-                            foreach (var id in FootnoteIdsInModelBlock(paragraph))
-                                yield return id;
-                        foreach (var nested in cell.NestedTables)
-                            foreach (var id in FootnoteIdsInModelBlock(nested))
-                                yield return id;
-                    }
-                break;
-        }
+        foreach (var anchor in DocumentNoteAnchorPlanner.ReferencesInBlock(block, 0, footnote: true))
+            yield return anchor.Id;
     }
 
     /// <summary>

@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 using SkiaSharp;
 
@@ -24,6 +25,220 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReferenceAfterRecomputedField_UsesRenderedPage(bool inTable)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs = { Run.ComplexFieldRun(" SECTIONPAGES ", "long cached result"),
+                    new Run(" reference "), Run.FootnoteReference(1) }
+            };
+            if (inTable)
+            {
+                var table = new Table();
+                var row = new TableRow();
+                var cell = new TableCell();
+                cell.Paragraphs.Add(paragraph);
+                row.Cells.Add(cell);
+                table.Rows.Add(row);
+                doc.Blocks.Add(table);
+            }
+            else
+                doc.Blocks.Add(paragraph);
+
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "fieldanchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("fieldanchor", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcludedOnlyReference_RemainsUnresolved(bool deleted)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var excluded = deleted
+                ? Run.FootnoteReference(1)
+                : new Run("1", RunFormatting.Default with { Hidden = true }) { FootnoteId = 1 };
+            if (deleted) excluded.Revision = RevisionKind.Deleted;
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Earlier "), excluded } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "unresolved anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("unresolved", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedTableReference_UsesOnlyUnambiguousParagraphPage(bool zeroLength)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            var paragraph = new Paragraph { Runs = { new Run("Nested\r\n"), Run.PageNumberField() } };
+            paragraph.Runs.Add(zeroLength ? new Run("") { FootnoteId = 1 } : Run.FootnoteReference(1));
+            nestedCell.Paragraphs.Add(paragraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "nested anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("nested", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task NestedReferencesInSplitParagraph_UseTheirOwnRenderedPages()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph { Runs = { new Run("Start "), Run.FootnoteReference(1) } };
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("\nNested line", 100))));
+            paragraph.Runs.Add(Run.FootnoteReference(2));
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell();
+            nestedCell.Paragraphs.Add(paragraph);
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            var outer = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+            doc.Blocks.Add(outer);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "FirstNestedReference");
+            doc.Footnotes[2] = new Footnote(2, "SecondNestedReference");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var first = items!.First(item => item.Text.Contains("FirstNestedReference", StringComparison.Ordinal));
+        var second = items!.First(item => item.Text.Contains("SecondNestedReference", StringComparison.Ordinal));
+        Math.Floor((first.Y - 24) / (1056 + 20)).Should().Be(0);
+        Math.Floor((second.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExcludedReference_DoesNotOverrideLaterVisibleReference(bool deleted)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var excluded = deleted
+                ? Run.FootnoteReference(1)
+                : new Run("1", RunFormatting.Default with { Hidden = true }) { FootnoteId = 1 };
+            if (deleted) excluded.Revision = RevisionKind.Deleted;
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Earlier "), excluded } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("Later "), Run.FootnoteReference(1) } });
+            doc.Footnotes[1] = new Footnote(1, "visible anchor");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchor = items!.First(item => item.Text.Contains("visible", StringComparison.Ordinal));
+        Math.Floor((anchor.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task EmptyTableReference_UsesItsCellPage_WhileOrphanRemainsOnLastPage()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = new Table();
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.Paragraphs.Add(new Paragraph { Runs = { new Run("before"), new Run("") { FootnoteId = 1 }, new Run("after") } });
+            row.Cells.Add(cell);
+            table.Rows.Add(row);
+            doc.Blocks.Add(table);
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"Body filler {index}."));
+            doc.Footnotes[1] = new Footnote(1, "anchored note");
+            doc.Footnotes[2] = new Footnote(2, "orphan note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var anchored = items!.First(item => item.Text.Contains("anchored", StringComparison.Ordinal));
+        var orphan = items!.First(item => item.Text.Contains("orphan", StringComparison.Ordinal));
+        Math.Floor((anchored.Y - 24) / (1056 + 20)).Should().Be(0);
+        Math.Floor((orphan.Y - 24) / (1056 + 20)).Should().BeGreaterThan(0);
+    }
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
@@ -81,6 +296,50 @@ public sealed class DocumentViewNoteRenderTests
                 id.Should().Be(7);
                 view.TryGetNoteReferenceAt(new Point(glyph.X + 300, point.Y), out _, out _).Should().BeFalse();
             }
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Note_reference_hit_testing_uses_display_identity_after_a_field(bool inTable, bool footnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs = { Run.ComplexFieldRun(" SECTIONPAGES ", "long cached result"), new Run("x"),
+                    footnote ? Run.FootnoteReference(7) : Run.EndnoteReference(7), new Run("z") }
+            };
+            if (inTable)
+            {
+                var table = Table.Create(1, 1);
+                table.Rows[0].Cells[0].Paragraphs.Clear();
+                table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+                doc.Blocks.Add(table);
+            }
+            else
+                doc.Blocks.Add(paragraph);
+            if (footnote) doc.Footnotes[7] = new Footnote(7, "foot");
+            else doc.Endnotes[7] = new Endnote(7, "end");
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1200));
+            var glyphs = view.GetPlacedForBlock(0).ToArray();
+            var neighbor = Array.FindIndex(glyphs, glyph => glyph.Ch == 'x');
+            neighbor.Should().BeGreaterThanOrEqualTo(0);
+            static Point Center((char Ch, double X, double W, double Y, double LineHeight, bool IsSubscript) glyph) =>
+                new(glyph.X + glyph.W / 2, glyph.Y + glyph.LineHeight / 2);
+            view.TryGetNoteReferenceAt(Center(glyphs[neighbor]), out _, out _).Should().BeFalse();
+            view.TryGetNoteReferenceAt(Center(glyphs[neighbor + 1]), out var actualFootnote, out var id).Should().BeTrue();
+            actualFootnote.Should().Be(footnote);
+            id.Should().Be(7);
         });
         ran.Should().BeTrue();
     }

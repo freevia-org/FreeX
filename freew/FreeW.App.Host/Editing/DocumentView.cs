@@ -11801,7 +11801,16 @@ public sealed partial class DocumentView : RichTextBox
                     wpfCell.Background = new SolidColorBrush(cellFill);
                 if (styleBold)
                     wpfCell.FontWeight = FontWeights.Bold;
+                var cellFillColor = (wpfCell.Background as SolidColorBrush)?.Color;
                 var hasPlannedCellBorders = cellBorderPlan.HasVisibleEdges;
+                if (!hasPlannedCellBorders && cellBorderPlan.HasVisibleDiagonals)
+                {
+                    // Keep the native paragraph blocks editable. The background stretches to the
+                    // actual merged cell bounds without inserting a read-only UI container.
+                    var paintHeight = (rowHeightPx ?? 24) * mergedRowSpan;
+                    wpfCell.Background = TableCellBorderChrome.CreateDiagonalBackground(
+                        cellBorderPlan, wpfCell.Background, cellTextWidthDip ?? 120, paintHeight);
+                }
                 if (!hasPlannedCellBorders && table.Formatting.Borders && flowCellSpacingDip <= 0 &&
                     modelCell.VerticalMerge is VerticalMergeState.Restart or VerticalMergeState.Continue)
                 {
@@ -12022,8 +12031,8 @@ public sealed partial class DocumentView : RichTextBox
                     InsertNestedTableBlocks(wpfCell, modelCell, document, includeFootnotes: !isRepeatedHeader);
                 // Word draws "automatic" text colour white on a dark cell fill; only runs with no colour of
                 // their own take it (the overlay skips runs that already carry one).
-                if (styleTextColorHex is null && wpfCell.Background is SolidColorBrush { Color: var cellFillColor }
-                    && IsDarkAutoTextBackground(cellFillColor))
+                if (styleTextColorHex is null && cellFillColor is { } fillColor
+                    && IsDarkAutoTextBackground(fillColor))
                     styleTextColorHex = "FFFFFF";
                 if (styleBold || styleTextColorHex is not null)
                     ApplyTableStyleRunOverlay(wpfCell, styleBold, styleTextColorHex);
@@ -12470,7 +12479,8 @@ public sealed partial class DocumentView : RichTextBox
         double cellSpacingDip = 0,
         bool isHeaderRow = false)
     {
-        var pitchDip = ((row.HeightPt ?? 0) + Math.Max(0, margins.TopPt)) * PxPerPoint;
+        var pitchDip = DocumentViewLayoutPlanner.ResolveAuthoredTableRowHeightDip(row, 0)
+            + Math.Max(0, margins.TopPt) * PxPerPoint;
         return Math.Max(0, isHeaderRow || row.IsRepeatingHeader ? pitchDip - cellSpacingDip : pitchDip);
     }
 
@@ -13331,6 +13341,7 @@ public sealed partial class DocumentView : RichTextBox
     {
         var width = 0.0;
         double? decimalAlignmentOffset = null;
+        var segments = new List<(string Text, ModelRun Run)>();
 
         for (var i = runIndex; i < runs.Count; i++)
         {
@@ -13343,24 +13354,24 @@ public sealed partial class DocumentView : RichTextBox
             if (start >= text.Length)
                 continue;
 
-            var bounds = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                start, text.Length, index => text[index], _ => 0);
-            var nextTabIndex = bounds.EndIndex < text.Length ? bounds.EndIndex : -1;
-            var segment = text[start..bounds.EndIndex];
+            var nextTabIndex = text.IndexOf('\t', start);
+            var segment = nextTabIndex < 0 ? text[start..] : text[start..nextTabIndex];
             if (segment.Length > 0)
-            {
-                var separatorIndex = decimalAlignmentOffset is null && bounds.DecimalOffsetDip is not null
-                    ? segment.IndexOfAny(['.', ',']) : -1;
-                if (separatorIndex >= 0)
-                    decimalAlignmentOffset = width + MeasureRunText(segment[..separatorIndex], run, paragraph, document);
-
-                width += MeasureRunText(segment, run, paragraph, document);
-            }
+                segments.Add((segment, run));
 
             if (nextTabIndex >= 0)
                 break;
         }
 
+        var separatorIndex = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(string.Concat(segments.Select(s => s.Text)));
+        var offset = 0;
+        foreach (var (text, run) in segments)
+        {
+            if (separatorIndex >= offset && separatorIndex < offset + text.Length)
+                decimalAlignmentOffset = width + MeasureRunText(text[..(separatorIndex - offset)], run, paragraph, document);
+            width += MeasureRunText(text, run, paragraph, document);
+            offset += text.Length;
+        }
         return new TabFollowingSegmentMetrics(width, decimalAlignmentOffset);
     }
 
