@@ -322,6 +322,10 @@ public sealed class ChartModel
     /// <summary><c>&lt;c:gapWidth&gt;</c> of an of-pie chart: the gap between the two plots as a percentage of the secondary plot (0-500).</summary>
     public int OfPieGapWidth { get; set; } = 100;
     public double FirstSliceAngle { get; set; }
+
+    /// <summary>Resolves the first slice rotation stored in the 3-D view for a 3-D pie.</summary>
+    public double ResolveFirstSliceAngle() =>
+        Type == ChartType.ThreeDPie ? ThreeDView?.RotationY ?? FirstSliceAngle : FirstSliceAngle;
     public int ExplodedSliceIndex { get; set; } = -1;
     public double ExplodedSliceDistance { get; set; } = 0.1;
 

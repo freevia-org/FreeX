@@ -127,8 +127,12 @@ public static class ChartFormatPanePlanner
                 if (chart.Type == ChartType.ThreeDSurface)
                     AddThreeDSurfaceRows(rows, chart);
                 else if (chart.Type == ChartType.ThreeDPie)
+                {
                     rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX",
                         chart.ThreeDView?.RotationX ?? 30));
+                    rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY",
+                        chart.ResolveFirstSliceAngle()));
+                }
                 break;
             case ChartElementKind.PlotArea:
                 rows.Add(Number(RowBorderThickness, "ChartFormatPane_BorderThickness", chart.PlotAreaBorderThickness));

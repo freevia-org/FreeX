@@ -111,7 +111,7 @@ public static class ChartQuickCommandPlanner
         return command switch
         {
             ChartQuickCommand.FirstSliceAngle => new ChartLayoutOptions(
-                FirstSliceAngle: chart.FirstSliceAngle >= 270 ? 0 : chart.FirstSliceAngle + 90),
+                FirstSliceAngle: chart.ResolveFirstSliceAngle() >= 270 ? 0 : chart.ResolveFirstSliceAngle() + 90),
             ChartQuickCommand.DoughnutHoleSize => new ChartLayoutOptions(
                 DoughnutHoleSize: chart.DoughnutHoleSize switch
                 {
