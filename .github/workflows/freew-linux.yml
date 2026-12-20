@@ -197,6 +197,7 @@ jobs:
             (cd "$dist" && sha256sum "$(basename "$appimage")" > "$(basename "$appimage").sha256")
             appimage_status="built"
             echo "appimage_name=$(basename "$appimage")" >> "$evidence_path"
+            file -Lb "$dist/FreeW-$runtime.AppDir/.DirIcon" | grep -q 'PNG image data, 256 x 256'
           else
             appimage_status="failed"
           fi
