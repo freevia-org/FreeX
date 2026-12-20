@@ -2851,7 +2851,7 @@ public static class ChartLayoutEngine
             var crossesDays = Math.Floor(axisMinimum) != Math.Floor(axisMaximum);
             var format = interval < 1d / 1440 ? (crossesDays ? "G" : "T")
                 : interval < 1 ? (crossesDays ? "g" : "t") : "d";
-            var text = date.ToString(format, CultureInfo.CurrentCulture);
+            var text = FormatDateAxisTick(request.Chart, date, date.ToString(format, CultureInfo.CurrentCulture));
             var label = labeledDates.Add(text) ? text : string.Empty;
             ticks.Add(new AxisTick(tickValue, scale.Transform(tickValue), label));
         }
@@ -2868,6 +2868,25 @@ public static class ChartLayoutEngine
             Scale = scale,
             LabelAngle = labelAngle,
         };
+    }
+
+    private static string FormatDateAxisTick(ChartModel chart, DateTime date, string fallback)
+    {
+        var format = chart.XAxisNumberFormatCode;
+        if (string.IsNullOrWhiteSpace(format) || format.Equals("General", StringComparison.OrdinalIgnoreCase))
+            return fallback;
+
+        try
+        {
+            // The scale uses OLE Automation days. NumberFormatter expects the workbook's Excel serial.
+            var serial = DateTimeValue.FromDateTime(date).Value - (chart.Uses1904DateSystem ? 1462 : 0);
+            var text = NumberFormatter.Format(new NumberValue(serial), format, chart.Uses1904DateSystem);
+            return string.IsNullOrEmpty(text) ? fallback : text;
+        }
+        catch (ArgumentException)
+        {
+            return fallback;
+        }
     }
 
     private static bool TryBuildAuthoredDateTicks(ChartModel chart, AxisScale scale, out List<AxisTick> ticks)
@@ -2904,6 +2923,7 @@ public static class ChartLayoutEngine
         }
 
         // Calendar arithmetic keeps month and year ticks on their boundaries, including leap years.
+        var labeledDates = new HashSet<string>();
         var index = 0;
         for (; index < 512; index++)
         {
@@ -2911,7 +2931,10 @@ public static class ChartLayoutEngine
             if (value > scale.Maximum)
                 break;
             if (value >= scale.Minimum)
-                ticks.Add(new AxisTick(value, scale.Transform(value), date.ToString("d", CultureInfo.CurrentCulture)));
+            {
+                var label = FormatDateAxisTick(chart, date, date.ToString("d", CultureInfo.CurrentCulture));
+                ticks.Add(new AxisTick(value, scale.Transform(value), labeledDates.Add(label) ? label : string.Empty));
+            }
 
             try
             {
