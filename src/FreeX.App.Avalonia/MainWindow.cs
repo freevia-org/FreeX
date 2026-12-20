@@ -13125,7 +13125,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // WPF plans the menu for the clicked cell (OnGridContextMenuRequested), which stays inside a
         // preserved multi-cell selection; the keyboard path uses the active cell.
         var address = clickedCell ?? _session.ActiveCell;
-        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
+        var state = WorksheetContextMenuPlanner.ResolveWorksheetState(_session.Workbook, sheet, address, _session.SelectedRanges) with
         {
             PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
                 _session.Workbook, sheet, address),
