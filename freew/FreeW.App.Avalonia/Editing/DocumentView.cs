@@ -4776,7 +4776,10 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+            var textWidth = string.IsNullOrEmpty(item.Text)
+                ? 0 : Build(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var alignedX = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, textWidth, isLast: true);
+            AddTextRegion(item.Text, item.Fmt, alignedX, item.Y);
         }
 
         // List labels and nested-cell text are drawn from _markers rather than _placed.
@@ -8606,7 +8609,7 @@ public sealed partial class DocumentView : Control
                 });
             }
 
-            if (!hasAnyTab && !hasVisualObjects)
+            if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
             {
                 // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
                 // header/footer line is still clickable for editing (the caret needs a region to land in).
