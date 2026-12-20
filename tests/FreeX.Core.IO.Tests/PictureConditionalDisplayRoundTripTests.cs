@@ -77,4 +77,32 @@ public sealed class PictureConditionalDisplayRoundTripTests
         ids.Should().OnlyHaveUniqueItems();
     }
 
+    [Fact]
+    public void MultiplePicturesAllocateUniqueDrawingIds()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        foreach (var column in new uint[] { 1, 3 })
+        {
+            var picture = new PictureModel
+            {
+                Kind = PictureKind.CellRangeSnapshot, Anchor = new(sheet.Id, 1, column),
+                Width = 160, Height = 800, SourceRowCount = 40, SourceColumnCount = 1
+            };
+            for (uint row = 0; row < 40; row++)
+                picture.Cells.Add(new PictureCellSnapshot(row, 0, "value") { ConditionalIcon = new("3Symbols", 2, 3, true) });
+            sheet.Pictures.Add(picture);
+        }
+        using var stream = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, stream);
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        using var xml = archive.GetEntry("xl/drawings/drawing1.xml")!.Open();
+        var drawing = XDocument.Load(xml);
+        XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        var ids = drawing.Descendants(xdr + "cNvPr").Select(e => (string?)e.Attribute("id")).ToArray();
+        ids.Length.Should().BeGreaterThan(200);
+        ids.Should().OnlyHaveUniqueItems();
+    }
+
 }

@@ -383,6 +383,10 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         var drawingRelsXml = new XDocument(new XElement(packageRelNs + "Relationships", preservedRelationships));
         var anchors = new List<XElement>(preservedAnchors);
         var nextPictureIndex = pictureIndex;
+        // Snapshot groups can contain many shapes per cell. Allocate their IDs across the
+        // drawing part so adjacent pictures never reuse IDs when their groups are large.
+        long nextSnapshotShapeId = 2_000_000_000;
+        long AllocateSnapshotShapeId() => nextSnapshotShapeId--;
         var shapeIndex = 1;
         var hyperlinkRelIndex = 1;
 
@@ -538,7 +542,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                     picture,
                     currentPictureIndex,
                     spreadsheetDrawingNs,
-                    drawingNs, sheet.IsRightToLeft));
+                    drawingNs, sheet.IsRightToLeft, AllocateSnapshotShapeId));
                 return;
             }
 
@@ -902,7 +906,8 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         int pictureIndex,
         XNamespace spreadsheetDrawingNs,
         XNamespace drawingNs,
-        bool isRightToLeft)
+        bool isRightToLeft,
+        Func<long> allocateShapeId)
     {
         var widthEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Width));
         var heightEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Height));
@@ -922,18 +927,17 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 cellLookup[(cell.RowOffset, cell.ColumnOffset)] = cell;
         }
 
-        var groupId = 10000L + pictureIndex;
+        var groupId = allocateShapeId();
         var children = new List<XElement>
         {
-            ToPictureSnapshotBackgroundShape(groupId + 1, widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
+            ToPictureSnapshotBackgroundShape(allocateShapeId(), widthEmu, heightEmu, spreadsheetDrawingNs, drawingNs)
         };
 
-        var cellSerial = 1;
         foreach (var cell in cellLookup.Values.OrderBy(c => c.RowOffset).ThenBy(c => c.ColumnOffset))
         {
             var x = cell.ColumnOffset * cellWidthEmu;
             var y = cell.RowOffset * cellHeightEmu;
-            var cellShape = ToPictureSnapshotCellShape(cell, groupId * 1000 + cellSerial++,
+            var cellShape = ToPictureSnapshotCellShape(cell, allocateShapeId(),
                 x, y, cellWidthEmu, cellHeightEmu, spreadsheetDrawingNs, drawingNs);
             if (cell.ConditionalDataBar is null && cell.ConditionalIcon is null)
             {
@@ -947,14 +951,14 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             HidePictureSnapshotCellText(cellShape, drawingNs);
             children.Add(cellShape);
             foreach (var graphic in ToPictureSnapshotConditionalGraphics(cell, x, y, cellWidthEmu, cellHeightEmu,
-                         () => groupId * 1000 + cellSerial++, spreadsheetDrawingNs, drawingNs, isRightToLeft))
+                         () => allocateShapeId(), spreadsheetDrawingNs, drawingNs, isRightToLeft))
                 children.Add(graphic);
 
             if (!string.IsNullOrEmpty(cell.Text) && cell.ConditionalDataBar is not { ShowValue: false } &&
                 cell.ConditionalIcon is not { ShowValue: false })
             {
                 var properties = visibleText.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr");
-                properties?.SetAttributeValue("id", groupId * 1000 + cellSerial++);
+                properties?.SetAttributeValue("id", allocateShapeId());
                 properties?.SetAttributeValue("name", $"Display {cell.RowOffset}_{cell.ColumnOffset}");
                 properties?.Element(drawingNs + "extLst")?.Remove();
                 var spPr = visibleText.Element(spreadsheetDrawingNs + "spPr")!;
