@@ -2331,6 +2331,10 @@ public sealed partial class MainWindow : Window
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.select-recipients"),
             new ActionRibbonCommand(() => RunUiTask(SelectRecipientsAsync)));
+        registry.Register(new RibbonCommandId("freew.merge-type-new-list"),
+            new ActionRibbonCommand(() => RunUiTask(TypeNewRecipientsAsync)));
+        registry.Register(new RibbonCommandId("freew.merge-use-existing-list"),
+            new ActionRibbonCommand(() => RunUiTask(UseExistingRecipientsAsync)));
         registry.Register(new RibbonCommandId("freew.merge-field"),
             new ActionRibbonCommand(() => RunUiTask(InsertMergeFieldAsync)));
         registry.Register(new RibbonCommandId("freew.merge-match-fields"),
@@ -2467,6 +2471,71 @@ public sealed partial class MainWindow : Window
             return;
         var transition = _mailMerge.LoadRecipientsCsvWithTransition(csv);
         _status.Text = transition.Message;
+        _editor.Focus();
+    }
+
+    private async Task UseExistingRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = MailMergeRecipientSourceText.SelectTitle,
+            AllowMultiple = false,
+            FileTypeFilter = MailMergeRecipientSourcePlanner.OpenFilters.Select(filter =>
+                new FilePickerFileType(filter.Label) { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() }).ToArray(),
+        });
+        if (files.Count == 0)
+            return;
+        using var file = files[0];
+        var path = file.TryGetLocalPath();
+        if (path is null)
+        {
+            _status.Text = MailMergeRecipientSourcePlanner.DescribeFailure(new IOException());
+            return;
+        }
+        try
+        {
+            var session = RecipientSourceImportSession.Open(path);
+            if (await MailMergeDialogs.AskRecipientSourceAsync(this, session) is { } data)
+                _status.Text = _mailMerge.LoadRecipientsWithTransition(data).Message;
+        }
+        catch (Exception exception) when (exception is FreeW.Core.IO.RecipientSources.RecipientSourceException or IOException or UnauthorizedAccessException)
+        {
+            _status.Text = MailMergeRecipientSourcePlanner.DescribeFailure(exception);
+        }
+        _editor.Focus();
+    }
+
+    private async Task TypeNewRecipientsAsync()
+    {
+        if (_mailMerge is null)
+            return;
+        var csv = await MailMergeDialogs.AskRecipientCsvAsync(this, string.Empty);
+        if (string.IsNullOrWhiteSpace(csv))
+            return;
+        var data = MergeData.FromCsv(csv);
+        var filters = MailMergeRecipientSourcePlanner.SaveFilters;
+        using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = MailMergeRecipientSourceText.SaveTitle,
+            SuggestedFileName = MailMergeRecipientSourceText.DefaultFileName,
+            DefaultExtension = "csv",
+            FileTypeChoices = filters.Select(filter => new FilePickerFileType(filter.Label)
+                { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() }).ToArray(),
+        });
+        if (file is null)
+            return;
+        try
+        {
+            await using var stream = await file.OpenWriteAsync();
+            FreeW.Core.IO.RecipientSources.RecipientListFile.Save(stream, Path.GetExtension(file.Name), data);
+            _status.Text = _mailMerge.LoadRecipientsWithTransition(data).Message;
+        }
+        catch (Exception exception) when (exception is FreeW.Core.IO.RecipientSources.RecipientSourceException or IOException or UnauthorizedAccessException)
+        {
+            _status.Text = MailMergeRecipientSourceText.SaveError(MailMergeRecipientSourcePlanner.DescribeFailure(exception));
+        }
         _editor.Focus();
     }
 

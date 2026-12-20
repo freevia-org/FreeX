@@ -959,6 +959,13 @@ internal static class FreeWAvaloniaRibbonCommands
         DocumentView editor,
         FreeWRibbonHostExecutionPorts callbacks)
     {
+        // These controls open menus; their individual presets perform the mutations.
+        foreach (var id in new[]
+        {
+            "freew.image-corrections", "freew.image-color", "freew.image-transparency", "freew.image-effects"
+        })
+            r.Register(id, EmptyRibbonCommand.Instance);
+
         // These IDs are the WPF authority's Picture Format > Adjust routes. Keep the
         // value-preserving mutations in DocumentView so both hosts use the shared model commands.
         foreach (var preset in ImageAdjustmentCommandPlanner.AdjustmentPresets)
