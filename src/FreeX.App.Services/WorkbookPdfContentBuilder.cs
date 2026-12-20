@@ -1813,10 +1813,24 @@ public static partial class WorkbookPdfContentBuilder
             }
             else
             {
+                var sourceText = shape.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+                var sourceOffset = 0;
                 for (var index = 0; index < lines.Count && index * lineHeight < availableHeight; index++)
                 {
                     var line = lines[index];
-                    var lineWidth = textMeasurer.Measure(line, shape.TextFont.FontFamily, shape.TextFont.FontSize, shape.TextFont.Bold, shape.TextFont.Italic).Width;
+                    var lineStart = sourceText.IndexOf(line, sourceOffset, StringComparison.Ordinal);
+                    var paragraphIndex = lineStart >= 0 ? sourceText.Take(lineStart).Count(c => c == '\n') : index;
+                    if (lineStart >= 0) sourceOffset = lineStart + line.Length;
+                    var direction = paragraphIndex < shape.WordArtParagraphDirections.Count &&
+                        shape.WordArtParagraphDirections[paragraphIndex];
+                    var face = ToPdfFontFace(shape.TextFont.Bold, shape.TextFont.Italic);
+                    var clusters = shape.WordArt is not null
+                        ? ShapeWordArtLine(line, shape.TextFont.FontFamily, face, shape.TextFont.FontSize, direction, textMeasurer)
+                        : [];
+                    var hasGlyphs = clusters.Count > 0 && clusters.All(cluster => cluster.Glyphs.Count > 0 &&
+                        double.IsFinite(cluster.Width) && cluster.Width >= 0);
+                    var lineWidth = hasGlyphs ? clusters.Sum(cluster => cluster.Width) :
+                        textMeasurer.Measure(line, shape.TextFont.FontFamily, shape.TextFont.FontSize, shape.TextFont.Bold, shape.TextFont.Italic).Width;
                     var left = shape.TextHorizontalAlignment switch
                     {
                         DrawingShapeTextHAlign.Center => shape.Bounds.Left + leftInset + Math.Max(0, (availableWidth - lineWidth) / 2),
@@ -1826,6 +1840,8 @@ public static partial class WorkbookPdfContentBuilder
                     var textOp = new PdfText(left * scaleX, pageHeight - ((textTop + index * lineHeight) * scaleY + fontSize), fontSize,
                         ToPdfFontFace(shape.TextFont.Bold, shape.TextFont.Italic), shape.BlackAndWhite ? PdfColor.Black : ToPdfColor(shape.TextFont.Color),
                         line, shape.TextFont.FontFamily);
+                    if (hasGlyphs && scaleY > 0 && scaleX > 0)
+                        textOp = PositionPdfGlyphs(textOp, clusters, shape.TextFont.FontSize, scaleX / scaleY);
                     textOps.Add(ApplyWordArt(textOp));
                 }
             }
