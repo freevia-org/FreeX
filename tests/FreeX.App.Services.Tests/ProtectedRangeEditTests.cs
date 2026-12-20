@@ -868,6 +868,55 @@ public sealed class ProtectedRangeEditTests
         sheet.GetValue(e1.Start).Should().Be(new TextValue("keep"));
     }
 
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(null, false, true)]
+    [InlineData("wrong", false, false)]
+    [InlineData("wrong", false, true)]
+    [InlineData("secret", true, false)]
+    [InlineData("secret", true, true)]
+    public void RepeatSort_RequestsPasswordForTheNewSelection(string? password, bool succeeds, bool custom)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var first = GridRange.Parse("A1:A3", sheet.Id);
+        var second = GridRange.Parse("C1:C3", sheet.Id);
+        foreach (var range in new[] { first, second })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+            sheet.SetCell(range.Start, new NumberValue(3));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, range.Start.Col), new NumberValue(1));
+            sheet.SetCell(range.End, new NumberValue(2));
+        }
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.Sort);
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) =>
+        {
+            prompts.Add(range);
+            return range == first ? "secret" : password;
+        };
+        session.SelectRange(first);
+        var initial = custom
+            ? session.SortSelectedRange([new SortKey(0, true)], new SortOptions(), hasHeaders: false)
+            : session.SortSelectedRange(true);
+        initial.Success.Should().BeTrue(initial.ErrorMessage);
+        session.SelectRange(second);
+        var repeat = session.RepeatLastAction();
+        repeat.Success.Should().Be(succeeds, repeat.ErrorMessage);
+        prompts.Should().Equal(first, second);
+        sheet.GetValue(second.Start).Should().Be(new NumberValue(succeeds ? 1 : 3));
+        if (succeeds)
+        {
+            session.UndoLastEdit().Success.Should().BeTrue();
+            sheet.GetValue(second.Start).Should().Be(new NumberValue(3));
+        }
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
     {
         var workbook = new Workbook("Book");

@@ -794,3 +794,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Avalonia WordArt warping uses authored paragraph direction for worksheet and print preview text shaping. Straight-warp raster checks cover mixed Hebrew, Arabic and Latin text, including an RTL paragraph. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Unwarped WordArt PDF text now uses directional glyph shaping and visual run order when the font backend supports it. Text outlines and fills remain attached to the shaped text. Focused PDF drawing checks passed 77/77. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating a quick or custom sort rechecks protected ranges on the current selection. F4 requests the new range password and leaves data unchanged on cancellation or an incorrect password.
