@@ -7,6 +7,47 @@ namespace FreeX.App.Presentation.Tests.TextToColumns;
 
 public sealed class TextToColumnsApplyPlannerTests
 {
+    [Theory]
+    [InlineData(false, TextToColumnsColumnFormat.General)]
+    [InlineData(true, TextToColumnsColumnFormat.General)]
+    [InlineData(false, TextToColumnsColumnFormat.DateYMD)]
+    [InlineData(true, TextToColumnsColumnFormat.DateYMD)]
+    public void BuildSheetPlans_UsesWorkbookDateSystemForEveryGroupedSheet(bool use1904, TextToColumnsColumnFormat format)
+    {
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("test") { Uses1904DateSystem = use1904 };
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var range = GridRange.Parse("A1:A1", first.Id);
+        first.SetCell(range.Start, new TextValue("2024-01-02"));
+        second.SetCell(new CellAddress(second.Id, 1, 1), new TextValue("2024-01-03"));
+        var options = new TextToColumnsDialogResult(TextToColumnsDelimiterKind.Comma, ",", ColumnFormats: [format]);
+
+        var plans = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, [first.Id, second.Id], range, options);
+        var epoch = use1904 ? new DateTime(1904, 1, 1) : new DateTime(1899, 12, 30);
+        plans.Select(plan => plan.Edits.Single().NewCell.Value).Should().Equal(
+            new DateTimeValue((new DateTime(2024, 1, 2) - epoch).TotalDays),
+            new DateTimeValue((new DateTime(2024, 1, 3) - epoch).TotalDays));
+    }
+
+    [Fact]
+    public void Date1904_SourcePreviewAndTimeOnlyValuesKeepTheirMeaning()
+    {
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("test") { Uses1904DateSystem = true };
+        var sheet = workbook.AddSheet("Sheet");
+        var range = GridRange.Parse("A1:A1", sheet.Id);
+        sheet.SetCell(range.Start, new DateTimeValue(0));
+        TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range, uses1904DateSystem: true)
+            .Should().Equal("1904-01-01");
+        var options = new TextToColumnsDialogResult(TextToColumnsDelimiterKind.Comma, ",",
+            Destination: new CellAddress(sheet.Id, 1, 2));
+        var plan = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, [sheet.Id], range, options).Single();
+        plan.Edits.Single().NewCell.Value.Should().Be(new DateTimeValue(0));
+        TextToColumnsValueConverter.ConvertValue("12:00", TextToColumnsColumnFormat.General, uses1904DateSystem: true)
+            .Should().Be(new DateTimeValue(0.5));
+    }
+
     [Fact]
     public void WholeColumnSelection_ReadsAndEditsThroughContentWithoutLosingRowOffsets()
     {
