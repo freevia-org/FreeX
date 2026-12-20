@@ -812,3 +812,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Repeating Quick Analysis sparklines replaces the sparkline at each destination. Undo restores the previous groups and formatting, and redo restores the replacement. No WPF tests ran.
 
 - 2026-12-20: PDF line sparklines use the shared marker color rules, including tolerance for nearly equal high and low values. Focused PDF sparkline checks passed 25/25. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Black-and-white sheet printing renders sparkline lines, markers, bars and axes in black in preview and PDF. Focused preview and PDF checks passed 15/15 and 8/8. Native comparison remains open. No WPF tests ran.

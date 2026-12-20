@@ -132,6 +132,38 @@ public sealed class R114_PdfCrossSheetSparklineTests
         markers.Count(marker => marker.Color == new PdfColor(4, 5, 6)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(SparklineKind.Line, false)]
+    [InlineData(SparklineKind.Line, true)]
+    [InlineData(SparklineKind.Column, false)]
+    [InlineData(SparklineKind.Column, true)]
+    public void SparklinePdfHonorsBlackAndWhite(SparklineKind kind, bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "Book1.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        for (uint col = 1; col <= 3; col++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new NumberValue(col));
+
+        var color = new CellColor(12, 34, 56);
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            Kind = kind, DataRange = GridRange.Parse("A1:C1", sheet.Id),
+            Location = CellAddress.Parse("D1", sheet.Id), SeriesColor = color,
+            ShowMarkers = true, MarkersColor = color
+        });
+
+        var doc = BuildDocument(workbook, "A1:D2");
+        var ops = doc.Pages[0].Ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops);
+        var expected = blackAndWhite ? PdfColor.Black : new PdfColor(12, 34, 56);
+        var colors = kind == SparklineKind.Line
+            ? ops.OfType<PdfFillEllipse>().Select(item => item.Color)
+            : ops.OfType<PdfFillRect>().Select(item => item.Color);
+        colors.Count(item => item == expected).Should().BeGreaterThanOrEqualTo(3);
+        if (blackAndWhite)
+            colors.Should().NotContain(new PdfColor(12, 34, 56));
+    }
+
     private static PdfContentDocument BuildDocument(Workbook workbook, string selectedRange)
     {
         var intent = new WorkbookExportPrintIntent(
