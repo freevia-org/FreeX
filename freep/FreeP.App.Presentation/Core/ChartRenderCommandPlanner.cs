@@ -268,6 +268,22 @@ public static class ChartRenderCommandPlanner
 
         foreach (var primitive in scene.ComboLineSeries)
             AddLineSeries(commands, primitive);
+        foreach (var primitive in scene.ComboScatterSeries)
+        {
+            foreach (var path in primitive.LinePaths)
+                commands.Add(new ChartRenderCommand.LinePath(path));
+            foreach (var marker in primitive.Markers)
+                commands.Add(new ChartRenderCommand.Marker(PlanMarker(marker)));
+        }
+        foreach (var primitive in scene.ComboBubbles)
+            commands.Add(new ChartRenderCommand.Bubble(primitive));
+        foreach (var axis in scene.ComboXyAxes)
+        {
+            foreach (var tick in axis.Ticks)
+                AddLine(commands, tick, axis.Stroke);
+            foreach (var label in axis.Labels)
+                AddText(commands, label, ChartTextRole.SecondaryAxisLabel);
+        }
 
         foreach (var trendline in scene.Trendlines)
         {
@@ -610,6 +626,7 @@ public static class ChartRenderCommandPlanner
             AddText(commands, label, ChartTextRole.BubbleXAxisLabel);
         foreach (var label in plan.YAxisLabels)
             AddText(commands, label, ChartTextRole.BubbleYAxisLabel);
+        AddDataLabels(commands, plan.DataLabels);
     }
 
     private static void AddRadar(
