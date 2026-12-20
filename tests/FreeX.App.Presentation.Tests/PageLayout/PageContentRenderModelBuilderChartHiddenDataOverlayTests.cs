@@ -33,6 +33,46 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
     private const double HiddenValue = 777777;
     private static readonly FakeTextMeasurer Measurer = new();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_RepeatsChartAnchoredInPrintTitleBand(bool columns)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        if (columns)
+        {
+            sheet.PrintTitleColumns = new WorksheetRepeatRange(1, 1);
+            sheet.ColumnPageBreaks.Add(3);
+            chart.Left = 4;
+            chart.Top = 24;
+            chart.Width = 110;
+            chart.Height = 10;
+        }
+        else
+        {
+            sheet.PrintTitleRows = new WorksheetRepeatRange(1, 1);
+            sheet.RowPageBreaks.Add(5);
+            chart.Left = 24;
+            chart.Top = 4;
+            chart.Width = 30;
+            chart.Height = 40;
+        }
+
+        var pagination = Paginate(sheet);
+        pagination.PageCount.Should().BeGreaterThan(1);
+        var first = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, Measurer)!;
+        var later = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 1, Measurer)!;
+        var firstChart = first.Charts.Should().ContainSingle().Subject;
+        var laterChart = later.Charts.Should().ContainSingle().Subject;
+        laterChart.Bounds.Should().Be(firstChart.Bounds);
+        laterChart.BodyClip.Should().NotBeNull();
+        if (columns)
+            laterChart.BodyClip!.Value.Right.Should().BeLessThan(laterChart.Bounds.Right);
+        else
+            laterChart.BodyClip!.Value.Bottom.Should().BeLessThan(laterChart.Bounds.Bottom);
+    }
+
     [Fact]
     public void Build_PrintedChartOverlaysOmitHiddenRowDataWhenChartHidesIt()
     {
