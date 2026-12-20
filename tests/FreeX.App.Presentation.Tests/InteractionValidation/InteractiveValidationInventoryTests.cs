@@ -12,11 +12,11 @@ public sealed class InteractiveValidationInventoryTests
     {
         InteractiveValidationInventory.KeyboardShortcuts.Should().HaveCount(95);
         InteractiveValidationInventory.KeyboardShortcuts.Sum(scenario => scenario.Interactions.Count)
-            .Should().Be(285);
+            .Should().Be(284);
         InteractiveValidationInventory.KeyboardShortcuts
             .SelectMany(scenario => scenario.Interactions)
             .Count(interaction => interaction.Steps.Any(step => step.Modifiers.HasFlag(FreeKeyModifiers.Meta)))
-            .Should().Be(33);
+            .Should().Be(32);
 
         AreaCounts(InteractiveValidationInventory.KeyboardShortcuts, scenario => scenario.Area)
             .Should().BeEquivalentTo(new Dictionary<string, int>(StringComparer.Ordinal)
@@ -42,6 +42,16 @@ public sealed class InteractiveValidationInventoryTests
                 ["View"] = 4,
                 ["Workbook"] = 4,
             });
+    }
+
+    [Fact]
+    public void FlashFillDoesNotAdvertiseCommandEAsANativeShortcut()
+    {
+        var scenario = InteractiveValidationInventory.KeyboardShortcuts
+            .Single(item => item.Id == "shortcut.data.flash-fill");
+
+        scenario.Interactions.Should().ContainSingle()
+            .Which.DisplayText.Should().Be("Ctrl+E");
     }
 
     [Fact]
