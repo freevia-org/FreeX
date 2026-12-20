@@ -69,18 +69,29 @@ public static class PresentationVideoFrameTimeline
         // A transition sample plus the final still is required; each sample
         // consumes one extra clip relative to the original static segment.
         count = Math.Min(count, extraSampleBudget);
+        var fillsSegment = transitionTicks == duration.Ticks;
+        if (fillsSegment)
+        {
+            // Reserve a final incoming still even when the transition fills the segment.
+            count = (int)Math.Min(count, duration.Ticks - 1);
+            if (count < 1)
+                return [new(TimeSpan.Zero, duration, null)];
+        }
+        var sampledTicks = fillsSegment
+            ? duration.Ticks - Math.Max(1, duration.Ticks / (count + 1))
+            : transitionTicks;
         var samples = new List<PresentationVideoTimelineSample>(count + 1);
         for (var i = 0; i < count; i++)
         {
-            var start = transitionTicks * i / count;
-            var end = transitionTicks * (i + 1) / count;
+            var start = sampledTicks / count * i + sampledTicks % count * i / count;
+            var end = sampledTicks / count * (i + 1) + sampledTicks % count * (i + 1) / count;
             var progress = transition!.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
                 ? i / (double)(count - 1) : (i + 0.5) / count;
             samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), progress));
         }
 
-        if (transitionTicks < duration.Ticks)
-            samples.Add(new(TimeSpan.FromTicks(transitionTicks), TimeSpan.FromTicks(duration.Ticks - transitionTicks), null));
+        if (sampledTicks < duration.Ticks)
+            samples.Add(new(TimeSpan.FromTicks(sampledTicks), TimeSpan.FromTicks(duration.Ticks - sampledTicks), null));
         return samples;
     }
 

@@ -4346,7 +4346,7 @@ public static partial class WorkbookPdfContentBuilder
         var contour = BuildSeriesContour(
             chartBounds, series.Points.Select(p => p.Position).ToList(), scaleX, scaleY, pageHeightPoints);
 
-        if (chart.RadarFilled == true)
+        if (chart.RadarFilled == true && format?.NoFill != true)
         {
             var fillOpacity = ResolveSeriesFillOpacity(chart, series.SeriesIndex);
             ops.Add(new PdfOpacityGroup(fillOpacity, [new PdfPath([contour], ToPdfColor(paint.FillColor), null, 0)]));

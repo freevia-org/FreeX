@@ -44,10 +44,29 @@ public sealed class PresentationVideoFrameTimelineTests
     {
         var transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = int.MaxValue };
         var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromMilliseconds(400), 2);
-        Assert.Equal(2, samples.Count);
+        Assert.Equal(3, samples.Count);
         Assert.Equal(TimeSpan.FromMilliseconds(400).Ticks, samples.Sum(sample => sample.Duration.Ticks));
-        Assert.All(samples, sample => Assert.NotNull(sample.TransitionProgress));
+        Assert.All(samples.Take(2), sample => Assert.NotNull(sample.TransitionProgress));
+        Assert.Null(samples[^1].TransitionProgress);
+        Assert.True(samples[^1].Duration > TimeSpan.Zero);
         Assert.Null(Assert.Single(PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(1), 0)).TransitionProgress);
+    }
+
+    [Theory]
+    [InlineData(TransitionKind.PageCurlSingle, 0)]
+    [InlineData(TransitionKind.PageCurlSingle, 1)]
+    [InlineData(TransitionKind.PageCurlSingle, 2)]
+    [InlineData(TransitionKind.PageCurlDouble, 0)]
+    [InlineData(TransitionKind.PageCurlDouble, 1)]
+    [InlineData(TransitionKind.PageCurlDouble, 2)]
+    public void FullSegmentBudgetRetainsFinalStill(TransitionKind kind, int budget)
+    {
+        var duration = TimeSpan.FromMilliseconds(250);
+        var samples = PresentationVideoFrameTimeline.Plan(new SlideTransition { Kind = kind, DurationMs = 250 }, duration, budget);
+        Assert.Equal(budget + 1, samples.Count);
+        Assert.Null(samples[^1].TransitionProgress);
+        Assert.True(samples[^1].Duration > TimeSpan.Zero);
+        Assert.Equal(duration.Ticks, samples.Sum(sample => sample.Duration.Ticks));
     }
 
     [Theory]

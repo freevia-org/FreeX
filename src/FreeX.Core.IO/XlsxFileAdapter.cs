@@ -1129,12 +1129,14 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                 : xlSheet.PageSetup.FirstPageNumber;
             sheet.PrintBlackAndWhite = xlSheet.PageSetup.BlackAndWhite;
             sheet.PrintDraftQuality = xlSheet.PageSetup.DraftQuality;
-            sheet.PrintQualityDpi = xlSheet.PageSetup.HorizontalDpi > 0
-                ? xlSheet.PageSetup.HorizontalDpi
+            // ClosedXML supplies defaults for omitted attributes. Use the original XML
+            // when available so a vertical-only setting cannot become horizontal too.
+            sheet.PrintQualityDpi = xmlLayout is { } printLayout
+                ? printLayout.PrintQualityDpi
+                : xlSheet.PageSetup.HorizontalDpi > 0 ? xlSheet.PageSetup.HorizontalDpi : null;
+            sheet.PrintQualityVerticalDpi = xmlLayout is { } verticalPrintLayout
+                ? verticalPrintLayout.PrintQualityVerticalDpi
                 : xlSheet.PageSetup.VerticalDpi > 0 ? xlSheet.PageSetup.VerticalDpi : null;
-            sheet.PrintQualityVerticalDpi = xlSheet.PageSetup.VerticalDpi > 0
-                ? xlSheet.PageSetup.VerticalDpi
-                : null;
             sheet.PrintErrorValue = XlsxWorksheetPageSetupMapper.FromPrintErrorValue(xlSheet.PageSetup.PrintErrorValue);
             sheet.PrintComments = XlsxWorksheetPageSetupMapper.FromPrintComments(xlSheet.PageSetup.ShowComments);
             sheet.DifferentFirstPageHeaderFooter = xlSheet.PageSetup.DifferentFirstPageOnHF;
