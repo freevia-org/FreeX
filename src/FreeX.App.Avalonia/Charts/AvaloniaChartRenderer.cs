@@ -176,6 +176,21 @@ public sealed class AvaloniaChartRenderer
         foreach (var series in layout.Series)
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
+        foreach (var bar in layout.DeviationBars)
+        {
+            var color = (bar.IsRising ? _chart.UpBarFillThemeColor : _chart.DownBarFillThemeColor)
+                ?.Resolve(_theme) ?? bar.FillColor;
+            var rect = new AvaloniaRectangle
+            {
+                Width = bar.Rect.Width,
+                Height = bar.Rect.Height,
+                Fill = SolidBrush(color),
+            };
+            Canvas.SetLeft(rect, bar.Rect.Left);
+            Canvas.SetTop(rect, bar.Rect.Top);
+            canvas.Children.Add(rect);
+        }
+
         // Whiskers overlay all series, including later stacked or overlapping bars.
         foreach (var series in layout.Series)
         {
