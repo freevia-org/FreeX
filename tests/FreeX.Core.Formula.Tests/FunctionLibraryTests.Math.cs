@@ -633,12 +633,12 @@ public partial class FunctionLibraryTests
 
 
     [Fact]
-    public void Log_OmittedBase_DefaultsTo10()
+    public void Log_ExplicitBlankBase_ReturnsNum()
     {
         var sheet = MakeSheet();
-        var result = _eval.Evaluate("=LOG(1000,)", sheet);
-        result.Should().BeOfType<NumberValue>();
-        ((NumberValue)result).Value.Should().BeApproximately(3, 1e-10);
+        _eval.Evaluate("=LOG(1000,)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=LOG(1000,A1)", sheet).Should().Be(ErrorValue.Num);
+        _eval.Evaluate("=LOG(1000,0)", sheet).Should().Be(ErrorValue.Num);
     }
 
     [Fact]
