@@ -4881,7 +4881,8 @@ public static partial class WorkbookPdfContentBuilder
 
             var fontSize = style.FontSize > 0 ? style.FontSize : CellStyle.Default.FontSize;
             var fontFamily = style.ResolveEffectiveFontName(theme);
-            var textWidth = textMeasurer.Measure(cell.Text, fontFamily, fontSize, style.Bold, style.Italic).Width * scaleX;
+            var displayText = PdfWinAnsiTextCapability.Truncate(cell.Text, 128);
+            var textWidth = textMeasurer.Measure(displayText, fontFamily, fontSize, style.Bold, style.Italic).Width * scaleX;
             var padding = 3 * scaleX;
             var alignment = style.HorizontalAlignment switch
             {
@@ -4890,31 +4891,34 @@ public static partial class WorkbookPdfContentBuilder
                 HorizontalAlignment.General when cell.IsNumericOrDate => PageTextAlignment.Right,
                 _ => PageTextAlignment.Left,
             };
+            var baseline = pdfY + Math.Max(0, (pdfHeight - (fontSize * scaleY)) / 2) + (fontSize * scaleY * 0.25);
+            var isRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+                style.ReadingOrder, picture.IsRightToLeft);
+            var text = new PdfText(0, baseline, fontSize * scaleY, ToPdfFontFace(style.Bold, style.Italic),
+                ToPdfColor(style.ResolveFontColor(theme)), displayText, fontFamily);
+            var visualRuns = new List<PdfDrawOp>();
+            var hasVisualRuns = TryAddBidiCellText(visualRuns, text, isRightToLeft, textMeasurer, out var shapedWidth);
+            if (hasVisualRuns)
+                textWidth = shapedWidth;
             var textX = alignment switch
             {
                 PageTextAlignment.Center => pdfX + Math.Max(0, (pdfWidth - textWidth) / 2),
                 PageTextAlignment.Right => pdfX + Math.Max(padding, pdfWidth - textWidth - padding),
                 _ => pdfX + padding,
             };
-            var baseline = pdfY + Math.Max(0, (pdfHeight - (fontSize * scaleY)) / 2) + (fontSize * scaleY * 0.25);
-            var isRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
-                style.ReadingOrder,
-                picture.IsRightToLeft);
             if (isRightToLeft && alignment == PageTextAlignment.Left)
                 textX = pdfX + Math.Max(padding, pdfWidth - textWidth - padding);
-            ops.Add(new PdfClipGroup(
-                pdfX,
-                pdfY,
-                pdfWidth,
-                pdfHeight,
-                [new PdfText(
-                    textX,
-                    baseline,
-                    fontSize * scaleY,
-                    ToPdfFontFace(style.Bold, style.Italic),
-                    ToPdfColor(style.ResolveFontColor(theme)),
-                    PdfWinAnsiTextCapability.Truncate(cell.Text, 128),
-                    fontFamily)]));
+            IReadOnlyList<PdfDrawOp> textOps;
+            if (hasVisualRuns)
+                textOps = visualRuns.Cast<PdfText>().Select(run => (PdfDrawOp)(run with { X = run.X + textX })).ToArray();
+            else
+            {
+                text = text with { X = textX };
+                if (TextDirection.IsRightToLeftOnly(displayText))
+                    text = ShapePdfText(text, fontSize * scaleY, 1, textMeasurer);
+                textOps = [text];
+            }
+            ops.Add(new PdfClipGroup(pdfX, pdfY, pdfWidth, pdfHeight, textOps));
         }
 
         var gridColor = new PdfColor(215, 222, 230);
