@@ -5,6 +5,10 @@ using Avalonia.Headless;
 
 using FluentAssertions;
 
+using Free.Shared.AppServices;
+using FreeX.App.Services;
+using FreeX.Core.Model;
+
 namespace FreeX.App.Avalonia.Tests;
 
 /// <summary>
@@ -45,6 +49,47 @@ public sealed class R83_ReadOnlyWorkbookSaveEnforcementTests
             {
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
 
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReplacingReadOnlyWorkbook_ResetsSavePolicyAndAllowsNewOpenPolicy()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var original = window.Session.Workbook;
+                original.FileSharing = new WorkbookFileSharingModel { ReadOnlyRecommended = true };
+                window.ReadOnlyRecommendedPromptOverrideForTest = _ => UserMessageResult.Yes;
+                window.ApplyWorkbookReadOnlyOpenPolicyForTest(original);
+                window.IsWorkbookReadOnlyForTest.Should().BeTrue();
+
+                // Reassigning the same session must preserve the current document's policy.
+                window.ReplaceSession(window.Session);
+                window.IsWorkbookReadOnlyForTest.Should().BeTrue();
+
+                var replacement = new WorkbookSessionFactory().CreateNew(600, 800, includeObjects: true);
+                window.ReplaceSession(replacement);
+                window.IsWorkbookReadOnlyForTest.Should().BeFalse();
+                var path = Path.GetFullPath(Path.Combine("fake", "New.xlsx"));
+                window.Session.MarkSaved(path);
+                window.ResolveExistingSaveTargetForTest()!.Path.Should().Be(path);
+
+                // A subsequently opened document still applies its own read-only policy.
+                var next = new WorkbookSessionFactory().CreateNew(600, 800, includeObjects: true);
+                next.Workbook.FileSharing = new WorkbookFileSharingModel { ReadOnlyRecommended = true };
+                window.ReplaceSession(next);
+                window.ApplyWorkbookReadOnlyOpenPolicyForTest(next.Workbook);
+                window.IsWorkbookReadOnlyForTest.Should().BeTrue();
+                window.ResolveExistingSaveTargetForTest().Should().BeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }
         }, CancellationToken.None);

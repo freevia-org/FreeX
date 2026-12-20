@@ -483,18 +483,20 @@ public static class WorksheetContextMenuPlanner
         Freeze([
         new("Cut", WorksheetContextMenuAction.Cut, AccessHeader: "Cu_t"),
         new("Copy", WorksheetContextMenuAction.Copy, AccessHeader: "_Copy"),
-        new("Paste", WorksheetContextMenuAction.Paste, AccessHeader: "_Paste"),
-        new("Insert Column Left", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "Insert Column _Left"),
-        new("Delete Column(s)", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "Delete _Column(s)"),
+        Submenu(
+            "Paste Options",
+            "_Paste Options",
+            new WorksheetContextMenuCommand("Paste Special", WorksheetContextMenuAction.PasteSpecial, AccessHeader: "Paste _Special")),
         WorksheetContextMenuCommand.Separator,
-        .. BuildColumnSizingVisibilityCommands(columnSelectionOrder: true),
+        new("Insert", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "_Insert"),
+        new("Delete", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "_Delete"),
         WorksheetContextMenuCommand.Separator,
-        new("Group", WorksheetContextMenuAction.Group, AccessHeader: "_Group"),
-        new("Ungroup", WorksheetContextMenuAction.Ungroup, AccessHeader: "_Ungroup"),
+        new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents"),
+        new("Format Cells", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells"),
         WorksheetContextMenuCommand.Separator,
-        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "_Format Cells..."),
-        WorksheetContextMenuCommand.Separator,
-        new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents")
+        new("Column Width", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width"),
+        new("Hide", WorksheetContextMenuAction.HideColumns, AccessHeader: "_Hide"),
+        new("Unhide", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Un_hide")
     ]);
 
     private static IReadOnlyList<WorksheetContextMenuCommand> BuildDrawingObjectCommands(
