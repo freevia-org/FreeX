@@ -69,12 +69,45 @@ public sealed partial class DocumentView
     {
         text = string.Empty;
         selection = default;
-        if (IsEditingLocked || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null || SelectedCellRange is not null)
+        if (IsEditingLocked || SelectedCellRange is not null)
             return false;
 
         Paragraph? paragraph;
         int anchor, caret;
-        if (_cellCaret is { } cell)
+        if (_hfCaret is { } hf)
+        {
+            var start = _hfSelectionAnchor ?? hf;
+            if (!SameHfStory(start.Target, hf.Target) || start.Target.ParaIdx != hf.Target.ParaIdx
+                || !HfTypingIsAllowed(hf.Target, hf.Offset))
+                return false;
+            paragraph = GetHfParagraph(hf.Target);
+            anchor = start.Offset;
+            caret = hf.Offset;
+        }
+        else if (_nestedCaret is { } nested)
+        {
+            if (_nestedBlockAnchor is not null
+                || (_nestedAnchorParagraph is { } index && index != NestedLeaf(nested.Address).ParagraphIndex))
+                return false;
+            paragraph = ResolveNestedParagraph(nested);
+            if (paragraph is null || !IsEditableCellParagraph(paragraph))
+                return false;
+            anchor = _nestedAnchor;
+            caret = nested.Offset;
+        }
+        else if (_shapeCaret is { } shape)
+        {
+            var start = _shapeSelectionAnchor ?? shape;
+            if (start.BlockIndex != shape.BlockIndex || start.RunIndex != shape.RunIndex
+                || start.TextParagraphIndex != shape.TextParagraphIndex || start.TextRunIndex != shape.TextRunIndex
+                || !TryGetShapeTextRun(shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, out var run)
+                || !IsShapeTextRunEditable(run))
+                return false;
+            text = run.Text;
+            selection = new TextSelection(Math.Clamp(start.Offset, 0, text.Length), Math.Clamp(shape.Offset, 0, text.Length));
+            return true;
+        }
+        else if (_cellCaret is { } cell)
         {
             paragraph = _cellCaretParagraph;
             var start = _cellAnchor ?? cell;
@@ -94,7 +127,8 @@ public sealed partial class DocumentView
             caret = _caret.Offset;
         }
 
-        if (paragraph is null || (_cellCaret is not null ? !IsEditableCellParagraph(paragraph) : !IsEditable(paragraph)))
+        if (paragraph is null || (_hfCaret is null && (_cellCaret is not null || _nestedCaret is not null
+            ? !IsEditableCellParagraph(paragraph) : !IsEditable(paragraph))))
             return false;
         text = new string(ParaCells(paragraph).Select(c => c.Ch).ToArray());
         selection = new TextSelection(Math.Clamp(anchor, 0, text.Length), Math.Clamp(caret, 0, text.Length));
@@ -110,7 +144,25 @@ public sealed partial class DocumentView
         _settingImeSelection = true;
         try
         {
-            if (_cellCaret is { } cell)
+            if (_hfCaret is { } hf)
+            {
+                _hfSelectionAnchor = (hf.Target, anchor);
+                _hfCaret = (hf.Target, caret);
+            }
+            else if (_nestedCaret is { } nested)
+            {
+                var next = nested with { Offset = caret };
+                _nestedCaret = FindNestedCaretStop(next) ?? next;
+                _nestedAnchor = anchor;
+                _nestedAnchorParagraph = NestedLeaf(nested.Address).ParagraphIndex;
+                _nestedPreferredX = null;
+            }
+            else if (_shapeCaret is { } shape)
+            {
+                _shapeSelectionAnchor = (shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, anchor);
+                _shapeCaret = (shape.BlockIndex, shape.RunIndex, shape.TextParagraphIndex, shape.TextRunIndex, caret);
+            }
+            else if (_cellCaret is { } cell)
             {
                 _cellCaret = cell with { Offset = caret };
                 _cellAnchor = cell with { Offset = anchor };

@@ -1881,14 +1881,19 @@ public sealed partial class WorkbookSession : IDisposable
         if (!plan.Success)
             throw new ArgumentException("A failed worksheet filter plan cannot be executed.", nameof(plan));
 
-        if (plan.Kind is WorksheetFilterMutationKind.SortAscending or WorksheetFilterMutationKind.SortDescending
-            or WorksheetFilterMutationKind.SortByColor or WorksheetFilterMutationKind.SortByIcon)
+        return ExecuteWorksheetFilterCommand(plan.Range, range =>
         {
-            return ExecuteWorksheetFilterCommand(plan.Range, range =>
-                CreateAuthorizedFilterSortCommand(plan.SheetId, range, () => plan.CreateCommand(range)));
-        }
+            var sheet = Workbook.GetSheet(range.Start.Sheet);
+            var currentPlan = sheet is null ? null : plan.Rebind(sheet, range);
+            if (currentPlan is null || !currentPlan.Success)
+                return new RejectedFilterCommand("Select a range containing the filter column.", "Filter");
 
-        return ExecuteWorksheetFilterCommand(plan.Range, plan.CreateCommand);
+            if (currentPlan.Kind is WorksheetFilterMutationKind.SortAscending or WorksheetFilterMutationKind.SortDescending
+                or WorksheetFilterMutationKind.SortByColor or WorksheetFilterMutationKind.SortByIcon)
+                return CreateAuthorizedFilterSortCommand(currentPlan.SheetId, range, currentPlan.CreateCommand);
+
+            return currentPlan.CreateCommand();
+        });
     }
 
     /// <summary>

@@ -152,6 +152,32 @@ public partial class ConditionalFormatTests
         GetCell(vp, 2, 1).Style!.FillColor.Should().NotBe(new CellColor(198, 239, 206));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DateOccurring_UsesWorkbookDateSystem(bool uses1904)
+    {
+        var (workbook, sheet) = MakeWorkbook();
+        workbook.Uses1904DateSystem = uses1904;
+        var today = DateTime.Today;
+        var serial = uses1904 ? (today - new DateTime(1904, 1, 1)).TotalDays : today.ToOADate();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(serial));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(serial - 1));
+        var color = new CellColor(198, 239, 206);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = GridRange.Parse("A1:A2", sheet.Id),
+            Priority = 1,
+            RuleType = CfRuleType.DateOccurring,
+            DateOccurringPeriod = "today",
+            FormatIfTrue = new CellStyle { FillColor = color }
+        });
+
+        var viewport = GetViewport(workbook, sheet);
+        GetCell(viewport, 1, 1).Style!.FillColor.Should().Be(color);
+        GetCell(viewport, 2, 1).Style!.FillColor.Should().NotBe(color);
+    }
+
     [Fact]
     public void DuplicateValues_TreatsNumberAndTextWithSameDisplayAsDuplicates()
     {

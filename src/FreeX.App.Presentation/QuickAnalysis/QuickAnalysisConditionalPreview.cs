@@ -11,11 +11,13 @@ public sealed class QuickAnalysisConditionalPreview
     private readonly ConditionalFormatStatistics _statistics;
     private readonly Dictionary<string, ulong>? _valueCounts;
     private readonly bool _sheetRightToLeft;
+    private readonly bool _uses1904DateSystem;
 
     private QuickAnalysisConditionalPreview(ConditionalFormat rule, ConditionalFormatStatistics statistics,
-        Dictionary<string, ulong>? valueCounts, bool sheetRightToLeft)
+        Dictionary<string, ulong>? valueCounts, bool sheetRightToLeft, bool uses1904DateSystem)
     {
         _sheetRightToLeft = sheetRightToLeft;
+        _uses1904DateSystem = uses1904DateSystem;
         _rule = rule;
         _statistics = statistics;
         _valueCounts = valueCounts;
@@ -23,7 +25,7 @@ public sealed class QuickAnalysisConditionalPreview
 
     public static QuickAnalysisConditionalPreview? Create(
         QuickAnalysisPreviewVisualKind kind, Sheet sheet, GridRange range,
-        QuickAnalysisConditionalFormatCommand? command = null)
+        QuickAnalysisConditionalFormatCommand? command = null, bool uses1904DateSystem = false)
     {
         ConditionalFormatPreset? preset = kind switch
         {
@@ -61,7 +63,7 @@ public sealed class QuickAnalysisConditionalPreview
             var key = ViewportConditionalFormatEvaluator.GetDuplicateValueKey(new TextValue(string.Empty));
             counts[key] = counts.GetValueOrDefault(key) + emptyCount;
         }
-        return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts, sheet.IsRightToLeft);
+        return new QuickAnalysisConditionalPreview(rule, ConditionalFormatStatistics.FromValues(values), counts, sheet.IsRightToLeft, uses1904DateSystem);
     }
 
     /// <summary>The formatting applied to matching cells by the selected highlight preset.</summary>
@@ -74,7 +76,7 @@ public sealed class QuickAnalysisConditionalPreview
             if (_rule.RuleType == CfRuleType.ContainsText)
                 return new(HighlightMatches: ViewportConditionalFormatEvaluator.MatchesTextContains(_rule, value));
             if (_rule.RuleType == CfRuleType.DateOccurring)
-                return new(HighlightMatches: ViewportConditionalFormatEvaluator.MatchesDateOccurring(_rule, value, DateTime.Today));
+                return new(HighlightMatches: ViewportConditionalFormatEvaluator.MatchesDateOccurring(_rule, value, DateTime.Today, _uses1904DateSystem));
             if (_rule.RuleType == CfRuleType.DuplicateValues && value is not BlankValue && _valueCounts is not null)
                 return new(HighlightMatches: _valueCounts.GetValueOrDefault(
                     ViewportConditionalFormatEvaluator.GetDuplicateValueKey(value)) > 1);
