@@ -7131,12 +7131,12 @@ public sealed partial class DocumentView : Control
         };
         var sections = _layoutSections = _doc.Sections;
         if (_surfacePlan.IsPrintLayout && !_doc.DoNotDisplayPageBoundaries
-            && _doc.Footnotes.Count == 0
             && sections.Count > 1 && sections.All(section => section.Page.ColumnCount <= 1)
             && sections.Take(sections.Count - 1).Select((section, index) =>
                 section.BreakKind != SectionBreakKind.Continuous
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid)
-            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)))
+            && sections.Any(section => !SamePaperSize(section.Page, _doc.Page))
+            && (_doc.Footnotes.Count == 0 || FootnotesFitMixedSectionPages(sections)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -7224,7 +7224,8 @@ public sealed partial class DocumentView : Control
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
         var textAreaHeight = _surfacePlan.TextAreaHeightDip;
         _sectionBodyBounds = null;
-        if (_surfacePlan.IsPrintLayout && _colCount == 1 && _doc.Footnotes.Count == 0)
+        if (_surfacePlan.IsPrintLayout && _colCount == 1
+            && (_doc.Footnotes.Count == 0 || _surfacePlan.PageStack is not null))
         {
             if (sections.Count > 1
                 && (sections.Take(sections.Count - 1).All(s => s.BreakKind != SectionBreakKind.Continuous)
@@ -9461,18 +9462,22 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage)
         {
+            var geometry = FootnotePageGeometry(pg);
+            var textHeight = _surfacePlan.PageStack is null ? _layoutTextAreaHeight
+                : Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
+                    geometry.Height - geometry.Top - geometry.Bottom);
             // Word gives an overflowing note most of its reference page after the reference itself,
             // then carries only the remainder to later pages. A smaller band leaves later body
             // paragraphs below the reference, which reverses that ownership.
             var firstBand = Math.Max(
                 Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height,
-                _layoutTextAreaHeight * 0.75);
-            var continuationBand = Math.Max(firstBand, _layoutTextAreaHeight - FootnoteTopPadding);
+                textHeight * 0.75);
+            var continuationBand = Math.Max(firstBand, textHeight - FootnoteTopPadding);
             var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
                 _doc,
                 ids,
                 pg + 1,
-                _contentWidth,
+                geometry.Width,
                 firstBand,
                 continuationBand,
                 atomicEquations: true);
@@ -9540,9 +9545,6 @@ public sealed partial class DocumentView : Control
 
     private void BuildFootnoteItemsLegacy(IReadOnlySet<int>? excludedNoteIds)
     {
-
-        const double DefaultHfDistancePt = 36.0;
-
         // Group footnote ids by the page hosting their reference, preserving id order.
         var byPage = new Dictionary<int, List<int>>();
         foreach (var id in _doc.Footnotes.Keys.OrderBy(k => k))
@@ -9555,28 +9557,29 @@ public sealed partial class DocumentView : Control
             list.Add(id);
         }
 
-        var footerDistPt = _doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : DefaultHfDistancePt;
-        var footerDistDip = footerDistPt * PxPerPoint;
-
         // DB3: footnote numbering options — format (Decimal/LowerRoman/…) + StartAt offset.
         var opts = _doc.FootnoteNumbering;
 
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
+            var geometry = FootnotePageGeometry(pg);
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
             // sequence-1 group under EachPage; Continuous/EachSection ignore the page grouping and
             // number from the whole document, matching DocumentNoteRegionPlanner.ComputeSequenceById.
             var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: true, ids);
             var pageTop    = _surfacePlan.PageTopDip(PhysicalPageForBodyPage(pg));
-            var pageBottom = pageTop + _pageHeightPx;
+            var pageBottom = pageTop + geometry.Height;
             // Body text area bottom on this page (page-space), using the reserved effective height.
             var bandReservation = _footnoteBandHeightByPage.TryGetValue(pg, out var bh) ? bh : 0.0;
-            var bodyBottom = pageTop + _marginTopDip + (_layoutTextAreaHeight - bandReservation);
+            var textHeight = _surfacePlan.PageStack is null ? _layoutTextAreaHeight
+                : Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
+                    geometry.Height - geometry.Top - geometry.Bottom);
+            var bodyBottom = pageTop + geometry.Top + (textHeight - bandReservation);
             // Footnotes occupy the bottom margin, not the lower footer-distance strip. Keep them
             // above the text margin and, when a footer sits higher, above that footer as well.
-            var footerTop = pageBottom - footerDistDip;
-            var footnoteBottom = Math.Min(pageBottom - _marginBottomDip, footerTop);
+            var footerTop = pageBottom - geometry.FooterDistance;
+            var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, footerTop);
 
             // DB2: true total band height = separator + true wrapped heights of all notes on this page.
             var trueHeight = FootnoteTopPadding + FootnoteSeparatorHeight;
@@ -9590,7 +9593,7 @@ public sealed partial class DocumentView : Control
                 var content2 = note2.Content.Count > 0
                     ? note2.Content
                     : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
-                trueHeight += MeasureNoteContentHeight(dn, content2, _contentLeft, _contentWidth);
+                trueHeight += MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
                 trueHeight += index == ids.Count - 1
                     ? FootnoteTrailingPadding
                     : FootnoteInterNoteSpacing;
@@ -9606,8 +9609,8 @@ public sealed partial class DocumentView : Control
             var availBandHeight = Math.Max(6, footnoteBottom - bandTop);
 
             // Separator rule: a short line (~1.5") at the left of the content column.
-            var sepWidth = Math.Min(2 * 72 * PxPerPoint, _contentWidth * 0.4);
-            _noteSeparators.Add((_contentLeft, _contentLeft + sepWidth, bandTop));
+            var sepWidth = Math.Min(2 * 72 * PxPerPoint, geometry.Width * 0.4);
+            _noteSeparators.Add((geometry.Left, geometry.Left + sepWidth, bandTop));
 
             var y = bandTop + FootnoteTopPadding;
             for (var index = 0; index < ids.Count; index++)
@@ -9626,7 +9629,7 @@ public sealed partial class DocumentView : Control
                 // DB2: only emit if still within the available band (clip overflow at footerTop).
                 if (y < bandTop + availBandHeight)
                 {
-                    y = LayoutNoteContent(displayNum, content, _contentLeft, y, _contentWidth);
+                    y = LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
                     if (index < ids.Count - 1)
                         y += FootnoteInterNoteSpacing;
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
@@ -9753,6 +9756,46 @@ public sealed partial class DocumentView : Control
     private double CurrentSectionTextHeight => _sectionBodyBounds is { Length: > 0 } bounds
         ? bounds[Math.Clamp(_layoutSectionIndex, 0, bounds.Length - 1)].Height
         : _layoutTextAreaHeight;
+
+    private bool FootnotesFitMixedSectionPages(IReadOnlyList<Section> sections)
+    {
+        // Continuation-only pages need their own section ownership and geometry. Keep the
+        // existing uniform-paper path unless even the narrowest, shortest page fits all notes.
+        var minWidth = double.PositiveInfinity;
+        var minHeight = double.PositiveInfinity;
+        foreach (var section in sections)
+        {
+            var (left, top, right, bottom) = PageLayout.MarginsDip(
+                section.Page, mirrorMargins: _doc.Page.MirrorMargins || section.Page.MirrorMargins);
+            var size = LayoutPaperSize(section.Page);
+            minWidth = Math.Min(minWidth, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+                size.Width - left - right));
+            minHeight = Math.Min(minHeight, Math.Max(
+                DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip, size.Height - top - bottom));
+        }
+        var firstBand = minHeight * 0.75;
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(_doc,
+            _doc.Footnotes.Keys.OrderBy(id => id).ToArray(), 1, minWidth, firstBand,
+            Math.Max(firstBand, minHeight - FootnoteTopPadding), atomicEquations: true);
+        return !plan.HasContinuation;
+    }
+
+    private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
+        FootnotePageGeometry(int logicalPage)
+    {
+        const double defaultFooterDistancePt = 36;
+        if (_surfacePlan.PageStack is null || !_slotBodySections.TryGetValue(logicalPage, out var section))
+            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
+                (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+
+        var settings = _layoutSections[section].Page;
+        var (left, top, right, bottom) = PageLayout.MarginsDip(
+            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+        var size = LayoutPaperSize(settings);
+        return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+                size.Width - left - right), top, bottom, size.Height,
+            (settings.FooterDistancePt > 0 ? settings.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+    }
 
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>
         Math.Abs(first.WidthPt - second.WidthPt) < 0.01 && Math.Abs(first.HeightPt - second.HeightPt) < 0.01;

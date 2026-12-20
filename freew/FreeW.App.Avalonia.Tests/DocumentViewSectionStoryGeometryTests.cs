@@ -13,6 +13,50 @@ public sealed class DocumentViewSectionStoryGeometryTests
     [Theory]
     [InlineData(612, 792, 792, 612)]
     [InlineData(792, 612, 612, 792)]
+    public async Task Mixed_paper_sizes_place_short_footnotes_in_their_own_section(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            doc.Page.MarginLeftPt = 90;
+            doc.Page.MarginBottomPt = 90;
+            var first = new Paragraph("First section ");
+            first.Runs.Add(Run.FootnoteReference(1));
+            first.SectionBreak = new Section(new PageSettings
+            {
+                WidthPt = firstWidth, HeightPt = firstHeight, MarginLeftPt = 120, MarginBottomPt = 110
+            }, SectionBreakKind.NextPage);
+            doc.Blocks.Add(first);
+            var final = new Paragraph("Final section ");
+            final.Runs.Add(Run.FootnoteReference(2));
+            doc.Blocks.Add(final);
+            doc.Footnotes[1] = new Footnote(1, "FirstFootnote");
+            doc.Footnotes[2] = new Footnote(2, "FinalFootnote");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(2);
+            pages[0].WidthPoints.Should().Be(firstWidth);
+            pages[0].HeightPoints.Should().Be(firstHeight);
+            pages[1].WidthPoints.Should().Be(finalWidth);
+            pages[1].HeightPoints.Should().Be(finalHeight);
+            var firstNote = pages[0].Ops.OfType<PdfText>().Single(item => item.Text == "FirstFootnote");
+            var finalNote = pages[1].Ops.OfType<PdfText>().Single(item => item.Text == "FinalFootnote");
+            firstNote.X.Should().BeInRange(120, 150);
+            finalNote.X.Should().BeInRange(90, 120);
+            firstNote.Y.Should().BeInRange(110, 150);
+            finalNote.Y.Should().BeInRange(90, 130);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
     public async Task Mixed_paper_sizes_keep_endnotes_on_final_section_paper(
         int firstWidth, int firstHeight, int finalWidth, int finalHeight)
     {

@@ -154,6 +154,9 @@ public enum TrendlineFitKind
 /// </summary>
 public readonly record struct SeriesPoint(int PointIndex, double DataX, double DataY, LayoutPoint Position);
 
+/// <summary>A connector between the first two clustered columns in a category.</summary>
+public readonly record struct ChartDeviationBar(LayoutRect Rect, CellColor FillColor, bool IsRising);
+
 /// <summary>A laid-out rectangular bar/column with its source value and category index.</summary>
 /// <param name="FillColorOverride">
 /// Optional per-bar fill override. When non-null the renderer uses this color instead of the
@@ -485,6 +488,9 @@ public sealed class ChartLayout
     public RadarLayout? Radar { get; init; }
 
     public required IReadOnlyList<SeriesLayout> Series { get; init; }
+
+    /// <summary>Up/down connectors drawn above the clustered columns.</summary>
+    public IReadOnlyList<ChartDeviationBar> DeviationBars { get; init; } = [];
     public LegendLayout Legend { get; init; } = LegendLayout.None;
     public IReadOnlyList<DataLabelBox> DataLabels { get; init; } = [];
 
