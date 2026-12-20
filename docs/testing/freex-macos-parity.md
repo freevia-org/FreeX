@@ -804,3 +804,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Outlined and unwarped WordArt honor authored paragraph reading direction in the worksheet and print preview. Each explicit line retains its own direction. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Justified and distributed rich worksheet text preserves bidirectional visual order in print preview and PDF. Expanded spaces follow visual runs while selection retains logical offsets. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Plain justified and distributed worksheet text also uses bidirectional visual runs in print preview and PDF on macOS. Expanded spaces retain their visual positions and logical selection offsets. Native comparison remains open. No WPF tests ran.
