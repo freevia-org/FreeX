@@ -2496,17 +2496,15 @@ public sealed partial class MainWindow : Window
     {
         if (_mailMerge is null)
             return;
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = MailMergeRecipientSourceText.SelectTitle,
-            AllowMultiple = false,
-            FileTypeFilter = MailMergeRecipientSourcePlanner.OpenFilters.Select(filter =>
-                new FilePickerFileType(filter.Label) { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() }).ToArray(),
-        });
-        if (files.Count == 0)
+        using var file = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
+            StorageProvider,
+            AvaloniaFilePickerOpenRequest.FromFileTypes(
+                MailMergeRecipientSourceText.SelectTitle,
+                MailMergeRecipientSourcePlanner.OpenFilters.Select(filter =>
+                    new FilePickerFileType(filter.Label) { Patterns = filter.Extensions.Select(ext => "*" + ext).ToArray() })));
+        if (file is null)
             return;
-        using var file = files[0];
-        var path = file.TryGetLocalPath();
+        var path = file.LocalPath;
         if (path is null)
         {
             _status.Text = MailMergeRecipientSourcePlanner.DescribeFailure(new IOException());
