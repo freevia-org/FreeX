@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using FreeX.App.Presentation.TextToColumns;
@@ -84,13 +85,28 @@ public sealed partial class WorkbookSession
     private IWorkbookCommand CreateAuthorizedSortCommand(GridRange range, Func<IWorkbookCommand> createCommand)
     {
         if (AuthorizeSort(range) is { } failure)
-            return new RejectedSortCommand(failure.ErrorMessage ?? "The sort was canceled.");
+            return new RejectedFilterCommand(failure.ErrorMessage ?? "The sort was canceled.");
         return createCommand();
     }
 
-    private sealed class RejectedSortCommand(string message) : IWorkbookCommand
+    private IWorkbookCommand CreateAuthorizedFilterSortCommand(
+        SheetId sheetId, GridRange range, Func<IWorkbookCommand> createCommand)
     {
-        public string Label => "Sort";
+        if (AllowEditRangePasswordResolver is null || Workbook.GetSheet(sheetId) is not { IsProtected: true } sheet ||
+            !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.Sort))
+            return createCommand();
+
+        var dataRange = WorksheetFilterWorkflowSession.GetSortDataRange(sheet, RemapRangeToSheet(range, sheetId));
+        if (SheetRangeScope.ClampEndToPopulated(sheet, dataRange) is { } populated &&
+            AuthorizeProtectedEdit([populated], grouped: false) is { } failure)
+            return new RejectedFilterCommand(failure.ErrorMessage ?? "The sort was canceled.");
+
+        return createCommand();
+    }
+
+    private sealed class RejectedFilterCommand(string message, string label = "Sort") : IWorkbookCommand
+    {
+        public string Label => label;
         public CommandOutcome Apply(ICommandContext ctx) => new(false, message);
         public void Revert(ICommandContext ctx) { }
     }

@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.Filtering;
 using FreeX.App.Presentation.QuickAnalysis;
 using FluentAssertions;
 using FreeX.Core.Commands;
@@ -478,6 +479,87 @@ public sealed class ProtectedRangeEditTests
         sheet.GetValue(1, 1).Should().Be(new NumberValue(1));
         session.UndoLastEdit().Success.Should().BeTrue();
         sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
+    }
+
+    [Theory]
+    [InlineData("ascending")]
+    [InlineData("descending")]
+    [InlineData("color")]
+    [InlineData("icon")]
+    public void AutoFilterSort_UnlocksOnlyDataBodyBeforeSorting(string kind)
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var header = GridRange.Parse("A1:A1", sheet.Id);
+        var data = GridRange.Parse("A2:A4", sheet.Id);
+        foreach (var range in new[] { header, data })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        }
+        sheet.SetCell(header.Start, new TextValue("Header"));
+        sheet.SetCell(data.Start, new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(1));
+        sheet.SetCell(data.End, new NumberValue(2));
+        var rangeWithHeader = GridRange.Parse("A1:A4", sheet.Id);
+        var result = kind switch
+        {
+            "ascending" => new AutoFilterDialogResult(AutoFilterSortDirection.Ascending, [], "", ""),
+            "descending" => new AutoFilterDialogResult(AutoFilterSortDirection.Descending, [], "", ""),
+            "color" => new AutoFilterDialogResult(AutoFilterSortDirection.None, [], "", "",
+                SortByColorFilter: new(AutoFilterColorFilterKind.CellFillColor, new CellColor(12, 34, 56))),
+            _ => new AutoFilterDialogResult(AutoFilterSortDirection.None, [], "", "",
+                SortByIconFilter: new("3Arrows", 0))
+        };
+        var plan = new WorksheetFilterWorkflowSession().PlanDialogResult(sheet, rangeWithHeader, 0, result);
+        plan.Success.Should().BeTrue();
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) => { prompts.Add(range); return null; };
+
+        session.ExecuteWorksheetFilterMutationPlan(plan).Success.Should().BeFalse();
+        prompts.Should().BeEmpty();
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.Sort);
+        session.ExecuteWorksheetFilterMutationPlan(plan).Success.Should().BeFalse();
+        prompts.Should().Equal(data);
+        sheet.GetValue(data.Start).Should().Be(new NumberValue(3));
+
+        session.AllowEditRangePasswordResolver = (_, range) => { prompts.Add(range); return "secret"; };
+        var sorted = session.ExecuteWorksheetFilterMutationPlan(plan);
+        sorted.Success.Should().BeTrue(sorted.ErrorMessage);
+        prompts.Should().Equal(data, data);
+        sheet.GetValue(header.Start).Should().Be(new TextValue("Header"));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(data.Start).Should().Be(new NumberValue(3));
+    }
+
+    [Fact]
+    public void AutoFilterSort_RepeatRechecksTheNewDataBody()
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.Sort);
+        var first = GridRange.Parse("A2:A4", sheet.Id);
+        var second = GridRange.Parse("C2:C4", sheet.Id);
+        foreach (var range in new[] { first, second })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+            sheet.SetCell(range.Start, new NumberValue(3));
+            sheet.SetCell(new CellAddress(sheet.Id, 3, range.Start.Col), new NumberValue(1));
+            sheet.SetCell(range.End, new NumberValue(2));
+        }
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) => { prompts.Add(range); return range == first ? "secret" : "wrong"; };
+        var plan = new WorksheetFilterWorkflowSession().PlanDialogResult(
+            sheet, GridRange.Parse("A1:A4", sheet.Id), 0,
+            new AutoFilterDialogResult(AutoFilterSortDirection.Ascending, [], "", ""));
+        session.ExecuteWorksheetFilterMutationPlan(plan).Success.Should().BeTrue();
+        session.SelectRange(GridRange.Parse("C1:C4", sheet.Id));
+        session.RepeatLastAction().Success.Should().BeFalse();
+        prompts.Should().Equal(first, second);
+        sheet.GetValue(second.Start).Should().Be(new NumberValue(3));
     }
 
     [Fact]

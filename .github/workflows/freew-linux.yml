@@ -61,6 +61,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb \
+            xauth \
+            xdotool \
+            dbus-x11 \
+            ibus-m17n \
+            m17n-db \
+            unzip \
             libfontconfig1 \
             libice6 \
             libsm6 \
@@ -151,6 +157,10 @@ jobs:
           test -x "$published/FreeW"
           test -f "$published/FreeW.dll"
           file "$published/FreeW" | tee -a "$evidence_path"
+
+          # Exercise the native X11 input method and verify the saved DOCX, not just headless events.
+          timeout 120 xvfb-run -a dbus-run-session -- bash freew/tests/linux-ime-smoke.sh "$published/FreeW"
+          echo "native_ibus_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
           packaging_dir="freew/FreeW.App.Avalonia/Packaging/linux"

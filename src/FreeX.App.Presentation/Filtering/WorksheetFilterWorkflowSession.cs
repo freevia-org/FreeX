@@ -25,6 +25,7 @@ public enum WorksheetFilterMutationError
 public sealed class WorksheetFilterMutationPlan
 {
     private readonly Func<GridRange, IWorkbookCommand>? _createCommand;
+    private Func<Sheet, GridRange, WorksheetFilterMutationPlan>? _replan;
 
     internal WorksheetFilterMutationPlan(
         SheetId sheetId,
@@ -67,11 +68,32 @@ public sealed class WorksheetFilterMutationPlan
     public FilterPromptPlanError PromptError { get; }
     public bool Success => Error == WorksheetFilterMutationError.None;
 
+    internal WorksheetFilterMutationPlan WithReplan(Func<Sheet, GridRange, WorksheetFilterMutationPlan> replan)
+    {
+        _replan = replan;
+        return this;
+    }
+
+    /// <summary>Rebuilds the operation using the destination sheet and its current selection.</summary>
+    public WorksheetFilterMutationPlan Rebind(Sheet sheet, GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (range.Start.Sheet != sheet.Id || ColumnOffset >= range.ColCount)
+            return new(sheet.Id, range, ColumnOffset, WorksheetFilterMutationError.SelectionRequired);
+        return _replan?.Invoke(sheet, range) ??
+            throw new InvalidOperationException("This filter plan cannot be rebound.");
+    }
+
     public IWorkbookCommand CreateCommand() => CreateCommand(Range);
 
-    public IWorkbookCommand CreateCommand(GridRange range) =>
-        _createCommand?.Invoke(range) ??
-        throw new InvalidOperationException("A failed worksheet filter plan has no command.");
+    public IWorkbookCommand CreateCommand(GridRange range)
+    {
+        if (range.Start.Sheet != SheetId)
+            throw new ArgumentException("Rebind the plan before changing sheets.", nameof(range));
+
+        return _createCommand?.Invoke(range) ??
+            throw new InvalidOperationException("A failed worksheet filter plan has no command.");
+    }
 }
 
 public sealed record WorksheetFilterClearPlan(
@@ -123,6 +145,14 @@ public sealed class WorksheetFilterWorkflowSession
         Sheet sheet,
         GridRange range,
         uint columnOffset,
+        AutoFilterDialogResult result) =>
+        PlanDialogResultCore(sheet, range, columnOffset, result)
+            .WithReplan((destination, selection) => PlanDialogResult(destination, selection, columnOffset, result));
+
+    private WorksheetFilterMutationPlan PlanDialogResultCore(
+        Sheet sheet,
+        GridRange range,
+        uint columnOffset,
         AutoFilterDialogResult result)
     {
         ArgumentNullException.ThrowIfNull(sheet);
@@ -154,7 +184,7 @@ public sealed class WorksheetFilterWorkflowSession
                 "Sort",
                 currentRange => new SortCommand(
                     sheetId,
-                    ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                    GetSortDataRange(sheet, currentRange),
                     columnOffset,
                     ascending));
         }
@@ -167,7 +197,7 @@ public sealed class WorksheetFilterWorkflowSession
 
             return CreatePlan(
                 sheetId, range, columnOffset, WorksheetFilterMutationKind.SortByIcon, "Sort by Cell Icon",
-                currentRange => new SortCommand(sheetId, ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                currentRange => new SortCommand(sheetId, GetSortDataRange(sheet, currentRange),
                     [new SortKey(columnOffset, true, SortOn.CellIcon, TargetIcon: new CfIconOverride(sortByIcon.IconSet, sortByIcon.IconId))]));
         }
 
@@ -184,7 +214,7 @@ public sealed class WorksheetFilterWorkflowSession
                 "Sort by Color",
                 currentRange => AutoFilterDropdownMenuPlanner.CreateSortByColorCommand(
                     sheetId,
-                    ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                    GetSortDataRange(sheet, currentRange),
                     columnOffset,
                     new AutoFilterColorOption(string.Empty, sortByColor.Kind, sortByColor.Color)));
         }
@@ -269,7 +299,8 @@ public sealed class WorksheetFilterWorkflowSession
                 ? WorksheetFilterMutationKind.ClearFilter
                 : WorksheetFilterMutationKind.ApplyFilter,
             allowedValues.Count == 0 ? "Clear Filter" : "Filter",
-            currentRange => new FilterCommand(sheetId, currentRange, columnOffset, allowedValues));
+            currentRange => new FilterCommand(sheetId, currentRange, columnOffset, allowedValues))
+        .WithReplan((sheet, selection) => PlanAllowedValues(sheet.Id, selection, columnOffset, allowedValues));
 
     public void RecordSuccessfulMutation(WorksheetFilterMutationPlan plan)
     {
@@ -418,8 +449,9 @@ public sealed class WorksheetFilterWorkflowSession
     /// SetStructuredTableTotalsRowCommand), and sorting from the dropdown would shuffle the row
     /// holding the table's SUBTOTAL formula into the data body while sorting a normal row's content
     /// into the Totals Row position.
+    /// Returns the sortable data body, excluding the filter header and table totals row.
     /// </summary>
-    private static GridRange ExcludeAutoFilterHeaderAndTotalsRow(Sheet sheet, GridRange range)
+    public static GridRange GetSortDataRange(Sheet sheet, GridRange range)
     {
         if (range.RowCount <= 1)
             return range;

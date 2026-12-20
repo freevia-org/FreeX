@@ -97,13 +97,7 @@ public sealed class R316_SourceLoadedPictureEditsSurviveTests
     /// the loss is visible and counted rather than silent, and so a member that starts surviving
     /// fails this list and gets promoted.
     /// </summary>
-    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal)
-    {
-        [nameof(PictureModel.Name)] =
-            "Name is the IDENTITY key: XlsxSourceDrawingGeometryRewriter pairs a model with its "
-            + "xdr:pic element by matching cNvPr@name, so a rename cannot also be written through it",
-
-    };
+    private static readonly Dictionary<string, string> DeclaredLost = new(StringComparer.Ordinal);
 
     private static Workbook RoundTrip(Workbook workbook)
     {

@@ -394,7 +394,7 @@ public static class PrintPreviewInstructionBuilder
         // 3c. In-cell sparklines sit over the fills/conditional-format marks and under printed
         // gridlines, borders, and text, matching the desktop print renderer's cell paint order.
         foreach (var sparkline in layout.Sparklines)
-            AddSparkline(instructions, sparkline);
+            AddSparkline(instructions, sparkline, layout.PrintBlackAndWhite);
 
         // 4. Gridlines.
         var gridLineColor = layout.PrintBlackAndWhite ? HeadingTextColor : GridLineColor;
@@ -602,8 +602,11 @@ public static class PrintPreviewInstructionBuilder
         }
     }
 
-    private static void AddSparkline(List<PrintPreviewPaintInstruction> instructions, PageSparklineBlock block)
+    private static void AddSparkline(List<PrintPreviewPaintInstruction> instructions, PageSparklineBlock block, bool blackAndWhite)
     {
+        PresentationRgb PrintColor(CellColor color) =>
+            blackAndWhite ? new PresentationRgb(0, 0, 0) : PresentationRgb.FromCellColor(color);
+
         var model = block.Sparkline;
         var values = block.Values;
         var bounds = block.Bounds;
@@ -614,13 +617,13 @@ public static class PrintPreviewInstructionBuilder
         if (model.ShowAxis && SparklineAxisLinePlanner.ResolveY(model.Kind, values, bounds,
                 block.AxisScale.Minimum, block.AxisScale.Maximum) is { } axisY)
             instructions.Add(PrintPreviewPaintInstruction.Line(new(bounds.Left, axisY), new(bounds.Right, axisY),
-                PresentationRgb.FromCellColor(model.AxisColor ?? SparklineDefaultAxisColor), 0.75) with { Clip = bounds });
+                PrintColor(model.AxisColor ?? SparklineDefaultAxisColor), 0.75) with { Clip = bounds });
 
         if (model.Kind == SparklineKind.Line)
         {
             var line = SparklineLayoutEngine.CalculateLineLayout(model, values, bounds,
                 block.AxisScale.Minimum, block.AxisScale.Maximum, block.DateAxisPositions);
-            var color = PresentationRgb.FromCellColor(series);
+            var color = PrintColor(series);
             var thickness = (model.LineWeight ?? 0.75) * (96.0 / 72.0);
             foreach (var segment in line.Segments)
                 instructions.Add(PrintPreviewPaintInstruction.Line(segment.Start, segment.End, color, thickness) with { Clip = bounds });
@@ -632,7 +635,7 @@ public static class PrintPreviewInstructionBuilder
             foreach (var (index, pointAt) in points)
             {
                 if (markerColors[index] is { } markerColor)
-                    AddSparklineDot(instructions, pointAt, 2, PresentationRgb.FromCellColor(markerColor), bounds);
+                    AddSparklineDot(instructions, pointAt, 2, PrintColor(markerColor), bounds);
             }
             return;
         }
@@ -644,7 +647,7 @@ public static class PrintPreviewInstructionBuilder
         var bars = SparklineLayoutEngine.CalculateColumnLayout(
             model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions);
         for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
-            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PresentationRgb.FromCellColor(colors[i])));
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PrintColor(colors[i])));
     }
 
     private static void AddSparklineDot(List<PrintPreviewPaintInstruction> instructions, LayoutPoint point,

@@ -11,6 +11,12 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-20: Fill-handle month and year series use the workbook’s 1904 calendar, preserving month ends and time fractions in both directions. Focused autofill checks passed 116/116. No WPF tests ran.
+
+- 2026-12-20: Fill Series uses the workbook’s 1904 calendar for month, year and weekday steps, including numeric date seeds and month-end preservation. Focused Fill Series checks passed 144/144 and the Avalonia build passed. No WPF tests ran.
+
+- 2026-12-20: Text to Columns converts explicit and automatically recognized dates using the workbook’s 1900 or 1904 date system. Grouped sheets, shifted date values and time-only entries retain their meaning. Focused Text to Columns checks passed 157/157 and the Avalonia build passed. No WPF tests ran.
+
 - 2026-12-20: Linked pictures refresh after explicit workbook, sheet and dirty-cell calculation, including pictures on other sheets. Direct changes also refresh pictures in manual calculation mode. Five regression cases failed on the previous code and passed with the fix. Focused service checks passed 14/14. No WPF tests ran.
 
 - 2026-12-20: At `4b9332370d`, the default Avalonia suite passed 4,146 cases in 20 isolated class batches on macOS. The single-process run was stopped under heavy garbage collection and swap pressure. The shared presentation suite passed 7,066 cases with two benchmark skips. Separately routed capture tests and native Windows comparison remain open for this revision. The optional local batch runner is `python3 tools/test_avalonia_in_batches.py`. No WPF tests ran.
@@ -808,3 +814,19 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Plain justified and distributed worksheet text also uses bidirectional visual runs in print preview and PDF on macOS. Expanded spaces retain their visual positions and logical selection offsets. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Distributed worksheet cells arrange mixed Hebrew, Arabic and Latin text in visual run order on macOS, with extra spacing and rich formatting retained. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating Quick Analysis sparklines replaces the sparkline at each destination. Undo restores the previous groups and formatting, and redo restores the replacement. No WPF tests ran.
+
+- 2026-12-20: PDF line sparklines use the shared marker color rules, including tolerance for nearly equal high and low values. Focused PDF sparkline checks passed 25/25. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: Black-and-white sheet printing renders sparkline lines, markers, bars and axes in black in preview and PDF. Focused preview and PDF checks passed 15/15 and 8/8. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-20: AutoFilter value, color and icon sorts request protected-range passwords for the sortable data body. Headers and table totals are excluded. Repeating a sort checks the new selection. Focused service checks passed 53/53. Native dialog interaction remains open. No WPF tests ran.
+
+- 2026-12-20: Repeating AutoFilter actions on another sheet rebuilds the command against the destination sheet, including sort protection and table bounds. Selections without the requested filter column are rejected. Focused service and shared workflow checks passed. No WPF tests ran.
+
+- 2026-12-20: Avalonia Quick Analysis recognizes numeric cells with date/time formats as dates when offering the Date Occurring rule. Ordinary numbers retain numeric suggestions. Focused Quick Analysis checks passed 252/252 and the Avalonia build passed with zero warnings and errors. No WPF tests ran.
+
+- 2026-12-20: Date Occurring rules and Avalonia Quick Analysis previews interpret serials using the workbook’s 1900 or 1904 date system. Focused calculation checks passed 142 with 4 benchmark skips, preview checks passed 2/2, and the Avalonia build passed. No WPF tests ran.
+
+- 2026-12-20: Print-preview and PDF raster comparisons now include a column chart with a data table. Both outputs retain the series labels. The macOS print-preview pixel suite passed 104/104. Native Windows visual comparison remains open. No WPF tests ran.

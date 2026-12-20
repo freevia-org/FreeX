@@ -34,7 +34,7 @@ public sealed class WorksheetTextBoxVisualTests
             { ShapeTextDocument = document };
             var method = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow).GetMethod(
                 "CreateShapeTextOverlay", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var panel = (StackPanel)method.Invoke(null, [bounds, 200d, 100d, WorkbookTheme.Office, 1d, null])!;
+            var panel = (StackPanel)method.Invoke(null, [bounds, 200d, 100d, WorkbookTheme.Office, 1d, null, null])!;
             var first = (TextBlock)panel.Children[0];
             first.TextAlignment.Should().Be(TextAlignment.Right);
             var runs = first.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();

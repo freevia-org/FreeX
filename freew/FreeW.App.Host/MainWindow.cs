@@ -3655,15 +3655,14 @@ public sealed partial class MainWindow : Window
         if (PaginationEngine.GetMirrorPrintWarning(editor) is { } reason)
         {
             DialogMessageHelper.ShowInfo(this,
-                reason + " Printing and export will use ordinary flow without page-specific mirrored edges. " +
-                "The document has not been changed.", "Print layout");
+                UiText.Format("PrintLayout_MirrorFallbackWarning_Format", reason),
+                UiText.Get("PrintLayout_Title"));
             return;
         }
         if (PaginationEngine.HasOverlappingMirrorColumns(editor.Model))
             DialogMessageHelper.ShowInfo(this,
-                "Some mirrored indents extend beyond the available column gaps or page margins. " +
-                "Print and export will continue, but the affected column edges may differ from Word.",
-                "Print layout");
+                UiText.Get("PrintLayout_MirrorOverlapWarning"),
+                UiText.Get("PrintLayout_Title"));
     }
 
     private void PrintMailMergeDocument(TextDocument document)

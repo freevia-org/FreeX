@@ -205,23 +205,69 @@ public static class Citations
     }
 
     /// <summary>
-    /// Resolves a <c>CITATION tag</c> field against the document's current source list and active style.
-    /// Missing/deleted sources keep their cached display text, matching Word's dangling reference behavior.
+    /// Resolves a citation field against the current sources and style. Unsupported switches or missing
+    /// sources retain the cached result rather than silently dropping citation information.
     /// </summary>
     public static string ResolveCitationField(TextDocument document, ComplexField field, string cached)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(field);
 
-        var tag = ComplexFieldEngine.Argument(field.Instruction).Trim();
-        if (tag.Length == 0)
-            return cached;
+        var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+        var entries = new List<(string Tag, string Prefix, string Suffix)>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (!token.StartsWith('\\'))
+            {
+                if (entries.Count != 0 || string.IsNullOrWhiteSpace(token))
+                    return cached;
+                entries.Add((token.Trim(), string.Empty, string.Empty));
+                continue;
+            }
 
-        var source = document.Sources.FirstOrDefault(s =>
-            string.Equals(s.Tag?.Trim() ?? string.Empty, tag, StringComparison.Ordinal));
-        return source is null
-            ? cached
-            : FormatInText(document, source, document.BibliographyStyle);
+            if (token.Length != 2 || i + 1 >= tokens.Count || tokens[i + 1].StartsWith('\\'))
+                return cached;
+            var value = tokens[++i];
+            switch (char.ToLowerInvariant(token[1]))
+            {
+                case 'l': // Locale may precede the first tag.
+                    break;
+                case '*' when value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                    || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase):
+                    break;
+                case 'm' when entries.Count > 0 && !string.IsNullOrWhiteSpace(value):
+                    entries.Add((value.Trim(), string.Empty, string.Empty));
+                    break;
+                case 'f' when entries.Count > 0:
+                case 's' when entries.Count > 0:
+                    var entry = entries[^1];
+                    entries[^1] = char.ToLowerInvariant(token[1]) == 'f'
+                        ? (entry.Tag, value, entry.Suffix)
+                        : (entry.Tag, entry.Prefix, value);
+                    break;
+                default:
+                    return cached;
+            }
+        }
+
+        if (entries.Count == 0)
+            return cached;
+        var results = new List<string>();
+        var parenthetical = true;
+        foreach (var entry in entries)
+        {
+            var source = document.Sources.FirstOrDefault(s =>
+                string.Equals(s.Tag?.Trim(), entry.Tag, StringComparison.Ordinal));
+            if (source is null)
+                return cached;
+            var text = FormatInText(document, source, document.BibliographyStyle);
+            var wrapped = text.Length >= 2 && text[0] == '(' && text[^1] == ')';
+            parenthetical &= wrapped;
+            results.Add(entry.Prefix + (wrapped ? text[1..^1] : text) + entry.Suffix);
+        }
+        var result = string.Join("; ", results);
+        return parenthetical ? "(" + result + ")" : result;
     }
 
     private static string QuoteFieldArgument(string value) =>

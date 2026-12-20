@@ -54,7 +54,8 @@ public sealed partial class MainWindow
         var openPlan = _quickAnalysisSession.PlanOpen(
             _session.ActiveSheet,
             _session.SelectedRange,
-            QuickAnalysisShellCapabilities.DialogBacked);
+            QuickAnalysisShellCapabilities.DialogBacked,
+            _session.Workbook);
         if (!openPlan.CanOpen || openPlan.Selection is not { } range)
         {
             ShowQuickAnalysisOpenIssue(openPlan);

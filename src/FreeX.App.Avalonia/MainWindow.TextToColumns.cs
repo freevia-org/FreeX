@@ -88,7 +88,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sources = TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range);
+        var sources = TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range, _session.Workbook.Uses1904DateSystem);
         if (sources.Count == 0)
         {
             ShowEditIssue(UiText.Format("TableLoc_TtcNoTextToSplit", FormatRangeReference(range)));
