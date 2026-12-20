@@ -97,6 +97,44 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
     }
 
+    // Run after the other source rewriters, which still address anchors by their original names.
+    public static void SavePictureNames(Stream packageStream, Workbook workbook, XlsxWorkbookWorksheetPathMap? paths)
+    {
+        packageStream.Position = 0;
+        using var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true);
+        foreach (var sheet in workbook.Sheets)
+        {
+            var renamed = sheet.Pictures.Where(p => XlsxPictureSnapshotSourceState.IsPreserved(p) &&
+                p.SourceXlsxName != p.Name).ToArray();
+            if (renamed.Length == 0) continue;
+
+            var worksheetPath = paths?.SheetPathsByName.GetValueOrDefault(sheet.Name);
+            var drawingPath = string.IsNullOrWhiteSpace(worksheetPath) ? null :
+                XlsxWorksheetDrawingPartMerger.GetWorksheetDrawingPath(archive, worksheetPath,
+                    XNamespace.Get("http://schemas.openxmlformats.org/spreadsheetml/2006/main"),
+                    XNamespace.Get("http://schemas.openxmlformats.org/officeDocument/2006/relationships"), OpcRelationships.Namespace);
+            if (string.IsNullOrWhiteSpace(drawingPath) || archive.GetEntry(drawingPath) is not { } entry)
+                throw new InvalidOperationException("Cannot locate the drawing for a renamed source picture.");
+
+            var drawing = XlsxPackageXmlEditor.LoadXml(entry);
+            var properties = drawing.Descendants(SpreadsheetDrawingNs + "cNvPr").ToArray();
+            var updates = new List<(XElement Property, string Name)>();
+            var destinations = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var picture in renamed)
+            {
+                var matches = properties.Where(p => (string?)p.Attribute("name") == picture.SourceXlsxName).ToArray();
+                if (string.IsNullOrEmpty(picture.SourceXlsxName) || string.IsNullOrEmpty(picture.Name) ||
+                    matches.Length != 1 || matches[0].Parent?.Name != SpreadsheetDrawingNs + "nvPicPr" ||
+                    properties.Any(p => (string?)p.Attribute("name") == picture.Name) || !destinations.Add(picture.Name))
+                    throw new InvalidOperationException("Cannot safely rename an ambiguous source picture.");
+                updates.Add((matches[0], picture.Name));
+            }
+            foreach (var (property, name) in updates)
+                property.SetAttributeValue("name", name);
+            XlsxPackageXmlEditor.ReplaceXml(archive, drawingPath, drawing);
+        }
+    }
+
     /// <summary>
     /// Walks the drawing's anchors in the same document order the reader uses
     /// (<see cref="XlsxWorksheetDrawingPartReader"/>: all &lt;xdr:pic&gt; in order; &lt;xdr:sp&gt; and
@@ -126,7 +164,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
 
         XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-        var sourcePictures = sheet.Pictures.Where(picture => picture.IsSourceLoaded).ToList();
+        var sourcePictures = sheet.Pictures.Where(XlsxPictureSnapshotSourceState.IsPreserved).ToList();
         // R78-io-drawing-grpsp-move: group children stay in the candidate pool now (matched by
         // identity in MatchPictureElementsToModels, same as any other picture) -- they are routed to
         // RewriteGroupChildGeometry below instead of being excluded outright, so a moved/resized
@@ -368,8 +406,9 @@ internal static class XlsxSourceDrawingGeometryRewriter
         var leftoverPictures = new List<PictureModel>();
         foreach (var picture in sourcePictures)
         {
-            if (!string.IsNullOrEmpty(picture.Name) &&
-                elementsByName.TryGetValue(picture.Name, out var queue) &&
+            var sourceName = picture.SourceXlsxName ?? picture.Name;
+            if (!string.IsNullOrEmpty(sourceName) &&
+                elementsByName.TryGetValue(sourceName, out var queue) &&
                 queue.Count > 0)
             {
                 matches.Add((queue.Dequeue(), picture));

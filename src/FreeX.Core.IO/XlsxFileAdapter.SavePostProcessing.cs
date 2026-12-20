@@ -547,6 +547,8 @@ public sealed partial class XlsxFileAdapter
             XlsxSourceDrawingHyperlinkRewriter.Save(packageStream, workbook, GetWorksheetPathMap());
             packageStream.Position = 0;
             XlsxSourceDrawingLockRewriter.Save(packageStream, workbook, GetWorksheetPathMap());
+            packageStream.Position = 0;
+            XlsxSourceDrawingGeometryRewriter.SavePictureNames(packageStream, workbook, GetWorksheetPathMap());
         }
 
         // R118-io-drawing-zorder-1: Bring Forward/Send Backward/Selection Pane commands only ever
