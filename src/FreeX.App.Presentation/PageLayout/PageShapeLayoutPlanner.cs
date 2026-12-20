@@ -83,6 +83,10 @@ public static class PageShapeLayoutPlanner
         var bodyTop = gridTop + measurement.RowOffset(titleRows);
         var bodyWidth = measurement.ColumnOffset(titleColumns + bodyColumns.Count) - measurement.ColumnOffset(titleColumns);
         var bodyHeight = measurement.RowOffset(titleRows + bodyRows.Count) - measurement.RowOffset(titleRows);
+        var titleRowIndexes = new Dictionary<uint, int>();
+        var titleColumnIndexes = new Dictionary<uint, int>();
+        for (var index = 0; index < titleRows; index++) titleRowIndexes[pageRows[index]] = index;
+        for (var index = 0; index < titleColumns; index++) titleColumnIndexes[pageColumns[index]] = index;
         var pageColumnOffset = uniformGrid ? 0 : ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet,
             ChartAnchorGeometry.SumColumnPixels(sheet, 1, bodyColumns[0] - 1));
         var pageRowOffset = uniformGrid ? 0 : ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet,
@@ -99,11 +103,16 @@ public static class PageShapeLayoutPlanner
                 continue;
             var width = Math.Max(0, shape.Width);
             var height = Math.Max(0, shape.Height);
-            LayoutRect bounds;
-            if (uniformGrid)
-                bounds = new LayoutRect(bodyLeft + VisibleDistance(bodyColumns[0], shape.Anchor.Col, sheet.IsColEffectivelyHidden) * measurement.ColumnWidth + shape.AnchorOffsetX * scaleRatio,
-                    bodyTop + VisibleDistance(bodyRows[0], shape.Anchor.Row, sheet.IsRowEffectivelyHidden) * measurement.RowHeight + shape.AnchorOffsetY * scaleRatio,
-                    width * scaleRatio, height * scaleRatio);
+            // Print titles repeat on every page. Anchor shapes in those bands to the
+            // printed title slots, independently of the current page's body origin.
+            var titleColumn = titleColumnIndexes.TryGetValue(shape.Anchor.Col, out var titleColumnIndex);
+            var titleRow = titleRowIndexes.TryGetValue(shape.Anchor.Row, out var titleRowIndex);
+            double x;
+            double y;
+            if (titleColumn)
+                x = gridLeft + measurement.ColumnOffset(titleColumnIndex) + shape.AnchorOffsetX * scaleRatio;
+            else if (uniformGrid)
+                x = bodyLeft + VisibleDistance(bodyColumns[0], shape.Anchor.Col, sheet.IsColEffectivelyHidden) * measurement.ColumnWidth + shape.AnchorOffsetX * scaleRatio;
             else
             {
                 if (!columnPositions.TryGetValue(shape.Anchor.Col, out var columnPosition))
@@ -111,16 +120,29 @@ public static class PageShapeLayoutPlanner
                     var anchor = ChartAnchorGeometry.SumColumnPixels(sheet, 1, shape.Anchor.Col - 1);
                     columnPositions[shape.Anchor.Col] = columnPosition = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, anchor);
                 }
+                x = bodyLeft + (columnPosition + shape.AnchorOffsetX - pageColumnOffset) * scaleRatio;
+            }
+            if (titleRow)
+                y = gridTop + measurement.RowOffset(titleRowIndex) + shape.AnchorOffsetY * scaleRatio;
+            else if (uniformGrid)
+                y = bodyTop + VisibleDistance(bodyRows[0], shape.Anchor.Row, sheet.IsRowEffectivelyHidden) * measurement.RowHeight + shape.AnchorOffsetY * scaleRatio;
+            else
+            {
                 if (!rowPositions.TryGetValue(shape.Anchor.Row, out var rowPosition))
                 {
                     var anchor = ChartAnchorGeometry.SumRowPixels(sheet, 1, shape.Anchor.Row - 1);
                     rowPositions[shape.Anchor.Row] = rowPosition = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, anchor);
                 }
-                var x = columnPosition + shape.AnchorOffsetX;
-                var y = rowPosition + shape.AnchorOffsetY;
-                bounds = new LayoutRect(bodyLeft + (x - pageColumnOffset) * scaleRatio,
-                    bodyTop + (y - pageRowOffset) * scaleRatio, width * scaleRatio, height * scaleRatio);
+                y = bodyTop + (rowPosition + shape.AnchorOffsetY - pageRowOffset) * scaleRatio;
             }
+            var bounds = new LayoutRect(x, y, width * scaleRatio, height * scaleRatio);
+            var clip = new LayoutRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
+            if (titleColumn)
+                clip = clip with { X = gridLeft, Width = pageColumns[titleColumns - 1] + 1 == bodyColumns[0]
+                    ? measurement.ColumnOffset(pageColumns.Count) : measurement.ColumnOffset(titleColumns) };
+            if (titleRow)
+                clip = clip with { Y = gridTop, Height = pageRows[titleRows - 1] + 1 == bodyRows[0]
+                    ? measurement.RowOffset(pageRows.Count) : measurement.RowOffset(titleRows) };
             if (!double.IsFinite(bounds.Left) || !double.IsFinite(bounds.Top) ||
                 !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) ||
                 !double.IsFinite(bounds.Right) || !double.IsFinite(bounds.Bottom)) continue;
@@ -132,8 +154,8 @@ public static class PageShapeLayoutPlanner
             var centerY = bounds.Top + bounds.Height / 2;
             if (!double.IsFinite(rotatedWidth) || !double.IsFinite(rotatedHeight) ||
                 !double.IsFinite(centerX) || !double.IsFinite(centerY)) continue;
-            if (centerX + rotatedWidth / 2 < bodyLeft || centerX - rotatedWidth / 2 > bodyLeft + bodyWidth ||
-                centerY + rotatedHeight / 2 < bodyTop || centerY - rotatedHeight / 2 > bodyTop + bodyHeight)
+            if (centerX + rotatedWidth / 2 < clip.Left || centerX - rotatedWidth / 2 > clip.Right ||
+                centerY + rotatedHeight / 2 < clip.Top || centerY - rotatedHeight / 2 > clip.Bottom)
                 continue;
             var appearance = DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(shape, theme);
             var thickness = appearance.Outline.ThicknessDip * scaleRatio;
@@ -152,7 +174,7 @@ public static class PageShapeLayoutPlanner
                     shape.ShapeTextBold, shape.ShapeTextItalic, PresentationRgb.FromCellColor(textColor)),
                 shape.ShapeTextHAlign, shape.ShapeTextVAnchor, shape.ShapeTextWrap)
             {
-                BodyClip = new LayoutRect(bodyLeft, bodyTop, bodyWidth, bodyHeight),
+                BodyClip = clip,
                 Arrowheads = BuildArrowheads(shape, bounds, appearance, scaleRatio),
                 BlackAndWhite = sheet.PrintBlackAndWhite,
                 Effect = ScaleEffect(ViewportService.BuildShapeEffect(shape, theme), scaleRatio, sheet.PrintBlackAndWhite),
