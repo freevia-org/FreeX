@@ -575,7 +575,8 @@ public sealed class WorkbookCellEditService
             DrawingObjectSelection: outcome.DrawingObjectSelection)
         {
             RestoredCustomViewSheetIds = outcome.RestoredCustomViewSheetIds,
-            InvalidatesFormulaTraceArrows = outcome.InvalidatesFormulaTraceArrows
+            InvalidatesFormulaTraceArrows = outcome.InvalidatesFormulaTraceArrows,
+            ConditionalFormattingChanged = outcome.ConditionalFormattingChanged
         };
     }
 

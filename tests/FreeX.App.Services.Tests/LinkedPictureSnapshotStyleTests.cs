@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
@@ -73,6 +74,51 @@ public sealed class LinkedPictureSnapshotStyleTests
         session.SelectCell(anchor);
         session.CommitCellText("5").Success.Should().BeTrue();
         sheet.Pictures.Single().Cells.Single().Text.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void LinkedPictureRefresh_TracksConditionalStylesAndRuleHistory()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        using var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var range = new GridRange(source, source);
+        session.SelectCell(source);
+        session.CommitCellText("-150").Success.Should().BeTrue();
+        var copied = session.CopySelectedRangeText();
+        session.SelectCell(new CellAddress(sheet.Id, 5, 4));
+        session.PastePictureFromClipboardAtActiveCell(copied, linkedPicture: true).Success.Should().BeTrue();
+
+        var rule = new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.LessThan,
+            Value1 = "0",
+            AppliesTo = range,
+            FormatIfTrue = new CellStyle { Bold = true, NumberFormat = "0.00" }
+        };
+        session.ExecuteCommandPreservingSelection(new ApplyConditionalFormatCommand(sheet.Id, rule)).Success.Should().BeTrue();
+        var picture = sheet.Pictures.Single();
+        picture.Cells.Single().Text.Should().Be("-150.00");
+        picture.Cells.Single().Style!.Bold.Should().BeTrue();
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("-150");
+        session.RedoLastEdit().Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("-150.00");
+
+        session.SelectCell(source);
+        session.CommitCellText("150").Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("150");
+        session.CommitCellText("-2").Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("-2.00");
+        session.ExecuteCommandPreservingSelection(new ClearConditionalFormatsCommand(sheet.Id, range)).Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("-2");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        picture.Cells.Single().Text.Should().Be("-2.00");
     }
 
 }
