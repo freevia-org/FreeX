@@ -442,6 +442,28 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_WordUnderlineLeavesSpacesUnmarked()
+    {
+        var workbook = new Workbook { Name = "WordUnderline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "One Two", style: new(Underline: "words"))
+        ])]);
+        var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, RotationDegrees = 45, Text = document.PlainText };
+        typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(box, document);
+        sheet.TextBoxes.Add(box);
+        var lines = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>())
+            .SelectMany(c => c.Ops.OfType<PdfLine>()).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].X2.Should().BeLessThan(lines[1].X1);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TextBoxPreservesIndependentRichRuns()
     {
         var workbook = new Workbook { Name = "RichTextBox.xlsx" };

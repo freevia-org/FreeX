@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +14,28 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShapeTextReadingDirectionTests
 {
+    [Fact]
+    public Task ShapeWordUnderline_LeavesWhitespaceUnmarked()
+    {
+        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+        return session.Dispatch(() =>
+        {
+            var document = new DrawingShapeTextDocument([new([
+                new(DrawingShapeTextInlineKind.Run, "One Two", style: new(Underline: "words"))
+            ])]);
+            var resolved = ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office);
+            var create = typeof(MainWindow).GetMethod("CreateResolvedShapeRichTextOverlay", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var panel = (StackPanel)create.Invoke(null, [resolved, "Arial", true, 14d, Brushes.Black, 1d,
+                new Thickness(0), global::Avalonia.Layout.VerticalAlignment.Top, false])!;
+            var runs = panel.Children.OfType<TextBlock>().Single().Inlines!.OfType<Run>().ToArray();
+            runs.Select(r => r.Text).Should().Equal("One", " ", "Two");
+            runs[0].TextDecorations.Should().NotBeNull();
+            runs[1].TextDecorations.Should().BeNull();
+            runs[2].TextDecorations.Should().NotBeNull();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public Task ShapeUnderline_PreservesDoubleStroke()
     {
