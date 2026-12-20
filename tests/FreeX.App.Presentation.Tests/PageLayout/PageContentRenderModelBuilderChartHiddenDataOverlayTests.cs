@@ -33,6 +33,88 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
     private const double HiddenValue = 777777;
     private static readonly FakeTextMeasurer Measurer = new();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_RepeatsChartAnchoredInPrintTitleBand(bool columns)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        if (columns)
+        {
+            sheet.PrintTitleColumns = new WorksheetRepeatRange(1, 1);
+            sheet.ColumnPageBreaks.Add(3);
+            chart.Left = 4;
+            chart.Top = 24;
+            chart.Width = 110;
+            chart.Height = 10;
+        }
+        else
+        {
+            sheet.PrintTitleRows = new WorksheetRepeatRange(1, 1);
+            sheet.RowPageBreaks.Add(5);
+            chart.Left = 24;
+            chart.Top = 4;
+            chart.Width = 30;
+            chart.Height = 40;
+        }
+
+        var pagination = Paginate(sheet);
+        pagination.PageCount.Should().BeGreaterThan(1);
+        var first = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, Measurer)!;
+        var later = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 1, Measurer)!;
+        var firstChart = first.Charts.Should().ContainSingle().Subject;
+        var laterChart = later.Charts.Should().ContainSingle().Subject;
+        laterChart.Bounds.Should().Be(firstChart.Bounds);
+        laterChart.BodyClip.Should().NotBeNull();
+        if (columns)
+            laterChart.BodyClip!.Value.Right.Should().BeLessThan(laterChart.Bounds.Right);
+        else
+            laterChart.BodyClip!.Value.Bottom.Should().BeLessThan(laterChart.Bounds.Bottom);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_RepeatsChartInNonuniformTitleBandWithHiddenIndex(bool columns)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.Width = 10;
+        chart.Height = 5;
+        double precedingGridSize;
+        if (columns)
+        {
+            sheet.PrintTitleColumns = new WorksheetRepeatRange(2, 4);
+            sheet.HiddenCols.Add(3);
+            sheet.ColumnWidths[1] = 12;
+            sheet.ColumnWidths[2] = 5;
+            sheet.ColumnWidths[4] = 15;
+            sheet.ColumnPageBreaks.Add(6);
+            chart.Left = ChartAnchorGeometry.SumColumnPixels(sheet, 1, 3) + 2;
+            chart.Top = 24;
+            precedingGridSize = ColumnWidthPixelMapper.ColumnWidthToPixels(12);
+        }
+        else
+        {
+            sheet.PrintTitleRows = new WorksheetRepeatRange(2, 4);
+            sheet.HiddenRows.Add(3);
+            sheet.RowHeights[1] = 31;
+            sheet.RowHeights[2] = 12;
+            sheet.RowHeights[4] = 35;
+            sheet.RowPageBreaks.Add(8);
+            chart.Left = 24;
+            chart.Top = ChartAnchorGeometry.SumRowPixels(sheet, 1, 3) + 2;
+            precedingGridSize = 31;
+        }
+
+        var pagination = Paginate(sheet);
+        var first = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, Measurer)!.Charts.Single();
+        var later = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 1, Measurer)!.Charts.Single();
+        var delta = columns ? first.Bounds.Left - later.Bounds.Left : first.Bounds.Top - later.Bounds.Top;
+        delta.Should().BeApproximately(precedingGridSize, 0.001);
+    }
+
     [Fact]
     public void Build_PrintedChartOverlaysOmitHiddenRowDataWhenChartHidesIt()
     {

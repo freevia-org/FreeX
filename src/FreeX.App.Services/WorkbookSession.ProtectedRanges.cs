@@ -23,6 +23,21 @@ public sealed partial class WorkbookSession
         return AuthorizeProtectedEdit([new GridRange(cell, cell)], grouped: false);
     }
 
+    public WorkbookCellEditResult ExecuteImportCommand(ImportSheetCommand command, IWorkbookCommand metadataCommand)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(metadataCommand);
+        if (AllowEditRangePasswordResolver is not null)
+        {
+            var targets = command.GetProtectedWriteAddresses(Workbook)
+                .Select(address => new GridRange(address, address));
+            if (AuthorizeProtectedEdit(targets, grouped: false) is { } failure)
+                return failure;
+        }
+
+        return ExecuteReviewCommand(new CompositeWorkbookCommand("Import Data", [command, metadataCommand]));
+    }
+
     public WorkbookCellEditResult ExecuteTextToColumns(GridRange sourceRange, TextToColumnsDialogResult options)
     {
         ArgumentNullException.ThrowIfNull(options);

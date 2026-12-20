@@ -53,6 +53,7 @@ public sealed partial class MainWindow
 
     // Keep the latest source and the other destinations in this workbook for Refresh All.
     private TextImportRefreshSource? _lastImportSource;
+    internal TextImportAccessStore ImportAccessStore { get; set; } = new();
     private readonly List<TextImportRefreshSource> _otherImportSources = [];
 
     private sealed record TextImportRefreshSource(
@@ -375,7 +376,12 @@ public sealed partial class MainWindow
             }
 
             if (_lastImportSource is { } source)
+            {
                 _lastImportSource = source with { AccessIdentity = selectedIdentity };
+                if (OperatingSystem.IsMacOS())
+                    if (source.Metadata?.LocalAccessId is { } accessId)
+                        ImportAccessStore.Remember(accessId, selectedIdentity);
+            }
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -552,10 +558,15 @@ public sealed partial class MainWindow
         var used = sourceSheet.GetUsedRange();
         var rowCount = used?.End.Row ?? 0;
         var colCount = used?.End.Col ?? 0;
+        var previousAccessId = refreshTarget is null ? null : EnumerateImportSources()
+            .FirstOrDefault(source => ReferenceEquals(source.Target, refreshTarget))?.Metadata?.LocalAccessId;
         var metadata = new WorksheetTextImportSource(destination.Row, destination.Col, filePath,
             options.Delimiter.ToString(), options.Encoding.ToString(), options.CustomDelimiter,
             options.TreatConsecutiveDelimitersAsOne, options.TextQualifier,
-            options.DecimalSeparator, options.ThousandsSeparator, rowCount, colCount);
+            options.DecimalSeparator, options.ThousandsSeparator, rowCount, colCount)
+        {
+            LocalAccessId = previousAccessId ?? (OperatingSystem.IsMacOS() ? Guid.NewGuid() : null)
+        };
         // Let the import command clear cells left over from a larger prior result at this anchor.
         var priorTarget = refreshTarget ?? EnumerateImportSources()
             .FirstOrDefault(source => source.Target.CanRefresh(workbook) && source.Target.Anchor == destination)?.Target;
@@ -564,8 +575,8 @@ public sealed partial class MainWindow
             imported,
             destination.Sheet,
             destination,
-            command => _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Import Data",
-                [command, new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)])),
+            command => _session.ExecuteImportCommand(command,
+                new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)),
             previousExtent,
             preserveSourceOrigin: true);
         if (!importResult.Succeeded)
@@ -600,6 +611,9 @@ public sealed partial class MainWindow
             if (index >= 0)
                 _otherImportSources[index] = updatedSource;
         }
+
+        if (OperatingSystem.IsMacOS() && metadata.LocalAccessId is { } accessId && updatedSource.AccessIdentity is { } identity)
+            ImportAccessStore.Remember(accessId, identity);
 
         RefreshShell(UiText.Format(
             "GetData_ImportedStatus",
@@ -641,7 +655,8 @@ public sealed partial class MainWindow
                 : new DelimitedTextFileAdapter(".csv", "Text", ',', false, false);
             var target = new WorkbookImportRefreshSource(workbook.Id, metadata.FilePath,
                 Path.GetExtension(metadata.FilePath), adapter, adapter.FormatName, anchor, metadata.RowCount, metadata.ColCount);
-            restored.Add(new TextImportRefreshSource(target, options, Metadata: metadata));
+            var access = OperatingSystem.IsMacOS() ? ImportAccessStore.Find(metadata.LocalAccessId, metadata.FilePath) : null;
+            restored.Add(new TextImportRefreshSource(target, options, access, metadata));
         }
         _lastImportSource = restored.LastOrDefault();
         _otherImportSources.Clear();

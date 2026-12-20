@@ -1121,26 +1121,38 @@ public static class PrintChartTextOverlayPlanner
         int ringCount)
     {
         var radius = Math.Min(plotRect.Width, plotRect.Height) / 2;
+        var center = plotRect.Center;
+        var verticalScale = 1.0;
+        if (chart.Type == ChartType.ThreeDPie)
+        {
+            var projection = ThreeDPieProjection.Fit(plotRect);
+            center = projection.Center;
+            radius = projection.Radius;
+            verticalScale = ThreeDPieProjection.VerticalScale;
+        }
         if (chart.Type == ChartType.Doughnut)
         {
             var holeRadius = radius * Math.Clamp(chart.DoughnutHoleSize, 0, 0.95);
             radius = holeRadius + (ringIndex + 1) * (radius - holeRadius) / ringCount;
         }
-        var center = plotRect.Center;
         if (ChartRenderPolicyPlanner.IsPieSliceExploded(chart, seriesIndex, pointIndex) && chart.ExplodedSliceDistance > 0)
-            center = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius * chart.ExplodedSliceDistance);
+        {
+            var offset = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius * chart.ExplodedSliceDistance);
+            center = offset with { Y = center.Y + (offset.Y - center.Y) * verticalScale };
+        }
+        var arc = new LayoutArc(center, radius, 0, angleDegrees, 0) { VerticalScale = verticalScale };
 
         var position = ChartDataLabelTextPlanner.ResolvePosition(chart, seriesIndex, pointIndex);
         if (position == ChartDataLabelPosition.OutsideEnd)
         {
             // Match the native layout's radial tick, horizontal tick, and label gap.
             var side = Math.Sign(Math.Cos((angleDegrees - 90) * Math.PI / 180));
-            var radialEnd = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius + 6);
+            var radialEnd = arc.Project(angleDegrees, radius + 6);
             return (new LayoutPoint(radialEnd.X + 12 * side, radialEnd.Y), side);
         }
 
         var labelRadius = radius * ChartRenderPolicyPlanner.ResolvePieLabelRadiusFraction(position);
-        return (ChartLayoutEngine.PolarToPixel(center, angleDegrees, labelRadius), 0);
+        return (arc.Project(angleDegrees, labelRadius), 0);
     }
 
     private static (double X, double Y) GetVerticalDataLabelPoint(

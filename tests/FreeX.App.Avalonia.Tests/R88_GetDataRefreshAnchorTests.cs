@@ -339,6 +339,125 @@ public sealed class R88_GetDataRefreshAnchorTests
             return true;
         }, CancellationToken.None);
 
+    [Fact]
+    public Task TryImportFromText_UnlocksDestinationBeforeApplyingImport() =>
+        Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedImport");
+                window.Session.SelectSheet(sheet.Id);
+                var range = GridRange.Parse("A1:B1", sheet.Id);
+                window.Session.SelectCell(range.Start);
+                sheet.AllowEditRanges.Add(range);
+                sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+                sheet.IsProtected = true;
+                var prompts = 0;
+                window.Session.AllowEditRangePasswordResolver = (_, requested) =>
+                {
+                    requested.Should().Be(range);
+                    prompts++;
+                    return null;
+                };
+                var options = new ImportDataOptions { Delimiter = ImportDelimiterKind.Comma };
+                InvokeTryImportFromText(window, "/data/protected.csv", "1,2", options).Should().BeFalse();
+                sheet.TextImportSources.Should().BeEmpty();
+                sheet.GetValue(range.Start).Should().Be(BlankValue.Instance);
+                window.Session.AllowEditRangePasswordResolver = (_, requested) =>
+                {
+                    requested.Should().Be(range);
+                    prompts++;
+                    return "secret";
+                };
+                InvokeTryImportFromText(window, "/data/protected.csv", "1,2", options).Should().BeTrue();
+                prompts.Should().Be(2);
+                sheet.GetValue(range.Start).Should().Be(new NumberValue(1));
+                sheet.TextImportSources.Should().ContainSingle();
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                sheet.TextImportSources.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return Task.FromResult(true);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task RefreshImportedData_AfterReopen_RestoresAndRenewsLocalMacBookmark() =>
+        Session.Dispatch(async () =>
+        {
+            if (!OperatingSystem.IsMacOS())
+                return true;
+
+            using var temp = new TestTemporaryDirectory("freex-import-grants-");
+            var path = Path.Combine(temp.Path, "source.csv");
+            var store = new TextImportAccessStore(Path.Combine(temp.Path, "grants.json"));
+            var original = new WorkbookFileAccessIdentity(path, TextImportAccessStore.MacOsBookmarkKind, "original");
+            var renewed = new WorkbookFileAccessIdentity(path, TextImportAccessStore.MacOsBookmarkKind, "renewed");
+            var window = new MainWindow([]) { ImportAccessStore = store };
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("SavedImports");
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(new CellAddress(sheet.Id, 4, 3));
+                var options = new ImportDataOptions { Delimiter = ImportDelimiterKind.Comma };
+                InvokeTryImportFromText(window, path, "1,2", options).Should().BeTrue();
+                var accessId = sheet.TextImportSources.Single().LocalAccessId!.Value;
+                store.Remember(accessId, original).Should().BeTrue();
+                using var stream = new MemoryStream();
+                var adapter = new FreeX.Core.IO.XlsxFileAdapter();
+                adapter.Save(window.Session.Workbook, stream);
+                stream.Position = 0;
+                var loaded = adapter.Load(stream);
+                window.ReplaceSession(new WorkbookSessionFactory().Create(
+                    new StartupWorkbookLoadResult(loaded, "Saved", "", false), 600, 800, includeObjects: true));
+
+                var reauthorized = 0;
+                await window.RefreshImportedDataFromPathAsync(_ =>
+                {
+                    var source = typeof(MainWindow).GetField("_lastImportSource", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .GetValue(window)!;
+                    var identity = (WorkbookFileAccessIdentity?)source.GetType().GetProperty("AccessIdentity")!.GetValue(source);
+                    identity.Should().Be(original);
+                    return Task.FromResult(new FileByteReadResult(FileByteReadOutcome.Failed, []));
+                }, _ =>
+                {
+                    reauthorized++;
+                    return Task.FromResult<(FileByteReadResult, WorkbookFileAccessIdentity)?>(
+                        (new FileByteReadResult(FileByteReadOutcome.Succeeded, Encoding.UTF8.GetBytes("9,8")), renewed));
+                });
+                reauthorized.Should().Be(1);
+                new TextImportAccessStore(Path.Combine(temp.Path, "grants.json")).Find(accessId, path).Should().Be(renewed);
+                loaded.GetSheet("SavedImports")!.GetValue(4, 3).Should().Be(new NumberValue(9));
+                stream.SetLength(0);
+                adapter.Save(loaded, stream);
+                stream.Position = 0;
+                using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+                {
+                    foreach (var entry in archive.Entries)
+                    {
+                        using var reader = new StreamReader(entry.Open());
+                        var content = reader.ReadToEnd();
+                        content.Should().NotContain("original");
+                        content.Should().NotContain("renewed");
+                    }
+                }
+                using var native = new MemoryStream();
+                new FreeX.Core.IO.NativeJsonAdapter().Save(loaded, native);
+                Encoding.UTF8.GetString(native.ToArray()).Should().NotContain("original");
+                Encoding.UTF8.GetString(native.ToArray()).Should().NotContain("renewed");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
     private static bool InvokeTryImportFromText(
         MainWindow window,
         string filePath,

@@ -76,7 +76,8 @@ public sealed partial class MainWindow
             : group.Controls).ToArray();
         if (_keyTipMenu is null)
         {
-            if (TryOpenCollapsedKeyTipGroup())
+            var groupMatch = TryOpenCollapsedKeyTipGroup();
+            if (groupMatch != RibbonKeyTipResolutionKind.NoMatch)
             {
                 args.Handled = true;
                 return true;
@@ -176,50 +177,55 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private bool TryOpenCollapsedKeyTipGroup()
+    private RibbonKeyTipResolutionKind TryOpenCollapsedKeyTipGroup()
     {
         if (_ribbonControl is null || _keyTipTab is null)
-            return false;
+            return RibbonKeyTipResolutionKind.NoMatch;
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<(RibbonGroup Group, string Tip, Button Button)>();
         foreach (var group in _keyTipTab.Groups)
         {
             var tip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(group, used);
-            if (!string.Equals(tip, _keyTipSequence, StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var button = _ribbonControl.GetVisualDescendants().OfType<Button>().FirstOrDefault(candidate =>
                 candidate.IsVisible && candidate.Bounds.Width > 0 &&
                 string.Equals(candidate.Tag as string, $"collapsed:{group.Id}", StringComparison.Ordinal));
-            if (button?.Flyout is not MenuFlyout flyout)
-                continue;
-
-            var items = new List<RibbonMenuItem>();
-            foreach (var control in RibbonCollapsedGroupPresentationPlanner.GetOverflowControls(group))
-            {
-                if (control is RibbonSplitButton split)
-                {
-                    items.Add(new RibbonMenuItem(split.Label, split.CommandId, split.KeyTip));
-                    items.AddRange(split.Menu.Items.Where(item => item.Kind == RibbonMenuItemKind.Separator ||
-                        (item.CommandId != split.CommandId && !string.Equals(item.Header, split.Label, StringComparison.OrdinalIgnoreCase))));
-                }
-                else
-                {
-                    var children = control is RibbonDropdown dropdown ? dropdown.Menu.Items : null;
-                    items.Add(new RibbonMenuItem(control.Label, control.CommandId, control.KeyTip, Children: children));
-                }
-            }
-
-            flyout.ShowAt(button);
-            AvaloniaRibbonRenderer.SetMenuKeyTipsVisible(flyout, true);
-            _keyTipGroupFlyout = flyout;
-            _keyTipRenderedItems = flyout.Items.OfType<MenuItem>().ToArray();
-            _keyTipMenu = items;
-            _keyTipSequence = string.Empty;
-            AvaloniaRibbonRenderer.SetKeyTipScope(_ribbonControl, showTabs: false, showCommands: false);
-            return true;
+            if (button?.Flyout is MenuFlyout)
+                candidates.Add((group, tip, button));
         }
-        return false;
+
+        var match = RibbonKeyTipResolutionPlanner.Resolve(candidates, _keyTipSequence, candidate => candidate.Tip);
+        if (match.Kind != RibbonKeyTipResolutionKind.Exact)
+            return match.Kind;
+
+        var (matchedGroup, _, matchedButton) = candidates[match.ExactIndex];
+        if (matchedButton.Flyout is not MenuFlyout flyout)
+            return RibbonKeyTipResolutionKind.NoMatch;
+
+        var items = new List<RibbonMenuItem>();
+        foreach (var control in RibbonCollapsedGroupPresentationPlanner.GetOverflowControls(matchedGroup))
+        {
+            if (control is RibbonSplitButton split)
+            {
+                items.Add(new RibbonMenuItem(split.Label, split.CommandId, split.KeyTip));
+                items.AddRange(split.Menu.Items.Where(item => item.Kind == RibbonMenuItemKind.Separator ||
+                    (item.CommandId != split.CommandId && !string.Equals(item.Header, split.Label, StringComparison.OrdinalIgnoreCase))));
+            }
+            else
+            {
+                var children = control is RibbonDropdown dropdown ? dropdown.Menu.Items : null;
+                items.Add(new RibbonMenuItem(control.Label, control.CommandId, control.KeyTip, Children: children));
+            }
+        }
+
+        flyout.ShowAt(matchedButton);
+        AvaloniaRibbonRenderer.SetMenuKeyTipsVisible(flyout, true);
+        _keyTipGroupFlyout = flyout;
+        _keyTipRenderedItems = flyout.Items.OfType<MenuItem>().ToArray();
+        _keyTipMenu = items;
+        _keyTipSequence = string.Empty;
+        AvaloniaRibbonRenderer.SetKeyTipScope(_ribbonControl, showTabs: false, showCommands: false);
+        return RibbonKeyTipResolutionKind.Exact;
     }
 
     private bool IsKeyTipCommandEnabled(RibbonCommandId id) =>

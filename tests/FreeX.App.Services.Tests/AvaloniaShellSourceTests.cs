@@ -6048,7 +6048,7 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
         getDataSource.Should().Contain("imported = adapter.Load(stream);");
         getDataSource.Should().Contain("WorkbookImportWorkflow.ApplyImportedWorkbookEdit(");
-        getDataSource.Should().Contain("command => _session.ExecuteReviewCommand(new CompositeWorkbookCommand");
+        getDataSource.Should().Contain("command => _session.ExecuteImportCommand(command,");
         getDataSource.Should().Contain("new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)");
         getDataSource.Should().Contain("SynchronizeImportSources(session.Workbook)");
         getDataSource.Should().Contain("previousExtent,");
