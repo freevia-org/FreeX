@@ -2118,6 +2118,7 @@ public static class MailMerge
             DoNotTrackFormatting = template.DoNotTrackFormatting,
             DoNotAutoCompressPictures = template.DoNotAutoCompressPictures,
             CompatibilityMode = template.CompatibilityMode,
+            DoNotFlipMirrorIndents = template.DoNotFlipMirrorIndents,
             EmbedSystemFonts = template.EmbedSystemFonts,
             SaveSubsetFonts = template.SaveSubsetFonts,
             PageBordersDoNotSurroundHeader = template.PageBordersDoNotSurroundHeader,

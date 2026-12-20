@@ -23,6 +23,7 @@ public static class DocumentModelCloner
         target.DefaultParagraph = source.DefaultParagraph;
         target.DoNotAutoCompressPictures = source.DoNotAutoCompressPictures;
         target.CompatibilityMode = source.CompatibilityMode;
+        target.DoNotFlipMirrorIndents = source.DoNotFlipMirrorIndents;
         target.CompatibilityFlags.Clear();
         target.CompatibilityFlags.AddRange(source.CompatibilityFlags);
         target.EmbedSystemFonts = source.EmbedSystemFonts;

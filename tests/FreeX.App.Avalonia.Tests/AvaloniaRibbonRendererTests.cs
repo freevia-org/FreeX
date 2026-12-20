@@ -586,6 +586,37 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task KeyTipPath_ActivatesDialogLauncherWhenGroupIsCollapsed() => RunOnUiThread(() =>
+    {
+        var definition = HomeRibbonDefinition.Build();
+        var executed = 0;
+        var registry = new RibbonCommandRegistry();
+        var command = new MutableStatefulCommand(new RibbonCommandState(IsEnabled: true), () => executed++);
+        registry.Register("Format Cells Font", command);
+        var ribbon = AvaloniaRibbonRenderer.BuildRibbon(definition, registry);
+        var window = new Window { Width = 1280, Height = 180, Content = ribbon };
+        try
+        {
+            window.Show();
+            window.Measure(new Size(1280, 180));
+            window.Arrange(new Rect(0, 0, 1280, 180));
+            var host = FindAdaptivePanel(ribbon).Children.OfType<Control>()
+                .Single(control => IsAdaptiveGroupHost(control) && GetHostGroup(control).Id == "HomeFontGroup");
+            host.GetType().GetProperty("LayoutState")!.SetValue(host, RibbonAdaptiveGroupState.Collapsed);
+
+            Assert.True(AvaloniaRibbonRenderer.TryActivateKeyTip(ribbon, "HFN"));
+            Assert.Equal(1, executed);
+            command.State = new RibbonCommandState(IsEnabled: false);
+            Assert.False(AvaloniaRibbonRenderer.TryActivateKeyTip(ribbon, "HFN"));
+            Assert.Equal(1, executed);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task KeyTipPath_DisabledRenderedCommandDoesNotOpenOrExecute() => RunOnUiThread(() =>
     {
         var definition = new RibbonDefinitionBuilder()
