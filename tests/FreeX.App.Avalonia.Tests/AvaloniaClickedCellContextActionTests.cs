@@ -169,29 +169,23 @@ public sealed class AvaloniaClickedCellContextActionTests
     [Fact]
     public Task LocalFolderHyperlink_OpensDirectoryEvenWithWorkbookSuffix() => Run(async window =>
     {
-        var path = Path.Combine(Path.GetTempPath(), $"freex-linked-{Guid.NewGuid():N}.xlsx");
+        using var temp = new TestTemporaryDirectory("freex-linked-");
+        var path = Path.Combine(temp.Path, "linked.xlsx");
         Directory.CreateDirectory(path);
-        try
+        var sheet = window.Session.ActiveSheet;
+        var address = Address(sheet, 2, 2);
+        sheet.Hyperlinks[address] = path;
+        window.Session.TryGetHyperlinkPlan(address, out var plan).Should().BeTrue();
+        plan!.Kind.Should().Be(HyperlinkNavigationKind.LocalFile);
+        Free.Shared.AppServices.DesktopPathItemKind? launchedKind = null;
+        await window.OpenLocalFileHyperlinkAsync(plan, (target, kind) =>
         {
-            var sheet = window.Session.ActiveSheet;
-            var address = Address(sheet, 2, 2);
-            sheet.Hyperlinks[address] = path;
-            window.Session.TryGetHyperlinkPlan(address, out var plan).Should().BeTrue();
-            plan!.Kind.Should().Be(HyperlinkNavigationKind.LocalFile);
-            Free.Shared.AppServices.DesktopPathItemKind? launchedKind = null;
-            await window.OpenLocalFileHyperlinkAsync(plan, (target, kind) =>
-            {
-                target.Should().Be(path);
-                launchedKind = kind;
-                return Task.FromResult(new Free.Shared.AppServices.DesktopPathLaunchResult(
-                    Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched));
-            });
-            launchedKind.Should().Be(Free.Shared.AppServices.DesktopPathItemKind.Directory);
-        }
-        finally
-        {
-            Directory.Delete(path);
-        }
+            target.Should().Be(path);
+            launchedKind = kind;
+            return Task.FromResult(new Free.Shared.AppServices.DesktopPathLaunchResult(
+                Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched));
+        });
+        launchedKind.Should().Be(Free.Shared.AppServices.DesktopPathItemKind.Directory);
     });
 
     [Fact]
