@@ -47,7 +47,6 @@ public sealed partial class SlideCanvas
     {
         var paragraph = request.Paragraph;
         var first = paragraph.Runs.First();
-        double scale = fontScale ?? ResolvePowerPointFontScale(first.FontFamily);
         var overrides = new List<ValueSpan<TextRunProperties>>();
         int offset = 0;
         foreach (var run in paragraph.Runs)
@@ -57,14 +56,14 @@ public sealed partial class SlideCanvas
                 run.Bold ? FontWeight.Bold : FontWeight.Normal);
             if (run.Text.Length > 0)
                 overrides.Add(new(offset, run.Text.Length, new GenericTextRunProperties(face,
-                    run.FontSizePt * 96 / 72 * scale, null, Brushes.Black)));
+                    run.FontSizePt * 96 / 72 * (fontScale ?? ResolvePowerPointFontScale(run.FontFamily)), null, Brushes.Black)));
             offset += run.Text.Length;
         }
         var typeface = new Typeface(ResolvePowerPointFontFamily(first.FontFamily),
             first.Italic ? FontStyle.Italic : FontStyle.Normal,
             first.Bold ? FontWeight.Bold : FontWeight.Normal);
         return new TextLayout(string.Concat(paragraph.Runs.Select(r => r.Text)), typeface,
-            first.FontSizePt * 96 / 72 * scale, Brushes.Black,
+            first.FontSizePt * 96 / 72 * (fontScale ?? ResolvePowerPointFontScale(first.FontFamily)), Brushes.Black,
             paragraph.Align switch { TextAlign.Center => TextAlignment.Center, TextAlign.Right => TextAlignment.Right,
                 TextAlign.Justify or TextAlign.Distributed => TextAlignment.Justify, _ => TextAlignment.Left },
             request.Text.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming.None,

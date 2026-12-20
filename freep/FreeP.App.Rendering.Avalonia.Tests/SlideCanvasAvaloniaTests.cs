@@ -48,6 +48,40 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 /// </summary>
 public sealed class SlideCanvasAvaloniaTests
 {
+    [Theory]
+    [InlineData("Aptos", "Arial")]
+    [InlineData("Arial", "Aptos")]
+    public async Task MorphMeasurement_MixedFontsUsePerRunScale(string first, string second)
+    {
+        await Run(() =>
+        {
+            var bounds = new LayoutRect(0, 0, 1000, 200);
+            SlideCanvas.MorphParagraph Measure(params string[] families)
+            {
+                var paragraph = new ResolvedParagraph
+                {
+                    Runs = families.Select(f => new ResolvedRun { Text = "MMMM", FontFamily = f, FontSizePt = 24 }).ToArray()
+                };
+                var text = new ResolvedTextLayout { Paragraphs = [paragraph] };
+                SlideCanvas.ResolveTextRasterPolicy(false, text, bounds).FontScale.Should().BeNull();
+                return SlideCanvas.CreateMorphParagraph(new(0, text, paragraph, bounds.Width, false), false, bounds).Artifact;
+            }
+
+            var mixed = Measure(first, second);
+            var firstOnly = Measure(first);
+            var secondOnly = Measure(second);
+            using (mixed.Layout)
+            using (firstOnly.Layout)
+            using (secondOnly.Layout)
+            {
+                SlideCanvas.MeasureMorphRange(mixed, 0, 4)!.Value.Width.Should()
+                    .BeApproximately(SlideCanvas.MeasureMorphRange(firstOnly, 0, 4)!.Value.Width, 0.1);
+                SlideCanvas.MeasureMorphRange(mixed, 4, 4)!.Value.Width.Should()
+                    .BeApproximately(SlideCanvas.MeasureMorphRange(secondOnly, 0, 4)!.Value.Width, 0.1);
+            }
+        });
+    }
+
     [Fact]
     public async Task MorphMeasurement_UsesRenderedAptosCalibrationAndOrigin()
     {
