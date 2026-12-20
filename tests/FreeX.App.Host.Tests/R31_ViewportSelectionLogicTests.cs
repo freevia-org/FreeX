@@ -25,6 +25,49 @@ namespace FreeX.App.Host.Tests;
 /// </summary>
 public sealed class R31_ViewportSelectionLogicTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectCurrentRegion_UsesActiveCellAndPreservesIt(bool ctrlA)
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = ViewportSelectionHarness.Create(populate: false);
+            var sheetId = harness.SheetId;
+            foreach (var (row, col) in new (uint, uint)[] { (2, 2), (2, 3), (3, 2), (3, 3), (100, 4), (100, 5), (101, 4), (101, 5) })
+                harness.Sheet.SetCell(new CellAddress(sheetId, row, col), new TextValue("value"));
+
+            var active = new CellAddress(sheetId, 101, 5);
+            harness.SelectRangeWithAnchor(
+                new GridRange(new CellAddress(sheetId, 2, 2), active), active);
+            harness.SelectCurrentRegion(ctrlA);
+
+            harness.SelectedRange.Should().Be(new GridRange(
+                new CellAddress(sheetId, 100, 4), new CellAddress(sheetId, 101, 5)));
+            harness.ActiveCellAddress.Should().Be(active);
+        });
+    }
+
+    [Fact]
+    public void ScrollActiveCellIntoView_RevealsActiveCellWithoutChangingSelection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = ViewportSelectionHarness.Create();
+            var sheetId = harness.SheetId;
+            var range = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 100, 4));
+            var active = new CellAddress(sheetId, 100, 4);
+            harness.SelectRangeWithAnchor(range, active);
+            harness.Viewport.RowMetrics.Any(row => row.Row == active.Row).Should().BeFalse();
+
+            harness.ScrollActiveCellIntoView();
+
+            harness.Viewport.RowMetrics.Any(row => row.Row == active.Row).Should().BeTrue();
+            harness.SelectedRange.Should().Be(range);
+            harness.ActiveCellAddress.Should().Be(active);
+        });
+    }
+
     [Fact]
     public void PageDown_WithFrozenRows_AdvancesByScrollableRowCountOnly_NotCombinedRowMetricsCount()
     {
@@ -210,6 +253,24 @@ public sealed class R31_ViewportSelectionLogicTests
             PumpDispatcher();
         }
 
+        public void ScrollActiveCellIntoView()
+        {
+            var method = typeof(MainWindow).GetMethod(
+                "ScrollActiveCellIntoView", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMethodException(nameof(MainWindow), "ScrollActiveCellIntoView");
+            method.Invoke(_window, []);
+            PumpDispatcher();
+        }
+
+        public void SelectCurrentRegion(bool ctrlA)
+        {
+            var name = ctrlA ? "SelectCurrentRegionOrAll" : "SelectCurrentRegionOnly";
+            var method = typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMethodException(nameof(MainWindow), name);
+            method.Invoke(_window, []);
+            PumpDispatcher();
+        }
+
         public void SetFreezePanes(uint frozenRows, uint frozenColumns)
         {
             _window.SetFreezePanes(frozenRows, frozenColumns);
@@ -228,7 +289,7 @@ public sealed class R31_ViewportSelectionLogicTests
             PumpDispatcher();
         }
 
-        public static ViewportSelectionHarness Create()
+        public static ViewportSelectionHarness Create(bool populate = true)
         {
             var workbook = new Workbook("Book1");
             workbook.AddSheet("Sheet1");
@@ -261,6 +322,9 @@ public sealed class R31_ViewportSelectionLogicTests
             // LIVE post-Loaded sheet, not the one passed into the constructor.
             var harness = new ViewportSelectionHarness(window);
             var liveSheet = harness.Sheet;
+            if (!populate)
+                return harness;
+
             for (uint row = 1; row <= 200; row++)
             {
                 for (uint col = 1; col <= 40; col++)
