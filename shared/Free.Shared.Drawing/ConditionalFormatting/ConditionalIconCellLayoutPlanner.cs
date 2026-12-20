@@ -1,6 +1,6 @@
 using System;
 
-namespace FreeX.App.Presentation.ConditionalFormatting;
+namespace Free.Shared.Drawing.ConditionalFormatting;
 
 /// <summary>
 /// Framework-neutral geometry for laying an icon-set glyph (and the cell text that follows it) into a

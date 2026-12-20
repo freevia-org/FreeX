@@ -3,10 +3,11 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using FreeX.Core.Model;
+using Free.Shared.Drawing.ConditionalFormatting;
 
 namespace FreeX.Core.IO;
 
-internal static class XlsxWorksheetDrawingObjectWriter
+internal static partial class XlsxWorksheetDrawingObjectWriter
 {
     // R95-io-drawing-hyperlink-2-2: mirrors XlsxWorksheetChartWriter's HyperlinkRelationshipType --
     // the OOXML package relationship type for an a:hlinkClick's r:id target.
@@ -537,7 +538,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     picture,
                     currentPictureIndex,
                     spreadsheetDrawingNs,
-                    drawingNs));
+                    drawingNs, sheet.IsRightToLeft));
                 return;
             }
 
@@ -900,7 +901,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
         PictureModel picture,
         int pictureIndex,
         XNamespace spreadsheetDrawingNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        bool isRightToLeft)
     {
         var widthEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Width));
         var heightEmu = Math.Max(1, DrawingMlCoordinateUnits.PixelsToEmu(picture.Height));
@@ -929,15 +931,42 @@ internal static class XlsxWorksheetDrawingObjectWriter
         var cellSerial = 1;
         foreach (var cell in cellLookup.Values.OrderBy(c => c.RowOffset).ThenBy(c => c.ColumnOffset))
         {
-            children.Add(ToPictureSnapshotCellShape(
-                cell,
-                groupId * 1000 + cellSerial++,
-                cell.ColumnOffset * cellWidthEmu,
-                cell.RowOffset * cellHeightEmu,
-                cellWidthEmu,
-                cellHeightEmu,
-                spreadsheetDrawingNs,
-                drawingNs));
+            var x = cell.ColumnOffset * cellWidthEmu;
+            var y = cell.RowOffset * cellHeightEmu;
+            var cellShape = ToPictureSnapshotCellShape(cell, groupId * 1000 + cellSerial++,
+                x, y, cellWidthEmu, cellHeightEmu, spreadsheetDrawingNs, drawingNs);
+            if (cell.ConditionalDataBar is null && cell.ConditionalIcon is null)
+            {
+                children.Add(cellShape);
+                continue;
+            }
+
+            // Keep the original text and style in the marked cell for FreeX reloads. A separate
+            // visible text shape sits above the conditional graphics in the exported group.
+            var visibleText = new XElement(cellShape);
+            HidePictureSnapshotCellText(cellShape, drawingNs);
+            children.Add(cellShape);
+            foreach (var graphic in ToPictureSnapshotConditionalGraphics(cell, x, y, cellWidthEmu, cellHeightEmu,
+                         () => groupId * 1000 + cellSerial++, spreadsheetDrawingNs, drawingNs, isRightToLeft))
+                children.Add(graphic);
+
+            if (!string.IsNullOrEmpty(cell.Text) && cell.ConditionalDataBar is not { ShowValue: false } &&
+                cell.ConditionalIcon is not { ShowValue: false })
+            {
+                var properties = visibleText.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr");
+                properties?.SetAttributeValue("id", groupId * 1000 + cellSerial++);
+                properties?.SetAttributeValue("name", $"Display {cell.RowOffset}_{cell.ColumnOffset}");
+                properties?.Element(drawingNs + "extLst")?.Remove();
+                var spPr = visibleText.Element(spreadsheetDrawingNs + "spPr")!;
+                spPr.Elements().Where(e => e.Name == drawingNs + "solidFill" || e.Name == drawingNs + "noFill").Remove();
+                spPr.Add(new XElement(drawingNs + "noFill"));
+                if (cell.ConditionalIcon is { ShowValue: true })
+                {
+                    var body = visibleText.Descendants(drawingNs + "bodyPr").FirstOrDefault();
+                    body?.SetAttributeValue(isRightToLeft ? "rIns" : "lIns", DrawingMlCoordinateUnits.PixelsToEmu(20));
+                }
+                children.Add(visibleText);
+            }
         }
 
         var rotation = NormalizeRotation(picture.RotationDegrees);

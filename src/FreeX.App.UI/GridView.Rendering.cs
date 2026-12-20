@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using System.Globalization;
 using System.Collections.Generic;
 using System.Windows;
