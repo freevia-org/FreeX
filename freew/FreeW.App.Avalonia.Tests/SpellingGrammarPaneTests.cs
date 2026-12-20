@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Free.Shared.Ribbon;
 using FreeW.App.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Proofing;
@@ -14,6 +16,28 @@ public sealed class SpellingGrammarPaneTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public Task Ribbon_spelling_command_opens_the_same_review_pane_as_F7()
+        => Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Editor.LoadDocument(DocumentWithText("She ate a apple."));
+                var registry = window.RibbonRegistryForTests!;
+                registry.TryGet(new RibbonCommandId("freew.spelling-grammar"), out var command).Should().BeTrue();
+                command.Should().BeOfType<ActionRibbonCommand>();
+                command!.Execute(RibbonCommandContext.Empty);
+                var pane = window.GetLogicalDescendants().OfType<SpellingGrammarPane>().Single();
+                pane.IsReviewing.Should().BeTrue();
+                pane.IssueText.Should().Be("a");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
 
     [Fact]
     public Task F7_pane_presents_and_applies_a_spelling_suggestion()
