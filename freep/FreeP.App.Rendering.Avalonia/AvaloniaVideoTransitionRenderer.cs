@@ -9,17 +9,23 @@ namespace FreeP.App.Rendering.Avalonia;
 
 public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellation) : IPresentationVideoTransitionRenderer
 {
+    private byte[]? _outgoingBytes;
+    private byte[]? _incomingBytes;
+    private Bitmap? _outgoingImage;
+    private Bitmap? _incomingImage;
+    private bool _disposed;
+
     // Called on the same UI thread as SlideRenderer.RenderToBytes.
     public byte[] Render(byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         cancellation.ThrowIfCancellationRequested();
         var progress = double.IsNaN(frame.Progress) ? 0 : Math.Clamp(frame.Progress, 0, 1);
         if (progress <= 0) return outgoing;
         if (progress >= 1) return incoming;
-        using var fromStream = new MemoryStream(outgoing);
-        using var toStream = new MemoryStream(incoming);
-        using var from = new Bitmap(fromStream);
-        using var to = new Bitmap(toStream);
+        EnsureImages(outgoing, incoming);
+        var from = _outgoingImage!;
+        var to = _incomingImage!;
         var bounds = new Rect(0, 0, to.PixelSize.Width, to.PixelSize.Height);
         using var bitmap = new RenderTargetBitmap(to.PixelSize);
         using (var context = bitmap.CreateDrawingContext())
@@ -60,8 +66,45 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
         }
         using var output = new MemoryStream();
         bitmap.Save(output);
+        cancellation.ThrowIfCancellationRequested();
         return output.ToArray();
     }
 
-    public void Dispose() { }
+    private void EnsureImages(byte[] outgoing, byte[] incoming)
+    {
+        if (ReferenceEquals(_outgoingBytes, outgoing) && ReferenceEquals(_incomingBytes, incoming))
+            return;
+
+        using var fromStream = new MemoryStream(outgoing);
+        using var toStream = new MemoryStream(incoming);
+        var from = new Bitmap(fromStream);
+        Bitmap to;
+        try { to = new Bitmap(toStream); }
+        catch
+        {
+            from.Dispose();
+            throw;
+        }
+
+        ReleaseImages();
+        _outgoingImage = from;
+        _incomingImage = to;
+        _outgoingBytes = outgoing;
+        _incomingBytes = incoming;
+    }
+
+    private void ReleaseImages()
+    {
+        _outgoingImage?.Dispose();
+        _incomingImage?.Dispose();
+        _outgoingImage = _incomingImage = null;
+        _outgoingBytes = _incomingBytes = null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        ReleaseImages();
+    }
 }

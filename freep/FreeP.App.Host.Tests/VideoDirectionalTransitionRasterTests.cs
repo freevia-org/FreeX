@@ -24,7 +24,15 @@ public sealed class VideoDirectionalTransitionRasterTests
     [Theory]
     [InlineData(TransitionKind.Wipe, TransitionDirection.Right)]
     [InlineData(TransitionKind.Wipe, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Up)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Left)]
     [InlineData(TransitionKind.Push, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Up)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Down)]
     [InlineData(TransitionKind.Fly, TransitionDirection.Up)]
     public void DirectionalFramesContainExpectedPixels(TransitionKind kind, TransitionDirection direction)
     {
@@ -47,6 +55,10 @@ public sealed class VideoDirectionalTransitionRasterTests
             (x, y) = (7 - x, 7 - y);
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(mid, x, y));
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(mid, 7 - x, 7 - y));
+        var repeated = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(Pixel(mid, x, y), Pixel(repeated, x, y));
+        var swapped = renderer.Render(incoming, outgoing, frame with { Progress = 0.5 });
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(swapped, x, y));
     }
 
     private static byte[] Solid(byte red, byte green, byte blue)

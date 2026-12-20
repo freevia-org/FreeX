@@ -15,6 +15,10 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
     private readonly Thread _thread;
     private readonly CancellationToken _cancellation;
     private bool _disposed;
+    private byte[]? _outgoingBytes;
+    private byte[]? _incomingBytes;
+    private BitmapImage? _outgoingImage;
+    private BitmapImage? _incomingImage;
 
     public WpfVideoTransitionRenderer(CancellationToken cancellation)
     {
@@ -28,6 +32,8 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
             }
             finally
             {
+                _outgoingImage = _incomingImage = null;
+                _outgoingBytes = _incomingBytes = null;
                 Dispatcher.CurrentDispatcher.InvokeShutdown();
             }
         }) { IsBackground = true, Name = "FreeP video renderer" };
@@ -66,7 +72,7 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
         _queue.Dispose();
     }
 
-    private static byte[] RenderOnSta(byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame)
+    private byte[] RenderOnSta(byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame)
     {
         static BitmapImage Decode(byte[] bytes)
         {
@@ -79,8 +85,18 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
             return image;
         }
 
-        var from = Decode(outgoing);
-        var to = Decode(incoming);
+        // All bitmap access stays on the renderer's STA; retain only the current pair.
+        if (!ReferenceEquals(_outgoingBytes, outgoing) || !ReferenceEquals(_incomingBytes, incoming))
+        {
+            var decodedFrom = Decode(outgoing);
+            var decodedTo = Decode(incoming);
+            _outgoingImage = decodedFrom;
+            _incomingImage = decodedTo;
+            _outgoingBytes = outgoing;
+            _incomingBytes = incoming;
+        }
+        var from = _outgoingImage!;
+        var to = _incomingImage!;
         var bounds = new Rect(0, 0, to.PixelWidth, to.PixelHeight);
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())

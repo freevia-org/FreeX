@@ -260,7 +260,7 @@ public static class PresentationVideoMediaMuxPlanner
         arguments.Add("vfr");
         arguments.Add("-enc_time_base");
         arguments.Add("1:1000");
-        // The concat demuxer repeats the final image to establish its end timestamp.
+        // The concat tail places a terminal sample one tick before this limit.
         if (mediaPlan.VideoDuration > TimeSpan.Zero)
         {
             arguments.Add("-t");

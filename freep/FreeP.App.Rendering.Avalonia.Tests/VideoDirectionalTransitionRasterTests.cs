@@ -17,6 +17,17 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Fact]
+    public void CancelledAndDisposedRenderersRejectFrames()
+    {
+        var plan = SlideShowPlaybackPlanner.PlanTransition(new SlideTransition { Kind = TransitionKind.Wipe });
+        var frame = new PresentationVideoTransitionFrame(TransitionKind.Wipe, 0.5, plan);
+        using var renderer = new AvaloniaVideoTransitionRenderer(new CancellationToken(true));
+        Assert.Throws<OperationCanceledException>(() => renderer.Render([], [], frame));
+        renderer.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => renderer.Render([], [], frame));
+    }
+
+    [Fact]
     public async Task ThroughBlackReachesBlackAtMidpoint()
     {
         await Session.Dispatch(() =>
@@ -31,7 +42,15 @@ public sealed class VideoDirectionalTransitionRasterTests
     [Theory]
     [InlineData(TransitionKind.Wipe, TransitionDirection.Right)]
     [InlineData(TransitionKind.Wipe, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Wipe, TransitionDirection.Up)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Left)]
     [InlineData(TransitionKind.Push, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Push, TransitionDirection.Up)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Fly, TransitionDirection.Down)]
     [InlineData(TransitionKind.Fly, TransitionDirection.Up)]
     public async Task DirectionalFramesContainExpectedPixels(TransitionKind kind, TransitionDirection direction)
     {
@@ -56,6 +75,10 @@ public sealed class VideoDirectionalTransitionRasterTests
                 (x, y) = (7 - x, 7 - y);
             Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(mid, x, y));
             Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(mid, 7 - x, 7 - y));
+            var repeated = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            Assert.Equal(Pixel(mid, x, y), Pixel(repeated, x, y));
+            var swapped = renderer.Render(incoming, outgoing, frame with { Progress = 0.5 });
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(swapped, x, y));
         }, CancellationToken.None);
     }
 

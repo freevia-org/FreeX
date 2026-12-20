@@ -1,4 +1,6 @@
 using System.Text;
+using System.Diagnostics;
+using System.Globalization;
 using FreeP.App.Compositor;
 using FreeP.App.Recording;
 using FreeP.Core.Model;
@@ -9,11 +11,72 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
 {
     private static readonly byte[] EvenTwoByTwoPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAB0lEQVRj+M/AAEMAzJWb4gAAAABJRU5ErkJggg==");
+    private static readonly byte[] EncodablePng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAYElEQVR4nO3PwQkAIBDAMAX33/jAIXwEoZmg3bP+dnTAqwa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0C9JsAftUoA/TAAAAAElFTkSuQmCC");
 
     private readonly TestTemporaryDirectory _temporaryDirectory =
         new("FreeP.VideoExportOrchestratorTests-");
 
     public void Dispose() => _temporaryDirectory.Dispose();
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ExportAsync_FfmpegPreservesFinalHold(int slideCount)
+    {
+        var ffmpeg = Environment.GetEnvironmentVariable("FREEP_TEST_FFMPEG");
+        var ffprobe = Environment.GetEnvironmentVariable("FREEP_TEST_FFPROBE");
+        if (string.IsNullOrWhiteSpace(ffmpeg) || string.IsNullOrWhiteSpace(ffprobe))
+            return; // Opt in with local FFmpeg and FFprobe paths.
+
+        var deck = Presentation.CreateEmpty();
+        while (deck.Slides.Count < slideCount)
+            deck.Slides.Add(new Slide());
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(
+            deck, new PresentationVideoExportRequest(SecondsPerSlide: 1, UseRecordedTimings: false),
+            static (_, _, _, _) => EncodablePng);
+        var backend = new DelegateBackend(async (workspace, _, token) =>
+        {
+            var args = PresentationVideoMediaMuxPlanner.BuildFfmpegArguments(
+                workspace.ConcatPath!, workspace.FullOutputPath, "libx264", workspace.MediaPlan);
+            await RunToolAsync(ffmpeg, args, token);
+            return PresentationVideoExportBackendResult.Encoded("libx264");
+        });
+        var output = Path.Combine(_temporaryDirectory.Path, "duration.mp4");
+        var result = await CreateOrchestrator(backend, buildConcatFile: true).ExportAsync(package, output);
+        result.Succeeded.Should().BeTrue(result.FailureReason);
+        var probe = await RunToolAsync(ffprobe,
+            ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", output], CancellationToken.None);
+        var actual = double.Parse(probe.Trim(), CultureInfo.InvariantCulture);
+        var expected = package.Frames.Max(frame => frame.StartTime + frame.Duration).TotalSeconds;
+        Math.Abs(actual - expected).Should().BeLessThanOrEqualTo(0.002);
+    }
+
+    private static async Task<string> RunToolAsync(
+        string executable, IReadOnlyList<string> arguments, CancellationToken token)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start tool.");
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var error = process.StandardError.ReadToEndAsync(token);
+        try { await process.WaitForExitAsync(token); }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
+        var stderr = await error;
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"{executable} exited with {process.ExitCode}: {stderr}");
+        return await output;
+    }
 
     [Fact]
     public async Task ExportAsync_TransitionSamplesHaveDistinctWorkspaceFiles()
@@ -38,6 +101,12 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
             var concat = File.ReadAllText(workspace.ConcatPath!);
             foreach (var frame in workspace.Frames)
                 concat.Should().Contain(frame.Path.Replace("'", "'\\''"));
+            var tail = File.ReadAllLines(workspace.ConcatPath!)[^5..];
+            var last = workspace.Frames[^1];
+            var fileLine = $"file '{last.Path.Replace("'", "'\\''")}'";
+            tail.Should().Equal(fileLine, "option framerate 1000",
+                $"duration {(last.Frame.Duration - TimeSpan.FromMilliseconds(1)).TotalSeconds.ToString("0.######", CultureInfo.InvariantCulture)}",
+                fileLine, "option framerate 1000");
             File.WriteAllBytes(workspace.FullOutputPath, ValidMp4Bytes());
             return Task.FromResult(PresentationVideoExportBackendResult.Encoded("test"));
         });
