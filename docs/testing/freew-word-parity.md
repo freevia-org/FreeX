@@ -21,7 +21,7 @@ The pending commits below are not ancestors of this baseline.
 
 | Area | Gap / boundary | Next verification |
 | --- | --- | --- |
-| Mirrored indents | No shared `MirrorIndents` model/planner or DOCX handling on this baseline. Page parity, split paragraphs, lists, sections and columns need coordinated layout, not a single initial margin. | Round-trip absent/on/off and style inheritance; compare odd/even physical sheets in both hosts and PDF. Check [Word compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) separately. |
+| Mirrored indents | Implemented after the baseline: model/OOXML, physical-page planner, Avalonia and WPF projection. WPF falls back with a warning for uncertain list mapping or a list item spanning pages; overlapping columns and the Word compatibility setting remain limitations. | Compare odd/even physical sheets in both hosts and PDF against Word. Check [Word compatibility setting](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/cffc483c-9a5f-4e50-9729-d7d4b8a103b7) separately. |
 | Page layout | Shared `PageVerticalAlignmentPlanner` distinguishes translation from justified paragraph gaps; complex columns, notes and page boundaries require host-level evidence. `DocumentNoteRegionPlanner` estimates note height. | Compare page ownership and note continuations against Word on repeated headers, nested tables and mixed sections; test screen, preview and PDF separately. |
 | Drawings and fields | README documents literal chart caches without editable workbook, simplified SmartArt layout, approximate DrawingML effects and generated citation/bibliography text rather than live Word fields. | Prioritize preservation on reopen, then compare rendered objects and field refresh with Word; do not treat a round trip as visual fidelity. |
 | Scope exclusions | README excludes linked overflowing text boxes, ink, master/subdocuments, VBA, IRM, digital signatures, 3D and cloud services. | Keep excluded unless product scope changes; preserve source data where supported. |
@@ -40,12 +40,10 @@ The pending commits below are not ancestors of this baseline.
   Local receipt `freew-nested-note-test-20261220/receipt.txt` SHA256:
   `740B4AE9B54F25DB3503E8BC85B7B740A2963DF8782FF7F55C1A668425BA27C8`;
   TRX SHA256 `413C3C2B1ADCC1EC85D89BAF209B8C1A8758D79469198012007D4324B638373F`.
-- `2c0a1eb871` (`codex/freew-mirror-print-guard-20261220`): mirror work based on
-  `9413c152` includes shared/IO and host changes, but is not on main. The latest
-  print guard uses ordinary flow with a warning for uncertain list mapping or
-  spanning items, not exact mirrored geometry. Overlapping columns and the
-  `doNotFlipMirrorIndents` compatibility setting still need design and reference
-  validation. Do not count this as complete Word parity.
+- The mirror candidate through `9fabcb69dc` passed 29 focused Windows host tests
+  and Linux x64/arm64 [workflow 50614994396](https://github.com/freevia-org/FreeX/actions/runs/50614994396).
+  These checks do not establish visual equivalence to Word or exact output for
+  unsupported print cases. The original source candidate was `2c0a1eb871`.
 
 ## Evidence and gate plan
 
