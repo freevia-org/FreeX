@@ -9961,14 +9961,14 @@ public static partial class ChartRenderPlanner
                 if (axis.AxisId is uint id) seenAxisIds.Add(id);
                 else seenAxes.Add(axis);
             }
-            if (chart.SecondaryValueAxis is { } secondary &&
-                chart.Series.Any(s => s.OnSecondaryAxis && s.OverrideChartType is not (ChartType.Scatter or ChartType.Bubble)))
+            if (chart.HasSecondaryAxisGroups() && chart.SecondaryValueAxis is { } secondary)
             {
                 if (secondary.AxisId is uint id) seenAxisIds.Add(id);
                 else seenAxes.Add(secondary);
             }
         }
         var fallbackX = new ChartAxis();
+        var secondaryGroups = ResolveSecondaryXyGroups(chart);
         foreach (var series in chart.Series)
         {
             if (series.OverrideChartType is not { } type || type is not (ChartType.Scatter or ChartType.Bubble) ||
@@ -9976,7 +9976,7 @@ public static partial class ChartRenderPlanner
                 continue;
             var group = AdditionalGroup(chart, series);
             var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
-            var yAxis = group?.YAxis ?? (series.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+            var yAxis = ResolveComboXyYAxis(chart, group, series, secondaryGroups);
             var (xScale, yScale) = ResolveComboXyScales(chart, series, type);
             var ticks = new List<ChartGridLinePlan>();
             var labels = new List<ChartTextPlan>();
@@ -10048,12 +10048,25 @@ public static partial class ChartRenderPlanner
     private static ChartAxis ResolveComboXyXAxis(ChartShape chart, ChartPlotGroup? group, ChartAxis fallback) =>
         group?.XAxis ?? (chart.ChartType is ChartType.Scatter or ChartType.Bubble ? chart.CategoryAxis : fallback);
 
+    private static HashSet<int> ResolveSecondaryXyGroups(ChartShape chart) =>
+        chart.HasSecondaryAxisGroups()
+            ? chart.Series.Where(s => s.OnSecondaryAxis).Select(s => s.PlotGroupIndex).ToHashSet()
+            : [];
+
+    private static ChartAxis ResolveComboXyYAxis(ChartShape chart, ChartPlotGroup? group, ChartSeries series,
+        HashSet<int> secondaryGroups)
+    {
+        bool secondary = secondaryGroups.Contains(series.PlotGroupIndex);
+        return group?.YAxis ?? (secondary ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+    }
+
     private static (XyScale X, XyScale Y) ResolveComboXyScales(ChartShape chart, ChartSeries series, ChartType type)
     {
         var group = AdditionalGroup(chart, series);
         var fallbackX = new ChartAxis();
+        var secondaryGroups = ResolveSecondaryXyGroups(chart);
         var xAxis = ResolveComboXyXAxis(chart, group, fallbackX);
-        var yAxis = group?.YAxis ?? (series.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+        var yAxis = ResolveComboXyYAxis(chart, group, series, secondaryGroups);
         double xMin = 0, xMax = 0, yMin = 0, yMax = 0;
         foreach (var member in chart.Series)
         {
@@ -10062,7 +10075,7 @@ public static partial class ChartRenderPlanner
                 continue;
             var memberGroup = AdditionalGroup(chart, member);
             var memberX = ResolveComboXyXAxis(chart, memberGroup, fallbackX);
-            var memberY = memberGroup?.YAxis ?? (member.OnSecondaryAxis ? chart.SecondaryValueAxis ?? chart.ValueAxis : chart.ValueAxis);
+            var memberY = ResolveComboXyYAxis(chart, memberGroup, member, secondaryGroups);
             bool sameGroup = series.PlotGroupIndex > 0
                 ? member.PlotGroupIndex == series.PlotGroupIndex
                 : member.PlotGroupIndex == series.PlotGroupIndex && memberType == type && member.OnSecondaryAxis == series.OnSecondaryAxis;

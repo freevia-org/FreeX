@@ -1004,6 +1004,15 @@ public sealed class ChartShape
     /// <summary>Secondary value axis (right side for column/line; top for bar). Present when a combo chart has series on a second axis.</summary>
     public ChartAxis? SecondaryValueAxis { get; set; }
 
+    /// <summary>Whether the writer emits a separate secondary category/value axis pair.</summary>
+    public bool HasSecondaryAxisGroups() =>
+        SecondaryValueAxis is not null &&
+        ChartType is not (ChartType.Pie or ChartType.Doughnut or ChartType.OfPie or ChartType.Funnel or
+            ChartType.Unknown or ChartType.Scatter or ChartType.Bubble) &&
+        Series.Any(s => s.OnSecondaryAxis &&
+            (s.PlotGroupIndex <= 0 || s.PlotGroupIndex > AdditionalPlotGroups.Count ||
+             AdditionalPlotGroups[s.PlotGroupIndex - 1].ChartType is not (ChartType.Scatter or ChartType.Bubble)));
+
     /// <summary>
     /// True when modeled chart data changed after package load and the writer should emit
     /// fresh cached data/workbook sidecar instead of preserving the source chart workbook.

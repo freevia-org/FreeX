@@ -1473,12 +1473,7 @@ internal static class PptxChartWriter
 
         // CA1: split series by OnSecondaryAxis only when there IS a SecondaryValueAxis and at
         // least one secondary series. All other charts use a single group (no regression).
-        bool hasSecondary = chart.SecondaryValueAxis is not null
-                            && !noCatAx
-                            && !isScatterLike
-                            && chart.Series.Any(s => s.OnSecondaryAxis &&
-                                (s.PlotGroupIndex <= 0 || s.PlotGroupIndex > chart.AdditionalPlotGroups.Count ||
-                                 chart.AdditionalPlotGroups[s.PlotGroupIndex - 1].ChartType is not (ChartType.Scatter or ChartType.Bubble)));
+        bool hasSecondary = chart.HasSecondaryAxisGroups();
 
         bool ownedGroups = chart.AdditionalPlotGroups.Count > 0;
         var primarySeries = ownedGroups

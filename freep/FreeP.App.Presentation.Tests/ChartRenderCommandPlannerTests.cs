@@ -7,6 +7,42 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ChartRenderCommandPlannerTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SecondaryMarkedXy_NullYUsesWriterAxisBeforeAndAfterRoundTrip(bool hasNonXySecondary)
+    {
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.ColumnClustered,
+            ValueAxis = new ChartAxis { Min = 0, Max = 10, MajorUnit = 5 },
+            SecondaryValueAxis = new ChartAxis { Min = 100, Max = 200, MajorUnit = 50 }
+        };
+        var primary = new ChartSeries();
+        primary.Values.Add(1);
+        chart.Series.Add(primary);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Scatter });
+        var xy = new ChartSeries { OverrideChartType = ChartType.Scatter, PlotGroupIndex = 1, OnSecondaryAxis = true };
+        xy.XValues.Add(1);
+        xy.Values.Add(hasNonXySecondary ? 150 : 5);
+        chart.Series.Add(xy);
+        if (hasNonXySecondary)
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.Line });
+            var line = new ChartSeries { OverrideChartType = ChartType.Line, PlotGroupIndex = 2, OnSecondaryAxis = true };
+            line.Values.Add(150);
+            chart.Series.Add(line);
+        }
+
+        foreach (var candidate in new[] { chart, RoundTripChart(chart) })
+        {
+            var scene = ChartRenderPlanner.BuildScenePlan(candidate, new ChartPlanRect(0, 0, 400, 300));
+            var plot = scene.Frame.Plot;
+            var point = scene.ComboScatterSeries.Single().Points[0]!.Value;
+            point.Y.Should().BeApproximately(plot.Y + plot.Height / 2, 0.0001);
+        }
+    }
+
+    [Theory]
     [InlineData(ChartType.Pie)]
     [InlineData(ChartType.Doughnut)]
     public void AxislessPrimary_DoesNotReserveXyAxisIds_AfterRoundTrip(ChartType type)
