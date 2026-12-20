@@ -1,3 +1,4 @@
+using Free.Shared.Drawing.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Text;
 using FreeX.App.Presentation;
