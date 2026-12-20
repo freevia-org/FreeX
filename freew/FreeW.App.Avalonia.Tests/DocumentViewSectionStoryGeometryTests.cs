@@ -13,6 +13,46 @@ public sealed class DocumentViewSectionStoryGeometryTests
     [Theory]
     [InlineData(612, 792, 792, 612)]
     [InlineData(792, 612, 612, 792)]
+    public async Task Section_page_fields_include_owned_footnote_continuations(
+        int firstWidth, int firstHeight, int finalWidth, int finalHeight)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = finalWidth;
+            doc.Page.HeightPt = finalHeight;
+            var firstField = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+            doc.Blocks.Add(new Paragraph { Runs = { firstField } });
+            var reference = new Paragraph("Reference ");
+            reference.Runs.Add(Run.FootnoteReference(1));
+            reference.SectionBreak = new Section(new PageSettings { WidthPt = firstWidth, HeightPt = firstHeight },
+                SectionBreakKind.NextPage);
+            doc.Blocks.Add(reference);
+            var finalField = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+            doc.Blocks.Add(new Paragraph { Runs = { finalField } });
+            for (var index = 0; index < 70; index++)
+                doc.Blocks.Add(new Paragraph($"FinalLine{index:000}"));
+            doc.Footnotes[1] = new Footnote(1,
+                string.Join(" ", Enumerable.Range(0, 800).Select(index => $"fn{index:0000}")));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            var firstCount = pages.Count(page => page.WidthPoints == firstWidth);
+            var finalCount = pages.Count(page => page.WidthPoints == finalWidth);
+            firstCount.Should().BeGreaterThan(1);
+            finalCount.Should().BeGreaterThan(1);
+            string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch)).Should().Be(firstCount.ToString());
+            string.Concat(view.GetPlacedForBlock(2).Select(item => item.Ch)).Should().Be(finalCount.ToString());
+            firstField.Text.Should().Be("stale");
+            finalField.Text.Should().Be("stale");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(612, 792, 792, 612)]
+    [InlineData(792, 612, 612, 792)]
     public async Task Long_footnotes_do_not_cross_into_a_different_section_paper(
         int firstWidth, int firstHeight, int finalWidth, int finalHeight)
     {
