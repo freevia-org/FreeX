@@ -86,7 +86,7 @@ public static class FreeWContextMenuPlanner
         new("table-styles", "Table Styles catalog", "Ribbon/TableStylesGallery.cs", "FreeWAvaloniaRibbonDefinition.cs", FreeWContextMenuCoverage.Paired, true),
         new("editor-spelling", "Portable spelling suggestions and dictionary actions for planner diagnostics", "WPF RichTextBox/Windows spell checker", "ProofingDiagnosticPlanner correction catalog", FreeWContextMenuCoverage.Paired, false),
         new("editor-spelling-native", "Native OS spelling coverage beyond planner diagnostics", "WPF RichTextBox/Windows spell checker", "No portable OS dictionary provider", FreeWContextMenuCoverage.ExternalOnly, false),
-        new("editor-grammar", "Grammar issue suggestions and ignore actions (ProofingContextMenuPlanner)", "Editing/DocumentView.Proofing.cs", "No grammar menu yet; issues show the blue double underline only", FreeWContextMenuCoverage.ExternalOnly, true),
+        new("editor-grammar", "Grammar issue suggestions and ignore actions (ProofingContextMenuPlanner)", "Editing/DocumentView.Proofing.cs", "Editing/DocumentView.ProofingReview.cs", FreeWContextMenuCoverage.Paired, true),
     ];
 
     public static RibbonMenu BuildEditor(
@@ -119,7 +119,9 @@ public static class FreeWContextMenuPlanner
             return RibbonMenu.Empty;
 
         var items = new List<RibbonMenuItem>();
-        var suggestions = ProofingCorrectionCatalog.SuggestionsFor(state.Diagnostic.Word);
+        var suggestions = state.Diagnostic.SuggestionsOrEmpty.Count > 0
+            ? state.Diagnostic.SuggestionsOrEmpty.Select(suggestion => suggestion.Replacement).ToArray()
+            : ProofingCorrectionCatalog.SuggestionsFor(state.Diagnostic.Word);
         for (var index = 0; index < suggestions.Count; index++)
         {
             items.Add(Command(

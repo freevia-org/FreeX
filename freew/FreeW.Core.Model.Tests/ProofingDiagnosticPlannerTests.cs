@@ -5,6 +5,34 @@ namespace FreeW.Core.Model.Tests;
 public sealed class ProofingDiagnosticPlannerTests
 {
     [Fact]
+    public void Build_uses_host_dictionary_and_falls_back_when_language_is_unavailable()
+    {
+        var doc = DocumentWithRun(new Run("mispellt teh", new RunFormatting { LanguageTag = "en-GB" }));
+        var provider = new TestSpellingProvider();
+        var diagnostics = ProofingDiagnosticPlanner.Build(doc, true, null, null, provider);
+        var issue = diagnostics.Should().ContainSingle().Which;
+        issue.Word.Should().Be("mispellt");
+        issue.SuggestionsOrEmpty.Should().ContainSingle().Which.Replacement.Should().Be("misspelt");
+        provider.Languages.Should().OnlyContain(language => language == "en-GB");
+
+        var unavailable = ProofingDiagnosticPlanner.Build(doc, true, null, null, new TestSpellingProvider(unavailable: true));
+        unavailable.Should().ContainSingle().Which.Word.Should().Be("teh");
+    }
+
+    private sealed class TestSpellingProvider(bool unavailable = false) : IProofingSpellingProvider
+    {
+        public List<string?> Languages { get; } = [];
+
+        public ProofingSpellingResult? Check(string word, string? languageTag)
+        {
+            Languages.Add(languageTag);
+            return unavailable ? null : word == "mispellt"
+                ? new ProofingSpellingResult(false, ["misspelt"])
+                : new ProofingSpellingResult(true, []);
+        }
+    }
+
+    [Fact]
     public void Build_detects_known_typo()
     {
         var doc = DocumentWithRun(new Run("This is teh typo."));

@@ -6968,6 +6968,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var block = new TextBlock
             {
                 Tag = paragraph,
+                FlowDirection = paragraph.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
                 FontFamily = CreateWorksheetFontFamily(defaultFamily),
                 FontSize = defaultFontSize,
                 Foreground = defaultBrush,
@@ -16997,7 +16998,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
     }
 
-    private async Task OpenLocalFileHyperlinkAsync(HyperlinkNavigationPlan plan)
+    internal async Task OpenLocalFileHyperlinkAsync(
+        HyperlinkNavigationPlan plan,
+        Func<string, Free.Shared.AppServices.DesktopPathItemKind, Task<Free.Shared.AppServices.DesktopPathLaunchResult>>? launchPath = null)
     {
         if (string.IsNullOrWhiteSpace(plan.LocalPath))
         {
@@ -17005,16 +17008,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out var message) &&
-            target is not null)
+        // A directory can have a workbook-looking suffix, so check it before
+        // resolving the path against workbook file formats.
+        var isDirectory = Directory.Exists(plan.LocalPath);
+
+        // PDF is an import format in FreeX. A hyperlink to a PDF should open the
+        // document in its desktop viewer instead of importing its tables.
+        if (!isDirectory && _fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var target, out _) &&
+            target is not null && target.Adapter is not FreeX.Core.IO.PdfFileAdapter)
         {
             await OpenWorkbookPathAsync(target.Path);
             return;
         }
 
-        ShowEditIssue(string.IsNullOrWhiteSpace(message)
-            ? UiText.Get("MainLoc_OpenHyperlinkRequiresWorkbook")
-            : message);
+        var kind = isDirectory
+            ? Free.Shared.AppServices.DesktopPathItemKind.Directory
+            : Free.Shared.AppServices.DesktopPathItemKind.File;
+        Free.Shared.AppServices.DesktopPathLaunchResult result;
+        if (launchPath is not null)
+            result = await launchPath(plan.LocalPath, kind);
+        else
+        {
+            var launcher = TopLevel.GetTopLevel(this)?.Launcher;
+            Func<Free.Shared.AppServices.DesktopPathLaunchTarget, Task<bool>>? open =
+                launcher is null ? null : item => launcher.LaunchUriAsync(item.LaunchUri);
+            result = isDirectory
+                ? await Free.Shared.AppServices.DesktopPathLauncher.OpenDirectoryAsync(plan.LocalPath, open)
+                : await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(plan.LocalPath, open);
+        }
+        if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
+            ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
     }
 
     private async Task OpenExternalHyperlinkAsync(string target)

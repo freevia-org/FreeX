@@ -1,3 +1,4 @@
+using Free.Shared.Ribbon;
 using FreeW.App.Presentation.Proofing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -6,6 +7,7 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IProofingSpellingProvider? SpellingProvider { get; init; }
     private readonly HashSet<string> _proofingReviewIgnoredRules = new(StringComparer.Ordinal);
     private readonly HashSet<(string RuleId, string ParagraphText, int Offset)> _proofingReviewIgnoredOccurrences = [];
 
@@ -37,19 +39,26 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<ProofingReviewIssue> CollectProofingReviewIssues()
     {
-        var options = _proofingReviewIgnoredRules.Count == 0
-            ? GrammarCheckOptions.Default
-            : new GrammarCheckOptions(_proofingReviewIgnoredRules);
-        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, options)
-            .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
-            .Where(diagnostic => diagnostic.Kind != ProofingDiagnosticKind.Grammar
-                || diagnostic.RuleId is not { } ruleId
-                || diagnostic.BlockIndex < 0
-                || diagnostic.BlockIndex >= _doc.Blocks.Count
-                || _doc.Blocks[diagnostic.BlockIndex] is not Paragraph paragraph
-                || !_proofingReviewIgnoredOccurrences.Contains((ruleId, paragraph.PlainText, diagnostic.ParagraphOffset)))
+        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
+            .Where(IsActiveProofingDiagnostic)
             .Select(ProofingReviewIssue.FromDiagnostic)
             .ToArray();
+    }
+
+    private GrammarCheckOptions EffectiveGrammarOptions => _proofingReviewIgnoredRules.Count == 0
+        ? GrammarCheckOptions.Default
+        : new GrammarCheckOptions(_proofingReviewIgnoredRules);
+
+    private bool IsActiveProofingDiagnostic(ProofingDiagnostic diagnostic)
+    {
+        if (diagnostic.Kind == ProofingDiagnosticKind.Spelling)
+            return !_ignoredProofingWords.Contains(diagnostic.NormalizedWord);
+
+        return diagnostic.RuleId is not { } ruleId
+            || diagnostic.BlockIndex < 0
+            || diagnostic.BlockIndex >= _doc.Blocks.Count
+            || _doc.Blocks[diagnostic.BlockIndex] is not Paragraph paragraph
+            || !_proofingReviewIgnoredOccurrences.Contains((ruleId, paragraph.PlainText, diagnostic.ParagraphOffset));
     }
 
     private void SelectProofingReviewIssue(ProofingReviewIssue issue)
@@ -140,13 +149,17 @@ public sealed partial class DocumentView
             || _doc.Blocks[issue.BlockIndex] is not Paragraph paragraph)
             return;
         _proofingReviewIgnoredOccurrences.Add((ruleId, paragraph.PlainText, issue.Offset));
+        InvalidateVisual();
     }
 
     private void IgnoreProofingReviewSpelling(ProofingReviewIssue issue)
     {
         var normalized = ProofingDiagnosticPlanner.NormalizeWord(issue.Text);
         if (normalized is not null)
+        {
             _ignoredProofingWords.Add(normalized);
+            InvalidateVisual();
+        }
     }
 
     private void IgnoreProofingReviewRule(string ruleId)
@@ -154,6 +167,32 @@ public sealed partial class DocumentView
         _proofingReviewIgnoredRules.Add(ruleId);
         _proofingReviewIgnoredOccurrences.RemoveWhere(item => item.RuleId == ruleId);
         InvalidateVisual();
+    }
+
+    private bool ExecuteGrammarContextMenuCommand(ProofingReviewIssue issue, RibbonCommandId commandId)
+    {
+        if (ProofingContextMenuPlanner.TryParseReplacement(commandId, out var index))
+        {
+            if (index < issue.Suggestions.Count)
+            {
+                var suggestion = issue.Suggestions[index];
+                ApplyProofingReviewReplacements([new ProofingReviewReplacement(
+                    issue.BlockIndex, suggestion.Offset, suggestion.Length, suggestion.Replacement)]);
+            }
+            return true;
+        }
+
+        switch (commandId.Value)
+        {
+            case ProofingContextMenuPlanner.GrammarIgnoreOnce:
+                IgnoreProofingReviewOnce(issue);
+                return true;
+            case ProofingContextMenuPlanner.GrammarIgnoreRule when issue.RuleId is { } ruleId:
+                IgnoreProofingReviewRule(ruleId);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private sealed class ProofingReviewHost(DocumentView editor) : IProofingReviewHost

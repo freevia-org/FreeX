@@ -36,7 +36,10 @@ public sealed record ResolvedShapeTextParagraph(
     DrawingShapeTextHAlign? Alignment,
     int Level,
     ResolvedShapeTextStyle DefaultStyle,
-    ImmutableArray<ResolvedShapeTextInline> Inlines);
+    ImmutableArray<ResolvedShapeTextInline> Inlines)
+{
+    public bool RightToLeft { get; init; }
+}
 
 /// <summary>Resolves DrawingML text defaults without inheriting formatting from sibling runs.</summary>
 public static class ShapeTextStyleResolver
@@ -84,7 +87,10 @@ public static class ShapeTextStyleResolver
                 inlines.Add(new ResolvedShapeTextInline(inline.Kind, inline.Text, inline.FieldId, inline.FieldType,
                     ResolveStyle(Merge(defaults, inline.Style), theme)));
             }
-            result.Add(new ResolvedShapeTextParagraph(alignment, level, ResolveStyle(defaults, theme), inlines.MoveToImmutable()));
+            result.Add(new ResolvedShapeTextParagraph(alignment, level, ResolveStyle(defaults, theme), inlines.MoveToImmutable())
+            {
+                RightToLeft = paragraph.RightToLeft ?? levelDefaults?.RightToLeft ?? document.DefaultParagraph?.RightToLeft ?? false
+            });
         }
         return result.MoveToImmutable();
     }
