@@ -9,26 +9,45 @@ namespace FreeP.App.Rendering.Avalonia;
 
 public sealed partial class SlideCanvas
 {
-    public static MorphTextMeasure CreateMorphTextMeasure(Presentation presentation, Slide slide) =>
-        MorphTextGeometry.Create<TextLayout>(presentation, slide, (request, _) =>
-        {
-            var formatted = BuildFormattedText(request.Paragraph, request.MaxWidthDip,
-                request.Text.Wrap, request.Text.AutoFitKind);
-            var layout = CreateMorphLayout(request);
-            return new(layout, formatted.Height, formatted.Width);
-        }, (layout, start, length) =>
-        {
-            var rects = layout.HitTestTextRange(start, length).ToArray();
-            if (rects.Length != 1)
-                return null;
-            var r = rects[0];
-            return new LayoutRect(r.X, r.Y, r.Width, r.Height);
-        }, layout => layout.Dispose());
+    internal readonly record struct TextRasterPolicy(double? FontScale, double OriginOffsetY, TextHintingMode? HintingMode);
+    internal sealed record MorphParagraph(TextLayout Layout, double OriginOffsetY);
 
-    private static TextLayout CreateMorphLayout(TextParagraphMeasurementRequest request)
+    internal static TextRasterPolicy ResolveTextRasterPolicy(bool increasingCircle, ResolvedTextLayout text, LayoutRect bounds)
+    {
+        bool circle = UsesImportedIncreasingCircleAptosCalibration(increasingCircle, text, bounds);
+        var hinting = ResolveFixedSizeAptosBodyTextHintingMode(text);
+        return new(circle ? ImportedIncreasingCircleAptosFontScale : hinting is not null ? FixedSizeAptosBodyFontScale : null,
+            circle ? ImportedIncreasingCircleAptosOriginOffsetY : 0, hinting);
+    }
+
+    public static MorphTextMeasure CreateMorphTextMeasure(Presentation presentation, Slide slide) =>
+        MorphTextGeometry.Create<MorphParagraph>(presentation, slide, CreateMorphParagraph,
+            MeasureMorphRange, paragraph => paragraph.Layout.Dispose());
+
+    internal static LayoutRect? MeasureMorphRange(MorphParagraph paragraph, int start, int length)
+    {
+        var rects = paragraph.Layout.HitTestTextRange(start, length).ToArray();
+        if (rects.Length != 1)
+            return null;
+        var r = rects[0];
+        return new LayoutRect(r.X, r.Y + paragraph.OriginOffsetY, r.Width, r.Height);
+    }
+
+    internal static TextNativeMeasurement<MorphParagraph> CreateMorphParagraph(
+        TextParagraphMeasurementRequest request, bool increasingCircle, LayoutRect bounds)
+    {
+        var policy = ResolveTextRasterPolicy(increasingCircle, request.Text, bounds);
+        var formatted = BuildFormattedText(request.Paragraph, request.MaxWidthDip,
+            request.Text.Wrap, request.Text.AutoFitKind, policy.FontScale);
+        return new(new(CreateMorphLayout(request, policy.FontScale), policy.OriginOffsetY),
+            formatted.Height, formatted.Width);
+    }
+
+    private static TextLayout CreateMorphLayout(TextParagraphMeasurementRequest request, double? fontScale)
     {
         var paragraph = request.Paragraph;
         var first = paragraph.Runs.First();
+        double scale = fontScale ?? ResolvePowerPointFontScale(first.FontFamily);
         var overrides = new List<ValueSpan<TextRunProperties>>();
         int offset = 0;
         foreach (var run in paragraph.Runs)
@@ -38,14 +57,14 @@ public sealed partial class SlideCanvas
                 run.Bold ? FontWeight.Bold : FontWeight.Normal);
             if (run.Text.Length > 0)
                 overrides.Add(new(offset, run.Text.Length, new GenericTextRunProperties(face,
-                    run.FontSizePt * 96 / 72 * ResolvePowerPointFontScale(run.FontFamily), null, Brushes.Black)));
+                    run.FontSizePt * 96 / 72 * scale, null, Brushes.Black)));
             offset += run.Text.Length;
         }
         var typeface = new Typeface(ResolvePowerPointFontFamily(first.FontFamily),
             first.Italic ? FontStyle.Italic : FontStyle.Normal,
             first.Bold ? FontWeight.Bold : FontWeight.Normal);
         return new TextLayout(string.Concat(paragraph.Runs.Select(r => r.Text)), typeface,
-            first.FontSizePt * 96 / 72 * ResolvePowerPointFontScale(first.FontFamily), Brushes.Black,
+            first.FontSizePt * 96 / 72 * scale, Brushes.Black,
             paragraph.Align switch { TextAlign.Center => TextAlignment.Center, TextAlign.Right => TextAlignment.Right,
                 TextAlign.Justify or TextAlign.Distributed => TextAlignment.Justify, _ => TextAlignment.Left },
             request.Text.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming.None,

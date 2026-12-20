@@ -30,17 +30,17 @@ public static class MorphTextGeometry
 
     public static MorphTextMeasure Create<T>(
         Presentation presentation, Slide slide,
-        Func<TextParagraphMeasurementRequest, bool, TextNativeMeasurement<T>> measure,
+        Func<TextParagraphMeasurementRequest, bool, LayoutRect, TextNativeMeasurement<T>> measure,
         Func<T, int, int, LayoutRect?> range,
         Action<T>? release = null)
     {
-        var artifacts = new Dictionary<(TextParagraphMeasurementRequest Request, bool IncreasingCircle), TextNativeMeasurement<T>>();
-        TextNativeMeasurement<T> Measure(TextParagraphMeasurementRequest request, bool increasingCircle)
+        var artifacts = new Dictionary<(TextParagraphMeasurementRequest Request, bool IncreasingCircle, LayoutRect Bounds), TextNativeMeasurement<T>>();
+        TextNativeMeasurement<T> Measure(TextParagraphMeasurementRequest request, bool increasingCircle, LayoutRect bounds)
         {
-            var key = (request, increasingCircle);
+            var key = (request, increasingCircle, bounds);
             if (!artifacts.TryGetValue(key, out var result))
             {
-                result = measure(request, increasingCircle);
+                result = measure(request, increasingCircle, bounds);
                 artifacts.Add(key, result);
             }
             return result;
@@ -70,7 +70,7 @@ public static class MorphTextGeometry
                     if (string.Join("\n", text.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))) != shape.PlainText)
                         return null;
                     var plan = TextLayoutPlanner.PlanMeasuredBodyText(text, op.BoundsDip,
-                        request => Measure(request, op.UseImportedIncreasingCircleTextRaster));
+                        request => Measure(request, op.UseImportedIncreasingCircleTextRaster, op.BoundsDip));
                     plans[shape] = plan;
                     return Resolve(plan, start, length, range);
                 }

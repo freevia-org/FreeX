@@ -23,12 +23,7 @@ public sealed partial class SlideCanvas
                 source, text, transform.Bounds, MeasureStackedGlyphAvalonia, MeasureHyperlinkSpecial));
         var orientation = TextLayoutPlanner.PlanTextOrientation(text, transform.Bounds);
         var bounds = orientation.TextBounds;
-        bool circle = UsesImportedIncreasingCircleAptosCalibration(
-            shape.UseImportedIncreasingCircleTextRaster, text, bounds);
-        double? fontScale = circle ? ImportedIncreasingCircleAptosFontScale
-            : ResolveFixedSizeAptosBodyTextHintingMode(text) is not null ? FixedSizeAptosBodyFontScale : null;
-        double originY = ResolveImportedIncreasingCircleAptosOriginOffsetY(
-            shape.UseImportedIncreasingCircleTextRaster, text, bounds);
+        var policy = ResolveTextRasterPolicy(shape.UseImportedIncreasingCircleTextRaster, text, bounds);
 
         TextNativeMeasurement<HyperlinkTextArtifact> Measure(
             ResolvedParagraph paragraph, double width, bool wrap, TextAutoFitKind autoFit, double? scale)
@@ -40,13 +35,13 @@ public sealed partial class SlideCanvas
         var links = SlideShowNativeHyperlinkLayoutPlanner.Plan<HyperlinkTextArtifact>(
             source, text, bounds,
             request => Measure(request.Paragraph, request.MaxWidthDip, request.Text.Wrap,
-                request.Text.AutoFitKind, fontScale),
+                request.Text.AutoFitKind, policy.FontScale),
             request => Measure(request.Paragraph, request.MaxWidthDip, request.Wrap, TextAutoFitKind.None, null),
             _ => 1,
             (artifact, paragraph, start, length, width, columns) =>
                 HyperlinkRange(artifact, start, length, width),
             (paragraph, artifact, x, y, rect, columns) => columns ? rect
-                : new LayoutRect(rect.X, rect.Y + originY, rect.Width, rect.Height),
+                : new LayoutRect(rect.X, rect.Y + policy.OriginOffsetY, rect.Width, rect.Height),
             MeasureHyperlinkSpecial);
         var rotation = ShapeTransformPlanner.PlanShapeTransform(
             bounds, orientation.RotationAngleDegrees, false, false);

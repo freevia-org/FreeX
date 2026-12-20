@@ -1619,17 +1619,7 @@ public sealed partial class SlideCanvas : Control
             return;
         }
 
-        bool useImportedIncreasingCircleAptosCalibration =
-            UsesImportedIncreasingCircleAptosCalibration(
-                useImportedIncreasingCircleTextRaster,
-                text,
-                bounds);
-        double? importedIncreasingCircleFontScale =
-            useImportedIncreasingCircleAptosCalibration
-                ? ImportedIncreasingCircleAptosFontScale
-                : null;
-        TextHintingMode? fixedSizeAptosBodyHintingMode =
-            ResolveFixedSizeAptosBodyTextHintingMode(text);
+        var policy = ResolveTextRasterPolicy(useImportedIncreasingCircleTextRaster, text, bounds);
         var plan = TextLayoutPlanner.PlanMeasuredBodyText<FormattedText>(
             text,
             bounds,
@@ -1640,10 +1630,7 @@ public sealed partial class SlideCanvas : Control
                     request.MaxWidthDip,
                     request.Text.Wrap,
                     request.Text.AutoFitKind,
-                    importedIncreasingCircleFontScale
-                        ?? (fixedSizeAptosBodyHintingMode is not null
-                        ? FixedSizeAptosBodyFontScale
-                        : null));
+                    policy.FontScale);
                 return new TextNativeMeasurement<FormattedText>(
                     formattedText,
                     formattedText.Height,
@@ -1653,11 +1640,8 @@ public sealed partial class SlideCanvas : Control
             dc,
             plan,
             bounds,
-            fixedSizeAptosBodyHintingMode,
-            originOffsetY: ResolveImportedIncreasingCircleAptosOriginOffsetY(
-                useImportedIncreasingCircleTextRaster,
-                text,
-                bounds));
+            policy.HintingMode,
+            originOffsetY: policy.OriginOffsetY);
     }
 
     internal static bool UsesImportedIncreasingCircleAptosCalibration(

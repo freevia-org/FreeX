@@ -48,6 +48,44 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 /// </summary>
 public sealed class SlideCanvasAvaloniaTests
 {
+    [Fact]
+    public async Task MorphMeasurement_UsesRenderedAptosCalibrationAndOrigin()
+    {
+        await Run(() =>
+        {
+            var paragraph = new ResolvedParagraph
+            {
+                Runs = [new ResolvedRun { Text = "Circle", FontFamily = "Aptos", FontSizePt = 44 }]
+            };
+            var text = new ResolvedTextLayout
+            {
+                Paragraphs = [paragraph],
+                InsetLeftDip = 111760d / 9525,
+                InsetRightDip = 111760d / 9525,
+                InsetTopDip = 111760d / 9525,
+                InsetBottomDip = 111760d / 9525,
+                ColumnSpacingDip = 1270d / 9525
+            };
+            var bounds = new LayoutRect(0, 0, 2500245d / 9525, 3556686d / 9525);
+            var request = new TextParagraphMeasurementRequest(0, text, paragraph, bounds.Width, false);
+            var policy = SlideCanvas.ResolveTextRasterPolicy(true, text, bounds);
+            policy.FontScale.Should().Be(SlideCanvas.ImportedIncreasingCircleAptosFontScale);
+            policy.OriginOffsetY.Should().Be(SlideCanvas.ImportedIncreasingCircleAptosOriginOffsetY);
+
+            var calibrated = SlideCanvas.CreateMorphParagraph(request, true, bounds).Artifact;
+            var ordinary = SlideCanvas.CreateMorphParagraph(request, false, bounds).Artifact;
+            using (calibrated.Layout)
+            using (ordinary.Layout)
+            {
+                var raw = calibrated.Layout.HitTestTextRange(0, paragraph.Runs[0].Text.Length).Single();
+                var uncalibrated = ordinary.Layout.HitTestTextRange(0, paragraph.Runs[0].Text.Length).Single();
+                var measured = SlideCanvas.MeasureMorphRange(calibrated, 0, paragraph.Runs[0].Text.Length)!.Value;
+                measured.Width.Should().BeLessThan(uncalibrated.Width);
+                measured.Y.Should().BeApproximately(raw.Y + policy.OriginOffsetY, 0.001);
+            }
+        });
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 

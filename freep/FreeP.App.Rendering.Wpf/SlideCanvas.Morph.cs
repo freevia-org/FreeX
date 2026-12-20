@@ -11,7 +11,7 @@ public sealed partial class SlideCanvas
     private sealed record MorphParagraph(FormattedText Text, double ScaleX, double ScaleY, double PivotX, double PivotY);
 
     public static MorphTextMeasure CreateMorphTextMeasure(Presentation presentation, Slide slide) =>
-        MorphTextGeometry.Create<MorphParagraph>(presentation, slide, (request, increasingCircle) =>
+        MorphTextGeometry.Create<MorphParagraph>(presentation, slide, (request, increasingCircle, _) =>
         {
             var formatted = BuildFormattedText(request.Paragraph, request.MaxWidthDip,
                 request.Text.Wrap, request.UseIdealMetrics);
