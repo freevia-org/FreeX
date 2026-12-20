@@ -16,6 +16,59 @@ public sealed class ProtectedRangeEditTests
     [InlineData(null, false)]
     [InlineData("wrong", false)]
     [InlineData("secret", true)]
+    public void Import_RequestsPasswordsForWrittenAndClearedCellsOnly(string? secondPassword, bool succeeds)
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var a1 = GridRange.Parse("A1:A1", sheet.Id);
+        var b2 = GridRange.Parse("B2:B2", sheet.Id);
+        var c1 = GridRange.Parse("C1:C1", sheet.Id);
+        foreach (var range in new[] { a1, b2, c1 })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        }
+        foreach (var address in GridRange.Parse("A1:B2", sheet.Id).AllCells())
+            sheet.SetCell(address, new NumberValue(1));
+        foreach (var address in new[] { new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 2, 1) })
+            sheet.GetCell(address)!.StyleId = session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+
+        var source = new Workbook("Source").AddSheet("Data");
+        source.SetCell(new CellAddress(source.Id, 1, 1), new NumberValue(9));
+        var metadata = new WorksheetTextImportSource(1, 1, "/data/source.csv", "Comma", "Utf8",
+            null, false, null, null, null, 1, 1);
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) =>
+        {
+            prompts.Add(range);
+            return range == b2 ? secondPassword : "secret";
+        };
+
+        var result = session.ExecuteImportCommand(
+            new ImportSheetCommand(sheet.Id, a1.Start, source, (2, 2)),
+            new SetWorksheetTextImportSourceCommand(sheet.Id, metadata));
+
+        result.Success.Should().Be(succeeds, result.ErrorMessage);
+        prompts.Should().Equal(a1, b2);
+        if (succeeds)
+        {
+            sheet.GetValue(a1.Start).Should().Be(new NumberValue(9));
+            sheet.GetValue(b2.Start).Should().Be(BlankValue.Instance);
+            sheet.TextImportSources.Should().ContainSingle();
+            session.UndoLastEdit().Success.Should().BeTrue();
+        }
+        else
+            sheet.TextImportSources.Should().BeEmpty();
+
+        sheet.GetValue(a1.Start).Should().Be(new NumberValue(1));
+        sheet.GetValue(b2.Start).Should().Be(new NumberValue(1));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("wrong", false)]
+    [InlineData("secret", true)]
     public void GoalSeek_RequestsChangingCellPasswordBeforeSolving(string? password, bool succeeds)
     {
         var workbook = new Workbook("Book");
