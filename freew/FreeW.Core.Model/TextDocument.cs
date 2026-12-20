@@ -4281,6 +4281,9 @@ public sealed class TextDocument
     /// </summary>
     public int CompatibilityMode { get; set; } = CurrentCompatibilityMode;
 
+    /// <summary>Explicit Word doNotFlipMirrorIndents compatibility setting, or null when absent.</summary>
+    public bool? DoNotFlipMirrorIndents { get; set; }
+
     /// <summary>Whether Word lays this document out in a pre-2013 compatibility mode (below 15).</summary>
     public bool UsesLegacyCompatibilityLayout => CompatibilityMode < CurrentCompatibilityMode;
 

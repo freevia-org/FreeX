@@ -1108,6 +1108,13 @@ public static partial class AvaloniaRibbonRenderer
         if (tab.Item.Content is Control content)
             ForEachRibbonDescendant(content, controls.Add);
 
+        // A collapsed group replaces its full content with a flyout button. Its dialog
+        // launcher still has an authored key tip and can be invoked directly.
+        var collapsedLauncher = controls.OfType<AvaloniaRibbonGroupHost>()
+            .FirstOrDefault(host => host.MatchesCollapsedLauncher(remainder));
+        if (collapsedLauncher is not null)
+            return collapsedLauncher.ActivateCollapsedLauncher();
+
         var candidateControl = controls
             .Select(control => (Control: control, KeyTip: GetKeyTip(control)))
             .Where(candidate => candidate.KeyTip is not null &&
@@ -3524,6 +3531,24 @@ public static partial class AvaloniaRibbonRenderer
                     BindStateStore(presentation, _stateStore, _registry, _palette);
                 RaiseEvent(new RibbonGroupPresentationShownEventArgs(GroupPresentationShownEvent, presentation));
             }
+        }
+
+        public bool MatchesCollapsedLauncher(string keyTip) =>
+            Collapsed && _group.Launcher is { } launcher &&
+            string.Equals(RibbonKeyTipText.NormalizeOrEmpty(launcher.KeyTip), keyTip, StringComparison.OrdinalIgnoreCase);
+
+        public bool ActivateCollapsedLauncher()
+        {
+            if (_group.Launcher is not { } launcher)
+                return false;
+
+            if (_registry is not null &&
+                (!_registry.TryGet(launcher.CommandId, out var command) || command is null ||
+                 command is IRibbonStatefulCommand stateful && !stateful.GetState().IsEnabled))
+                return false;
+
+            Execute(launcher.CommandId, _registry, _afterExecute);
+            return true;
         }
 
         public bool Collapsed

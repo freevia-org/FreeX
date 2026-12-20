@@ -2284,7 +2284,7 @@ public sealed partial class MainWindow
                         (long)((shape.EffectiveTextInsets.Top) * 9525), (long)((shape.EffectiveTextInsets.Bottom) * 9525))
                 };
                 textVisual = CreateShapeTextOverlay(wordArtBounds, bounds.Width, bounds.Height, WorkbookTheme.Office, 1,
-                    shape.TextFont.FontFamily);
+                    shape.TextFont.FontFamily, shape.WordArtParagraphDirections);
             }
             else if (shape.RichText is { } rich)
             {
