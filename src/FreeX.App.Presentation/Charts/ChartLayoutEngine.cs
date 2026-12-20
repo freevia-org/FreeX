@@ -643,7 +643,7 @@ public static class ChartLayoutEngine
 
             var slices = new List<SeriesSlice>(values.Count);
             // Angles measured clockwise from 12 o'clock, starting at the chart's first-slice angle.
-            var angle = chart.FirstSliceAngle;
+            var angle = chart.ResolveFirstSliceAngle();
             for (var s = 0; s < values.Count; s++)
             {
                 var (index, value, label) = values[s];

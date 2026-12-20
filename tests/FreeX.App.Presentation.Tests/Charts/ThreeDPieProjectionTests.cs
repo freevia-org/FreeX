@@ -36,6 +36,22 @@ public sealed class ThreeDPieProjectionTests
     }
 
     [Fact]
+    public void Layout_UsesViewRotationForSliceAnglesAndLabels()
+    {
+        var chart = Chart(ChartType.ThreeDPie, c =>
+        {
+            c.ThreeDView = new Chart3DViewModel { RotationY = 90 };
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = true;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [Series(0, "Values", 1, 3)]));
+        var arc = layout.Series[0].Slices[0].Arc;
+        arc.StartAngleDegrees.Should().Be(90);
+        layout.DataLabels.Single(label => label.PointIndex == 0).Anchor.Should().Be(
+            arc.Project(arc.MidAngleDegrees, arc.OuterRadius * ChartRenderPolicyPlanner.ResolvePieLabelRadiusFraction(chart.DataLabelPosition)));
+    }
+
+    [Fact]
     public void HitShape_UsesProjectedFaceAndFrontWall()
     {
         var arc = new LayoutArc(new LayoutPoint(100, 100), 50, 0, 0, 360)
