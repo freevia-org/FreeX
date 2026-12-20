@@ -537,9 +537,11 @@ public sealed class PortablePdfVectorDrawingTests
         measurer.Directions.Should().Equal(false, false, true);
     }
 
-    private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.ITextMeasurer, IPdfBidirectionalTextShaper
+    private sealed class TestDirectionalMeasurer : FreeX.App.Presentation.Text.IBidirectionalTextMeasurer, IPdfBidirectionalTextShaper
     {
         public List<bool> Directions { get; } = [];
+        public IReadOnlyList<FreeX.App.Presentation.Text.TextBidiRun>? GetBidiRuns(string text, bool rightToLeft) =>
+            GetVisualRuns(text, rightToLeft)?.Select(r => new FreeX.App.Presentation.Text.TextBidiRun(r.Start, r.Length, r.RightToLeft)).ToArray();
         public IReadOnlyList<PdfBidiRun>? GetVisualRuns(string text, bool rightToLeft) =>
             text == "abc שלום 123" ? [new(0, 4, false), new(9, 3, false), new(4, 5, true)] : null;
 
@@ -553,6 +555,41 @@ public sealed class PortablePdfVectorDrawingTests
             var chars = rightToLeft ? text.Reverse() : text.AsEnumerable();
             return chars.Select(c => new PdfTextCluster(c.ToString(), size / 2, [new PdfGlyphPlacement((ushort)c, 0, 0)])).ToArray();
         }
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_MixedDirectionRichCellPreservesStylesAndShapesRuns()
+    {
+        var workbook = new Workbook { Name = "MixedRich.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("abc שלום 123"));
+        sheet.RichTextRuns[address] = [
+            new("abc ", true, null, null, null, "Arial", 12, null),
+            new("שלום ", null, true, null, null, "Arial", 12, null),
+            new("123", null, null, null, null, "Arial", 12, null)
+        ];
+        sheet.PrintArea = GridRange.Parse("A1:C5", sheet.Id);
+        var measurer = new TestDirectionalMeasurer();
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook),
+            textMeasurer: measurer).Pages.Single();
+        static IEnumerable<PdfText> Texts(IEnumerable<PdfDrawOp> ops)
+        {
+            foreach (var op in ops)
+            {
+                if (op is PdfText text) yield return text;
+                var children = op switch { PdfClipGroup clip => clip.Ops, PdfRotationGroup rotation => rotation.Ops, _ => null };
+                if (children is not null)
+                    foreach (var child in Texts(children)) yield return child;
+            }
+        }
+        var spans = Texts(page.Ops).Where(t => t.Text is "abc " or "שלום " or "123").ToArray();
+        spans.Select(t => t.Text).Should().Equal("abc ", "שלום ", "123");
+        spans[0].Face.Should().Be(PdfFontFace.Bold);
+        spans[1].Face.Should().Be(PdfFontFace.Italic);
+        spans[0].X.Should().BeLessThan(spans[2].X);
+        spans[2].X.Should().BeLessThan(spans[1].X);
+        spans.Should().OnlyContain(t => t.Glyphs != null && t.Glyphs.Count > 0);
     }
 
     [Fact]

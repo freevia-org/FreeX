@@ -138,7 +138,16 @@ public static partial class WorkbookPdfContentBuilder
                     var spanColor = ToPdfColor(span.Font.Color);
                     var text = new PdfText(span.X, -span.Baseline, span.Font.FontSize,
                         ToPdfFontFace(span.Font.Bold, span.Font.Italic), spanColor, span.Text, span.Font.FontFamily);
-                    richOps.Add(span.RightToLeft ? ShapePdfText(text, span.Font.FontSize, 1, measurer) : text);
+                    if (span.DirectionResolved && measurer is IPdfDirectionalTextClusterShaper directional)
+                    {
+                        var clusters = directional.ShapeDirectionalClusters(span.Text, span.Font.FontFamily, text.Face,
+                            span.Font.FontSize, span.RightToLeft);
+                        if (clusters.Count > 0 && clusters.All(cluster => cluster.Glyphs.Count > 0))
+                            text = PositionPdfGlyphs(text, clusters, span.Font.FontSize, 1);
+                    }
+                    else if (span.RightToLeft)
+                        text = ShapePdfText(text, span.Font.FontSize, 1, measurer);
+                    richOps.Add(text);
                     var thickness = Math.Max(0.5, span.Font.FontSize / 16);
                     if (span.Underline || span.DoubleUnderline)
                         richOps.Add(new PdfLine(span.X, -span.Baseline - span.Font.FontSize * 0.1,
