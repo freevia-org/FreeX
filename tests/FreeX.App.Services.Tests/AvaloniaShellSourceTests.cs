@@ -5261,7 +5261,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private string FormatWindowWorkbookTitle()");
         source.Should().Contain("WindowTitlePlanner.Compose(");
         source.Should().Contain("applicationName: ApplicationTitle");
-        source.Should().Contain("groupSuffix: _session.IsWorkbookGrouped ? GroupTitleSuffix : \"\"");
+        source.Should().Contain("groupSuffix: (_session.IsWorkbookGrouped ? GroupTitleSuffix : \"\") +");
+        source.Should().Contain("(_workbookReadOnlySession.IsReadOnly ? ReadOnlyTitleSuffix : \"\")");
         source.Should().Contain("applicationPlacement: WindowTitleApplicationPlacement.DocumentThenApplication");
         source.Should().Contain("Title = FormatWindowWorkbookTitle();");
         source.Should().Contain("var isGroupedTab = tab.IsGrouped && _session.IsWorkbookGrouped;");
