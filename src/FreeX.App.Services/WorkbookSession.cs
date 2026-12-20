@@ -1881,6 +1881,13 @@ public sealed partial class WorkbookSession : IDisposable
         if (!plan.Success)
             throw new ArgumentException("A failed worksheet filter plan cannot be executed.", nameof(plan));
 
+        if (plan.Kind is WorksheetFilterMutationKind.SortAscending or WorksheetFilterMutationKind.SortDescending
+            or WorksheetFilterMutationKind.SortByColor or WorksheetFilterMutationKind.SortByIcon)
+        {
+            return ExecuteWorksheetFilterCommand(plan.Range, range =>
+                CreateAuthorizedFilterSortCommand(plan.SheetId, range, () => plan.CreateCommand(range)));
+        }
+
         return ExecuteWorksheetFilterCommand(plan.Range, plan.CreateCommand);
     }
 
