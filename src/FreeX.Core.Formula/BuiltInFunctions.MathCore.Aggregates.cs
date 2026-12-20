@@ -18,6 +18,9 @@ public static partial class BuiltInFunctions
                 else if (rv.RowCount != firstRows || rv.ColCount != firstCols) return ErrorValue.Value;
                 arrays.Add(rv.Flatten());
             }
+            // Preserve the existing direct-scalar behavior; logical entries in
+            // ranges and array constants are handled as nonnumeric below.
+            else if (a is BoolValue bv) arrays.Add([new NumberValue(bv.Value ? 1 : 0)]);
             else if (a is NumberValue nv) arrays.Add([nv]);
             else arrays.Add([a]);
         }
@@ -33,10 +36,9 @@ public static partial class BuiltInFunctions
             {
                 var v = arrays[k][i];
                 if (v is ErrorValue ev) return ev;
-                // SUMPRODUCT multiplies booleans as 1/0 (unlike SUM, which ignores booleans
-                // encountered inside a range); non-numeric text still coerces to 0.
-                double term = v is BoolValue bv ? (bv.Value ? 1.0 : 0.0)
-                    : TryCellNumber(v, out double value) ? value : 0;
+                // Nonnumeric array entries, including logicals, contribute zero.
+                // Arithmetic in the argument can explicitly coerce them to numbers.
+                double term = TryCellNumber(v, out double value) ? value : 0;
                 product *= term;
                 if (!double.IsFinite(product)) return ErrorValue.Num;
             }
