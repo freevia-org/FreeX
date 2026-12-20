@@ -188,8 +188,9 @@ public static class PresentationVideoFramePackageExecutor
         var frameDigits = Math.Max(4, storyboard.Segments.Count.ToString().Length);
         var slideDigits = Math.Max(2, presentation.Slides.Count.ToString().Length);
         var frames = new List<PresentationVideoFramePackageFrame>(storyboard.Segments.Count);
-        using var stream = new MemoryStream();
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        // The manifest needs rendered byte counts, but must precede frames in the archive.
+        // Stage only the frame payloads, not the renderer's individual image arrays.
+        using var frameData = new MemoryStream();
         byte[]? previous = null;
         var transitions = storyboard.Segments.Select((segment, index) =>
         {
@@ -248,14 +249,25 @@ public static class PresentationVideoFramePackageExecutor
                     fileName, image.Length, storyboard.OutputWidthPx, storyboard.OutputHeightPx,
                     segment.StartTime + sample.Offset, sample.Duration, segment.TimingSource);
                 frames.Add(frame);
-                WriteBytesEntry(archive, fileName, image);
+                frameData.Write(image, 0, image.Length);
             }
             previous = bytes;
         }
 
-        WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
-        WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
-        archive.Dispose();
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteTextEntry(archive, "manifest.json", JsonSerializer.Serialize(BuildManifest(plan, frames), ManifestJsonOptions));
+            WriteTextEntry(archive, "encoder-deferred.txt", EncoderDeferredReason);
+            var offset = 0;
+            foreach (var frame in frames)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var length = checked((int)frame.ByteCount);
+                WriteBytesEntry(archive, frame.FileName, frameData.GetBuffer().AsSpan(offset, length));
+                offset = checked(offset + length);
+            }
+        }
         return new PresentationVideoFramePackage(plan, frames, stream.ToArray()) { TimelineDiagnostics = diagnostics };
     }
 
@@ -550,12 +562,12 @@ public static class PresentationVideoFramePackageExecutor
     private static void WriteTextEntry(ZipArchive archive, string name, string text) =>
         WriteBytesEntry(archive, name, Encoding.UTF8.GetBytes(text));
 
-    private static void WriteBytesEntry(ZipArchive archive, string name, byte[] bytes)
+    private static void WriteBytesEntry(ZipArchive archive, string name, ReadOnlySpan<byte> bytes)
     {
         var entry = archive.CreateEntry(name, CompressionLevel.NoCompression);
         entry.LastWriteTime = DeterministicZipTimestamp;
         using var entryStream = entry.Open();
-        entryStream.Write(bytes, 0, bytes.Length);
+        entryStream.Write(bytes);
     }
 
     private static bool EntryContains(ZipArchiveEntry? entry, string marker)

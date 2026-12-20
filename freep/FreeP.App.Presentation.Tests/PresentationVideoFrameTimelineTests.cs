@@ -134,6 +134,12 @@ public sealed class PresentationVideoFrameTimelineTests
         Assert.Equal(4, package.Frames.Count);
         Assert.True(PresentationVideoFramePackageExecutor.ValidatePackage(package).IsValid);
         Assert.Equal(TimeSpan.FromSeconds(4).Ticks, package.Frames.Sum(frame => frame.Duration.Ticks));
+        using var archive = new ZipArchive(new MemoryStream(package.Bytes), ZipArchiveMode.Read);
+        Assert.Equal(
+            new[] { "manifest.json", "encoder-deferred.txt" }.Concat(package.Frames.Select(frame => frame.FileName)),
+            archive.Entries.Select(entry => entry.FullName));
+        foreach (var frame in package.Frames)
+            Assert.Equal(frame.ByteCount, archive.GetEntry(frame.FileName)!.Length);
         for (var i = 1; i < package.Frames.Count; i++)
             Assert.Equal(package.Frames[i - 1].StartTime + package.Frames[i - 1].Duration, package.Frames[i].StartTime);
     }
