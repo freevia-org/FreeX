@@ -712,3 +712,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Scatter and bubble charts render both X and Y error-bar definitions preserved from XLSX. Each direction retains its own formatting and live custom ranges in worksheet visuals and PDF. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: A single-series chart can assign its series to the secondary axis. The axis toggle, quick command, shared layout and XLSX save/reopen retain the assignment. Focused chart checks passed 292/292. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Quick Analysis numeric highlight previews evaluate the preset thresholds, ranks and averages across the selected values. The Top 10 Items caption distinguishes it from Top 10%. Focused Avalonia checks passed 49/49 and capture checks passed 21/21. Text and date rule previews still need dedicated evaluation. Native comparison remains open. No WPF tests ran.
