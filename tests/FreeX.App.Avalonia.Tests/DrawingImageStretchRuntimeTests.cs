@@ -60,6 +60,25 @@ public sealed class DrawingImageStretchRuntimeTests
     }
 
     [Fact]
+    public async Task OutsetPictureLeavesTransparentSpaceInsideTheFrame()
+    {
+        await Session.Dispatch(() =>
+        {
+            var frame = Render(new DrawingPictureCrop(-1, 0, 0, 0));
+            var canvas = Assert.IsType<Canvas>(frame.Child);
+            var content = Assert.IsType<Canvas>(Assert.Single(canvas.Children));
+            var image = Assert.IsType<Image>(Assert.Single(content.Children));
+            using var bitmap = Assert.IsType<Bitmap>(image.Source);
+            Assert.Equal(40d, Canvas.GetLeft(content));
+            Assert.Equal(40d, content.Width);
+            Assert.Equal(80d, content.Height);
+            Assert.Equal(Stretch.Fill, image.Stretch);
+            Assert.True(content.ClipToBounds);
+            Assert.True(frame.ClipToBounds);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CroppedPictureStillUsesSourceRectangleAndFill()
     {
         await Session.Dispatch(() =>

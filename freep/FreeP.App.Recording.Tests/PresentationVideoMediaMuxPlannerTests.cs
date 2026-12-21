@@ -73,7 +73,7 @@ public sealed class PresentationVideoMediaMuxPlannerTests
     }
 
     [Fact]
-    public void Narration_absent_adds_no_shortest_or_duration_clamp_and_disables_audio()
+    public void Narration_absent_still_caps_video_duration_and_disables_audio()
     {
         var mediaPlan = new PresentationVideoMediaMuxPlan(
             NarrationTracks: [],
@@ -85,7 +85,9 @@ public sealed class PresentationVideoMediaMuxPlannerTests
             ConcatPath, OutputPath, Encoder, mediaPlan);
 
         arguments.Should().NotContain("-shortest");
-        arguments.Should().NotContain("-t");
+        ValueAfter(arguments, "-t").Should().Be("45");
+        ValueAfter(arguments, "-fps_mode").Should().Be("vfr");
+        ValueAfter(arguments, "-enc_time_base").Should().Be("1:1000");
         arguments.Should().Contain("-an");
     }
 }
