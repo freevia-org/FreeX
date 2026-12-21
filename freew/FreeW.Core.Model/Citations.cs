@@ -214,7 +214,7 @@ public static class Citations
         ArgumentNullException.ThrowIfNull(field);
 
         var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
-        var entries = new List<(string Tag, string Prefix, string Suffix)>();
+        var entries = new List<CitationFieldEntry>();
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
@@ -222,10 +222,27 @@ public static class Citations
             {
                 if (entries.Count != 0 || string.IsNullOrWhiteSpace(token))
                     return cached;
-                entries.Add((token.Trim(), string.Empty, string.Empty));
+                entries.Add(new CitationFieldEntry(token.Trim()));
                 continue;
             }
 
+            if (token.Length == 2 && entries.Count > 0)
+            {
+                var index = entries.Count - 1;
+                var current = entries[index];
+                switch (char.ToLowerInvariant(token[1]))
+                {
+                    case 'n':
+                        entries[index] = current with { SuppressAuthor = true };
+                        continue;
+                    case 'y':
+                        entries[index] = current with { SuppressYear = true };
+                        continue;
+                    case 't':
+                        entries[index] = current with { SuppressTitle = true };
+                        continue;
+                }
+            }
             if (token.Length != 2 || i + 1 >= tokens.Count || tokens[i + 1].StartsWith('\\'))
                 return cached;
             var value = tokens[++i];
@@ -237,14 +254,18 @@ public static class Citations
                     || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase):
                     break;
                 case 'm' when entries.Count > 0 && !string.IsNullOrWhiteSpace(value):
-                    entries.Add((value.Trim(), string.Empty, string.Empty));
+                    entries.Add(new CitationFieldEntry(value.Trim()));
                     break;
                 case 'f' when entries.Count > 0:
                 case 's' when entries.Count > 0:
+                case 'p' when entries.Count > 0:
                     var entry = entries[^1];
-                    entries[^1] = char.ToLowerInvariant(token[1]) == 'f'
-                        ? (entry.Tag, value, entry.Suffix)
-                        : (entry.Tag, entry.Prefix, value);
+                    entries[^1] = char.ToLowerInvariant(token[1]) switch
+                    {
+                        'f' => entry with { Prefix = value },
+                        's' => entry with { Suffix = value },
+                        _ => entry with { Pages = value },
+                    };
                     break;
                 default:
                     return cached;
@@ -261,13 +282,57 @@ public static class Citations
                 string.Equals(s.Tag?.Trim(), entry.Tag, StringComparison.Ordinal));
             if (source is null)
                 return cached;
-            var text = FormatInText(document, source, document.BibliographyStyle);
+            var text = FormatCitationEntry(document, source, entry);
+            if (text.Length == 0 && entry.Prefix.Length == 0 && entry.Suffix.Length == 0)
+                continue;
             var wrapped = text.Length >= 2 && text[0] == '(' && text[^1] == ')';
             parenthetical &= wrapped;
             results.Add(entry.Prefix + (wrapped ? text[1..^1] : text) + entry.Suffix);
         }
         var result = string.Join("; ", results);
-        return parenthetical ? "(" + result + ")" : result;
+        return parenthetical && result.Length > 0 ? "(" + result + ")" : result;
+    }
+
+    private sealed record CitationFieldEntry(
+        string Tag, string Prefix = "", string Suffix = "", string Pages = "",
+        bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false);
+
+    private static string FormatCitationEntry(TextDocument document, Source source, CitationFieldEntry entry)
+    {
+        var style = document.BibliographyStyle;
+        if (!entry.SuppressAuthor && !entry.SuppressYear && !entry.SuppressTitle && entry.Pages.Length == 0)
+            return FormatInText(document, source, style);
+
+        string result;
+        if (IsNumericStyle(style))
+            result = FormatInText(document, source, style);
+        else
+        {
+            var author = FormatInTextAuthor(ResponsibleName(source));
+            var title = author.Length == 0 && !entry.SuppressTitle ? source.Title?.Trim() ?? string.Empty : string.Empty;
+            if (entry.SuppressAuthor)
+                author = string.Empty;
+            var name = author.Length > 0 ? author : title;
+            var year = entry.SuppressYear || style == CitationStyle.Mla ? string.Empty : source.Year?.Trim() ?? string.Empty;
+            var separator = style is CitationStyle.Chicago or CitationStyle.Turabian ? " " : ", ";
+            var inner = string.Join(separator, new[] { name, year }.Where(value => value.Length > 0));
+            result = inner.Length == 0 ? string.Empty : "(" + inner + ")";
+        }
+
+        var pages = entry.Pages.Trim();
+        if (pages.Length == 0)
+            return result;
+        var locator = pages;
+        if (style is not (CitationStyle.Mla or CitationStyle.Chicago or CitationStyle.Turabian)
+            && !pages.StartsWith("p.", StringComparison.OrdinalIgnoreCase)
+            && !pages.StartsWith("pp.", StringComparison.OrdinalIgnoreCase))
+            locator = (pages.Contains('-') || pages.Contains('\u2013') ? "pp. " : "p. ") + pages;
+        if (result.Length >= 2 && result[0] == '[' && result[^1] == ']')
+            return "[" + result[1..^1] + ", " + locator + "]";
+        var separatorBeforePages = style == CitationStyle.Mla ? " " : ", ";
+        if (result.Length >= 2 && result[0] == '(' && result[^1] == ')')
+            return "(" + result[1..^1] + separatorBeforePages + locator + ")";
+        return "(" + locator + ")";
     }
 
     private static string QuoteFieldArgument(string value) =>
