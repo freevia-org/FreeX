@@ -430,8 +430,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // matching the WPF host's singleton NewWorkbookNameSequence across its document windows.
     private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
 
+    // Independent workbook windows share the internal clipboard, matching the OS clipboard
+    // and the Windows host. Document state and command histories remain per workbook.
+    private static readonly WorkbookClipboardSession SharedWorkbookClipboard = new();
+
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get), SharedWorkbookClipboard);
     private readonly WorkbookOpenService _openService = new();
     private readonly WorkbookSaveService _saveService = WorkbookSaveServiceFactory.Create();
     private readonly WorkbookFileWorkflow _fileWorkflow;
