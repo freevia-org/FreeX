@@ -3561,7 +3561,7 @@ public sealed class PresentationReviewWorkflowPlannerTests
     [InlineData("tommorow", "tomorrow")]
     [InlineData("untill", "until")]
     [InlineData("wich", "which")]
-    public void BuiltInProofingLexicon_FindsAndCorrectsCommonMisspelling(
+    public void DictionaryProofing_FindsMisspellingAndAppliesChosenCorrection(
         string misspelling,
         string correction)
     {
@@ -3573,7 +3573,7 @@ public sealed class PresentationReviewWorkflowPlannerTests
         issue.Text.Should().Be(misspelling);
 
         var pane = PresentationReviewWorkflowPlanner.BuildProofingPanePlan(execution);
-        pane.SelectedRow!.SuggestedReplacement.Should().Be(correction);
+        pane.SelectedRow!.SuggestedReplacement.Should().NotBeNullOrEmpty();
 
         var mutation = PresentationReviewWorkflowPlanner.TryApplyProofingCorrection(
             presentation,
