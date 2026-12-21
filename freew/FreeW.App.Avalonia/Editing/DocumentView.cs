@@ -639,6 +639,16 @@ public sealed partial class DocumentView : Control
     public event Action<string>? HyperlinkActivated;
 
     public event Action<RibbonCommandId>? ContextMenuCommandRequested;
+    public event Action<DocumentView, ComplexField>? CitationEditRequested;
+
+    public void ApplyCitationOptions(ComplexField field, IReadOnlyList<CitationFieldOptions> options)
+    {
+        if (!IsEditingLocked && ReferenceEdits.EditCitation(field, options))
+        {
+            InvalidateLayoutAndVisual();
+            Focus();
+        }
+    }
 
     /// <summary>
     /// Gets or sets the view mode. Switching modes triggers a full re-layout and visual invalidation.
@@ -10114,75 +10124,72 @@ public sealed partial class DocumentView : Control
 
     private void BuildFootnoteContinuationItems()
     {
-        var sourceByNote = new Dictionary<int, (List<(string Text, RunFormatting Format, Equation? Equation)> Spans, int Offset)>();
+        var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
 
-        Paragraph FragmentParagraph(DocumentFootnoteContinuationFragment fragment)
+        IReadOnlyList<Paragraph> FragmentParagraphs(DocumentFootnoteContinuationFragment fragment)
         {
-            if (!sourceByNote.TryGetValue(fragment.NoteId, out var source))
+            if (!sourceByNote.TryGetValue(fragment.NoteId, out var spans))
             {
-                var normalized = new List<(string Text, RunFormatting Format, Equation? Equation)>();
+                spans = [];
                 if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
                 {
-                    var pendingSpace = false;
+                    var first = true;
                     foreach (var paragraph in note.Content)
                     {
+                        if (!first)
+                            spans.Add(("\n", RunFormatting.Default, null));
+                        first = false;
                         foreach (var span in NoteSpans(paragraph))
-                        {
-                            var text = span.Text.ReplaceLineEndings(" ");
-                            foreach (var ch in text)
-                            {
-                                if (ch == ' ')
-                                {
-                                    pendingSpace = normalized.Count > 0;
-                                    continue;
-                                }
-                                if (pendingSpace)
-                                {
-                                    normalized.Add((" ", span.Format, null));
-                                    pendingSpace = false;
-                                }
-                                normalized.Add((ch.ToString(), span.Format, span.Equation));
-                            }
-                        }
-                        pendingSpace = normalized.Count > 0;
+                            spans.Add((span.Text.ReplaceLineEndings("\n"), span.Format, span.Equation));
                     }
                 }
-                source = (normalized, 0);
+                sourceByNote[fragment.NoteId] = spans;
             }
 
-            var paragraphResult = new Paragraph();
-            var slices = SliceNoteSpans(source.Spans, source.Offset, fragment.Text.Length).ToList();
+            var paragraphs = new List<Paragraph> { new() };
+            var slices = SliceNoteSpans(spans, fragment.SourceOffset, fragment.Text.Length).ToList();
             if (string.Concat(slices.Select(span => span.Text)) == fragment.Text)
             {
-                // Coalesce adjacent characters before laying out the fragment.
                 foreach (var span in slices)
                 {
+                    var paragraphResult = paragraphs[^1];
                     if (span.Equation is { } equation)
                     {
                         var run = Run.FromEquation(equation);
                         run.Formatting = span.Format;
                         paragraphResult.Runs.Add(run);
                     }
-                    else if (paragraphResult.Runs.Count > 0 && paragraphResult.Runs[^1].Equation is null
-                        && paragraphResult.Runs[^1].Formatting == span.Format)
-                        paragraphResult.Runs[^1].Text += span.Text;
                     else
-                        paragraphResult.Runs.Add(new Run(span.Text, span.Format));
+                    {
+                        var parts = span.Text.Split('\n');
+                        for (var index = 0; index < parts.Length; index++)
+                        {
+                            if (index > 0)
+                            {
+                                paragraphResult = new Paragraph();
+                                paragraphs.Add(paragraphResult);
+                            }
+                            if (parts[index].Length > 0)
+                                paragraphResult.Runs.Add(new Run(parts[index], span.Format));
+                        }
+                    }
                 }
             }
             else
             {
-                paragraphResult.Runs.Add(new Run(fragment.Text));
+                foreach (var (part, index) in fragment.Text.Split('\n').Select((part, index) => (part, index)))
+                {
+                    if (index > 0) paragraphs.Add(new Paragraph());
+                    paragraphs[^1].Runs.Add(new Run(part));
+                }
             }
-            if (!fragment.EndsNote)
+            if (fragment.BoundarySeparator is " " or "\t")
             {
-                var format = paragraphResult.Runs.Count > 0
-                    ? paragraphResult.Runs[^1].Formatting
-                    : RunFormatting.Default;
-                paragraphResult.Runs.Add(new Run(" ", format));
+                var runs = paragraphs[^1].Runs;
+                var format = runs.Count > 0 ? runs[^1].Formatting : RunFormatting.Default;
+                runs.Add(new Run(fragment.BoundarySeparator, format));
             }
-            sourceByNote[fragment.NoteId] = (source.Spans, source.Offset + fragment.Text.Length + 1);
-            return paragraphResult;
+            return paragraphs;
         }
 
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
@@ -10207,7 +10214,7 @@ public sealed partial class DocumentView : Control
                 {
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
-                        [FragmentParagraph(fragment)],
+                        FragmentParagraphs(fragment),
                         geometry.Left,
                         y,
                         geometry.Width);
@@ -10768,11 +10775,12 @@ public sealed partial class DocumentView : Control
         double estimatedLineHeight,
         double baseTextWidthDip,
         double? lineContentYDip = null,
-        double? currentContentYDip = null)
+        double? currentContentYDip = null,
+        double textLeftInsetDip = 0)
     {
         var wrapColumnWidth = _colCount > 1 ? _colWidth : _contentWidth;
         var peekContentY = lineContentYDip ?? PeekFirstLineContentY(estimatedLineHeight);
-        return DocumentViewLayoutPlanner.BuildFloatingTextWrapLinePlan(
+        var plan = DocumentViewLayoutPlanner.BuildFloatingTextWrapLinePlan(
             _wrapExclusions,
             _surfacePlan,
             currentContentYDip ?? _layoutContentY,
@@ -10786,6 +10794,15 @@ public sealed partial class DocumentView : Control
             columnPlan: _columnPlan.WidthsDip is null ? null : _columnPlan,
             columnAtContentY: _columnPlan.WidthsDip is null ? null : y =>
                 FlowColumn(Math.Max(0, (int)(y / _layoutTextAreaHeight))));
+        if (textLeftInsetDip != 0 && plan.TextFragments is not null)
+            plan = plan with
+            {
+                TextFragments = DocumentViewLayoutPlanner.BuildThroughTextFragments(_wrapExclusions,
+                    plan.PageSpaceYDip, estimatedLineHeight, plan.ColumnLeftDip + textLeftInsetDip,
+                    baseTextWidthDip, DocumentViewLayoutPlanner.DefaultWrapGapDip,
+                    DocumentViewLayoutPlanner.DefaultMinimumLineWidthDip)
+            };
+        return plan;
     }
 
     /// <summary>
@@ -11079,12 +11096,16 @@ public sealed partial class DocumentView : Control
             && Math.Abs(indentLeft) < 0.01
             && Math.Abs(indentFirst) < 0.01
             && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
+        var supportsThroughFragments = alignment == TextAlignment.Left
+            && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
 
         // AV-WRAP: ask the shared presentation planner for the current line's effective width.
-        double PeekLineAvail(double estimatedH, double baseAlignWidth)
+        double PeekLineAvail(double estimatedH, double baseAlignWidth, double textLeftInset)
         {
             if (_wrapExclusions.Count == 0) return baseAlignWidth;
-            var plan = BuildFloatingTextWrapLinePlan(estimatedH, baseAlignWidth);
+            var plan = BuildFloatingTextWrapLinePlan(estimatedH, baseAlignWidth, textLeftInsetDip: textLeftInset);
+            if (supportsThroughFragments && plan.TextFragments is { } fragments)
+                return fragments.Sum(fragment => fragment.WidthDip);
             return supportsSplitFloatFragments && plan.SplitLine is { } splitLine
                 ? splitLine.EffectiveTextWidthDip
                 : plan.EffectiveTextWidthDip;
@@ -11198,14 +11219,20 @@ public sealed partial class DocumentView : Control
             var lineH2 = DefaultFontSizePt * PxPerPoint * 1.3;
             for (var c2 = lineStart; c2 <= i && c2 < heights.Length; c2++)
                 if (heights[c2] > lineH2) lineH2 = heights[c2];
-            var lineAvail = PeekLineAvail(lineH2, lineAlignWidth);
+            var lineAvail = PeekLineAvail(lineH2, lineAlignWidth, paraLeftInset + lineExtraInset);
+            FragmentFit? throughFit = null;
+            if (supportsThroughFragments && _wrapExclusions.Any(z => z.Wrapping == ImageWrapping.Through)
+                && BuildFloatingTextWrapLinePlan(lineH2, lineAlignWidth,
+                    textLeftInsetDip: paraLeftInset + lineExtraInset).TextFragments is { Count: > 0 } fragments)
+                throughFit = FitFloatingTextFragments(cells, measured, lineStart, i + 1, fragments);
 
-            if (!cells[i].IsTextElementContinuation && lineWidth + measured[i] > lineAvail && i > lineStart)
+            if (!cells[i].IsTextElementContinuation && i > lineStart
+                && (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail))
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
                     lineStart, i, lineAvail, measured, automaticHyphenWidths);
-                var useAutomaticHyphen = ShouldUseAutomaticHyphenBreak(
+                var useAutomaticHyphen = throughFit is null && ShouldUseAutomaticHyphenBreak(
                     _doc.Page,
                     consecutiveAutomaticHyphenLines,
                     automaticHyphenationText,
@@ -11214,7 +11241,9 @@ public sealed partial class DocumentView : Control
                     spaceBreakAt,
                     automaticBreak.BreakAt,
                     lineAvail);
-                var breakAt = useAutomaticHyphen
+                var breakAt = throughFit is { } fragmentFit
+                    ? Math.Max(lineStart + 1, fragmentFit.End)
+                    : useAutomaticHyphen
                     ? automaticBreak.BreakAt
                     : spaceBreakAt > lineStart ? spaceBreakAt : i;
                 // AV-WRAP: push past any TopAndBottom exclusion zones before emitting.
@@ -11289,6 +11318,63 @@ public sealed partial class DocumentView : Control
                 inlineFlowPlan: flowBreakPlan, dropCapPlan: dropCapPlan, dropCapStart: capStart);
         }
         AdvanceAfterParagraphSpacing(spaceAfter);
+    }
+
+    private sealed record FragmentFit(int End, Dictionary<int, double> Starts);
+
+    private static FragmentFit FitFloatingTextFragments(
+        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments)
+    {
+        var starts = new Dictionary<int, double>();
+        if (fragments.Count == 0)
+            return new FragmentFit(from, starts);
+
+        var fragment = 0;
+        var x = fragments[0].LeftDip;
+        starts[from] = x;
+        var index = from;
+        while (index < to)
+        {
+            var wordEnd = index + 1;
+            if (cells[index].Ch != ' ')
+                while (wordEnd < to && cells[wordEnd].Ch != ' ')
+                    wordEnd++;
+            var wordWidth = 0.0;
+            for (var k = index; k < wordEnd; k++)
+                wordWidth += widths[k];
+
+            if (x + wordWidth > fragments[fragment].RightDip)
+            {
+                var next = fragment + 1;
+                while (next < fragments.Count && wordWidth > fragments[next].WidthDip)
+                    next++;
+                if (next < fragments.Count)
+                {
+                    fragment = next;
+                    x = fragments[fragment].LeftDip;
+                    starts[index] = x;
+                }
+                else if (index > from)
+                {
+                    return new FragmentFit(index, starts);
+                }
+            }
+
+            for (; index < wordEnd; index++)
+            {
+                if (x + widths[index] > fragments[fragment].RightDip
+                    && !cells[index].IsTextElementContinuation)
+                {
+                    if (fragment + 1 >= fragments.Count)
+                        return new FragmentFit(index, starts);
+                    fragment++;
+                    x = fragments[fragment].LeftDip;
+                    starts[index] = x;
+                }
+                x += widths[index];
+            }
+        }
+        return new FragmentFit(index, starts);
     }
 
     private void EmitLinePaged(
@@ -11403,7 +11489,8 @@ public sealed partial class DocumentView : Control
                 lineHeight,
                 availableWidth,
                 lineContentYDip: contentY,
-                currentContentYDip: contentY);
+                currentContentYDip: contentY,
+                textLeftInsetDip: leftInset);
             if (wrapLinePlan.HasTopAndBottomAdvance && wrapLinePlan.PlannedContentYDip > contentY)
             {
                 _layoutContentY = wrapLinePlan.PlannedContentYDip;
@@ -11412,7 +11499,8 @@ public sealed partial class DocumentView : Control
                     lineHeight,
                     availableWidth,
                     lineContentYDip: contentY,
-                    currentContentYDip: contentY);
+                    currentContentYDip: contentY,
+                    textLeftInsetDip: leftInset);
             }
 
             pageSpaceY = wrapLinePlan.PageSpaceYDip;
@@ -11433,20 +11521,26 @@ public sealed partial class DocumentView : Control
             if (cells[c].Ch == '\t') { lineHasTabs = true; break; }
 
         var splitLine = wrapLinePlan?.SplitLine;
+        var throughFragments = alignment == TextAlignment.Left && !lineHasTabs
+            && wrapLinePlan?.TextFragments is { Count: > 0 } fragments ? fragments : null;
+        var throughFit = throughFragments is null ? null : FitFloatingTextFragments(cells, measured, from, to, throughFragments);
         var usesSplitFloatFragments = splitLine is not null
+            && throughFragments is null
             && alignment == TextAlignment.Left
             && !lineHasTabs
             && Math.Abs(leftInset) < 0.01;
         var wrapLeftDelta = usesSplitFloatFragments ? 0 : wrapLinePlan?.LeftDeltaDip ?? 0;
         var effectiveLeftInset = leftInset + wrapLeftDelta;
-        var effectiveWidth = usesSplitFloatFragments
+        var effectiveWidth = throughFragments is not null
+            ? throughFragments.Sum(fragment => fragment.WidthDip)
+            : usesSplitFloatFragments
             ? splitLine!.EffectiveTextWidthDip
             : wrapLinePlan?.EffectiveTextWidthDip ?? availableWidth;
         if (effectiveWidth < 20) effectiveWidth = 20; // safety floor
 
         // Content origin: absolute left edge where pen-position 0 begins (before alignment offset).
         // Tab stops are measured from this origin, not from the alignment-shifted x.
-        var contentOriginX = colLeft + effectiveLeftInset;
+        var contentOriginX = throughFragments?[0].LeftDip ?? colLeft + effectiveLeftInset;
 
         // BP1 fix: OOXML w:tab/@w:pos is measured from the LEFT MARGIN (colLeft), not from the
         // indented paragraph origin.  Ruler.cs confirms: tab markers are placed at
@@ -11465,7 +11559,13 @@ public sealed partial class DocumentView : Control
         if (!string.IsNullOrWhiteSpace(pf.ShadingColorHex) || pf.Border is not null)
         {
             const double decorationPad = 2.0;
-            if (usesSplitFloatFragments)
+            if (throughFragments is not null)
+            {
+                foreach (var fragment in throughFragments)
+                    _paragraphDecorations.Add((new Rect(fragment.LeftDip - decorationPad, pageSpaceY,
+                        fragment.WidthDip + decorationPad * 2, lineHeight), pf.ShadingColorHex, pf.Border));
+            }
+            else if (usesSplitFloatFragments)
             {
                 _paragraphDecorations.Add((
                     new Rect(contentOriginX - decorationPad, pageSpaceY,
@@ -11538,6 +11638,8 @@ public sealed partial class DocumentView : Control
         var lineOrigin = x;
         for (var c = from; c < to; c++)
         {
+            if (throughFit?.Starts.TryGetValue(c, out var fragmentX) == true)
+                x = fragmentX;
             if (usesSplitFloatFragments && c == splitAt)
                 x = splitSecondStartX;
 
@@ -19684,12 +19786,15 @@ public sealed partial class DocumentView : Control
         var grammarIssue = diagnostic is { Kind: ProofingDiagnosticKind.Grammar }
             ? ProofingReviewIssue.FromDiagnostic(diagnostic)
             : null;
+        var citationField = ComplexFieldRunAtCaret()?.ComplexField;
+        var canEditCitation = citationField is not null && CitationFieldEditing.TryRead(citationField, out _);
         var editorMenu = FreeWContextMenuPlanner.BuildEditor(new FreeWEditorContextMenuState(
                 CanUndo,
                 CanRedo,
                 HasSelection: SelectedText.Length > 0,
                 CanPaste: CanPasteProvider?.Invoke() == true,
-                CanEdit: !IsEditingLocked),
+                CanEdit: !IsEditingLocked,
+                CanEditCitation: canEditCitation),
                 diagnostic is { Kind: ProofingDiagnosticKind.Spelling } spelling
                     ? new FreeWSpellingContextMenuState(
                         spelling,
@@ -19704,6 +19809,11 @@ public sealed partial class DocumentView : Control
         var menu = AvaloniaContextMenuRenderer.BuildContextMenu(editorMenu,
             commandId =>
             {
+                if (commandId.Value == FreeWContextMenuPlanner.EditorEditCitation && citationField is not null)
+                {
+                    CitationEditRequested?.Invoke(this, citationField);
+                    return;
+                }
                 if (grammarIssue is not null && ExecuteGrammarContextMenuCommand(grammarIssue, commandId))
                     return;
 

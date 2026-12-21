@@ -20,7 +20,8 @@ public enum ImageWrapping
     Tight,
     TopAndBottom,
     Behind,
-    InFront
+    InFront,
+    Through
 }
 
 /// <summary>
@@ -338,6 +339,8 @@ public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, I
     /// The Word wrapping side policy for a floating square or tight image. Defaults to both sides.
     /// </summary>
     public FloatingWrapTextSide WrapTextSide { get; set; } = FloatingWrapTextSide.BothSides;
+
+    public FloatingWrapPolygon? WrapPolygon { get; set; }
 
     /// <summary>True when the image is floating (i.e. not <see cref="ImageWrapping.Inline"/>).</summary>
     public bool IsFloating => Wrapping != ImageWrapping.Inline;

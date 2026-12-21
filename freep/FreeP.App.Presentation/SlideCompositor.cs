@@ -54,7 +54,8 @@ public static class SlideCompositor
         PresentationModel presentation,
         Slide slide,
         int slideIndex = 0,
-        bool includeBackground = true)
+        bool includeBackground = true,
+        bool includeTemplateShapes = true)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(slide);
@@ -102,13 +103,13 @@ public static class SlideCompositor
         // Background Graphics" set against a layout in Slide Master view — every slide using that
         // layout inherits the hidden master decoration unless it overrides showMasterSp itself).
         // All three must be true for a given slide to show its master's decoration shapes.
-        if (presentation.ShowMasterShapes && slide.ShowMasterShapes && (layout?.ShowMasterShapes ?? true) && master is not null)
+        if (includeTemplateShapes && presentation.ShowMasterShapes && slide.ShowMasterShapes && (layout?.ShowMasterShapes ?? true) && master is not null)
         {
             foreach (var shape in master.Placeholders.Where(shape => shape.Placeholder is null))
                 ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
         }
 
-        if (layout is not null)
+        if (includeTemplateShapes && layout is not null)
         {
             foreach (var shape in layout.Placeholders.Where(shape => shape.Placeholder is null))
                 ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);

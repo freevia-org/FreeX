@@ -1690,6 +1690,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var source = _slideCanvas.Slide;
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
+        using var morphMeasure = CreateMorphMeasure(source, slide);
         var rendererPlan = SlideShowMorphPlanner.BuildRendererPlan(
             transition,
             source,
@@ -1697,7 +1698,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             w,
             h,
             _slideDipW,
-            _slideDipH);
+            _slideDipH,
+            morphMeasure.Measure);
         if (!rendererPlan.CanRender)
         {
             PlayFadeTransition(slide, plan.DurationMs);
@@ -1705,14 +1707,20 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         }
 
         var snapshot = CaptureCurrentSlide();
+        _morphSnapshot = snapshot;
         var prepared = new List<(Image Image, MatrixTransform Transform, double ScaleX, double ScaleY, double TranslateX, double TranslateY, uint ShapeId)>();
+        bool rasterFailed = false;
 
         void AddMorphOverlay(
-            RenderTargetBitmap? bitmap,
+            MorphRaster? raster,
             SlideShowMorphOverlayRendererPlan overlay)
         {
-            if (bitmap is null)
+            if (raster is null)
+            {
+                rasterFailed = true;
                 return;
+            }
+            var bounds = raster.StageBounds;
 
             var scaleX = overlay.InitialScaleX;
             var scaleY = overlay.InitialScaleY;
@@ -1722,34 +1730,48 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 * Matrix.CreateTranslation(translateX, translateY));
             var image = new Image
             {
-                Source = bitmap,
-                Width = w,
-                Height = h,
+                Source = raster.Bitmap,
+                Width = bounds.Width,
+                Height = bounds.Height,
                 Stretch = Stretch.None,
                 Opacity = 0,
                 IsHitTestVisible = false,
                 RenderTransformOrigin = new RelativePoint(
-                    overlay.TargetBounds.CenterX / w,
-                    overlay.TargetBounds.CenterY / h,
+                    (overlay.TargetBounds.CenterX - bounds.X) / bounds.Width,
+                    (overlay.TargetBounds.CenterY - bounds.Y) / bounds.Height,
                     RelativeUnit.Relative),
                 RenderTransform = matrix
             };
-            Canvas.SetLeft(image, 0);
-            Canvas.SetTop(image, 0);
+            ClipMorphToken(image, overlay, bounds);
+            Canvas.SetLeft(image, bounds.X);
+            Canvas.SetTop(image, bounds.Y);
             _animOverlay.Children.Add(image);
+            _morphImages.Add(image);
             _slideCanvas.SuppressedShapeIds.Add(overlay.ShapeId);
+            _morphSuppressedShapes.Add(overlay.ShapeId);
             prepared.Add((image, matrix, scaleX, scaleY, translateX, translateY, overlay.ShapeId));
         }
 
+        SlideShape? cachedTokenShape = null;
+        MorphRaster? cachedTokenBitmap = null;
         foreach (var overlay in rendererPlan.Overlays)
         {
-            AddMorphOverlay(
-                RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h),
-                overlay);
+            if (overlay.Kind == SlideShowMorphOverlayKind.TextToken)
+            {
+                if (!ReferenceEquals(cachedTokenShape, overlay.RenderShape))
+                {
+                    cachedTokenShape = overlay.RenderShape;
+                    cachedTokenBitmap = RenderMorphRaster(slide, overlay.RenderShape, w, h);
+                }
+                AddMorphOverlay(cachedTokenBitmap, overlay);
+            }
+            else
+                AddMorphOverlay(RenderMorphRaster(slide, overlay.RenderShape, w, h), overlay);
         }
 
-        if (prepared.Count == 0)
+        if (rasterFailed || prepared.Count == 0)
         {
+            ReleaseMorphRasters();
             PlayFadeTransition(slide, plan.DurationMs);
             return;
         }
@@ -1798,6 +1820,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
+                ReleaseMorphRasters();
                 foreach (var item in prepared)
                 {
                     _animOverlay.Children.Remove(item.Image);
@@ -4176,6 +4199,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         foreach (var t in _activeTimers)
             t.Stop();
         _activeTimers.Clear();
+        ReleaseMorphRasters();
     }
 
     // ── Teardown ──────────────────────────────────────────────────────────────────

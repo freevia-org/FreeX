@@ -45,6 +45,46 @@ public class ImageWrappingRoundTripTests
     private static InlineImage ReadBackImage(TextDocument document) =>
         RoundTrip(document).Paragraphs.First().Runs.Single(r => r.Image is not null).Image!;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TightWrap_PreservesAuthoredPolygon(bool edited)
+    {
+        FloatingWrapPoint[] points = [new(0, 0), new(5400, 21600), new(21600, 0)];
+        var image = new InlineImage(MinimalPng(), 100, 80)
+        {
+            Wrapping = ImageWrapping.Tight,
+            WrapPolygon = new FloatingWrapPolygon(points, edited)
+        };
+        var document = DocumentWith(image);
+        var polygon = WriteDocumentXml(document).Descendants(Wp + "wrapPolygon").Single();
+        polygon.Attribute("edited")!.Value.Should().Be(edited ? "1" : "0");
+        polygon.Elements().Select(e => e.Name.LocalName).Should().Equal("start", "lineTo", "lineTo");
+        var recovered = ReadBackImage(document).WrapPolygon!;
+        recovered.Edited.Should().Be(edited);
+        recovered.Points.Should().Equal(points);
+    }
+
+    [Fact]
+    public void ThroughWrap_PreservesModeSideAndPolygon()
+    {
+        FloatingWrapPoint[] points = [new(0, 0), new(21600, 0), new(10000, 9000), new(21600, 21600), new(0, 21600)];
+        var image = new InlineImage(MinimalPng(), 100, 80)
+        {
+            Wrapping = ImageWrapping.Through,
+            WrapTextSide = FloatingWrapTextSide.Left,
+            WrapPolygon = new FloatingWrapPolygon(points, true)
+        };
+        var document = DocumentWith(image);
+        WriteDocumentXml(document).Descendants(Wp + "wrapThrough").Single()
+            .Attribute("wrapText")!.Value.Should().Be("left");
+        var read = ReadBackImage(document);
+        read.Wrapping.Should().Be(ImageWrapping.Through);
+        read.WrapTextSide.Should().Be(FloatingWrapTextSide.Left);
+        read.WrapPolygon!.Edited.Should().BeTrue();
+        read.WrapPolygon.Points.Should().Equal(points);
+    }
+
     [Fact]
     public void SquareWrapped_WithOffset_RoundTrips()
     {

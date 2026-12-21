@@ -35,6 +35,15 @@ public sealed class DrawingObjectRenderPlannerTests
     }
 
     [Fact]
+    public void Plan_ImagePictureWithOnlyOutsets_PreservesSignedSourceRectangle()
+    {
+        var plan = DrawingObjectRenderPlanner.Plan(PictureBounds(imageBytes: [1], cropLeft: -0.5));
+
+        plan.PrimitiveKind.Should().Be(DrawingObjectRenderPrimitiveKind.CroppedImage);
+        plan.Crop.Should().Be(new DrawingPictureCrop(-0.5, 0, 0, 0));
+    }
+
+    [Fact]
     public void Plan_ImagePictureWithoutBytes_UsesBoundsFallback()
     {
         var plan = DrawingObjectRenderPlanner.Plan(PictureBounds(imageBytes: []));

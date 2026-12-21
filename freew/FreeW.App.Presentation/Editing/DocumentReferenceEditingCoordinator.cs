@@ -89,6 +89,32 @@ public sealed class DocumentReferenceEditingCoordinator
 
     internal DocumentReferenceEditingCoordinator(DocumentEditingSession session) => _session = session;
 
+    public bool EditCitation(ComplexField field, IReadOnlyList<CitationFieldOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!CitationFieldEditing.TryRead(field, out var existing) || existing.Count != options.Count)
+            return false;
+        var updated = field;
+        for (var index = 0; index < options.Count; index++)
+        {
+            if (!CitationFieldEditing.TryUpdate(updated, index, options[index], out updated))
+                return false;
+        }
+        if (ReferenceEquals(updated, field))
+            return false;
+
+        var run = DocumentFieldStories.Enumerate(_session.Document)
+            .SelectMany(story => story.Paragraph.Runs)
+            .FirstOrDefault(candidate => ReferenceEquals(candidate.ComplexField, field));
+        if (run is null)
+            return false;
+
+        var result = Citations.ResolveCitationField(_session.Document, updated, run.Text);
+        _session.SetCitationFieldOptions(run, updated, result);
+        return true;
+    }
+
     public Run BuildComplexFieldInsertionRun(
         string instruction,
         string? cachedResult,

@@ -201,6 +201,7 @@ internal static partial class FreeWCanonicalRibbonTabs
                             menu.Item("freew.layout-wrap-inline", "In Line with Text", "I");
                             menu.Item("freew.layout-wrap-square", "Square", "S");
                             menu.Item("freew.layout-wrap-tight", "Tight", "T");
+                            menu.Item("freew.layout-wrap-through", "Through", "U");
                             menu.Item("freew.layout-wrap-top-bottom", "Top and Bottom", "B");
                             menu.Item("freew.layout-wrap-behind", "Behind Text", "H");
                             menu.Item("freew.layout-wrap-front", "In Front of Text", "F");

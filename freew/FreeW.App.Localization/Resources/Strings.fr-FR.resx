@@ -831,4 +831,12 @@
   <data name="PrintLayout_Title" xml:space="preserve"><value>Mise en page d’impression</value></data>
   <data name="PrintLayout_MirrorFallbackWarning_Format" xml:space="preserve"><value>{0} L’impression et l’exportation utiliseront un flux ordinaire sans bords en miroir propres à chaque page. Le document n’a pas été modifié.</value></data>
   <data name="PrintLayout_MirrorOverlapWarning" xml:space="preserve"><value>Certains retraits en miroir dépassent les espaces disponibles entre les colonnes ou les marges de la page. L’impression et l’exportation continueront, mais les bords des colonnes concernés peuvent différer de ceux de Word.</value></data>
+  <data name="CitationOptions_Title" xml:space="preserve"><value>Modifier la citation</value></data>
+  <data name="CitationOptions_Source_Label" xml:space="preserve"><value>Source</value></data>
+  <data name="CitationOptions_Pages_Label" xml:space="preserve"><value>Pages</value></data>
+  <data name="CitationOptions_Prefix_Label" xml:space="preserve"><value>Préfixe</value></data>
+  <data name="CitationOptions_Suffix_Label" xml:space="preserve"><value>Suffixe</value></data>
+  <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Masquer l’auteur</value></data>
+  <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Masquer l’année</value></data>
+  <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Masquer le titre</value></data>
 </root>

@@ -417,7 +417,8 @@ public static class SlideShowHostPlanner
     public static SlideShowPointerClickIntent PlanPointerClick(
         Slide? slide,
         SlideShowPoint slidePoint,
-        Presentation? presentation = null)
+        Presentation? presentation = null,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null)
     {
         ArgumentNullException.ThrowIfNull(slidePoint);
 
@@ -452,7 +453,7 @@ public static class SlideShowHostPlanner
                 ShowBackground: showBackground);
         }
 
-        var hyperlink = HitTestHyperlink(slide, slidePoint);
+        var hyperlink = HitTestHyperlink(slide, slidePoint, textHitTest);
         if (hyperlink is not null)
         {
             return new SlideShowPointerClickIntent(
@@ -730,12 +731,13 @@ public static class SlideShowHostPlanner
             canvasY * (metrics.HeightDip / effectiveHeight));
     }
 
-    public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint)
+    public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
 
-        return HitTestHyperlinkInShapes(slide.Shapes, slidePoint);
+        return HitTestHyperlinkInShapes(slide.Shapes, slidePoint, textHitTest);
     }
 
     public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint)
@@ -934,39 +936,39 @@ public static class SlideShowHostPlanner
 
     private static Hyperlink? HitTestHyperlinkInShapes(
         IReadOnlyList<SlideShape> shapes,
-        SlideShowPoint slidePoint)
+        SlideShowPoint slidePoint,
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest)
     {
-        foreach (var shape in shapes)
+        foreach (var shape in shapes.Reverse())
         {
+            if (textHitTest is not null)
+            {
+                var composedResult = textHitTest(shape, slidePoint);
+                if (composedResult is not null)
+                    return composedResult;
+                continue;
+            }
             if (!HitTestShape(shape, slidePoint))
             {
                 continue;
             }
 
-            if (shape.Hyperlink is not null)
-            {
-                return shape.Hyperlink;
-            }
-
             if (shape.Children.Count > 0)
             {
-                var groupResult = HitTestHyperlinkInShapes(shape.Children, slidePoint);
+                var groupResult = HitTestHyperlinkInShapes(shape.Children, slidePoint, textHitTest);
                 if (groupResult is not null)
                 {
                     return groupResult;
                 }
             }
 
-            if (shape.TextBody is null)
-            {
-                continue;
-            }
-
-            var textResult = SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
+            var textResult = shape.TextBody is null ? null : SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
             if (textResult is not null)
             {
                 return textResult;
             }
+            if (shape.Hyperlink is not null)
+                return shape.Hyperlink;
         }
 
         return null;

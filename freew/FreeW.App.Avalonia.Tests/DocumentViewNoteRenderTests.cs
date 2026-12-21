@@ -839,6 +839,31 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task LongFootnote_ContinuationRetainsParagraphAndRunFormatting()
+    {
+        IReadOnlyList<(string Text, RunFormatting Format, double Y)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var note = new Footnote(1);
+            note.Content.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("longword", 900))));
+            var second = new Paragraph();
+            second.Runs.Add(new Run("Second  ", new RunFormatting { Bold = true }));
+            second.Runs.Add(new Run("EMPHASIZED", new RunFormatting { Italic = true }));
+            note.Content.Add(second);
+            doc.Footnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            items = view.NoteRenderStyledItems;
+        });
+
+        if (!ran) return;
+        items!.Should().Contain(item => item.Text.Contains("Second") && item.Format.Bold);
+        items.Should().Contain(item => item.Text.Contains("EMPHASIZED") && item.Format.Italic);
+    }
+
+    [Fact]
     public async Task LongFootnote_ContinuesOnInsertedPagesWithoutDroppingWords()
     {
         IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
