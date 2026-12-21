@@ -46,4 +46,16 @@ public sealed class TightWrapPolygonTests
         var plan = DocumentViewLayoutPlanner.BuildBothSidesSplitLinePlan([zone], 80, 10, 0, 300, 0)!;
         plan.SecondStartDeltaDip.Should().BeApproximately(200, 0.001);
     }
+
+    [Fact]
+    public void BlockedLine_AdvancesToObjectBottom()
+    {
+        var zone = Zone() with { Polygon = null };
+        var bottom = DocumentViewLayoutPlanner.BuildTopAndBottomWrapExclusionBottom(
+            [zone], 0, 10, 100, 1, 100, 0);
+        bottom.Should().Be(100);
+        var topAndBottom = DocumentViewLayoutPlanner.BuildTopAndBottomWrapExclusionBottom(
+            [zone with { Wrapping = ImageWrapping.TopAndBottom }], 0, 10, 100, 1, 100, 0);
+        topAndBottom.Should().Be(100);
+    }
 }

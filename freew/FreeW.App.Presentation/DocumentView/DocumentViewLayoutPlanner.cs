@@ -2470,7 +2470,7 @@ public static class DocumentViewLayoutPlanner
 
             if (zone.Wrapping == ImageWrapping.TopAndBottom)
             {
-                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, rect.BottomDip);
+                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, zone.Rect.BottomDip);
                 continue;
             }
 
@@ -2492,7 +2492,7 @@ public static class DocumentViewLayoutPlanner
             var freeLeftDip = rect.LeftDip - columnLeftDip;
             var freeRightDip = columnLeftDip + width - rect.RightDip;
             if (freeLeftDip < minimumSideWidthDip && freeRightDip < minimumSideWidthDip)
-                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, rect.BottomDip);
+                maxBottomDip = Math.Max(maxBottomDip ?? double.MinValue, zone.Rect.BottomDip);
         }
 
         return maxBottomDip;
