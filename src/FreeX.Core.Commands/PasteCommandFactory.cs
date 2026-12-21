@@ -563,6 +563,7 @@ public static class PasteCommandFactory
                 specialHyperlinkMetadata,
                 specialPhoneticGuides)
             {
+                RequiresFormatCellsPermission = mode == PasteCellsMode.All && options.Operation == PasteSpecialOperation.None,
                 OperationHyperlinks = carriesOperationCompanions ? richContentSourceSheet?.Hyperlinks : null,
                 OperationHyperlinkMetadata = carriesOperationCompanions ? richContentSourceSheet?.HyperlinkMetadata : null,
             };
