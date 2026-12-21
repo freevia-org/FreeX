@@ -404,6 +404,12 @@ public sealed class CanvasGestureSession
         if (mutation.Name is null || mutation.Value is not { } value)
             return false;
 
+        if (mutation.SecondaryValue is { } angle)
+        {
+            editor.SetShapeGeometryHeadAdjustments(geometry.ShapeId, value, angle);
+            return true;
+        }
+
         editor.SetShapeGeometryAdjustment(geometry.ShapeId, mutation.Name, value);
         return true;
     }

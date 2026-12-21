@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using Free.Shared.Drawing.Wpf;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Presentation.Shapes;
 using FreeX.Core.Model;
 
@@ -19,11 +20,12 @@ public static class ShapeGeometryWpfAdapter
     /// Builds the WPF geometry for <paramref name="kind"/> within <paramref name="rect"/> by
     /// delegating the outline math to <see cref="ShapeGeometryBuilder"/>.
     /// </summary>
-    public static Geometry Create(DrawingShapeKind kind, Rect rect)
+    public static Geometry Create(DrawingShapeKind kind, Rect rect, IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         var shape = ShapeGeometryBuilder.Build(
             kind,
-            LayoutRect.FromCorners(rect.Left, rect.Top, rect.Right, rect.Bottom));
+            LayoutRect.FromCorners(rect.Left, rect.Top, rect.Right, rect.Bottom),
+            PageShapeLayoutPlanner.ResolveAdjustments(adjustments));
         return ToGeometry(shape);
     }
 

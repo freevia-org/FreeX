@@ -11,6 +11,42 @@ namespace FreeX.App.UI.Tests;
 
 public sealed partial class GridViewDrawingObjectThemeTests
 {
+    [Theory]
+    [InlineData(DrawingShapeEffectPreset.Bevel)]
+    [InlineData(DrawingShapeEffectPreset.Reflection)]
+    [InlineData(DrawingShapeEffectPreset.ThreeDRotation)]
+    public void DrawingObjectEffectsUseAuthoredGuides(DrawingShapeEffectPreset effect)
+    {
+        WpfTestThread.Run(() =>
+        {
+            byte[] Render(DrawingShapeAdjustValue[]? guides)
+            {
+                var grid = new GridView();
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                {
+                    var rect = new Rect(20, 12, 80, 60);
+                    var colors = new DrawingObjectColors(new CellColor(31, 119, 180), new CellColor(20, 60, 100));
+                    if (effect == DrawingShapeEffectPreset.Bevel)
+                        grid.DrawShapeAuthoredBevelEffect(dc, DrawingShapeKind.CircularArrow, rect, effect, guides);
+                    else if (effect == DrawingShapeEffectPreset.Reflection)
+                        grid.DrawShapeReflectionEffect(dc, DrawingShapeKind.CircularArrow, rect, colors, guides);
+                    else
+                        grid.DrawShapeThreeDRotationEffect(dc, DrawingShapeKind.CircularArrow, rect, colors, guides);
+                }
+                var bitmap = new RenderTargetBitmap(140, 150, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[140 * 150 * 4];
+                bitmap.CopyPixels(pixels, 140 * 4, 0);
+                return pixels;
+            }
+
+            var defaults = Render(null);
+            var authored = Render([new("adj3", "val 5400000"), new("adj4", "val 0")]);
+            authored.Should().NotEqual(defaults);
+        });
+    }
+
     [Fact]
     public void ConnectedLineDragPreview_UsesProjectedEndpointsAtTheConnectorRenderPosition()
     {
@@ -52,7 +88,7 @@ public sealed partial class GridViewDrawingObjectThemeTests
         renderTextBoxes.Should().NotContain("DrawTextBoxThemeEffect(dc, rect, WorkbookTheme);");
         renderDrawingShapes.Should().Contain("var themeEffect = WorkbookThemeEffectStyle.FromTheme(WorkbookTheme);");
         renderDrawingShapes.Should().Contain("var shapeThemeEffect = ResolveDrawingShapeThemeEffect(metadata, themeEffect);");
-        renderDrawingShapes.Should().Contain("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors);");
+        renderDrawingShapes.Should().Contain("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors, shape.AdjustValues);");
         renderDrawingShapes.Should().NotContain("DrawShapeThemeEffect(dc, shape.Kind, rect, WorkbookTheme);");
         drawTextBoxEffect.Should().Contain("WorkbookThemeEffectStyle effect");
         drawTextBoxEffect.Should().NotContain("WorkbookThemeEffectStyle.FromTheme");
@@ -163,7 +199,7 @@ public sealed partial class GridViewDrawingObjectThemeTests
         authoredEffect.Should().Contain("DrawShapeThreeDRotationEffect");
         authoredEffect.Should().Contain("DrawShapeOutlineEffect");
         authoredEffect.Should().Contain("GetInnerShadowRect(rect, thickness, offsetX: 1.5, offsetY: 1.5)");
-        authoredEffect.Should().Contain("DrawShapeReflectionEffect(dc, kind, rect, colors)");
+        authoredEffect.Should().Contain("DrawShapeReflectionEffect(dc, kind, rect, colors, adjustments)");
     }
 
     [Fact]
@@ -601,16 +637,16 @@ public sealed partial class GridViewDrawingObjectThemeTests
             drawingObjects.IndexOf("private void DrawShapeThemeEffect", StringComparison.Ordinal)..
             drawingObjects.IndexOf("private void DrawShapeThemeInnerShadow", StringComparison.Ordinal)];
 
-        renderDrawingShape.Should().Contain("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors);");
-        renderDrawingShape.Should().Contain("DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect);");
-        renderDrawingShape.IndexOf("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors);", StringComparison.Ordinal)
+        renderDrawingShape.Should().Contain("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors, shape.AdjustValues);");
+        renderDrawingShape.Should().Contain("DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect, shape.AdjustValues);");
+        renderDrawingShape.IndexOf("DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors, shape.AdjustValues);", StringComparison.Ordinal)
             .Should().BeLessThan(renderDrawingShape.IndexOf("DrawShapeGeometry(dc, metadata.Kind, rect", StringComparison.Ordinal));
         renderDrawingShape.IndexOf("DrawShapeGeometry(dc, metadata.Kind, rect", StringComparison.Ordinal)
-            .Should().BeLessThan(renderDrawingShape.IndexOf("DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect);", StringComparison.Ordinal));
+            .Should().BeLessThan(renderDrawingShape.IndexOf("DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect, shape.AdjustValues);", StringComparison.Ordinal));
         shapeThemeEffect.Should().Contain("effect.HasThreeDRotation");
-        shapeThemeEffect.Should().Contain("DrawShapeThreeDRotationEffect(dc, kind, rect, colors);");
+        shapeThemeEffect.Should().Contain("DrawShapeThreeDRotationEffect(dc, kind, rect, colors, adjustments);");
         shapeThemeBevel.Should().Contain("effect.HasBevel");
-        shapeThemeBevel.Should().Contain("DrawShapeBevelEffect(dc, kind, rect);");
+        shapeThemeBevel.Should().Contain("DrawShapeBevelEffect(dc, kind, rect, adjustments);");
         renderTextBox.Should().NotContain("HasBevel");
         renderTextBox.Should().NotContain("HasThreeDRotation");
         renderCharts.Should().NotContain("WorkbookThemeEffectStyle");
@@ -638,12 +674,12 @@ public sealed partial class GridViewDrawingObjectThemeTests
             drawingObjects.IndexOf("private static double GetSoftEdgeThickness", StringComparison.Ordinal)];
 
         renderTextBox.Should().Contain("DrawTextBoxThemeInnerShadow(dc, rect, themeEffect);");
-        renderDrawingShape.Should().Contain("DrawShapeThemeInnerShadow(dc, metadata.Kind, rect, shapeThemeEffect);");
+        renderDrawingShape.Should().Contain("DrawShapeThemeInnerShadow(dc, metadata.Kind, rect, shapeThemeEffect, shape.AdjustValues);");
         textBoxThemeInnerShadow.Should().Contain("effect.HasInnerShadow");
         textBoxThemeInnerShadow.Should().Contain("GetInnerShadowThickness(effect.InnerShadowBlurRadius)");
         textBoxThemeInnerShadow.Should().Contain("GetInnerShadowRect(rect, thickness, effect.InnerShadowOffsetX, effect.InnerShadowOffsetY)");
         shapeThemeInnerShadow.Should().Contain("effect.HasInnerShadow");
-        shapeThemeInnerShadow.Should().Contain("DrawShapeGeometry(dc, kind, shadowRect, null, pen);");
+        shapeThemeInnerShadow.Should().Contain("DrawShapeGeometry(dc, kind, shadowRect, null, pen, adjustments);");
         pictures.Should().NotContain("WorkbookThemeEffectStyle");
         pictures.Should().NotContain("HasInnerShadow");
         pictures.Should().NotContain("InnerShadow");
@@ -718,7 +754,7 @@ public sealed partial class GridViewDrawingObjectThemeTests
         // WordArt WITH a body fill now correctly renders it — the condition is simply HasFill.
         source.Should().Contain("var bodyFill = metadata.Paint.HasFill ? CreateDrawingShapeFill(metadata) : null;");
         source.Should().Contain("dc.DrawRectangle(fillBrush, borderPen, rect);");
-        source.Should().Contain("DrawShapeGeometry(dc, metadata.Kind, rect, metadata.IsLineLike ? null : bodyFill, pen);");
+        source.Should().Contain("DrawShapeGeometry(dc, metadata.Kind, rect, metadata.IsLineLike ? null : bodyFill, pen, shape.AdjustValues);");
     }
 
     [Fact]
