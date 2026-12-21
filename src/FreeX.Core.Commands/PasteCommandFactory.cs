@@ -286,20 +286,9 @@ public static class PasteCommandFactory
 
         var targetSheet = workbook.GetSheet(targetSheetId);
         var activeSheetName = targetSheet?.Name ?? "";
-        // external-refs-F1: sourceSheet stays the ORDINARY destination-workbook lookup -- it also
-        // gates whether this method constructs a PasteMergedRegionsCommand/PasteCommentsCommand/
-        // PasteConditionalFormatsCommand/PasteDataValidationCommand/PastePicturesCommand, and every
-        // one of those commands independently re-resolves sourceRange.Start.Sheet via
-        // ctx.GetSheet(...) at its OWN Apply() time against whatever workbook the command bus is
-        // running against. Redirecting sourceSheet itself to sourceSheetOverride would flip those
-        // gates open for a cross-window paste (sourceSheetOverride is non-null) without also fixing
-        // those commands' own Apply()-time lookups -- turning today's silent "merged
-        // regions/comments/CF/validation/pictures are dropped" into an outright Apply() failure
-        // instead. richContentSourceSheet below is a NARROWER override used only for the rich-text-
-        // run/hyperlink/hyperlink-metadata/phonetic-guide extraction a few lines down: those are
-        // read once here and copied into plain dictionaries handed to PasteCellsCommand/
-        // PasteSpecialCellsCommand, which store them as data and never re-resolve the source sheet
-        // later -- so overriding just this narrower read is safe.
+        // Commands for merged regions, validation, conditional formatting and pictures still
+        // resolve their source through the destination workbook. Keep their lookup separate from
+        // the captured source used for rich cell content and comment snapshots.
         var sourceSheet = workbook.GetSheet(sourceRange.Start.Sheet);
         var richContentSourceSheet = sourceSheetOverride ?? sourceSheet;
         // freex-cell-styles-F1: mirrors richContentSourceSheet immediately above, but for
@@ -990,13 +979,8 @@ public static class PasteCommandFactory
         SheetId targetSheetId,
         Sheet? targetSheet,
         Sheet? sourceSheet,
-        // external-refs-F1: kept separate from sourceSheet (see the identical comment where the
-        // caller computes both) -- this one is only used for the rich-text-run/hyperlink/
-        // hyperlink-metadata read-once-into-a-dictionary extraction below, which is safe to
-        // redirect to a cross-window sourceSheetOverride. sourceSheet itself keeps gating the
-        // merged-region/comment/CF/data-validation/picture commands built further down, every one
-        // of which independently re-resolves the source sheet from sourceRange at its own Apply()
-        // time and would otherwise fail for a cross-window paste.
+        // Rich cell content and comments can use the captured source sheet. Other drawing and
+        // worksheet metadata commands still resolve their source in the destination workbook.
         Sheet? richContentSourceSheet,
         string activeSheetName,
         GridRange sourceRange,

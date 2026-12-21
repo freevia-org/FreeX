@@ -55,6 +55,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
+        var plainExtendedErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
         var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
         var sharedStringValueCells = new List<(uint Row, uint Col)>();
         var styleOnlyStyleIndexes = new HashSet<string>(StringComparer.Ordinal);
@@ -89,7 +90,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                         ref hasDuplicateStyleOnlyCellStyleIndexes,
                         ref populatedCellCount,
                         sharedStringValueCells,
-                        serial60BandValues);
+                        serial60BandValues,
+                        plainExtendedErrors);
                 }
             }
 
@@ -122,7 +124,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 hasStyleOnlyCells,
                 hasDuplicateStyleOnlyCellStyleIndexes,
                 populatedCellCount,
-                sharedStringValueCells));
+                sharedStringValueCells) { PlainExtendedErrors = plainExtendedErrors });
 
         var outlinePr = root?
             .Element(worksheetNs + "sheetPr")?
@@ -154,6 +156,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
+        var plainExtendedErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
         var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
         var sharedStringValueCells = new List<(uint Row, uint Col)>();
         var styleOnlyStyleIndexes = new HashSet<string>(StringComparer.Ordinal);
@@ -383,7 +386,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     hasStyleOnlyCells,
                     hasDuplicateStyleOnlyCellStyleIndexes,
                     populatedCellCount,
-                    sharedStringValueCells),
+                    sharedStringValueCells) { PlainExtendedErrors = plainExtendedErrors },
                 hasPreservableSourceSheetDataMetadata);
 
         void BeginCurrentCell(XmlReader cell)
@@ -437,8 +440,10 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 currentIsErrorType &&
                 currentHasFormula &&
                 !string.IsNullOrWhiteSpace(currentRawValue);
+            var hasPlainExtendedError = currentIsErrorType && !currentHasFormula &&
+                XlsxExtendedErrorValues.IsSupported(currentRawValue);
             var isExplicitlyStyledPopulatedCell = currentHasStyle && !isStyleOnly;
-            if (!isStyleOnly && !hasCachedFormulaError && !isExplicitlyStyledPopulatedCell)
+            if (!isStyleOnly && !hasCachedFormulaError && !hasPlainExtendedError && !isExplicitlyStyledPopulatedCell)
                 return;
 
             if (isStyleOnly && !styleOnlyStyleIndexes.Add(currentRawStyleIndex!))
@@ -463,6 +468,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
 
             if (hasCachedFormulaError)
                 cachedFormulaErrors[(address.Row, address.Col)] = MapCachedFormulaError(currentRawValue!);
+            if (hasPlainExtendedError)
+                plainExtendedErrors[(address.Row, address.Col)] = new ErrorValue(currentRawValue!);
         }
     }
 

@@ -454,12 +454,23 @@ public sealed partial class XlsxFileAdapter
             XlsxRootRelationshipIdNormalizer.Normalize(packageStream);
             packageStream.Position = 0;
             XlsxCellGradientStyleRewriter.Save(packageStream, workbook, GetWorksheetPathMap, () => null);
+            if (featurePlan.HasPlainExtendedErrors)
+            {
+                packageStream.Position = 0;
+                XlsxExtendedErrorValues.Save(packageStream, workbook, GetWorksheetPathMap());
+            }
             NormalizeWorkbookForSchema();
             return;
         }
 
         packageStream.Position = 0;
         var sourceParts = PreserveSourcePackageParts(workbook, packageStream, preserveVbaProject);
+
+        if (featurePlan.HasPlainExtendedErrors)
+        {
+            packageStream.Position = 0;
+            XlsxExtendedErrorValues.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
 
         // Bind gradients to the actual emitted cell/row/column XFs after all source metadata merges.
         packageStream.Position = 0;
@@ -2370,6 +2381,7 @@ public sealed partial class XlsxFileAdapter
         public bool HasStyleOnlyCells;
         public bool HasCustomViews;
         public bool HasCellFormulas;
+        public bool HasPlainExtendedErrors;
         public bool HasLegacyNotes;
         public bool HasFormControls;
         public bool HasNewOleObjects;
@@ -2474,7 +2486,9 @@ public sealed partial class XlsxFileAdapter
             {
                 HasIgnoredFormulaErrors |= pair.Value.IgnoreFormulaError;
                 HasCellFormulas |= pair.Value.HasFormula;
-                if (HasIgnoredFormulaErrors && HasCellFormulas)
+                HasPlainExtendedErrors |= !pair.Value.HasFormula && pair.Value.Value is ErrorValue error &&
+                    XlsxExtendedErrorValues.IsSupported(error.Code);
+                if (HasIgnoredFormulaErrors && HasCellFormulas && HasPlainExtendedErrors)
                     return;
             }
         }

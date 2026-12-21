@@ -66,6 +66,26 @@ public class ImageWrappingRoundTripTests
     }
 
     [Fact]
+    public void ThroughWrap_PreservesModeSideAndPolygon()
+    {
+        FloatingWrapPoint[] points = [new(0, 0), new(21600, 0), new(10000, 9000), new(21600, 21600), new(0, 21600)];
+        var image = new InlineImage(MinimalPng(), 100, 80)
+        {
+            Wrapping = ImageWrapping.Through,
+            WrapTextSide = FloatingWrapTextSide.Left,
+            WrapPolygon = new FloatingWrapPolygon(points, true)
+        };
+        var document = DocumentWith(image);
+        WriteDocumentXml(document).Descendants(Wp + "wrapThrough").Single()
+            .Attribute("wrapText")!.Value.Should().Be("left");
+        var read = ReadBackImage(document);
+        read.Wrapping.Should().Be(ImageWrapping.Through);
+        read.WrapTextSide.Should().Be(FloatingWrapTextSide.Left);
+        read.WrapPolygon!.Edited.Should().BeTrue();
+        read.WrapPolygon.Points.Should().Equal(points);
+    }
+
+    [Fact]
     public void SquareWrapped_WithOffset_RoundTrips()
     {
         var image = new InlineImage(MinimalPng(), widthPt: 100, heightPt: 80)

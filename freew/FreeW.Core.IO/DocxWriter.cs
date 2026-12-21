@@ -4955,8 +4955,8 @@ public static partial class DocxWriter
     private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide, FloatingWrapPolygon? polygon) => wrapping switch
     {
         ImageWrapping.Square => new XElement(Wp + "wrapSquare", new XAttribute("wrapText", WrapTextSideToken(wrapTextSide))),
-        ImageWrapping.Tight => new XElement(
-            Wp + "wrapTight",
+        ImageWrapping.Tight or ImageWrapping.Through => new XElement(
+            Wp + (wrapping == ImageWrapping.Tight ? "wrapTight" : "wrapThrough"),
             new XAttribute("wrapText", WrapTextSideToken(wrapTextSide)),
             polygon is { Points.Count: >= 3 } ? BuildWrapPolygon(polygon) : BuildRectangularWrapPolygon()),
         ImageWrapping.TopAndBottom => new XElement(Wp + "wrapTopAndBottom"),
