@@ -144,7 +144,8 @@ public static class PresentationVideoShapeAnimationPlanner
                     !Scene3dProjectionPlanner.Plan(new(0, 0, 1, 1), matches[0].Effects?.Scene3d?.CameraPreset).IsIdentity ||
                     matches[0].TextBody is not { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } ||
                     (textOps is not null && (!textOps.TryGetValue(animation.ShapeId, out var op) ||
-                        !SlideShowCharacterRangeGeometry.CanMeasure(op, matches[0]))) ||
+                        !SlideShowCharacterRangeGeometry.CanMeasure(op, matches[0]) ||
+                        !op.Text!.Paragraphs.All(p => TextLayoutPlanner.PlanParagraphRenderRoute(p, op.Text) == TextParagraphRenderRoute.Plain))) ||
                     !IsValidCharacterTarget(matches[0], animation.CharacterRangeStart!.Value, animation.CharacterRangeEnd!.Value))
                     ? "Character target or text layout is invalid or unsupported."
                 : animation.HasCharacterRange && (animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit) ||

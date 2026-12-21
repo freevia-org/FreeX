@@ -42,6 +42,27 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         Assert.Contains(200, plan.SampleOffsetsMs);
     }
 
+    [Fact]
+    public void CharacterTargetsRejectEffectRenderedText()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape { Id = 777, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525 };
+        shape.Text = "ABCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 777, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        Assert.True(PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck).CanRender);
+
+        shape.TextBody!.Paragraphs[0].Runs[0].TextShadow = new RunTextShadow();
+        var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
+        Assert.False(plan.CanRender);
+        Assert.Contains(plan.Diagnostics, d => d.ShapeId == 777 && d.Reason.Contains("layout"));
+    }
+
     [Theory]
     [InlineData(0, 1, 1, 2, AnimationPreset.Fade)]
     [InlineData(0, 1, 2, 3, AnimationPreset.FlyIn)]
