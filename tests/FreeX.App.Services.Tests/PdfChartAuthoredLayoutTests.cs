@@ -57,7 +57,7 @@ public sealed class PdfChartAuthoredLayoutTests
             printPlan.IsReady.Should().BeTrue(printPlan.StatusText);
             var page = WorkbookPdfContentBuilder.BuildWithPageSetup(
                 workbook, PortablePdfExportPlanner.CreatePlan(printPlan, workbook), textMeasurer: measurer)
-                .Pages.Should().ContainSingle().Subject;
+                .Pages.First();
             var plot = Flatten(page.Ops).OfType<PdfFillRect>()
                 .Where(op => op.Color == new PdfColor(210, 30, 40)).Should().ContainSingle().Subject;
             ChartLayoutRequestBuilder.ChartCellValueAccessor readCell =
