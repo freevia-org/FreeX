@@ -376,6 +376,14 @@ public sealed partial class FormulaEvaluator
             {
                 expandedArgs.Add(OmittedOptionalOrdinalArgumentValue.Instance);
             }
+            else if (arg is NamedRangeNode { SheetQualifier: not null } qualifiedName)
+            {
+                var qualifiedValue = EvaluateNamedRange(qualifiedName, context);
+                if (!isStructured && isAggregate && qualifiedValue is RangeValue qualifiedRange)
+                    AddAggregateRangeValue(expandedArgs, qualifiedRange, functionName, preservesReferenceProvenance);
+                else
+                    expandedArgs.Add(qualifiedValue);
+            }
             else if (arg is NamedRangeNode named)
             {
                 // Check LET/LAMBDA bindings first — these shadow workbook named ranges.
