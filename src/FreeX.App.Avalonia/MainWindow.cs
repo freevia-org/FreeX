@@ -31150,6 +31150,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_formulaBox.IsFocused)
             return;
 
+        // The worksheet handles wheel input in the tunnel so ScrollViewer cannot consume it.
+        // Let nested controls receive their bubbling wheel events before the worksheet pans.
+        // Zoom modifiers still apply to the worksheet even when the pointer is over a control.
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+            double.IsFinite(e.Delta.Y) && e.Delta.Y != 0 &&
+            (!double.IsFinite(e.Delta.X) || Math.Abs(e.Delta.Y) >= Math.Abs(e.Delta.X)) &&
+            ShouldRouteWorksheetWheelToChild(e.Source, IsWheelZoomModifier(e.KeyModifiers)))
+            return;
+
         CloseAutoFilterFlyout();
 
         // Select the axis before quantizing: both axes may carry tiny trackpad deltas, and rounding
@@ -31238,6 +31247,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         e.Handled = true;
     }
+
+    internal static bool ShouldRouteWorksheetWheelToChild(object? source, bool zoom)
+    {
+        if (zoom || source is not Visual visual)
+            return false;
+
+        return visual is IWorksheetWheelScrollOwner { OwnsWorksheetWheel: true } ||
+            visual.GetVisualAncestors().OfType<IWorksheetWheelScrollOwner>().Any(owner => owner.OwnsWorksheetWheel);
+    }
+
+    internal static int ResolveChildWheelNotches(double delta, PointerWheelNotchAccumulator accumulator) =>
+        OperatingSystem.IsMacOS()
+            ? accumulator.Accumulate(delta)
+            : WorkbookViewportScrollPlanner.NormalizePointerWheelNotches(delta);
 
     private static int GetSystemWheelScrollLines()
     {
