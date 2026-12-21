@@ -15223,7 +15223,8 @@ public sealed partial class DocumentView : Control
                 plan.Number,
                 plan.PageIndex,
                 line.ColumnIndex,
-                Math.Max(_pageLeft, columnLeft - 8),
+                LineNumberGutterPlanner.RightEdgeDip(
+                    columnLeft, pageLeft, sections[line.SectionIndex].Page.LineNumberDistanceTwips),
                 line.Y,
                 line.LineHeight));
         }

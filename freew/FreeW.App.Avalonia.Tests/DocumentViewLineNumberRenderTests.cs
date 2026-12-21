@@ -54,6 +54,34 @@ public sealed class DocumentViewLineNumberRenderTests
     }
 
     [Fact]
+    public async Task Line_number_gutter_uses_the_section_distance()
+    {
+        var edges = new double[3];
+        var ran = await OnUiThread(() =>
+        {
+            int?[] distances = [null, 0, 225];
+            for (var index = 0; index < distances.Length; index++)
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(new Paragraph("Numbered"));
+                document.Page.LineNumberMode = LineNumberMode.Continuous;
+                document.Page.LineNumberDistanceTwips = distances[index];
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.Measure(new Size(816, 1056));
+                edges[index] = view.GetLineNumberRenderItemsForTest().Single().GutterRight;
+            }
+        });
+
+        if (!ran)
+            return;
+
+        edges[1].Should().BeApproximately(edges[0] + 8, 0.01);
+        edges[2].Should().BeApproximately(edges[0] - 7, 0.01);
+    }
+
+    [Fact]
     public async Task Print_layout_draw_plan_restarts_at_a_continuous_section_boundary()
     {
         DocumentView.LineNumberRenderItem[]? items = null;
