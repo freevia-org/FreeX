@@ -89,6 +89,35 @@ public sealed class DocumentViewWrapExclusionTests
 
     // ── Test 1: No-float regression — layout unchanged ────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(24)]
+    public async Task ThroughWrap_PlacesTextInsideConcaveOpening(double indent)
+    {
+        var usedOpening = false;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(21600, 0), new(21600, 21600), new(16200, 21600),
+                 new(16200, 5400), new(5400, 5400), new(5400, 21600), new(0, 21600)], true);
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat("one two six ten", 60)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { IndentLeftPt = indent };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var placed = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch)).ToList();
+            var first = placed.Min(p => p.Y);
+            var left = view.WrapExclusionZones[0].Rect.Left - 140 * 4.0 / 3.0;
+            var openingLeft = left + (140 + 45) * 4.0 / 3.0;
+            var openingRight = left + (140 + 135) * 4.0 / 3.0;
+            usedOpening = placed.Any(p => p.Y > first + 40 && p.Y < first + 110
+                && p.X > openingLeft + 2 && p.X + p.W < openingRight - 2);
+        });
+        ran.Should().BeTrue();
+        usedOpening.Should().BeTrue();
+    }
+
     [Fact]
     public async Task NoFloat_layout_is_unchanged()
     {

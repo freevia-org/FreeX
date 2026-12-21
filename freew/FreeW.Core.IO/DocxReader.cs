@@ -6030,6 +6030,8 @@ public static partial class DocxReader
             return ImageWrapping.Square;
         if (anchor.Element(Wp + "wrapTight") is not null)
             return ImageWrapping.Tight;
+        if (anchor.Element(Wp + "wrapThrough") is not null)
+            return ImageWrapping.Through;
         if (anchor.Element(Wp + "wrapTopAndBottom") is not null)
             return ImageWrapping.TopAndBottom;
         // wp:wrapNone (or an unexpected/missing wrap) is a front/behind image, disambiguated by @behindDoc.
@@ -6039,7 +6041,8 @@ public static partial class DocxReader
 
     private static FloatingWrapPolygon? ReadWrapPolygon(XElement anchor)
     {
-        var polygon = anchor.Element(Wp + "wrapTight")?.Element(Wp + "wrapPolygon");
+        var polygon = (anchor.Element(Wp + "wrapTight") ?? anchor.Element(Wp + "wrapThrough"))
+            ?.Element(Wp + "wrapPolygon");
         if (polygon?.Element(Wp + "start") is not { } start)
             return null;
 
@@ -6060,7 +6063,8 @@ public static partial class DocxReader
     private static FloatingWrapTextSide ReadWrapTextSide(XElement anchor)
     {
         var wrapText = anchor.Element(Wp + "wrapSquare")?.Attribute("wrapText")?.Value
-            ?? anchor.Element(Wp + "wrapTight")?.Attribute("wrapText")?.Value;
+            ?? anchor.Element(Wp + "wrapTight")?.Attribute("wrapText")?.Value
+            ?? anchor.Element(Wp + "wrapThrough")?.Attribute("wrapText")?.Value;
         return wrapText switch
         {
             "left" => FloatingWrapTextSide.Left,
