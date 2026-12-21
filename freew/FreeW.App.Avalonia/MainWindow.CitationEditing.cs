@@ -7,12 +7,19 @@ public sealed partial class MainWindow
 {
     private async void OnCitationEditRequested(DocumentView editor, ComplexField field)
     {
-        if (!CitationFieldEditing.TryRead(field, out var options))
-            return;
+        try
+        {
+            if (!CitationFieldEditing.TryRead(field, out var options))
+                return;
 
-        var dialog = new CitationOptionsDialog(options);
-        await dialog.ShowDialog(this);
-        if (dialog.Result is { } result)
-            editor.ApplyCitationOptions(field, result);
+            var dialog = new CitationOptionsDialog(options);
+            await dialog.ShowDialog(this);
+            if (dialog.Result is { } result)
+                editor.ApplyCitationOptions(field, result);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Could not edit citation options: {ex}");
+        }
     }
 }
