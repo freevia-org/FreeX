@@ -8999,7 +8999,8 @@ public sealed partial class DocumentView : Control
                     pi + 1,
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
-                    pageSection.SectionPageCount);
+                    pageSection.SectionPageCount,
+                    pageNumberDisplay);
             }
 
             // Emit footer.
@@ -9018,7 +9019,8 @@ public sealed partial class DocumentView : Control
                     pi + 1,
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
-                    pageSection.SectionPageCount);
+                    pageSection.SectionPageCount,
+                    pageNumberDisplay);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
                 var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
@@ -9029,6 +9031,27 @@ public sealed partial class DocumentView : Control
             for (var itemIndex = firstStoryItem; itemIndex < _headerFooterItems.Count; itemIndex++)
                 _headerFooterItems[itemIndex].X += sectionXOffset;
         }
+    }
+
+    private string? ResolveHeaderPageReference(
+        ComplexField field, int physicalPage, HeaderFooterSlotKind slot,
+        IReadOnlyList<PageNumberDisplayPlan> labels)
+    {
+        var name = ComplexFieldEngine.Argument(field.Instruction);
+        if (BookmarkPageResolution.Find(_doc, name) is not { } target
+            || !TryResolveBookmarkPlacement(target, name, out var index))
+            return null;
+
+        var targetPage = PhysicalPageAt(_placed[index]);
+        var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
+        var label = ComplexFieldEngine.HasIntegerFieldPicture(field.Instruction)
+            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
+            : plan.Text;
+        if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
+            return label;
+        if (targetPage != physicalPage)
+            return $"on page {label}";
+        return HeaderFooterDialogPlanner.IsFooterSlot(slot) ? "above" : "below";
     }
 
     /// <summary>
@@ -9047,10 +9070,11 @@ public sealed partial class DocumentView : Control
         int pageCount,
         Func<int, HfTarget?>? targetFactory,
         HeaderFooterSlotKind slot,
-        int pageNumber = 1,
-        int sectionOrdinal = 1,
-        int sectionRelativePageNumber = 1,
-        int sectionPageCount = 1)
+        int pageNumber,
+        int sectionOrdinal,
+        int sectionRelativePageNumber,
+        int sectionPageCount,
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
     {
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
@@ -9061,7 +9085,7 @@ public sealed partial class DocumentView : Control
         {
             return EmitHfTable(
                 hf, table, startY, availWidth, pageNumberText, pageCount, targetFactory,
-                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
+                slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount, pageNumberDisplay);
         }
 
         var y = startY;
@@ -9099,7 +9123,9 @@ public sealed partial class DocumentView : Control
                 sectionOrdinal,
                 sectionPageCount,
                 DateTime.Now,
-                Culture: CultureInfo.CurrentCulture);
+                Culture: CultureInfo.CurrentCulture,
+                LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
+                ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay));
 
             void FlushText(bool includeEmpty = false)
             {
@@ -9487,7 +9513,8 @@ public sealed partial class DocumentView : Control
         int pageNumber,
         int sectionOrdinal,
         int sectionRelativePageNumber,
-        int sectionPageCount)
+        int sectionPageCount,
+        IReadOnlyList<PageNumberDisplayPlan> pageNumberDisplay)
     {
         var savedContentLeft = _contentLeft;
         var y = startY;
@@ -9521,7 +9548,7 @@ public sealed partial class DocumentView : Control
                     var cellEndY = EmitHfParagraphs(
                         cellHf, y, cellWidth, pageNumberText, pageCount,
                         ResolveCellTarget, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber,
-                        sectionPageCount);
+                        sectionPageCount, pageNumberDisplay);
                     rowEndY = Math.Max(rowEndY, cellEndY);
                     cellX += cellWidth;
                 }

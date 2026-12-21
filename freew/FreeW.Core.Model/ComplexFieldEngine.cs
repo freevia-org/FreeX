@@ -1304,6 +1304,8 @@ public static class ComplexFieldEngine
         _ => value.ToString(CultureInfo.InvariantCulture)
     };
 
+    public static bool HasIntegerFieldPicture(string instruction) => SequencePicture(instruction) is not null;
+
     private static string? SequencePicture(string instruction)
     {
         string? picture = null;
