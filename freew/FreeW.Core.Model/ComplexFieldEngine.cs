@@ -1490,7 +1490,7 @@ public static class ComplexFieldEngine
     private static IEnumerable<string> Tokenize(string instruction) =>
         TokenizeWithSpans(instruction).Select(token => token.Value);
 
-    private static IEnumerable<(string Value, int Start, int Length)> TokenizeWithSpans(string instruction)
+    internal static IEnumerable<(string Value, int Start, int Length)> TokenizeWithSpans(string instruction)
     {
         var text = instruction;
         var i = 0;

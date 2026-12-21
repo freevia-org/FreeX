@@ -476,6 +476,7 @@ public sealed partial class MainWindow : Window
         _editor.ViewModeChanged += UpdateViewModeButtons;
         _editor.HyperlinkActivated += OpenExternalUri;
         _editor.ContextMenuCommandRequested += OnEditorContextMenuCommandRequested;
+        _editor.CitationEditRequested += OnCitationEditRequested;
 
         UpdateViewModeButtons();
         // shared-startup-args F1: FreeWApplicationStartup used to plan startup arguments capped at
@@ -1864,6 +1865,7 @@ public sealed partial class MainWindow : Window
         // Both panes deliberately attach to the same model instance. Synchronization below only
         // refreshes the peer projection, so neither pane loses its command history on every edit.
         splitEditor.LoadDocument(_editor.Document);
+        splitEditor.CitationEditRequested += OnCitationEditRequested;
         splitEditor.ApplyViewDepthLayout(plan.Layout);
         splitEditor.DocumentChanged += () => OnDocumentEditorChanged(splitEditor);
         splitEditor.GotFocus += (_, _) =>
