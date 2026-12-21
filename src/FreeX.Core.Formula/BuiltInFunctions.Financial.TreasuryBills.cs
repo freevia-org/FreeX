@@ -20,11 +20,12 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(discount))
             return ErrorValue.Num;
         if (discount <= 0 || discount >= 1) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
-        double dsm = (md - sd).TotalDays;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
+        // Serial subtraction includes Excel's fictitious 1900-02-29.
+        double dsm = Math.Floor(maturity) - Math.Floor(settlement);
         // A treasury bill runs at most one CALENDAR year (maturity up to settlement + 1 year, 366 days in a leap year).
-        if (dsm <= 0 || md > sd.AddYears(1)) return ErrorValue.Num;
+        if (dsm <= 0 || (sd.Year < 9999 && md > sd.AddYears(1))) return ErrorValue.Num;
         if (dsm <= 182)
             return NumberResult((365 * discount) / (360 - discount * dsm));
 
@@ -53,11 +54,11 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(discount))
             return ErrorValue.Num;
         if (discount <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
-        double dsm = (md - sd).TotalDays;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
+        double dsm = Math.Floor(maturity) - Math.Floor(settlement);
         // A treasury bill runs at most one CALENDAR year (maturity up to settlement + 1 year, 366 days in a leap year).
-        if (dsm <= 0 || md > sd.AddYears(1)) return ErrorValue.Num;
+        if (dsm <= 0 || (sd.Year < 9999 && md > sd.AddYears(1))) return ErrorValue.Num;
         double price = 100 * (1 - discount * dsm / 360.0);
         return price <= 0 ? ErrorValue.Num : NumberResult(price);
     }
@@ -76,11 +77,11 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(pr))
             return ErrorValue.Num;
         if (pr <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
-        double dsm = (md - sd).TotalDays;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
+        double dsm = Math.Floor(maturity) - Math.Floor(settlement);
         // A treasury bill runs at most one CALENDAR year (maturity up to settlement + 1 year, 366 days in a leap year).
-        if (dsm <= 0 || md > sd.AddYears(1)) return ErrorValue.Num;
+        if (dsm <= 0 || (sd.Year < 9999 && md > sd.AddYears(1))) return ErrorValue.Num;
         return NumberResult((100 - pr) / pr * 360.0 / dsm);
     }
 }
