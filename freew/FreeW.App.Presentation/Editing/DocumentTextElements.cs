@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace FreeW.App.Presentation.Editing;
 
@@ -29,4 +30,36 @@ public static class DocumentTextElements
 
     public static int Ceiling(string text, int offset) =>
         offset <= 0 ? 0 : offset >= text.Length ? text.Length : Next(text, offset - 1);
+
+    public static int WordBoundary(string text, int offset, bool forward)
+    {
+        var starts = StringInfo.ParseCombiningCharacters(text);
+        offset = Math.Clamp(offset, 0, text.Length);
+        var index = offset == text.Length ? starts.Length : Array.BinarySearch(starts, offset);
+        if (index < 0) index = ~index - 1;
+        if (forward)
+        {
+            if (index == starts.Length) return text.Length;
+            var kind = Kind(text, starts[index]);
+            while (index < starts.Length && Kind(text, starts[index]) == kind) index++;
+            while (index < starts.Length && Kind(text, starts[index]) == 0) index++;
+        }
+        else
+        {
+            while (index > 0 && Kind(text, starts[index - 1]) == 0) index--;
+            if (index == 0) return 0;
+            var kind = Kind(text, starts[index - 1]);
+            while (index > 0 && Kind(text, starts[index - 1]) == kind) index--;
+        }
+        return index == starts.Length ? text.Length : starts[index];
+    }
+
+    private static int Kind(string text, int offset)
+    {
+        if (char.IsWhiteSpace(text[offset])) return 0;
+        if (Rune.TryGetRuneAt(text, offset, out var rune)
+            && (Rune.IsLetterOrDigit(rune) || rune.Value == '_'))
+            return 1;
+        return 2;
+    }
 }
