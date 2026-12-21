@@ -9,6 +9,9 @@ public sealed class SetCitationFieldOptionsCommand(
 
     public string Label => "Edit Citation";
 
+    public bool HasEffect(IDocumentCommandContext context) =>
+        run.ComplexField != field || !string.Equals(run.Text, result, StringComparison.Ordinal);
+
     public void Apply(IDocumentCommandContext context)
     {
         run.ComplexField = field;
