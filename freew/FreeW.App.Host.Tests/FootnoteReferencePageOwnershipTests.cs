@@ -24,6 +24,7 @@ public sealed class FootnoteReferencePageOwnershipTests
         var cell = new TableCell();
         cell.Paragraphs.Add(new Paragraph { Runs = { Run.FootnoteReference(1) } });
         cell.NestedTables.Add(nested);
+        cell.NestedTableParagraphOffsets.Add(1);
         row.Cells.Add(cell);
         outer.Rows.Add(row);
 
