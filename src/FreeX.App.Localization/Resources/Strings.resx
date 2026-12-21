@@ -13428,6 +13428,33 @@ Send crash reports for this tester build?</value>
   <data name="FillJustify_Overflow" xml:space="preserve">
     <value>Text will extend below the selected range. Continue?</value>
   </data>
+  <data name="FillJustify_ActiveWorksheet" xml:space="preserve">
+    <value>The selection must be on the active worksheet.</value>
+  </data>
+  <data name="FillJustify_NoVisibleWidth" xml:space="preserve">
+    <value>The selected columns have no visible width.</value>
+  </data>
+  <data name="FillJustify_TextOnly" xml:space="preserve">
+    <value>Fill Justify requires text in the first selected column and empty cells in the remaining columns.</value>
+  </data>
+  <data name="FillJustify_TextLimit" xml:space="preserve">
+    <value>Fill Justify supports up to 255 characters per source cell.</value>
+  </data>
+  <data name="FillJustify_BeyondWorksheet" xml:space="preserve">
+    <value>Text would extend beyond the worksheet.</value>
+  </data>
+  <data name="FillJustify_MergedCells" xml:space="preserve">
+    <value>Fill Justify cannot be used with merged cells.</value>
+  </data>
+  <data name="FillJustify_WouldOverwrite" xml:space="preserve">
+    <value>Fill Justify would overwrite data below the selected range.</value>
+  </data>
+  <data name="FillJustify_MultipleSelections" xml:space="preserve">
+    <value>Fill Justify cannot be used with multiple selections.</value>
+  </data>
+  <data name="FillJustify_SheetNotFound" xml:space="preserve">
+    <value>Sheet not found.</value>
+  </data>
   <data name="MainWindow_TooltipDescription_InsertA3DSurfaceChartUsingTheSameMatrixRenderer" xml:space="preserve">
     <value>Insert a 3D surface chart using the same matrix renderer.</value>
   </data>

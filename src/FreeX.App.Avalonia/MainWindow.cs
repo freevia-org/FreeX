@@ -22598,7 +22598,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var plan = _session.PlanFillJustify();
         if (plan.Error is { } error)
         {
-            ShowEditIssue(error);
+            ShowEditIssue(error.Resolve(UiText.Get, UiText.Format));
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
