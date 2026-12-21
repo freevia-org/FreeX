@@ -21,6 +21,48 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task ImportedList_UsesNumberingIndentAndHangingMarkerStop() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("X")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.Number, ListLevelIndentLeftPt = 72,
+                ListLevelFirstLineIndentPt = -54
+            }
+        });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+        var marker = text.Single(item => item.Text == "1.");
+        var body = text.Single(item => item.Text == "X");
+        (body.X - marker.X).Should().BeApproximately(54, 0.5);
+        body.X.Should().BeApproximately(doc.Page.MarginLeftPt + 72, 0.5);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task DeletedListParagraph_CollapsesOnlyInFinalView() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var deleted = new Paragraph { MarkRevision = RevisionKind.Deleted };
+        deleted.Runs.Add(new Run("Deleted") { Revision = RevisionKind.Deleted });
+        deleted.Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number };
+        doc.Blocks.Add(deleted);
+        doc.Blocks.Add(new Paragraph("X"));
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        var finalY = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y;
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y.Should().BeLessThan(finalY);
+    }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_RendersPreservedDrawingPreviewWithoutReplacingTheDrawing() =>
         Session.Dispatch(() =>
         {
