@@ -153,6 +153,77 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task Page_fields_use_their_placed_page_and_preserve_locked_results()
+    {
+        string? first = null;
+        string? second = null;
+        var firstField = new Run("stale") { FieldKind = RunFieldKind.PageNumber };
+        var secondField = Run.ComplexFieldRun(" PAGE \\* roman ", "stale");
+        var locked = new Run("locked") { FieldKind = RunFieldKind.PageNumber, FieldLocked = true };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Runs = { firstField } });
+            doc.Blocks.Add(new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true },
+                Runs = { secondField, new Run("/"), locked }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            first = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            second = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        first.Should().Be("1");
+        second.Should().Be("ii/locked");
+        firstField.Text.Should().Be("stale");
+        secondField.Text.Should().Be("stale");
+    }
+
+    [Fact]
+    public async Task Page_fields_follow_inline_breaks_and_section_numbering()
+    {
+        string? inline = null;
+        string? restarted = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.PageNumberStartAt = 7;
+            doc.Page.PageNumberFormat = PageNumberFormat.UpperRoman;
+            doc.Blocks.Add(new Paragraph
+            {
+                SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage),
+                Runs =
+                {
+                    new Run("x") { FieldKind = RunFieldKind.PageNumber },
+                    Run.PageBreak(),
+                    new Run("/"),
+                    new Run("x") { FieldKind = RunFieldKind.PageNumber }
+                }
+            });
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("x") { FieldKind = RunFieldKind.PageNumber } } });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            inline = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            restarted = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        inline.Should().Be("1/2");
+        restarted.Should().Be("VII");
+    }
+
+    [Fact]
     public async Task NumPages_fields_use_physical_pages_without_mutating_locked_or_cached_results()
     {
         string? visible = null;

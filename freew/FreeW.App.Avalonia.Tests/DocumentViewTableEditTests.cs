@@ -348,6 +348,38 @@ public sealed class DocumentViewTableEditTests
     }
 
     [Fact]
+    public async Task TablePageField_uses_the_physical_page_of_the_cell()
+    {
+        string? visible = null;
+        var field = new Run("stale") { FieldKind = RunFieldKind.PageNumber };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("First page")
+            {
+                SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage)
+            });
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            visible = string.Concat(view.GetCellPlaced(1, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2");
+        field.Text.Should().Be("stale");
+    }
+
+    [Fact]
     public async Task MultiPageTable_UsesLiveNumPagesWithoutMutatingCache()
     {
         string? visible = null;
