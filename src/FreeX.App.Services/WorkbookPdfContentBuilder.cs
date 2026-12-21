@@ -1253,6 +1253,8 @@ public static partial class WorkbookPdfContentBuilder
                         if (!renderedWithChartLayout || !isLayoutText)
                             AddTextOverlay(chartOps, overlay, pageHeightPoints, scaleX, scaleY);
                     }
+                    if (sheet.PrintBlackAndWhite)
+                        chartOps = ChartPrintPdfColors.Apply(chartOps);
                     if (chart.BodyClip is { } chartClip)
                         ops.Add(new PdfClipGroup(chartClip.Left * scaleX, pageHeightPoints - chartClip.Bottom * scaleY,
                             chartClip.Width * scaleX, chartClip.Height * scaleY, chartOps));
