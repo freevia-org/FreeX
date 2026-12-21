@@ -5,13 +5,13 @@ namespace FreeX.Core.Commands;
 public static partial class PivotTableRefreshService
 {
     private static bool HasNumericValue(ScalarValue value) =>
-        value is NumberValue or DateTimeValue or BoolValue;
+        value is NumberValue or DateTimeValue;
 
     private static bool IsNonBlank(ScalarValue value) =>
         value is not BlankValue;
 
-    // FIX 2: Returns null when the group has rows but no numeric values for
-    // min/max/product/stddev/var (Excel shows a blank cell in those cases).
+    // Returns null for absent values. Excel ignores logical and text values in numeric
+    // summaries, while min/max/product display zero for a populated nonnumeric group.
     // Returns 0 (not null) for sum/count/average/countnums (Excel convention).
     private static double? Aggregate(
         IEnumerable<IReadOnlyList<ScalarValue>> rows,
@@ -34,6 +34,7 @@ public static partial class PivotTableRefreshService
             return SumAggregate(rows, dataField, pivotTable, headers);
 
         var nonBlankCount = 0;
+        var hasTextOrLogicalValue = false;
         var numericCount = 0;
         var sum = 0d;
         var mean = 0d;
@@ -47,6 +48,8 @@ public static partial class PivotTableRefreshService
             var value = GetDataFieldValue(row, dataField, pivotTable, headers);
             if (IsNonBlank(value))
                 nonBlankCount++;
+            if (value is TextValue or BoolValue)
+                hasTextOrLogicalValue = true;
 
             if (!HasNumericValue(value))
                 continue;
@@ -78,13 +81,13 @@ public static partial class PivotTableRefreshService
         if (summaryFunction.Equals("average", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("avg", StringComparison.OrdinalIgnoreCase))
             return numericCount == 0 ? 0 : sum / numericCount;
-        // FIX 2: Return null (blank) instead of 0 when no numeric values for min/max/product/stddev/var
+        var emptyNumericResult = hasTextOrLogicalValue ? 0d : (double?)null;
         if (summaryFunction.Equals("min", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : min;
+            return numericCount == 0 ? emptyNumericResult : min;
         if (summaryFunction.Equals("max", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : max;
+            return numericCount == 0 ? emptyNumericResult : max;
         if (summaryFunction.Equals("product", StringComparison.OrdinalIgnoreCase))
-            return numericCount == 0 ? null : product;
+            return numericCount == 0 ? emptyNumericResult : product;
         if (summaryFunction.Equals("stddev", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("stddevs", StringComparison.OrdinalIgnoreCase) ||
             summaryFunction.Equals("stddev.s", StringComparison.OrdinalIgnoreCase))
