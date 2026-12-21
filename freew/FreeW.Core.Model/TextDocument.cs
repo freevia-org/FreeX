@@ -339,6 +339,8 @@ public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, I
     /// </summary>
     public FloatingWrapTextSide WrapTextSide { get; set; } = FloatingWrapTextSide.BothSides;
 
+    public FloatingWrapPolygon? WrapPolygon { get; set; }
+
     /// <summary>True when the image is floating (i.e. not <see cref="ImageWrapping.Inline"/>).</summary>
     public bool IsFloating => Wrapping != ImageWrapping.Inline;
 
