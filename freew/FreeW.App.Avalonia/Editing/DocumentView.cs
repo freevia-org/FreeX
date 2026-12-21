@@ -9849,14 +9849,24 @@ public sealed partial class DocumentView : Control
         double x,
         double y,
         double availWidth,
-        bool emitItems)
+        bool emitItems,
+        Func<double, double, (double Y, double XOffset)>? placeLine = null)
     {
         var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
+        var xOffset = 0.0;
         void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX, Y = itemY });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY });
+        }
+
+        double PlaceLine(double lineY, double height)
+        {
+            if (placeLine is null) return lineY;
+            var placement = placeLine(lineY, height);
+            xOffset = placement.XOffset;
+            return placement.Y;
         }
 
         var numText = string.IsNullOrEmpty(number) ? string.Empty : number + " ";
@@ -9877,6 +9887,7 @@ public sealed partial class DocumentView : Control
             lineH = ApplyLineSpacing(naturalHeight, pf);
             var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
             lineY += Math.Max(previousAfter, before);
+            lineY = PlaceLine(lineY, lineH);
             var textLeft = x + pf.IndentLeftPt * PxPerPoint;
             var firstLeft = textLeft + pf.FirstLineIndentPt * PxPerPoint;
             var right = Math.Max(textLeft + 1, x + availWidth - pf.IndentRightPt * PxPerPoint);
@@ -9911,6 +9922,7 @@ public sealed partial class DocumentView : Control
             {
                 AlignLine(isLast: false);
                 lineY += lineH;
+                lineY = PlaceLine(lineY, lineH);
                 penX = textLeft;
                 lineStart = textLeft;
                 lineVisibleRight = textLeft;
@@ -9944,7 +9956,7 @@ public sealed partial class DocumentView : Control
                             _noteItems.Add(new NoteRenderItem
                             {
                                 EquationPlan = EquationVisualPlanner.Build(equation),
-                                Fmt = span.Format, X = itemX, Y = itemY,
+                                Fmt = span.Format, X = itemX + xOffset, Y = itemY,
                             });
                     }
                     else
@@ -10353,43 +10365,36 @@ public sealed partial class DocumentView : Control
             separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
-        var firstTextItem = _noteItems.Count;
-        var textStart = separatorY + EndnoteSeparatorToTextGap;
-        LayoutEndnoteRegion(separatorY, left, width);
-
-        // Move whole lines together; continuation pages do not repeat number markers.
-        var sourceTop = textStart;
-        var targetTop = textStart;
+        // Place each shaped line using its actual height and the current page's binding edge.
+        var firstLeft = left;
         var bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
-        for (var index = firstTextItem; index < _noteItems.Count; index++)
+        (double Y, double XOffset) PlaceLine(double y, double height)
         {
-            var item = _noteItems[index];
-            var sourceY = item.Y;
-            var targetY = targetTop + sourceY - sourceTop;
-            if (targetY + lineHeight > bottom)
+            if (y + height > bottom)
             {
                 page++;
-                sourceTop = sourceY;
-                var pageTop = _surfacePlan.PageTopDip(page) + top;
-                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
-                _noteSeparators.Add((left, left + separator, pageTop));
-                targetTop = pageTop + EndnoteSeparatorToTextGap;
-                bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
-                targetY = targetTop;
+                var geometry = EndnotePageGeometry(page);
+                var pageTop = _surfacePlan.PageTopDip(page) + geometry.Top;
+                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
+                _noteSeparators.Add((geometry.Left, geometry.Left + separator, pageTop));
+                bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - geometry.Bottom;
+                y = pageTop + EndnoteSeparatorToTextGap;
+                left = geometry.Left;
             }
-            item.Y = targetY;
+            return (y, left - firstLeft);
         }
+        LayoutEndnoteRegion(separatorY, firstLeft, width, PlaceLine);
         _pageCount = Math.Max(_pageCount, page + 1);
     }
 
     private (double Left, double Width, double Top, double Bottom) EndnotePageGeometry(int page)
     {
-        if (_surfacePlan.PageStack is null || _pageSectionPlans.Count == 0)
-            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip);
-
-        var settings = _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings;
+        var settings = _surfacePlan.PageStack is not null && _pageSectionPlans.Count > 0
+            ? _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings
+            : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+            settings, _doc.Page.MirrorMargins ? 0 : page,
+            mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSizeAt(page).Width - left - right), top, bottom);
     }
@@ -10413,7 +10418,8 @@ public sealed partial class DocumentView : Control
     }
 
 
-    private void LayoutEndnoteRegion(double separatorY, double left, double width)
+    private void LayoutEndnoteRegion(double separatorY, double left, double width,
+        Func<double, double, (double Y, double XOffset)> placeLine)
     {
         var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
         _noteSeparators.Add((left, left + separatorWidth, separatorY));
@@ -10433,7 +10439,7 @@ public sealed partial class DocumentView : Control
             var displayNumber = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequence, options)
                 : string.Empty;
-            y = LayoutNoteContent(displayNumber, content, left, y, width);
+            y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
                 y += EndnoteInterNoteSpacing;
         }

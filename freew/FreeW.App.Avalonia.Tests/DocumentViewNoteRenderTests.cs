@@ -540,6 +540,47 @@ public sealed class DocumentViewNoteRenderTests
         if (!ran) return;
     }
 
+    [Fact]
+    public async Task FormattedEndnote_ContinuesWithinMirroredPageMargins()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithEndnote(1, string.Empty);
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 108;
+            doc.Page.MarginRightPt = 36;
+            var note = new Endnote(1);
+            for (var index = 0; index < 60; index++)
+                note.Content.Add(new Paragraph($"EndLine{index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            doc.Endnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            items = view.NoteRenderItems;
+        });
+        if (!ran) return;
+        var lines = items!.Where(item => !item.IsNumberMarker).ToArray();
+        lines.Select(item => item.Text.Trim())
+            .Should().ContainInOrder(Enumerable.Range(0, 60).Select(index => $"EndLine{index}"));
+        int Page(double y) => (int)Math.Floor((y - 24) / 1076);
+        lines.Select(item => Page(item.Y)).Distinct().Should().Contain(1).And.Contain(2);
+        var rectoLeft = lines.First(item => Page(item.Y) == 2).X;
+        var versoLeft = lines.First(item => Page(item.Y) == 1).X;
+        (rectoLeft - versoLeft).Should().BeApproximately(96, 0.1);
+        lines.Where(item => Page(item.Y) == 1).Select(item => item.X).Should().OnlyContain(x => Math.Abs(x - versoLeft) < 0.1);
+        lines.Where(item => Page(item.Y) == 2).Select(item => item.X).Should().OnlyContain(x => Math.Abs(x - rectoLeft) < 0.1);
+        lines.Should().OnlyContain(item => item.Y - Math.Floor((item.Y - 24) / 1076) * 1076 < 936,
+            "formatted lines must remain inside the bottom margin");
+    }
+
     // ── Test 5: footnote numbers match multiple references ───────────────────────────────────────────
 
     [Fact]
