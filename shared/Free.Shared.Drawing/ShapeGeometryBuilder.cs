@@ -111,6 +111,7 @@ public static class ShapeGeometryBuilder
             DrawingShapeKind.Chord => Chord(rect, adjustments),
             DrawingShapeKind.Heart => Heart(rect),
             DrawingShapeKind.QuadArrow => QuadArrow(rect, adjustments),
+            DrawingShapeKind.CircularArrow => CircularArrowGeometry.Build(rect, adjustments),
             _ => Rectangle(rect)
         };
     }

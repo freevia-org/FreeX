@@ -223,6 +223,16 @@ public static class ConnectionSiteHelper
 
         switch (shape.AutoShapeKind)
         {
+            case DrawingShapeKind.CircularArrow:
+            {
+                var sites = CircularArrowGeometry.GetConnectionSites(
+                    new LayoutRect(0, 0, shape.ExtentCxEmu, shape.ExtentCyEmu), shape.PresetGeometryAdjustments);
+                if (siteIndex < 0 || siteIndex >= sites.Count)
+                    return (midX, midY);
+                var site = sites[siteIndex];
+                return (left + (long)Math.Round(site.X), top + (long)Math.Round(site.Y));
+            }
+
             // ── Ellipse ──────────────────────────────────────────────────────────────
             // PowerPoint uses cardinal points on the ellipse: N(1), E(2), S(3), W(0).
             // These coincide with the mid-edges of the bounding rect, which the bbox

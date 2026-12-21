@@ -57,7 +57,8 @@ public static class DrawingMlPresetGeometryMap
             [DrawingShapeKind.Cylinder] = "can",
             [DrawingShapeKind.Chord] = "chord",
             [DrawingShapeKind.Heart] = "heart",
-            [DrawingShapeKind.QuadArrow] = "quadArrow"
+            [DrawingShapeKind.QuadArrow] = "quadArrow",
+            [DrawingShapeKind.CircularArrow] = "circularArrow"
         };
 
     private static readonly IReadOnlyDictionary<string, DrawingShapeKind> ShapeKindsByPreset = BuildPresetMap();
