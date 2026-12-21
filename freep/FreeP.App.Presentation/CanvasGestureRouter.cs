@@ -293,13 +293,11 @@ public sealed class CanvasGestureRouter
 
         if (request.ClickCount >= 2)
         {
-            var inkShape = HitShape(slide, presentation, request.SlidePoint);
-            if (inkShape is not null && slide.Shapes.Contains(inkShape)
-                && ImportedInkStrokeEditor.HitTest(inkShape, presentation, request.SlidePoint.X,
-                    request.SlidePoint.Y, 5) is { } inkStroke)
+            if (ImportedInkStrokeEditor.HitTestSlide(slide, presentation,
+                    request.SlidePoint.X, request.SlidePoint.Y, 5) is { } inkHit)
             {
-                _editor.Select(inkShape.Id);
-                _selectedInk = (slide, inkShape.Id, inkStroke.TraceIndex);
+                _editor.Select(inkHit.Shape.Id);
+                _selectedInk = (slide, inkHit.Shape.Id, inkHit.Stroke.TraceIndex);
                 return CanvasGesturePressPlan.HandledOnly;
             }
 

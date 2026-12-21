@@ -9,6 +9,67 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ImportedInkStrokeEditorTests
 {
     [Fact]
+    public void FullSlideInkFramesOnlyOccludeWhereTheirStrokesAreVisible()
+    {
+        var (presentation, lower, _) = CreateInk();
+        var slide = presentation.Slides[0];
+        var upper = SlideCloner.CloneShape(lower);
+        upper.Id = lower.Id + 1;
+        var info = upper.PreservedObject!;
+        var path = info.PartContentTypes.Single(p => p.Value.Contains("inkml")).Key;
+        var xml = XDocument.Parse(Encoding.UTF8.GetString(info.Parts[path]));
+        var traces = xml.Descendants().Where(e => e.Name.LocalName == "trace").ToArray();
+        traces[0].Value = "10 200, 100 200";
+        traces[1].Value = "80 250, 120 250";
+        info.Parts[path] = Encoding.UTF8.GetBytes(xml.ToString());
+        slide.Shapes.Add(upper);
+
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        var router = new CanvasGestureRouter(editor);
+        router.HandlePointerPressed(new CanvasGesturePressRequest(
+            new(50, 20), new(50, 20), 2, Free.Shared.Shell.FreeKeyModifiers.None,
+            CanvasGestureHandleKind.None, null, false, false)).Handled.Should().BeTrue();
+        editor.SelectedShapeIds.Should().Equal(lower.Id);
+        ImportedInkStrokeEditor.HitTestSlide(slide, presentation, 50, 200, 2)!.Value.Shape.Should().BeSameAs(upper);
+
+        upper.IsHidden = true;
+        ImportedInkStrokeEditor.HitTestSlide(slide, presentation, 50, 200, 2).Should().BeNull();
+        upper.IsHidden = false;
+        var cover = new SlideShape
+        {
+            Id = upper.Id + 1, Kind = SlideShapeKind.AutoShape,
+            ExtentCxEmu = 500 * 9525, ExtentCyEmu = 500 * 9525
+        };
+        slide.Shapes.Add(cover);
+        ImportedInkStrokeEditor.HitTestSlide(slide, presentation, 50, 20, 2).Should().BeNull();
+        cover.IsHidden = true;
+        ImportedInkStrokeEditor.HitTestSlide(slide, presentation, 50, 20, 2)!.Value.Shape.Should().BeSameAs(lower);
+    }
+
+    [Fact]
+    public void ExtensionTracesAndTracesInsideMetadataCannotBeEdited()
+    {
+        var (presentation, shape, path) = CreateInk();
+        var info = shape.PreservedObject!;
+        var original = info.Parts[path];
+        var xml = XDocument.Parse(Encoding.UTF8.GetString(original));
+        xml.Root!.Add(new XElement(XName.Get("trace", "urn:extension"), "10 20, 100 20"));
+        info.Parts[path] = Encoding.UTF8.GetBytes(xml.ToString());
+        ImportedInkStrokeEditor.HitTest(shape, presentation, 50, 20, 2).Should().BeNull();
+        ImportedInkStrokeEditor.TryCreateErase(0, shape, 2, out _).Should().BeFalse();
+
+        xml = XDocument.Parse(Encoding.UTF8.GetString(original));
+        var trace = xml.Descendants().First(e => e.Name.LocalName == "trace");
+        trace.Remove();
+        xml.Root!.Add(new XElement(xml.Root.Name.Namespace + "annotationXML", trace));
+        info.Parts[path] = Encoding.UTF8.GetBytes(xml.ToString());
+        ImportedInkStrokeEditor.TryCreateErase(0, shape, 0, out _).Should().BeFalse();
+
+        info.Parts[path] = Encoding.UTF8.GetBytes("<ink><trace>10 20, 100 20</trace></ink>");
+        ImportedInkStrokeEditor.TryCreateErase(0, shape, 0, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void ErasePreservesOtherTracesAndMetadataAcrossUndoRedoAndPackageRoundTrip()
     {
         var (presentation, shape, path) = CreateInk();

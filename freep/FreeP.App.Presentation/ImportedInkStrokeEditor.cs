@@ -8,6 +8,41 @@ namespace FreeP.App.Compositor;
 /// <summary>Edits only independently addressable traces; the original InkML remains authoritative.</summary>
 public static class ImportedInkStrokeEditor
 {
+    private static readonly XNamespace InkMl = "http://www.w3.org/2003/InkML";
+
+    public static (SlideShape Shape, SlideShowInkRenderStrokePlan Stroke)? HitTestSlide(
+        Slide slide, Presentation presentation, double x, double y, double toleranceDip)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(toleranceDip) || toleranceDip < 0)
+            return null;
+
+        for (var i = slide.Shapes.Count - 1; i >= 0; i--)
+        {
+            var shape = slide.Shapes[i];
+            if (ShapeHitTester.IsHiddenForHitTest(shape))
+                continue;
+
+            if (shape.Kind == SlideShapeKind.Ink)
+            {
+                var strokes = SlideShowInkRenderPlanner.Build(shape, presentation);
+                var stroke = FindStroke(strokes, x, y, toleranceDip);
+                if (stroke is not null)
+                    return IsEditableShape(shape) && TryReadEditableDocument(shape, out _, out _, out _)
+                        ? (shape, stroke) : null;
+                // A rendered ink shape does not paint its entire content-part frame.
+                if (strokes.Count > 0)
+                    continue;
+            }
+
+            // Other shapes and ink rendered through a fallback occlude lower strokes.
+            if (DrawingBoundsHitTester.Contains(
+                ShapeHitTester.GetShapeBoundsDip(shape, slide, presentation).ToLayoutRect(),
+                new LayoutPoint(x, y), shape.RotationDeg))
+                return null;
+        }
+        return null;
+    }
+
     public static SlideShowInkRenderStrokePlan? HitTest(
         SlideShape shape, Presentation presentation, double x, double y, double toleranceDip)
     {
@@ -16,18 +51,20 @@ public static class ImportedInkStrokeEditor
             || !TryReadEditableDocument(shape, out _, out _, out _))
             return null;
 
-        SlideShowInkRenderStrokePlan? hit = null;
-        var best = double.PositiveInfinity;
-        foreach (var stroke in SlideShowInkRenderPlanner.Build(shape, presentation))
+        return FindStroke(SlideShowInkRenderPlanner.Build(shape, presentation), x, y, toleranceDip);
+    }
+
+    private static SlideShowInkRenderStrokePlan? FindStroke(
+        IReadOnlyList<SlideShowInkRenderStrokePlan> strokes, double x, double y, double toleranceDip)
+    {
+        for (var i = strokes.Count - 1; i >= 0; i--)
         {
+            var stroke = strokes[i];
             var distance = DistanceToPath(stroke.Points, x, y);
-            if (distance <= toleranceDip + stroke.ThicknessDip / 2 && distance <= best)
-            {
-                best = distance;
-                hit = stroke;
-            }
+            if (distance <= toleranceDip + stroke.ThicknessDip / 2)
+                return stroke;
         }
-        return hit;
+        return null;
     }
 
     public static bool TryCreateErase(
@@ -95,16 +132,19 @@ public static class ImportedInkStrokeEditor
         }
 
         var root = document.Root;
-        if (root?.Name.LocalName != "ink")
+        if (root?.Name != InkMl + "ink")
             return false;
         var elements = root.Descendants().ToArray();
         // Trace views and shared trace references cannot safely be removed independently.
         if (elements.Any(e => e.Name.LocalName is "traceView" or "traceRef"
             || e.Attributes().Any(a => a.Name.LocalName is "traceDataRef" or "traceRef")))
             return false;
-        traces = elements.Where(e => e.Name.LocalName == "trace").ToArray();
+        // Never interpret extension elements or traces inside metadata as editable strokes.
+        if (elements.Any(e => e.Name.LocalName == "trace" && e.Name != InkMl + "trace"))
+            return false;
+        traces = elements.Where(e => e.Name == InkMl + "trace").ToArray();
         if (traces.Length == 0 || traces.Any(t => t.HasElements
-            || t.Ancestors().Any(a => a.Name.LocalName == "trace")
+            || t.Ancestors().TakeWhile(a => a != root).Any(a => a.Name != InkMl + "traceGroup")
             || t.Attributes().Any(a => a.Name.LocalName == "continuation")
             || t.Value.Any(c => !char.IsAsciiDigit(c) && !char.IsWhiteSpace(c) && !".,+-eE".Contains(c))))
             return false;
