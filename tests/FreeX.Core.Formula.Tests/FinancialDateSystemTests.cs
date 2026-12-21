@@ -7,6 +7,39 @@ namespace FreeX.Core.Formula.Tests;
 public sealed class FinancialDateSystemTests
 {
     [Theory]
+    [InlineData(false, "0", "1", false)]
+    [InlineData(false, "0.5", "1.5", false)]
+    [InlineData(false, "-1", "0", false)]
+    [InlineData(false, "1", "2", true)]
+    [InlineData(true, "0", "1", false)]
+    [InlineData(true, "0.5", "1.5", false)]
+    [InlineData(true, "-1", "0", false)]
+    [InlineData(true, "1", "2", true)]
+    public void Xnpv_AnchorSerialBoundaryMatchesExcel(bool uses1904, string first, string second, bool valid)
+    {
+        // Excel 16.0 rejects a zero anchor in both date systems, including a fractional serial truncated to zero.
+        var workbook = new Workbook { Uses1904DateSystem = uses1904 };
+        var sheet = workbook.AddSheet("S");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(-100));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(110));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(double.Parse(first, System.Globalization.CultureInfo.InvariantCulture)));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(double.Parse(second, System.Globalization.CultureInfo.InvariantCulture)));
+        var evaluator = new FormulaEvaluator();
+        var results = new[]
+        {
+            evaluator.Evaluate($"=XNPV(0.1,{{-100,110}},{{{first},{second}}})", sheet, workbook),
+            evaluator.Evaluate("=XNPV(0.1,A1:A2,B1:B2)", sheet, workbook)
+        };
+        foreach (var result in results)
+        {
+            if (valid)
+                result.Should().BeOfType<NumberValue>().Subject.Value.Should().BeApproximately(-100 + 110 / Math.Pow(1.1, 1.0 / 365), 1e-10);
+            else
+                result.Should().Be(ErrorValue.Num);
+        }
+    }
+
+    [Theory]
     [InlineData("=ODDFPRICE(DATE(2100,3,15),DATE(2102,7,31),DATE(2099,12,15),DATE(2100,7,31),0.05,0.06,100,2,1)")]
     [InlineData("=ODDFYIELD(DATE(2100,3,15),DATE(2102,7,31),DATE(2099,12,15),DATE(2100,7,31),0.05,95,100,2,1)")]
     [InlineData("=ODDLPRICE(DATE(2100,3,15),DATE(2100,7,31),DATE(2099,12,15),0.05,0.06,100,2,1)")]
