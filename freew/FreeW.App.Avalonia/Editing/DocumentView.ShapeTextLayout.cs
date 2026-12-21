@@ -1,0 +1,155 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using Avalonia.Utilities;
+using FreeW.App.Presentation.DocumentView;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    private sealed record NativeShapeParagraph(TextLayout Layout, double X, double Y);
+
+    private bool TryBuildNativeShapeText(
+        DrawingObjectTextPlan plan, double width, double height,
+        out IReadOnlyList<NativeShapeParagraph> paragraphs, out DrawingObjectTextLayoutPlan geometry)
+    {
+        paragraphs = [];
+        geometry = null!;
+        // Simple Latin text retains the existing shared layout. Complex scripts need the
+        // platform shaper to see the entire paragraph, including adjacent formatting runs.
+        if (!plan.Text.Any(NeedsContextualShape) && !plan.Paragraphs.Any(p => p.Rtl))
+            return false;
+
+        var source = plan.Paragraphs.Count > 0
+            ? plan.Paragraphs
+            : [new DrawingObjectTextParagraphPlan(FreeW.Core.Model.TextAlignment.Left,
+                [new DrawingObjectTextRunPlan(plan.Text, RunFormatting.Default, 0, 0)])];
+        var layouts = new List<NativeShapeParagraph>();
+        var glyphs = new List<DrawingObjectTextGlyphPlan>();
+        var carets = new List<DrawingObjectTextCaretStopPlan>();
+        var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
+        var contentWidth = Math.Max(1, width - inset * 2);
+        var y = 0d;
+        var lineIndex = 0;
+        for (var paragraphIndex = 0; paragraphIndex < source.Count; paragraphIndex++)
+        {
+            var paragraph = source[paragraphIndex];
+            if (paragraph.Runs.Count == 0)
+                paragraph = paragraph with
+                {
+                    Runs = [new DrawingObjectTextRunPlan(string.Empty, RunFormatting.Default, paragraphIndex, 0)]
+                };
+            var text = string.Concat(paragraph.Runs.Select(run => run.Text));
+            var starts = new int[paragraph.Runs.Count];
+            for (var i = 1; i < starts.Length; i++)
+                starts[i] = starts[i - 1] + paragraph.Runs[i - 1].Text.Length;
+
+            int RunAt(int offset, bool end)
+            {
+                for (var i = 0; i < starts.Length - 1; i++)
+                    if (offset < starts[i + 1] || (end && offset == starts[i + 1]))
+                        return i;
+                return starts.Length - 1;
+            }
+
+            static Typeface Face(RunFormatting f) => new(
+                f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+                f.Italic ? FontStyle.Italic : FontStyle.Normal,
+                f.Bold ? FontWeight.Bold : FontWeight.Normal);
+            var format = paragraph.Runs[0].Formatting;
+            var marker = paragraph.ListMarkerText;
+            var markerWidth = marker is { Length: > 0 }
+                ? Math.Max(1, Build(marker, format).WidthIncludingTrailingWhitespace) : 0;
+            var indent = markerWidth > 0
+                ? DrawingObjectTextLayoutPlanner.ResolveListIndent(paragraph.ListLevel, markerWidth) : 0;
+            var spans = new List<ValueSpan<TextRunProperties>>();
+            for (var i = 1; i < paragraph.Runs.Count; i++)
+            {
+                var f = paragraph.Runs[i].Formatting;
+                var length = paragraph.Runs[i].Text.Length;
+                if (length > 0 && f != format)
+                    spans.Add(new ValueSpan<TextRunProperties>(starts[i], length,
+                        new GenericTextRunProperties(Face(f), FontSizePx(f), foregroundBrush: BrushFor(f.ColorHex))));
+            }
+            var alignment = paragraph.Alignment switch
+            {
+                FreeW.Core.Model.TextAlignment.Center => global::Avalonia.Media.TextAlignment.Center,
+                FreeW.Core.Model.TextAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
+                FreeW.Core.Model.TextAlignment.Left when paragraph.Rtl && !paragraph.AlignmentIsSet
+                    => global::Avalonia.Media.TextAlignment.Right,
+                _ => global::Avalonia.Media.TextAlignment.Left
+            };
+            var rtl = paragraph.Rtl || text.FirstOrDefault(c => char.IsLetter(c)) is >= '\u0590' and <= '\u08ff'
+                or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
+            var layout = new TextLayout(text, Face(format), FontSizePx(format), BrushFor(format.ColorHex),
+                alignment, TextWrapping.Wrap, TextTrimming.None, null,
+                rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+                maxWidth: Math.Max(1, contentWidth - indent), textStyleOverrides: spans);
+            var textX = inset + (rtl ? 0 : indent);
+            layouts.Add(new NativeShapeParagraph(layout, textX, inset + y));
+            var firstLine = true;
+            foreach (var line in layout.TextLines)
+            {
+                var lineStart = line.FirstTextSourceIndex;
+                var lineEnd = Math.Min(text.Length, lineStart + line.Length);
+                var lineY = inset + y;
+                if (firstLine && markerWidth > 0 && y < height)
+                {
+                    var bounds = lineEnd > lineStart ? line.GetTextBounds(lineStart, lineEnd - lineStart) : [];
+                    var left = bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
+                    var right = bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
+                        : rtl ? Math.Max(1, contentWidth - indent) : 0;
+                    glyphs.Add(new(marker![0], paragraph.Runs[0].ParagraphIndex, -1, 0,
+                        lineIndex, rtl ? textX + right + 8 : textX + left - 8 - markerWidth,
+                        lineY, markerWidth, line.Height, format)
+                        { Text = marker, IsListMarker = true });
+                }
+                firstLine = false;
+                if (lineStart == lineEnd && y < height)
+                {
+                    var run = paragraph.Runs[RunAt(lineStart, false)];
+                    carets.Add(new(run.ParagraphIndex, run.RunIndex, lineStart - starts[RunAt(lineStart, false)],
+                        lineIndex, textX, lineY, line.Height));
+                }
+                for (var offset = lineStart; offset < lineEnd && y < height;)
+                {
+                    var element = StringInfo.GetNextTextElement(text, offset);
+                    var length = Math.Min(element.Length, lineEnd - offset);
+                    var bounds = line.GetTextBounds(offset, length);
+                    if (bounds.Count > 0 && element[0] is not ('\r' or '\n'))
+                    {
+                        var box = bounds[0].Rectangle;
+                        for (var b = 1; b < bounds.Count; b++)
+                            box = box.Union(bounds[b].Rectangle);
+                        var rtlElement = bounds[0].FlowDirection == FlowDirection.RightToLeft;
+                        var index = RunAt(offset, false);
+                        var run = paragraph.Runs[index];
+                        glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
+                            lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
+                            { Text = element, RightToLeft = rtlElement });
+                        carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
+                            textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
+                        var endIndex = RunAt(offset + length, true);
+                        var endRun = paragraph.Runs[endIndex];
+                        carets.Add(new(endRun.ParagraphIndex, endRun.RunIndex, offset + length - starts[endIndex],
+                            lineIndex, textX + (rtlElement ? box.Left : box.Right), lineY, line.Height));
+                    }
+                    offset += length;
+                }
+                y += line.Height;
+                lineIndex++;
+            }
+        }
+        paragraphs = layouts;
+        geometry = new DrawingObjectTextLayoutPlan(width, height, glyphs, carets);
+        return true;
+    }
+
+    private static bool NeedsContextualShape(char c) =>
+        c is >= '\u0590' and <= '\u109f' or >= '\u1780' and <= '\u17ff'
+            or >= '\u1a00' and <= '\u1cff' or >= '\ua800' and <= '\uaaff'
+            or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
+}

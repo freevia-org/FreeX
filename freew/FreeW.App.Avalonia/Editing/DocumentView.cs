@@ -6850,11 +6850,11 @@ public sealed partial class DocumentView : Control
         if (plan.Text is null)
             return;
 
-        var cachedLayout = _floatingShapes
+        var cachedShape = _floatingShapes
             .Concat(_inlineShapes)
             .FirstOrDefault(item => item.BlockIndex == snapshot.BlockIndex
-                && item.RunIndex == snapshot.RunIndex)
-            ?.TextLayout;
+                && item.RunIndex == snapshot.RunIndex);
+        var cachedLayout = cachedShape?.TextLayout;
         var layout = cachedLayout ?? DrawingObjectTextLayoutPlanner.LayoutPlan(
             plan.Text,
             sourceRect.Width,
@@ -6898,22 +6898,83 @@ public sealed partial class DocumentView : Control
             currentFormatting = null;
         }
 
-        foreach (var glyph in layout.Glyphs.OrderBy(glyph => glyph.LineIndex).ThenBy(glyph => glyph.X))
+        if (cachedShape?.NativeShapeText is not null)
         {
-            var startsNewRun = currentFormatting is null
-                || currentLine != glyph.LineIndex
-                || currentFormatting != glyph.Formatting;
-            if (startsNewRun)
+            foreach (var group in NativeShapePdfRuns(layout.Glyphs))
             {
-                Flush();
-                currentLine = glyph.LineIndex;
-                currentFormatting = glyph.Formatting;
-                currentX = originX + glyph.X;
-                currentY = originY + glyph.Y;
-                currentHeight = glyph.Height;
+                var first = group[0];
+                var formatting = first.Formatting;
+                var fontSizePt = formatting.FontSizePt ?? DefaultFontSizePt;
+                var face = formatting.Bold
+                    ? formatting.Italic ? PdfFontFace.BoldItalic : PdfFontFace.Bold
+                    : formatting.Italic ? PdfFontFace.Italic : PdfFontFace.Regular;
+                var x = group.Min(g => g.X);
+                var width = group.Max(g => g.X + g.Width) - x;
+                var text = string.Concat(group.Select(g => g.Text));
+                var typeface = Free.Shared.Pdf.Skia.SkiaTypefaceResolver.Resolve(formatting.FontFamily,
+                    formatting.Bold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
+                    formatting.Italic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+                try
+                {
+                    var clusters = Free.Shared.Pdf.Skia.SkiaTextClusterShaper.ShapeDirectional(
+                        text, typeface, fontSizePt, first.RightToLeft);
+                    var glyphs = new List<PdfGlyphPlacement>();
+                    var advance = 0d;
+                    foreach (var cluster in clusters)
+                    {
+                        foreach (var glyph in cluster.Glyphs)
+                            glyphs.Add(glyph with { X = advance / fontSizePt + glyph.X });
+                        advance += cluster.Width;
+                    }
+                    var scale = advance > 0 ? width / PxPerPoint / advance : 1;
+                    if (glyphs.Count > 0 && scale > 0 && double.IsFinite(scale))
+                        for (var i = 0; i < glyphs.Count; i++)
+                            glyphs[i] = glyphs[i] with { X = glyphs[i].X * scale };
+                    var baseline = originY + first.Y + first.Height * 0.82
+                        + RunBaselinePositionPlanner.ResolveOffsetDip(formatting, PxPerPoint);
+                    ops.Add(new PdfText(PdfPageX(originX + x),
+                        pageHeightPt - (baseline - pageTopDip) / PxPerPoint,
+                        fontSizePt, face, ParseColor(formatting.ColorHex), text, formatting.FontFamily)
+                    { Glyphs = glyphs.Count > 0 ? glyphs : null });
+                }
+                finally
+                {
+                    if (!ReferenceEquals(typeface, SKTypeface.Default))
+                        typeface.Dispose();
+                }
             }
+        }
+        else
+        {
+            foreach (var glyph in layout.Glyphs.OrderBy(glyph => glyph.LineIndex).ThenBy(glyph => glyph.X))
+            {
+                if (glyph.IsListMarker)
+                {
+                    Flush();
+                    currentLine = glyph.LineIndex;
+                    currentFormatting = glyph.Formatting;
+                    currentX = originX + glyph.X;
+                    currentY = originY + glyph.Y;
+                    currentHeight = glyph.Height;
+                    currentText.Append(glyph.Text);
+                    Flush();
+                    continue;
+                }
+                var startsNewRun = currentFormatting is null
+                    || currentLine != glyph.LineIndex
+                    || currentFormatting != glyph.Formatting;
+                if (startsNewRun)
+                {
+                    Flush();
+                    currentLine = glyph.LineIndex;
+                    currentFormatting = glyph.Formatting;
+                    currentX = originX + glyph.X;
+                    currentY = originY + glyph.Y;
+                    currentHeight = glyph.Height;
+                }
 
-            currentText.Append(glyph.Text);
+                currentText.Append(glyph.Text);
+            }
         }
 
         Flush();
@@ -6931,6 +6992,26 @@ public sealed partial class DocumentView : Control
                     textOps));
             }
         }
+    }
+
+    private static IEnumerable<List<DrawingObjectTextGlyphPlan>> NativeShapePdfRuns(
+        IReadOnlyList<DrawingObjectTextGlyphPlan> glyphs)
+    {
+        List<DrawingObjectTextGlyphPlan>? group = null;
+        foreach (var glyph in glyphs)
+        {
+            if (group is null || group[0].LineIndex != glyph.LineIndex
+                || group[0].Formatting != glyph.Formatting || group[0].RightToLeft != glyph.RightToLeft
+                || group[0].IsListMarker || glyph.IsListMarker)
+            {
+                if (group is not null)
+                    yield return group;
+                group = [];
+            }
+            group.Add(glyph);
+        }
+        if (group is not null)
+            yield return group;
     }
 
     private static PdfColor? ResolvePdfShapeFillFallback(DrawingObjectFillPlan fill) =>
@@ -13201,12 +13282,18 @@ public sealed partial class DocumentView : Control
 
     private DrawingObjectTextLayoutPlan? BuildFloatingShapeTextLayout(FloatingShapeData shapeData, Rect rect)
     {
+        shapeData.NativeShapeText = null;
         if (shapeData.TextPlan is not { } plan)
             return null;
 
         var isRotated = plan.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
         var layoutWidth = isRotated ? rect.Height : rect.Width;
         var layoutHeight = isRotated ? rect.Width : rect.Height;
+        if (TryBuildNativeShapeText(plan, layoutWidth, layoutHeight, out var native, out var geometry))
+        {
+            shapeData.NativeShapeText = native;
+            return geometry;
+        }
         return DrawingObjectTextLayoutPlanner.LayoutPlan(
             plan,
             layoutWidth,
@@ -15623,6 +15710,8 @@ public sealed partial class DocumentView : Control
         {
             foreach (var glyph in layout.Glyphs)
             {
+                if (glyph.IsListMarker)
+                    continue;
                 var position = (shapeData.BlockIndex, shapeData.RunIndex, glyph.ParagraphIndex,
                     glyph.RunIndex, glyph.Offset);
                 if (CompareShapeTextPositions(position, selection.Start) < 0
@@ -15771,10 +15860,14 @@ public sealed partial class DocumentView : Control
                         * Matrix.CreateRotation(angle)
                         * Matrix.CreateTranslation(center.X, center.Y));
                 }
+                if (sd.NativeShapeText is { } nativeText)
+                    foreach (var paragraph in nativeText)
+                        paragraph.Layout.Draw(context, new Point(origin.X + paragraph.X, origin.Y + paragraph.Y));
                 foreach (var glyph in textLayout.Glyphs)
                 {
                     var point = new Point(origin.X + glyph.X, origin.Y + glyph.Y);
-                    context.DrawText(Build(glyph.Text, glyph.Formatting), point);
+                    if (sd.NativeShapeText is null || glyph.IsListMarker)
+                        context.DrawText(Build(glyph.Text, glyph.Formatting), point);
                     var decorationPen = new Pen(BrushFor(glyph.Formatting.ColorHex),
                         Math.Max(1, glyph.Height / 14));
                     if (glyph.Formatting.Underline)
@@ -31219,6 +31312,7 @@ public sealed partial class DocumentView : Control
         public string? Text;               // plain text retained for diagnostics and selection metadata
         public DrawingObjectTextPlan? TextPlan;
         public DrawingObjectTextLayoutPlan? TextLayout;
+        public IReadOnlyList<NativeShapeParagraph>? NativeShapeText;
         public ShapeTextDirection TextDirection;
 
         // Rotation / flip (in degrees; 0 → no rotation)

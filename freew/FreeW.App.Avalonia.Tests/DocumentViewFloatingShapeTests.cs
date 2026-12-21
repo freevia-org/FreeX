@@ -438,6 +438,75 @@ public sealed class DocumentViewFloatingShapeTests
             "pointer drag must resolve against the same run-aware caret layout");
     }
 
+    [Fact]
+    public async Task Complex_script_shape_list_keeps_marker_out_of_text_and_pdf_content()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 200, shapeHeightPt: 100, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Clear();
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number, ListLevel = 1, Rtl = true }
+            };
+            paragraph.Runs.Add(new Run("\u05d0\u05d1\u05d2"));
+            shape.TextParagraphs.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var glyphs = view.FloatingShapeTextGlyphsForTest;
+            var marker = glyphs.Single(g => g.RunIndex == -1);
+            marker.X.Should().BeGreaterThan(glyphs.Where(g => g.RunIndex == 0).Max(g => g.X));
+            var pdfText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(t => t.Text).ToArray();
+            pdfText.Should().Contain("1.");
+            pdfText.Should().Contain("\u05d0\u05d1\u05d2");
+            shape.PlainText.Should().Be("\u05d0\u05d1\u05d2");
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
+    public async Task Complex_script_shape_text_uses_visual_bidi_positions_across_runs()
+    {
+        IReadOnlyList<(char Character, int ParagraphIndex, int RunIndex, int Offset,
+            double X, double Y, double Width, double Height, RunFormatting Formatting)> glyphs = [];
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 200, shapeHeightPt: 100, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1"));
+            paragraph.Runs.Add(new Run("\u05d2", RunFormatting.Default with { Bold = true }));
+            paragraph.Runs.Add(new Run(" abc"));
+            shape.TextParagraphs.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            glyphs = view.FloatingShapeTextGlyphsForTest;
+            var pdfText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().ToArray();
+            pdfText.Should().Contain(t => t.Text == "\u05d0\u05d1" && t.Glyphs != null && t.Glyphs.Count > 0);
+            pdfText.Should().Contain(t => t.Text == "\u05d2" && t.Face == Free.Shared.Pdf.PdfFontFace.Bold);
+        });
+        if (!ran) return;
+        var alef = glyphs.Single(g => g.Character == '\u05d0');
+        var bet = glyphs.Single(g => g.Character == '\u05d1');
+        var gimel = glyphs.Single(g => g.Character == '\u05d2');
+        alef.X.Should().BeGreaterThan(bet.X);
+        bet.X.Should().BeGreaterThan(gimel.X);
+        gimel.RunIndex.Should().Be(1);
+        gimel.Formatting.Bold.Should().BeTrue();
+        glyphs.Single(g => g.Character == 'a').X.Should()
+            .BeLessThan(glyphs.Single(g => g.Character == 'b').X);
+    }
+
     // ── Test 12: multiple shapes — count and both present ────────────────────────────────────────
 
     [Fact]

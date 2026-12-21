@@ -24,6 +24,7 @@ internal static class XlsxChartLevelReader
 
     public static void ApplyChartLevelProperties(XDocument chartXml, ChartModel chart)
     {
+        XlsxChartMetadataReader.ApplyDefaultAxisLabelFontSizes(chartXml, chart);
         var chartElement = chartXml.Root?.Element(ChartNs + "chart")
             ?? chartXml.Root?.Element(ChartExNs + "chart");
         var chartNs = chartElement?.Name.Namespace ?? ChartNs;

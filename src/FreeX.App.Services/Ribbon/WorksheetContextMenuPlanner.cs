@@ -494,9 +494,9 @@ public static class WorksheetContextMenuPlanner
         new("Delete", WorksheetContextMenuAction.DeleteRows, AccessHeader: "_Delete"),
         WorksheetContextMenuCommand.Separator,
         new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents"),
-        new("Format Cells", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells"),
+        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells..."),
         WorksheetContextMenuCommand.Separator,
-        new("Row Height", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height"),
+        new("Row Height...", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height..."),
         new("Hide", WorksheetContextMenuAction.HideRows, AccessHeader: "_Hide"),
         new("Unhide", WorksheetContextMenuAction.UnhideRows, AccessHeader: "Un_hide")
     ]);
@@ -519,9 +519,9 @@ public static class WorksheetContextMenuPlanner
         new("Delete", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "_Delete"),
         WorksheetContextMenuCommand.Separator,
         new("Clear Contents", WorksheetContextMenuAction.ClearContents, AccessHeader: "Clear C_ontents"),
-        new("Format Cells", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells"),
+        new("Format Cells...", WorksheetContextMenuAction.FormatCells, AccessHeader: "Format _Cells..."),
         WorksheetContextMenuCommand.Separator,
-        new("Column Width", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width"),
+        new("Column Width...", WorksheetContextMenuAction.ColumnWidth, AccessHeader: "Column _Width..."),
         new("Hide", WorksheetContextMenuAction.HideColumns, AccessHeader: "_Hide"),
         new("Unhide", WorksheetContextMenuAction.UnhideColumns, AccessHeader: "Un_hide")
     ]);
