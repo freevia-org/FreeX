@@ -72,11 +72,11 @@ obtained.
 | ExcelDataReader | 3.9.0 | MIT | https://github.com/ExcelDataReader/ExcelDataReader |
 | ExcelNumberFormat | 1.1.0 | MIT | https://github.com/andersnm/ExcelNumberFormat |
 | ExtendedNumerics.BigDecimal | 3004.0.1.330 | MIT | https://www.nuget.org/packages/ExtendedNumerics.BigDecimal/ |
-| HarfBuzzSharp | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.Linux | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.macOS | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.WebAssembly | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| HarfBuzzSharp.NativeAssets.Win32 | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.Linux | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.macOS | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.WebAssembly | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| HarfBuzzSharp.NativeAssets.Win32 | 15.0.0.100 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | LibVLCSharp | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
 | LibVLCSharp.Avalonia | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
 | MathNet.Numerics.Signed | 5.0.0 | MIT | https://numerics.mathdotnet.com/ |
