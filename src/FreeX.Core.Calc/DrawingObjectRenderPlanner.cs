@@ -74,8 +74,10 @@ public static class DrawingObjectRenderPlanner
             FallbackReason: reason);
 
     private static bool HasCrop(DrawingObjectBounds drawingObject) =>
-        drawingObject.CropLeft > 0 ||
-        drawingObject.CropTop > 0 ||
-        drawingObject.CropRight > 0 ||
-        drawingObject.CropBottom > 0;
+        IsCropOrOutset(drawingObject.CropLeft) ||
+        IsCropOrOutset(drawingObject.CropTop) ||
+        IsCropOrOutset(drawingObject.CropRight) ||
+        IsCropOrOutset(drawingObject.CropBottom);
+
+    private static bool IsCropOrOutset(double value) => double.IsFinite(value) && value != 0;
 }
