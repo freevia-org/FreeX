@@ -61,7 +61,7 @@ public sealed record SlideShowHostExecutionCallbacks(
 /// Shared slideshow session reducer. It owns the UI-neutral presenter state while
 /// each host remains responsible for input, dispatchers, native visuals, and timers.
 /// </summary>
-public sealed class SlideShowSessionController
+public sealed partial class SlideShowSessionController
 {
     private readonly Presentation _presentation;
     private readonly SlideShowPlaybackRoute _playbackRoute;
@@ -532,7 +532,7 @@ public sealed class SlideShowSessionController
     }
 
     public SlideShowPointerClickIntent PlanPointerClick(SlideShowCanvasPointer pointer) =>
-        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer);
+        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer, CreateTextHitTest(DisplaySlide));
 
     public SlideShowSessionPointerPlan PlanPointerInput(SlideShowCanvasPointer pointer)
     {
@@ -736,7 +736,8 @@ public sealed class SlideShowSessionController
     public Hyperlink? HitTestHyperlink(
         Slide slide,
         SlideShowCanvasPointer pointer) =>
-        SlideShowPointerInteractionPlanner.HitTestHyperlink(slide, pointer);
+        SlideShowHostPlanner.HitTestHyperlink(
+            slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide));
 
     public SlideShowInkExecutionResult BeginPointerInk(SlideShowCanvasPointer pointer) =>
         IsScreenBlank
