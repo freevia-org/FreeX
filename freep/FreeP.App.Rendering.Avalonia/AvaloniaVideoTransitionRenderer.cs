@@ -80,6 +80,52 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushGeometryClip(mask))
                         context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     break;
+                case TransitionKind.Comb:
+                    var bands = SlideShowCombTransitionPlanner.BuildBands(bounds.Width, bounds.Height, progress,
+                        frame.CombPlan ?? throw new InvalidDataException("Missing Comb plan."));
+                    context.DrawImage(from, bounds);
+                    foreach (var band in bands)
+                    {
+                        var rect = band.Bounds;
+                        using (context.PushClip(new Rect(rect.X, rect.Y, rect.Width, rect.Height)))
+                        {
+                            using (context.PushTransform(Matrix.CreateTranslation(band.OutgoingX, band.OutgoingY)))
+                                context.DrawImage(from, bounds);
+                            using (context.PushTransform(Matrix.CreateTranslation(band.IncomingX, band.IncomingY)))
+                                context.DrawImage(to, bounds);
+                        }
+                    }
+                    break;
+                case TransitionKind.Strips:
+                    var strips = SlideShowStripsTransitionFrameStatePlanner.Build(
+                        frame.StripsPlan ?? throw new InvalidDataException("Missing Strips plan."),
+                        progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    if (strips.IsFullyOpen)
+                    {
+                        context.DrawImage(to, bounds);
+                        break;
+                    }
+                    var stripGeometry = new GeometryGroup { FillRule = FillRule.NonZero };
+                    foreach (var polygon in strips.IncomingPolygons)
+                    {
+                        if (polygon.Points.Count < 3) continue;
+                        var figure = new PathFigure
+                        {
+                            StartPoint = new Point(polygon.Points[0].X, polygon.Points[0].Y),
+                            IsClosed = true, IsFilled = true
+                        };
+                        figure.Segments ??= [];
+                        foreach (var point in polygon.Points.Skip(1))
+                            figure.Segments.Add(new LineSegment { Point = new Point(point.X, point.Y) });
+                        var path = new PathGeometry();
+                        path.Figures ??= [];
+                        path.Figures.Add(figure);
+                        stripGeometry.Children.Add(path);
+                    }
+                    using (context.PushGeometryClip(stripGeometry))
+                        context.DrawImage(to, bounds);
+                    break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
                     var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
