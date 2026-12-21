@@ -839,6 +839,35 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task UnbrokenFootnote_WrapsAtUnicodeTextElementBoundaries()
+    {
+        var source = string.Concat(Enumerable.Repeat("a\u0301\U0001F642", 120));
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, source);
+            doc.Page.WidthPt = 240;
+            doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 30;
+            doc.Page.AutoHyphenation = false;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(400, 2000));
+            items = view.NoteRenderItems;
+        });
+        if (!ran) return;
+        var chunks = items!.Where(item => !item.IsNumberMarker && item.Text.Length > 0).ToArray();
+        chunks.Select(item => item.Y).Distinct().Count().Should().BeGreaterThan(1);
+        string.Concat(chunks.Select(item => item.Text)).Should().Be(source);
+        var boundaries = System.Globalization.StringInfo.ParseCombiningCharacters(source).ToHashSet();
+        var offset = 0;
+        foreach (var chunk in chunks)
+        {
+            boundaries.Should().Contain(offset, "line breaks must not split text elements");
+            offset += chunk.Text.Length;
+        }
+    }
+
+    [Fact]
     public async Task LongFootnote_ContinuationRetainsParagraphAndRunFormatting()
     {
         IReadOnlyList<(string Text, RunFormatting Format, double Y)>? items = null;
