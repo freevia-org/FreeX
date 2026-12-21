@@ -54,7 +54,9 @@ public sealed record HeaderFooterFieldResolutionContext(
     int SectionPageCount,
     DateTime? EvaluatedAt = null,
     string? FileName = null,
-    CultureInfo? Culture = null);
+    CultureInfo? Culture = null,
+    int? LogicalPageNumber = null,
+    Func<ComplexField, string?>? ResolvePageReference = null);
 
 public static class HeaderFooterVisualPlanner
 {
@@ -224,6 +226,19 @@ public static class HeaderFooterVisualPlanner
 
         if (!locked)
         {
+            if (field.Keyword == "PAGEREF")
+                resolved = context.ResolvePageReference?.Invoke(field) ?? run.Text;
+            else if (ComplexFieldEngine.HasIntegerFieldPicture(field.Instruction))
+            {
+                var number = field.Keyword switch
+                {
+                    "PAGE" => context.LogicalPageNumber,
+                    "NUMPAGES" => context.PageCount,
+                    _ => null
+                };
+                if (number is > 0)
+                    resolved = ComplexFieldEngine.FormatIntegerFieldValue(number.Value, field.Instruction);
+            }
             resolved = ComplexFieldDisplayPlanner.ResolvePageSectionField(
                 field,
                 resolved,

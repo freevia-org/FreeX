@@ -28,6 +28,8 @@ public sealed partial class MainWindow
 
     private async Task ShowEvaluateFormulaDialogAsync()
     {
+        // Evaluate Formula shows the current result even when calculation mode is Manual.
+        _session.RecalculateWorkbook();
         var summary = EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.ActiveCell);
         if (summary is null)
         {

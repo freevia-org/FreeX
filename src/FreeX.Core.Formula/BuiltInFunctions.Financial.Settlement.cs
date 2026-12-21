@@ -23,8 +23,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (pr <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -48,8 +48,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -73,8 +73,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || discount <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         double denom = 1 - discount * dcf;
@@ -107,9 +107,9 @@ public static partial class BuiltInFunctions
         // Excel: ACCRINT returns #NUM! for any frequency other than 1, 2 or 4 (same rule enforced by
         // every sibling bond/coupon function in this file set -- see R28-financial-functions-deep-2-2).
         if (freq != 1 && freq != 2 && freq != 4) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(firstInterest, uses1904DateSystem, out DateTime fi) ||
-            !ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sett)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(issue, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstInterest, out DateTime fi, uses1904DateSystem) ||
+            !TryGetFinancialDate(settlement, out DateTime sett, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
         // On an issue-aligned first-coupon schedule, Excel's FALSE method starts at the coupon period
         // immediately before first_interest, even when settlement precedes that quasi-coupon date (which
@@ -188,8 +188,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (rate <= 0 || par <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime issueDate) ||
-            !ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime settlementDate)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(issue, out DateTime issueDate, uses1904DateSystem) ||
+            !TryGetFinancialDate(settlement, out DateTime settlementDate, uses1904DateSystem)) return ErrorValue.Num;
         if (issueDate >= settlementDate) return ErrorValue.Num;
         double dcf = DayCountFraction(issueDate, settlementDate, basis);
         return NumberResult(par * rate * dcf);

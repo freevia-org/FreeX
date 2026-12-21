@@ -131,8 +131,8 @@ public static class QuickAnalysisSelectionReader
     /// numeric/date itself (e.g. a year used as a column heading) does not veto detection, as long as it does not
     /// contradict the pattern -- i.e. as long as that column's data rows below aren't purely text (which would
     /// suggest the "header" is really just a stray data value sitting over label data, not a heading). A
-    /// text-only grid (no numeric/date data anywhere) is treated as having no header so it does not masquerade
-    /// as a typed table.
+    /// text-only grid can also have a header when the first row's formatting differs from the
+    /// data below. Excel's sort header guess uses formatting differences even for all-text data.
     /// </summary>
     private static bool DetectHeaderRow(Sheet sheet, GridRange range)
     {
@@ -145,10 +145,12 @@ public static class QuickAnalysisSelectionReader
 
         var headerRow = range.Start.Row;
         var sawLabelOverValueColumn = false;
+        var sawTextFormattingDifference = false;
 
         for (var col = contentRange.Value.Start.Col; col <= contentRange.Value.End.Col; col++)
         {
             var headerIsText = sheet.GetValue(headerRow, col) is TextValue { Value.Length: > 0 };
+            var headerStyle = headerIsText ? sheet.GetEffectiveStyleId(headerRow, col) : StyleId.Default;
 
             var belowHasNumericOrDate = false;
             var belowHasNonText = false;
@@ -161,6 +163,11 @@ public static class QuickAnalysisSelectionReader
                     continue;
 
                 belowHasAnyValue = true;
+                if (headerIsText && value is TextValue { Value.Length: > 0 } &&
+                    sheet.GetEffectiveStyleId(row, col) != headerStyle)
+                {
+                    sawTextFormattingDifference = true;
+                }
                 if (value is NumberValue or DateTimeValue or BoolValue)
                     belowHasNumericOrDate = true;
                 if (value is not TextValue)
@@ -184,7 +191,7 @@ public static class QuickAnalysisSelectionReader
                 return false;
         }
 
-        return sawLabelOverValueColumn;
+        return sawLabelOverValueColumn || sawTextFormattingDifference;
     }
 
     private static bool HasHeaderRow(
