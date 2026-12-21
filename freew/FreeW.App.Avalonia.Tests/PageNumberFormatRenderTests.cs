@@ -13,6 +13,46 @@ public sealed class PageNumberFormatRenderTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public async Task NestedTablePageFieldsAndBookmarksUsePlacedPagesInPdf()
+    {
+        string[][]? pages = null;
+        await Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var first = new Paragraph
+            {
+                Runs = { new Run("First "), Run.ComplexFieldRun(" PAGEREF nested \\p ", "old") }
+            };
+            first.BookmarkNames.Add("first");
+            doc.Blocks.Add(first);
+            doc.Blocks.Add(new Paragraph("Second")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(Run.PageNumberField());
+            paragraph.Runs.Add(new Run("/"));
+            paragraph.Runs.Add(Run.ComplexFieldRun(" PAGEREF first \\p ", "old"));
+            paragraph.BookmarkNames.Add("nested");
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            pages = view.BuildPdfContent().Pages
+                .Select(page => page.Ops.OfType<PdfText>().Select(op => op.Text).ToArray()).ToArray();
+        }, CancellationToken.None);
+
+        pages.Should().HaveCount(2);
+        string.Concat(pages![0]).Should().Contain("First on page 2");
+        string.Concat(pages[1]).Should().Contain("2/on page 1");
+    }
+
+    [Fact]
     public async Task RepeatedHeaderAndFooterReferencesUseEachPhysicalPage()
     {
         IReadOnlyList<(string Text, double X, double Y, TextAlignment Alignment, double AvailableWidth)>? items = null;
