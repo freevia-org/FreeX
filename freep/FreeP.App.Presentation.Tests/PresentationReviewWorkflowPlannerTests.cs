@@ -302,7 +302,10 @@ public sealed class PresentationReviewWorkflowPlannerTests
                 "NR",
                 "NORA REVIEWER|NR",
                 "Nora.Reviewer",
-                "Comment author"));
+                "Comment author")
+            {
+                AuthorId = SlideCommentMentionEdits.LegacyAuthorId("Nora Reviewer", "NR")
+            });
         all.SummaryLabel.Should().Be("3 mention candidates");
         all.ShouldAutoApplyDefaultCandidate.Should().BeFalse();
         all.TriggerLabel.Should().Be("@");
@@ -362,7 +365,7 @@ public sealed class PresentationReviewWorkflowPlannerTests
             "Please ask @Nora.Reviewer ".Length,
             0,
             candidate,
-            null));
+            null) { MentionStart = 11, MentionLength = 14 });
     }
 
     [Fact]
