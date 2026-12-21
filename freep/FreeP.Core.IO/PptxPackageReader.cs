@@ -2906,6 +2906,18 @@ public static class PptxPackageReader
         try
         {
             smart.Data = ReadSmartArtData(smart);
+            // Restore cache authority only when the drawing can be paired to the
+            // reloaded nodes without relying on drawing order.
+            if (smart.FallbackShapes.Count > 0 && dataPartPath is not null &&
+                smart.Parts.TryGetValue(dataPartPath, out var dataPart) &&
+                smart.DrawingPartPath is { } cachePath && smart.Parts.TryGetValue(cachePath, out var cachePart))
+            {
+                var dataXml = OpcXml.TryLoadXml(dataPart.Bytes);
+                var cacheXml = OpcXml.TryLoadXml(cachePart.Bytes);
+                smart.PreferPreservedDrawing = cacheXml is not null &&
+                    SmartArtDrawingProvenance.IsMarked(cacheXml) &&
+                    CanPreferPreservedSmartArtDrawing(smart, dataXml, cacheXml);
+            }
             if (smart.Data is { } data
                 && IsGroupedListLayout(data.LayoutUniqueId)
                 && (CanUseGroupedListNodeAndBandCache(smart, data)
@@ -3310,6 +3322,90 @@ public static class PptxPackageReader
     /// part bytes already loaded into <paramref name="smart"/>.Parts.
     /// Returns null when the data or layout part is absent or unreadable.
     /// </summary>
+    private static bool CanPreferPreservedSmartArtDrawing(
+        SmartArtShape smart, XDocument? dataXml, XDocument? cacheXml)
+    {
+        if (smart.Data is not { } data || dataXml is null || cacheXml is null)
+            return false;
+
+        XNamespace diagram = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+        XNamespace drawing = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace art = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        if (cacheXml.Descendants(drawing + "grpSp").Any())
+            return false;
+
+        var nodes = SmartArtNodeTraversal.FlattenPreorder(data);
+        var bodies = cacheXml.Descendants(drawing + "txBody").ToArray();
+        var fallbacks = smart.FallbackShapes.Where(shape => shape.TextBody is not null).ToArray();
+        if (nodes.Count == 0 || bodies.Length != nodes.Count || fallbacks.Length != bodies.Length ||
+            bodies.Any(body => body.Parent?.Name != drawing + "sp") ||
+            nodes.Any(node => string.IsNullOrWhiteSpace(node.ModelId)) ||
+            nodes.Select(node => node.ModelId).Distinct(StringComparer.Ordinal).Count() != nodes.Count)
+            return false;
+
+        static string Normalize(string? text) =>
+            (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        string BodyText(XElement body) => string.Join("\n", body.Elements(art + "p").Select(paragraph =>
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var element in paragraph.Descendants())
+            {
+                if (element.Name == art + "t")
+                    text.Append(element.Value);
+                else if (element.Name == art + "br")
+                    text.Append('\n');
+            }
+            return text.ToString();
+        }));
+
+        var texts = bodies.Select(BodyText).ToArray();
+        if (!texts.SequenceEqual(fallbacks.Select(shape => Normalize(shape.PlainText)), StringComparer.Ordinal))
+            return false;
+        var ids = bodies.Select(body => ((string?)body.Parent?.Attribute("modelId"))?.Trim()).ToArray();
+        if (ids.All(string.IsNullOrWhiteSpace))
+        {
+            // Text is usable as identity only for a complete one-to-one mapping.
+            var nodeTexts = nodes.Select(node => Normalize(node.Text)).ToArray();
+            return nodeTexts.All(text => !string.IsNullOrWhiteSpace(text)) &&
+                nodeTexts.Distinct(StringComparer.Ordinal).Count() == nodes.Count &&
+                texts.Distinct(StringComparer.Ordinal).Count() == texts.Length &&
+                nodeTexts.ToHashSet(StringComparer.Ordinal).SetEquals(texts);
+        }
+
+        if (ids.Any(string.IsNullOrWhiteSpace) ||
+            ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+            return false;
+        var owners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var connection in dataXml.Root?.Element(diagram + "cxnLst")?.Elements(diagram + "cxn") ?? [])
+        {
+            if ((string?)connection.Attribute("type") != "presOf")
+                continue;
+            var source = ((string?)connection.Attribute("srcId"))?.Trim();
+            var destination = ((string?)connection.Attribute("destId"))?.Trim();
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(destination))
+                return false;
+            if (!owners.TryGetValue(destination, out var sources))
+                owners[destination] = sources = new HashSet<string>(StringComparer.Ordinal);
+            sources.Add(source);
+        }
+
+        var used = new HashSet<int>();
+        foreach (var node in nodes)
+        {
+            var matches = Enumerable.Range(0, ids.Length).Where(index =>
+                ids[index] == node.ModelId ||
+                owners.TryGetValue(ids[index]!, out var sources) && sources.Contains(node.ModelId)).ToArray();
+            if (matches.Length != 1)
+                return false;
+            var index = matches[0];
+            if (owners.TryGetValue(ids[index]!, out var mapped) &&
+                (mapped.Count != 1 || !mapped.Contains(node.ModelId)) ||
+                texts[index] != Normalize(node.Text) || !used.Add(index))
+                return false;
+        }
+        return true;
+    }
+
     private static SmartArtData? ReadSmartArtData(SmartArtShape smart)
     {
         // Find data part (ends with data*.xml)
