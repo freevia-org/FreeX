@@ -9,7 +9,8 @@ namespace FreeX.Core.Formula;
 /// </summary>
 /// <remarks>
 /// Excel wildcard rules: <c>*</c> matches any sequence of characters, <c>?</c> matches exactly one
-/// character, and <c>~</c> escapes the next character (<c>~*</c>, <c>~?</c>, <c>~~</c>).
+/// character, and <c>~</c> escapes the next character (<c>~*</c>, <c>~?</c>, <c>~~</c>, <c>~a</c>).
+/// An unpaired final tilde contributes no character.
 /// Surrogate pairs are treated as a single logical character.
 /// </remarks>
 internal static class FormulaWildcardHelper
@@ -54,20 +55,14 @@ internal static class FormulaWildcardHelper
     /// </summary>
     internal static string BuildPattern(string pattern, bool anchored)
     {
-        var sb = new System.Text.StringBuilder(anchored ? "^" : "");
+        var sb = new System.Text.StringBuilder(anchored ? @"\A" : "");
         for (int i = 0; i < pattern.Length; i++)
         {
             char ch = pattern[i];
-            if (ch == '~' && i + 1 < pattern.Length && pattern[i + 1] is '*' or '?' or '~')
+            if (ch == '~')
             {
-                sb.Append(Regex.Escape(pattern[++i].ToString()));
-                continue;
-            }
-
-            // A "~" that escapes nothing (end of pattern, or before an ordinary character) cannot match.
-            if (ch == '~' && !anchored && i == pattern.Length - 1)
-            {
-                sb.Append("(?!)");
+                if (i + 1 < pattern.Length)
+                    sb.Append(Regex.Escape(pattern[++i].ToString()));
                 continue;
             }
 
@@ -81,7 +76,7 @@ internal static class FormulaWildcardHelper
                 default:  sb.Append(Regex.Escape(ch.ToString())); break;
             }
         }
-        if (anchored) sb.Append('$');
+        if (anchored) sb.Append(@"\z");
         return sb.ToString();
     }
 }
