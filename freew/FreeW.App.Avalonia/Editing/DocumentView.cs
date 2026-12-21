@@ -9853,47 +9853,79 @@ public sealed partial class DocumentView : Control
     {
         var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
-        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
-        foreach (var paragraph in content)
-            foreach (var span in NoteSpans(paragraph))
-                lineH = Math.Max(lineH, span.Equation is { } equation
-                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
-                    : Build("Ag", span.Format).Height);
-        var right = x + availWidth;
-
         void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
                 _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX, Y = itemY });
         }
 
-        // Emit the number marker first (superscript), then the text flows after it on the same line.
         var numText = string.IsNullOrEmpty(number) ? string.Empty : number + " ";
         var numWidth = BuildForLayout(numText, numFmt).WidthIncludingTrailingWhitespace;
-        AddItem(numText, numFmt, x, y);
-
-        var textLeft = x + numWidth;
-        var penX = textLeft;
-        var lineVisibleRight = textLeft;
         var lineY = y;
-        var lineHasContent = false;
-
-        // Flatten the note's paragraphs into a single wrapped flow (note content is usually one paragraph).
         var first = true;
+        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
+        var previousAfter = 0.0;
         foreach (var para in content)
         {
-            if (!first)
+            var pf = ResolveParagraphFmt(para);
+            var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
+            var spans = NoteSpans(para);
+            foreach (var span in spans)
+                naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
+                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
+                    : Build("Ag", span.Format).Height);
+            lineH = ApplyLineSpacing(naturalHeight, pf);
+            var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
+            lineY += Math.Max(previousAfter, before);
+            var textLeft = x + pf.IndentLeftPt * PxPerPoint;
+            var firstLeft = textLeft + pf.FirstLineIndentPt * PxPerPoint;
+            var right = Math.Max(textLeft + 1, x + availWidth - pf.IndentRightPt * PxPerPoint);
+            var penX = firstLeft;
+            var lineVisibleRight = penX;
+            var lineHasContent = false;
+            var firstItem = _noteItems.Count;
+            var lineStart = penX;
+            var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
+
+            void AlignLine(bool isLast)
             {
-                // New paragraph in the note: break to a fresh line at the text-left indent.
+                var shift = AlignmentOffset(alignment, right - lineStart, lineVisibleRight - lineStart, isLast);
+                if (emitItems && shift > 0)
+                    for (var index = firstItem; index < _noteItems.Count; index++)
+                        _noteItems[index].X += shift;
+                if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
+                    return;
+                var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
+                var spaces = text.Count(character => character == ' ');
+                if (spaces == 0) return;
+                var extra = (right - lineVisibleRight) / spaces;
+                var consumed = 0;
+                for (var index = firstItem; index < _noteItems.Count; index++)
+                {
+                    _noteItems[index].X += consumed * extra;
+                    consumed += _noteItems[index].Text.Count(character => character == ' ');
+                }
+            }
+
+            void NextLine()
+            {
+                AlignLine(isLast: false);
                 lineY += lineH;
                 penX = textLeft;
+                lineStart = textLeft;
                 lineVisibleRight = textLeft;
                 lineHasContent = false;
+                firstItem = _noteItems.Count;
+            }
+
+            if (first)
+            {
+                AddItem(numText, numFmt, penX, lineY);
+                penX += numWidth;
+                lineVisibleRight = penX;
             }
             first = false;
             var consecutiveAutomaticHyphenLines = 0;
-
-            var spans = NoteSpans(para);
             var visibleText = string.Concat(spans.Select(span => span.Text));
             double SpanWidth((string Text, RunFormatting Format, Equation? Equation) span) =>
                 span.Equation is { } equation
@@ -9974,10 +10006,9 @@ public sealed partial class DocumentView : Control
                         if (useAutomaticHyphen)
                         {
                             AddRange(wordStart + segmentStart, automaticBreakAt - segmentStart, penX, lineY, hyphen: true);
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            lineVisibleRight = penX + MeasureRange(wordStart + segmentStart, automaticBreakAt - segmentStart)
+                                + Build("-", noteFmt).WidthIncludingTrailingWhitespace;
+                            NextLine();
                             segmentStart = automaticBreakAt;
                             consecutiveAutomaticHyphenLines++;
                             continue;
@@ -9985,10 +10016,7 @@ public sealed partial class DocumentView : Control
 
                         if (lineHasContent)
                         {
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            NextLine();
                             consecutiveAutomaticHyphenLines = 0;
                             continue;
                         }
@@ -10008,10 +10036,8 @@ public sealed partial class DocumentView : Control
                         if (hardBreakAt > segmentStart && hardBreakAt < core.Length)
                         {
                             AddRange(wordStart + segmentStart, hardBreakAt - segmentStart, penX, lineY);
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            lineVisibleRight = penX + MeasureRange(wordStart + segmentStart, hardBreakAt - segmentStart);
+                            NextLine();
                             segmentStart = hardBreakAt;
                             consecutiveAutomaticHyphenLines = 0;
                             continue;
@@ -10029,9 +10055,12 @@ public sealed partial class DocumentView : Control
                     break;
                 }
             }
+            AlignLine(isLast: true);
+            lineY += lineH;
+            previousAfter = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
         }
 
-        return lineY + lineH;
+        return lineY + previousAfter;
     }
 
     /// <summary>
@@ -10621,31 +10650,55 @@ public sealed partial class DocumentView : Control
     private void BuildFootnoteContinuationItems()
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
+        var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
 
         IReadOnlyList<Paragraph> FragmentParagraphs(DocumentFootnoteContinuationFragment fragment)
         {
             if (!sourceByNote.TryGetValue(fragment.NoteId, out var spans))
             {
                 spans = [];
+                var paragraphStarts = new List<(int, Paragraph)>();
+                var sourceOffset = 0;
                 if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
                 {
                     var first = true;
                     foreach (var paragraph in note.Content)
                     {
                         if (!first)
+                        {
                             spans.Add(("\n", RunFormatting.Default, null));
+                            sourceOffset++;
+                        }
                         first = false;
+                        paragraphStarts.Add((sourceOffset, paragraph));
                         foreach (var span in NoteSpans(paragraph))
-                            spans.Add((span.Text.ReplaceLineEndings("\n"), span.Format, span.Equation));
+                        {
+                            var text = span.Text.ReplaceLineEndings("\n");
+                            spans.Add((text, span.Format, span.Equation));
+                            sourceOffset += text.Length;
+                        }
                     }
                 }
                 sourceByNote[fragment.NoteId] = spans;
+                paragraphsByNote[fragment.NoteId] = paragraphStarts;
             }
 
-            var paragraphs = new List<Paragraph> { new() };
+            Paragraph CopyParagraph(int offset)
+            {
+                var source = paragraphsByNote[fragment.NoteId].LastOrDefault(item => item.Start <= offset);
+                if (source.Paragraph is null) return new Paragraph();
+                var format = source.Paragraph.Formatting;
+                if (offset > source.Start)
+                    format = format with { FirstLineIndentPt = 0, FirstLineIndentIsSet = true,
+                        SpaceBeforePt = 0, SpaceBeforeIsSet = true };
+                return new Paragraph { StyleId = source.Paragraph.StyleId, Formatting = format };
+            }
+
+            var paragraphs = new List<Paragraph> { CopyParagraph(fragment.SourceOffset) };
             var slices = SliceNoteSpans(spans, fragment.SourceOffset, fragment.Text.Length).ToList();
             if (string.Concat(slices.Select(span => span.Text)) == fragment.Text)
             {
+                var cursor = fragment.SourceOffset;
                 foreach (var span in slices)
                 {
                     var paragraphResult = paragraphs[^1];
@@ -10662,13 +10715,16 @@ public sealed partial class DocumentView : Control
                         {
                             if (index > 0)
                             {
-                                paragraphResult = new Paragraph();
+                                paragraphResult = CopyParagraph(cursor);
                                 paragraphs.Add(paragraphResult);
                             }
                             if (parts[index].Length > 0)
                                 paragraphResult.Runs.Add(new Run(parts[index], span.Format));
+                            cursor += parts[index].Length + (index < parts.Length - 1 ? 1 : 0);
                         }
                     }
+                    if (span.Equation is not null)
+                        cursor += span.Text.Length;
                 }
             }
             else
