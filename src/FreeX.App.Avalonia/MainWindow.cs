@@ -16014,9 +16014,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var resultsList = new ListBox { MinHeight = FindReplaceDialogPlanner.ResultsMinimumHeight };
         AutomationProperties.SetName(resultsList, Fr(FindReplaceDialogText.ResultsAutomationName));
         AutomationProperties.SetAutomationId(resultsList, "FindReplaceResultsList");
+        var updatingFindResults = false;
         resultsList.SelectionChanged += (_, _) =>
         {
-            if (resultsList.SelectedItem is WorkbookFindAllMatch match)
+            if (!updatingFindResults && resultsList.SelectedItem is WorkbookFindAllMatch match)
                 NavigateToFindAllMatch(match);
         };
         resultsList.ItemTemplate = new FuncDataTemplate<WorkbookFindAllMatch>(
@@ -16209,6 +16210,29 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RefreshShell(statusLabel.Text);
         }
 
+        void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)
+        {
+            updatingFindResults = true;
+            try
+            {
+                resultsList.ItemsSource = matches;
+            }
+            finally
+            {
+                updatingFindResults = false;
+            }
+        }
+
+        void RefreshVisibleFindResults()
+        {
+            if (!resultsBorder.IsVisible)
+                return;
+
+            var result = _session.FindAll(CurrentFindText(), BuildOptions(), MatchCase(), MatchEntire());
+            if (result.Success)
+                SetFindResults(result.Matches);
+        }
+
         void DoFindAll()
         {
             if (BlankSearchBlocked()) return;
@@ -16220,7 +16244,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 statusLabel.Text = result.ErrorMessage ?? Fr(FindReplaceDialogText.FindAllFailed);
                 return;
             }
-            resultsList.ItemsSource = result.Matches;
+            SetFindResults(result.Matches);
             resultsBorder.IsVisible = true;
             statusLabel.Text = result.MatchCount == 0
                 ? Fr(FindReplaceDialogText.NoMatchesFound)
@@ -16249,6 +16273,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     RunGuarded(() => ShowFindReplaceWarningAsync(r.ErrorMessage));
                 return;
             }
+            RefreshVisibleFindResults();
             if (r.ReplacedCount == 0)
             {
                 statusLabel.Text = r.MatchCount == 0
@@ -16274,6 +16299,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     RunGuarded(() => ShowFindReplaceWarningAsync(r.ErrorMessage));
                 return;
             }
+            RefreshVisibleFindResults();
             // WPF ReplaceAll: "No matches found." when nothing was replaced, else "Replaced N cell(s).".
             statusLabel.Text = r.ReplacedCount == 0
                 ? Fr(FindReplaceDialogText.NoMatchesFound)
