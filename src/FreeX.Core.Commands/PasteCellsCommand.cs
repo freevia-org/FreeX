@@ -177,16 +177,19 @@ public sealed class PasteMergedRegionsCommand : IWorkbookCommand
     private readonly GridRange _sourceRange;
     private readonly CellAddress _destination;
     private readonly bool _transpose;
+    private readonly IReadOnlyList<GridRange>? _sourceRegions;
     private List<GridRange>? _addedRegions;
 
     public string Label => "Paste Merged Regions";
 
-    public PasteMergedRegionsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose)
+    public PasteMergedRegionsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose,
+        IReadOnlyList<GridRange>? sourceRegions = null)
     {
         _sheetId = sheetId;
         _sourceRange = sourceRange;
         _destination = destination;
         _transpose = transpose;
+        _sourceRegions = sourceRegions;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -194,7 +197,6 @@ public sealed class PasteMergedRegionsCommand : IWorkbookCommand
         if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste merged regions source range or destination is invalid.");
 
-        var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
         var targetSheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(targetSheet, SheetProtectionPermission.FormatCells) is { } protectedOutcome)
             return protectedOutcome;
@@ -203,7 +205,8 @@ public sealed class PasteMergedRegionsCommand : IWorkbookCommand
         // Snapshot the overlapping source regions first: on a same-sheet paste, sourceSheet and
         // targetSheet are the SAME sheet, so AddMergedRegion below would otherwise mutate the very
         // collection being enumerated ("Collection was modified" mid-paste).
-        var overlappingRegions = sourceSheet.MergedRegions
+        var sourceRegions = _sourceRegions ?? ctx.GetSheet(_sourceRange.Start.Sheet).MergedRegions;
+        var overlappingRegions = sourceRegions
             .Where(region => region.Overlaps(_sourceRange))
             .ToList();
         foreach (var region in overlappingRegions)
