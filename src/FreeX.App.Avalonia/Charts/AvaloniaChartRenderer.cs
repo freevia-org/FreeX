@@ -134,6 +134,10 @@ public sealed class AvaloniaChartRenderer
             ClipToBounds = true,
             IsHitTestVisible = false,
         };
+        // Chart text is printed/exported content: draw it with grayscale antialiasing so its
+        // glyph colors match the PDF and the macOS host instead of picking up subpixel (LCD)
+        // color fringes that differ by platform and dilute thin, colored labels.
+        TextOptions.SetTextRenderingMode(canvas, TextRenderingMode.Antialias);
 
         // Chart-area border (on top of background, under everything else).
         AddChartAreaBorder(canvas, width, height);
