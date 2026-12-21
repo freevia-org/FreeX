@@ -616,6 +616,23 @@ public class ComplexFieldRoundTripTests
     }
 
     [Fact]
+    public void EditedCitationOptions_SurviveRoundTripAndRefresh()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        var field = new ComplexField(" CITATION Sm24 \\* MERGEFORMAT ");
+        CitationFieldEditing.TryUpdate(field, 0,
+            new CitationFieldOptions("Sm24", Pages: "12-14", SuppressAuthor: true), out var updated).Should().BeTrue();
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(updated.Instruction, "(2024, pp. 12-14)") } });
+        var reopened = RoundTrip(doc);
+        var run = reopened.Blocks.OfType<Paragraph>().Single().Runs.Single();
+        CitationFieldEditing.TryRead(run.ComplexField!, out var options).Should().BeTrue();
+        options.Single().Should().Be(new CitationFieldOptions("Sm24", Pages: "12-14", SuppressAuthor: true));
+        Citations.ResolveCitationField(reopened, run.ComplexField!, run.Text).Should().Be("(2024, pp. 12-14)");
+    }
+
+    [Fact]
     public void ComplexField_PreservesRunFormatting()
     {
         var doc = TextDocument.CreateEmpty();
