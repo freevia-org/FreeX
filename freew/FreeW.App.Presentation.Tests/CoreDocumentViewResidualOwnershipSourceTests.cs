@@ -14,7 +14,7 @@ public sealed class CoreDocumentViewResidualOwnershipSourceTests
         formatter.Should().Contain("public static class NoteNumberFormatter");
         crossReferences.Should().Contain("NoteNumberFormatter.Format(");
         notePlanner.Should().Contain("NoteNumberFormatter.Format(");
-        avalonia.Should().Contain("NoteNumberFormatter.Format(");
+        avalonia.Should().Contain("DocumentNoteRegionPlanner.ComputeDisplayNumber(");
         crossReferences.Should().NotContain("private static string FormatNoteNumber");
         notePlanner.Should().NotContain("private static string ToChicago");
         avalonia.Should().NotContain("NoteNumberFormat.LowerRoman => ToRoman(n");

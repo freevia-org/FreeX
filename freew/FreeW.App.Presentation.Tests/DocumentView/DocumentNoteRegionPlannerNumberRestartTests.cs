@@ -13,6 +13,38 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 /// </summary>
 public sealed class DocumentNoteRegionPlannerNumberRestartTests
 {
+    [Theory]
+    [InlineData(true, NoteNumberRestart.Continuous)]
+    [InlineData(true, NoteNumberRestart.EachSection)]
+    [InlineData(true, NoteNumberRestart.EachPage)]
+    [InlineData(false, NoteNumberRestart.Continuous)]
+    [InlineData(false, NoteNumberRestart.EachSection)]
+    public void CustomMarks_DoNotConsumeAutomaticNumbers(bool footnote, NoteNumberRestart restart)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var options = footnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        options.StartAt = 5;
+        options.NumberRestart = restart;
+        var paragraph = new Paragraph();
+        foreach (var id in new[] { 10, 20, 30 })
+        {
+            var run = footnote ? Run.FootnoteReference(id) : Run.EndnoteReference(id);
+            run.CustomNoteMarkFollows = id == 20;
+            paragraph.Runs.Add(run);
+            if (footnote)
+                document.Footnotes[id] = new Footnote(id, "note");
+            else
+                document.Endnotes[id] = new Endnote(id, "note");
+        }
+        document.Blocks.Add(paragraph);
+
+        var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(
+            document, footnote, restart == NoteNumberRestart.EachPage ? [10, 20, 30] : null);
+        sequences.Should().Equal(new Dictionary<int, int> { [10] = 5, [20] = 0, [30] = 6 });
+        DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[20], options).Should().BeEmpty();
+    }
+
     [Fact]
     public void FootnoteRows_FollowReferencesAcrossSectionNumberRestarts()
     {

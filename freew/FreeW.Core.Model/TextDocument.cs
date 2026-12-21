@@ -985,6 +985,9 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// </summary>
     public int? FootnoteId { get; set; }
 
+    /// <summary>The reference is followed by an authored mark rather than an automatic number.</summary>
+    public bool CustomNoteMarkFollows { get; set; }
+
     /// <summary>
     /// When set, this run is an endnote reference marker pointing at the endnote with this id in
     /// <see cref="TextDocument.Endnotes"/>. It carries no literal text of its own; the marker number

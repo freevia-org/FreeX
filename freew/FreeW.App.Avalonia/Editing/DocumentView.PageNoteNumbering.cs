@@ -17,7 +17,10 @@ public sealed partial class DocumentView
                 var ids = page.ToArray();
                 var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: true, ids);
                 foreach (var id in ids)
-                    desired[id] = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[id], _doc.FootnoteNumbering);
+                {
+                    var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[id], _doc.FootnoteNumbering);
+                    desired[id] = display.Length == 0 ? "\u200B" : display;
+                }
             }
             if (desired.Count == _footnoteMarkTextById.Count
                 && desired.All(pair => _footnoteMarkTextById.GetValueOrDefault(pair.Key) == pair.Value))

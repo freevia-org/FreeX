@@ -304,6 +304,7 @@ public static class RevisionEditPlanner
         ComplexField = source.ComplexField,
         FootnoteId = source.FootnoteId,
         EndnoteId = source.EndnoteId,
+        CustomNoteMarkFollows = source.CustomNoteMarkFollows,
         CommentId = source.CommentId,
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,
