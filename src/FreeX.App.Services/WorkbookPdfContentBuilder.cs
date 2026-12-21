@@ -2336,7 +2336,7 @@ public static partial class WorkbookPdfContentBuilder
             AddFillRect(ops, bounds, PresentationRgb.FromCellColor(fill), pageHeightPoints, scaleX, scaleY);
         }
 
-        if (!chart.IsPlotAreaLineSuppressed && chart.PlotAreaBorderThickness > 0)
+        if (!ChartStylePlanner.IsPlotAreaBorderSuppressed(chart) && chart.PlotAreaBorderThickness > 0)
         {
             var outline = chart.ResolvePlotAreaBorderColor(theme) ?? new CellColor(0xD9, 0xD9, 0xD9);
             AddStrokeRect(
