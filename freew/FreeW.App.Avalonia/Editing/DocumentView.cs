@@ -9645,7 +9645,12 @@ public sealed partial class DocumentView : Control
                 geometry.Width,
                 firstBand,
                 continuationBand,
-                atomicEquations: true);
+                atomicEquations: true,
+                measureText: (layout, text) => Build(text, RunFormatting.Default with
+                {
+                    FontSizePt = layout.FontSizePt,
+                    FontFamily = layout.FontFamily
+                }).WidthIncludingTrailingWhitespace);
 
             if (plan.Pages.Count == 0)
                 continue;

@@ -1215,7 +1215,7 @@ internal static class PaginationEngine
             var ids = NoteIdsOnFirstPage(blockCount);
             if (ids.Count == 0)
                 return carriedNoteDip;
-            var own = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip);
+            var own = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             // The carried height already includes a separator line; the page shows only one.
             return carriedNoteDip <= 0
                 ? own.EstimatedHeightDip
@@ -1237,7 +1237,7 @@ internal static class PaginationEngine
 
             carryChain.Add((pageIds, reserveDip, carryChain.Count + 1));
             var probe = carryChain.Append((Array.Empty<int>(), 1_000_000.0, carryChain.Count + 1)).ToList();
-            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(document, probe, contentWidthDip);
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(document, probe, contentWidthDip, WpfNoteTextMeasure.Measure);
             carriedNoteDip = bands.Count > 0 && bands[^1].HasContent ? bands[^1].EstimatedHeightDip : 0;
             if (carriedNoteDip <= 0)
                 carryChain.Clear();
@@ -1722,7 +1722,7 @@ internal static class PaginationEngine
             if (pageFootnoteIds.Count == 0)
                 continue;
             var pagePlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(
-                document, pageFootnoteIds, pageNumber: 1, contentWidthDip);
+                document, pageFootnoteIds, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             if (pagePlan.EstimatedHeightDip <= 0)
                 continue;
             var pageReserveDip = ClampFootnoteReserveDip(
@@ -1738,7 +1738,7 @@ internal static class PaginationEngine
         {
             var noteIds = document.Footnotes.Keys.OrderBy(id => id).ToList();
             var wholeDocumentPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(
-                document, noteIds, pageNumber: 1, contentWidthDip);
+                document, noteIds, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             if (wholeDocumentPlan.EstimatedHeightDip > 0)
             {
                 maxReserveDip = ClampFootnoteReserveDip(
@@ -1780,7 +1780,7 @@ internal static class PaginationEngine
         {
             if (pageFootnoteIds.Count == 0)
                 return false;
-            var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, pageFootnoteIds, pageNumber: 1, contentWidthDip);
+            var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, pageFootnoteIds, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             return plan.EstimatedHeightDip > 0
                 && ClampFootnoteReserveDip(plan.EstimatedHeightDip + footnoteFrameClearanceDip, page) > 0;
         }
