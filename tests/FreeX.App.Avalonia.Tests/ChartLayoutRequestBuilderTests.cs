@@ -103,11 +103,11 @@ public sealed class ChartLayoutRequestBuilderTests
 
         request.Should().NotBeNull();
         request!.DataTableRows.Should().NotBeNull();
-        request.DataTableRows.Should().HaveCount(4);
-        request.DataTableRows![0].Should().Equal("", "* Sales", "* Costs");
-        request.DataTableRows[1].Should().Equal("North", "10", "5");
-        request.DataTableRows[2].Should().Equal("South", "20", "15");
-        request.DataTableRows[3].Should().Equal("East", "30", "25");
+        // Excel's series-by-category table: a header row of categories, then one row per series.
+        request.DataTableRows.Should().HaveCount(3);
+        request.DataTableRows![0].Should().Equal("", "North", "South", "East");
+        request.DataTableRows[1].Should().Equal("* Sales", "10", "20", "30");
+        request.DataTableRows[2].Should().Equal("* Costs", "5", "15", "25");
     }
 
     [Fact]
