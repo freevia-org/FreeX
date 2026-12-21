@@ -853,7 +853,7 @@ public sealed partial class SlideCanvas : Control
         }
     }
 
-    private static Matrix ToAvaloniaMatrix(ShapeAffineTransform transform) =>
+    internal static Matrix ToAvaloniaMatrix(ShapeAffineTransform transform) =>
         new(
             transform.M11,
             transform.M12,
