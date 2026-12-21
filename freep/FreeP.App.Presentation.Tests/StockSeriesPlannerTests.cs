@@ -148,7 +148,7 @@ public sealed class StockSeriesPlannerTests
         chart.Categories.Add("A");
         void Add(double value, string? name, int group = 0)
         {
-            var series = new ChartSeries { Name = name, PlotGroupIndex = group };
+            var series = new ChartSeries { Name = name ?? string.Empty, PlotGroupIndex = group };
             series.Values.Add(value);
             if (value == 1000)
                 series.DataLabels = new ChartDataLabels { ShowValue = true, Position = DataLabelPosition.Center };
