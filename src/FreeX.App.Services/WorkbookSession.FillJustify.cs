@@ -1,5 +1,6 @@
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using Free.Shared.Localization;
 
 namespace FreeX.App.Services;
 
@@ -8,7 +9,7 @@ public sealed partial class WorkbookSession
     public FillJustifyPlan PlanFillJustify()
     {
         if (GetCurrentSelectedRanges().Count > 1)
-            return new(null, false, "Fill Justify cannot be used with multiple selections.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_MultipleSelections"));
 
         var commands = new List<IWorkbookCommand>();
         var extends = false;
@@ -16,7 +17,7 @@ public sealed partial class WorkbookSession
         {
             var sheet = Workbook.GetSheet(sheetId);
             if (sheet is null)
-                return new(null, false, "Sheet not found.");
+                return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_SheetNotFound"));
             var range = new GridRange(
                 new CellAddress(sheetId, SelectedRange.Start.Row, SelectedRange.Start.Col),
                 new CellAddress(sheetId, SelectedRange.End.Row, SelectedRange.End.Col));

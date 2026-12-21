@@ -1,18 +1,19 @@
 using System.Globalization;
+using Free.Shared.Localization;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
 
 /// <summary>Plans Excel's Fill &gt; Justify operation using the selected width and the first column's text.</summary>
-public sealed record FillJustifyPlan(IWorkbookCommand? Command, bool ExtendsSelection, string? Error = null);
+public sealed record FillJustifyPlan(IWorkbookCommand? Command, bool ExtendsSelection, LocalizedTextDescriptor? Error = null);
 
 public static class FillJustifyPlanner
 {
     public static FillJustifyPlan Create(Workbook workbook, Sheet sheet, GridRange range)
     {
         if (!range.Start.Sheet.Equals(sheet.Id) || !range.End.Sheet.Equals(sheet.Id))
-            return new(null, false, "The selection must be on the active worksheet.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_ActiveWorksheet"));
 
         double width = 0;
         for (var col = range.Start.Col; col <= range.End.Col; col++)
@@ -22,7 +23,7 @@ public static class FillJustifyPlanner
         }
         width -= 2; // The cell's text inset.
         if (width <= 0)
-            return new(null, false, "The selected columns have no visible width.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_NoVisibleWidth"));
 
         var source = sheet.EnumerateCells()
             .Where(item => item.Address.Row >= range.Start.Row && item.Address.Row <= range.End.Row &&
@@ -32,9 +33,9 @@ public static class FillJustifyPlanner
         if (source.Length == 0)
             return new(null, false);
         if (source.Any(item => item.Address.Col != range.Start.Col || item.Cell.HasFormula || item.Cell.Value is not TextValue))
-            return new(null, false, "Fill Justify requires text in the first selected column and empty cells in the remaining columns.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_TextOnly"));
         if (source.Any(item => ((TextValue)item.Cell.Value).Value.Length > 255))
-            return new(null, false, "Fill Justify supports up to 255 characters per source cell.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_TextLimit"));
 
         var fontSize = workbook.GetStyle(sheet.GetEffectiveStyleId(range.Start.Row, range.Start.Col)).FontSize;
         var text = string.Join(" ", source.Select(item => ((TextValue)item.Cell.Value).Value.Trim()).Where(value => value.Length > 0));
@@ -42,16 +43,16 @@ public static class FillJustifyPlanner
         if (lines.Count == 0)
             return new(null, false);
         if ((ulong)range.Start.Row + (ulong)lines.Count - 1 > CellAddress.MaxRow)
-            return new(null, false, "Text would extend beyond the worksheet.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_BeyondWorksheet"));
 
         var endRow = Math.Max(range.End.Row, range.Start.Row + (uint)lines.Count - 1);
         var target = new GridRange(range.Start, new CellAddress(sheet.Id, endRow, range.End.Col));
         if (sheet.MergedRegions.Any(region => region.Overlaps(target)))
-            return new(null, false, "Fill Justify cannot be used with merged cells.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_MergedCells"));
         if (endRow > range.End.Row && sheet.EnumerateCells().Any(item =>
             item.Address.Row > range.End.Row && item.Address.Row <= endRow &&
             item.Address.Col == range.Start.Col && (item.Cell.HasFormula || item.Cell.Value is not BlankValue)))
-            return new(null, false, "Fill Justify would overwrite data below the selected range.");
+            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_WouldOverwrite"));
 
         var edits = new List<(CellAddress Address, Cell NewCell)>();
         for (var index = 0; index < lines.Count; index++)
