@@ -11098,6 +11098,7 @@ public sealed partial class DocumentView : Control
             && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
         var supportsThroughFragments = cells.All(cell => cell.EquationElement is null)
             && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
+        var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
 
         // AV-WRAP: ask the shared presentation planner for the current line's effective width.
         double PeekLineAvail(double estimatedH, double baseAlignWidth, double textLeftInset)
@@ -11224,8 +11225,10 @@ public sealed partial class DocumentView : Control
             if (supportsThroughFragments && _wrapExclusions.Any(z => z.Wrapping == ImageWrapping.Through)
                 && BuildFloatingTextWrapLinePlan(lineH2, lineAlignWidth,
                     textLeftInsetDip: paraLeftInset + lineExtraInset) is { TextFragments: { Count: > 0 } fragments } wrapPlan)
-                throughFit = FitFloatingTextFragments(cells, measured, lineStart, i + 1, fragments,
-                    pf, wrapPlan.ColumnLeftDip, defaultTabStopPt);
+                throughFit = bidiThrough
+                    ? FitBidiFloatingTextFragments(cells, measured, lineStart, i + 1, fragments, pf, wrapPlan.ColumnLeftDip, defaultTabStopPt)
+                    : FitFloatingTextFragments(cells, measured, lineStart, i + 1, fragments,
+                        pf, wrapPlan.ColumnLeftDip, defaultTabStopPt);
 
             if (!cells[i].IsTextElementContinuation && i > lineStart
                 && (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail))
@@ -11327,6 +11330,27 @@ public sealed partial class DocumentView : Control
     }
 
     private sealed record FragmentTab(double End, double LeaderEnd, TabLeader Leader);
+
+    private static FragmentFit FitBidiFloatingTextFragments(
+        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments,
+        ParagraphFormatting formatting, double tabOrigin, double defaultTabStopPt)
+    {
+        if (!formatting.Rtl)
+            return FitFloatingTextFragments(cells, widths, from, to, fragments, formatting, tabOrigin, defaultTabStopPt);
+
+        // Fit in logical reading order, then restore the physical coordinates of each interval.
+        var mirror = fragments[0].LeftDip + fragments[^1].RightDip;
+        var reversed = fragments.Reverse()
+            .Select(f => f with { XDip = mirror - f.RightDip }).ToArray();
+        var fit = FitFloatingTextFragments(cells, widths, from, to, reversed, formatting, tabOrigin, defaultTabStopPt);
+        var physical = new Dictionary<int, double>();
+        foreach (var (index, left) in fit.Starts)
+        {
+            var fragment = reversed.First(f => Math.Abs(f.LeftDip - left) < 0.01);
+            physical[index] = mirror - fragment.RightDip;
+        }
+        return new FragmentFit(fit.End, physical);
+    }
 
     private sealed record FragmentPlacement(double X, double WordGap, int LastVisible);
 
@@ -11625,9 +11649,13 @@ public sealed partial class DocumentView : Control
             && wrapLinePlan?.TextFragments is { Count: > 0 } fragments ? fragments : null;
         if (throughFragments is not null)
             wordGap = 0;
-        var throughFit = throughFragments is null ? null : FitFloatingTextFragments(
-            cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt));
-        var fragmentPlacements = throughFit is null ? null : AlignFloatingTextFragments(
+        var bidiThrough = throughFragments is not null && alignment != TextAlignment.Justify
+            && automaticHyphenWidth == 0 && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
+            && CanShapeBidi(cells, from, to, pf.Rtl);
+        var throughFit = throughFragments is null ? null : bidiThrough
+            ? FitBidiFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt))
+            : FitFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt));
+        var fragmentPlacements = throughFit is null || bidiThrough ? null : AlignFloatingTextFragments(
             cells, measured, from, to, throughFragments!, throughFit, alignment, isLast,
             colLeft + leftInset + availableWidth / 2);
         var usesSplitFloatFragments = splitLine is not null
@@ -11832,7 +11860,12 @@ public sealed partial class DocumentView : Control
                 x += fragmentGap;
         }
 
-        if (bidiLine is not null)
+        if (bidiThrough && throughFit is not null && throughFragments is not null)
+        {
+            x = PlaceBidiFloatingTextFragments(cells, from, to, throughFragments, throughFit,
+                pf.Rtl, alignment, firstPlaced);
+        }
+        else if (bidiLine is not null)
         {
             foreach (var element in bidiLine.Elements)
             {

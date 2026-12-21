@@ -206,6 +206,47 @@ public sealed class DocumentViewWrapExclusionTests
         leadersAvoidInk.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ThroughWrap_ShapesBidiFragmentsWithoutPaintingTheContour(bool rtl, bool arabic)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var sample = arabic ? "\u0633\u0644\u0627\u0645 ABC" : "\u05d0\u05d1\u05d2 ABC";
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat(sample, 35)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Rtl = rtl };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var bidi = view.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            bidi[0].Rtl.Should().BeTrue();
+            bidi[0].X.Should().BeGreaterThan(bidi[1].X);
+            var zone = view.WrapExclusionZones[0].Rect;
+            var glyphs = view.GetPlacedForBlock(0).Where(p => p.W > 0 && !char.IsWhiteSpace(p.Ch)).ToArray();
+            var firstY = glyphs.Min(p => p.Y);
+            var left = zone.Left;
+            var openingLeft = left + 180 * 4.0 / 3.0 * 4800 / 21600;
+            var openingRight = left + 180 * 4.0 / 3.0 * 16800 / 21600;
+            var right = zone.Right;
+            var band = glyphs.Where(p => p.Y < firstY + 45).ToArray();
+            band.Should().NotBeEmpty();
+            band.Should().Contain(p => p.X >= openingLeft && p.X + p.W <= openingRight);
+            if (rtl)
+                bidi[0].X.Should().BeGreaterThan(right);
+            band.Should().OnlyContain(p => p.X + p.W <= left + 1
+                || (p.X >= openingLeft - 1 && p.X + p.W <= openingRight + 1)
+                || p.X >= right - 1);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task NoFloat_layout_is_unchanged()
     {
