@@ -639,6 +639,16 @@ public sealed partial class DocumentView : Control
     public event Action<string>? HyperlinkActivated;
 
     public event Action<RibbonCommandId>? ContextMenuCommandRequested;
+    public event Action<DocumentView, ComplexField>? CitationEditRequested;
+
+    public void ApplyCitationOptions(ComplexField field, IReadOnlyList<CitationFieldOptions> options)
+    {
+        if (!IsEditingLocked && ReferenceEdits.EditCitation(field, options))
+        {
+            InvalidateLayoutAndVisual();
+            Focus();
+        }
+    }
 
     /// <summary>
     /// Gets or sets the view mode. Switching modes triggers a full re-layout and visual invalidation.
@@ -19684,12 +19694,15 @@ public sealed partial class DocumentView : Control
         var grammarIssue = diagnostic is { Kind: ProofingDiagnosticKind.Grammar }
             ? ProofingReviewIssue.FromDiagnostic(diagnostic)
             : null;
+        var citationField = ComplexFieldRunAtCaret()?.ComplexField;
+        var canEditCitation = citationField is not null && CitationFieldEditing.TryRead(citationField, out _);
         var editorMenu = FreeWContextMenuPlanner.BuildEditor(new FreeWEditorContextMenuState(
                 CanUndo,
                 CanRedo,
                 HasSelection: SelectedText.Length > 0,
                 CanPaste: CanPasteProvider?.Invoke() == true,
-                CanEdit: !IsEditingLocked),
+                CanEdit: !IsEditingLocked,
+                CanEditCitation: canEditCitation),
                 diagnostic is { Kind: ProofingDiagnosticKind.Spelling } spelling
                     ? new FreeWSpellingContextMenuState(
                         spelling,
@@ -19704,6 +19717,11 @@ public sealed partial class DocumentView : Control
         var menu = AvaloniaContextMenuRenderer.BuildContextMenu(editorMenu,
             commandId =>
             {
+                if (commandId.Value == FreeWContextMenuPlanner.EditorEditCitation && citationField is not null)
+                {
+                    CitationEditRequested?.Invoke(this, citationField);
+                    return;
+                }
                 if (grammarIssue is not null && ExecuteGrammarContextMenuCommand(grammarIssue, commandId))
                     return;
 

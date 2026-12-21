@@ -70,6 +70,9 @@ public sealed record NamedStyleApplicationResult(
 /// </summary>
 public sealed class DocumentEditingSession
 {
+    internal void SetCitationFieldOptions(Run run, ComplexField field, string result) =>
+        _commands.Execute(new SetCitationFieldOptionsCommand(run, field, result));
+
     private readonly Func<string?> _revisionAuthor;
     private readonly Func<string?> _revisionDateXml;
     private DocumentCommandBus _commands;
