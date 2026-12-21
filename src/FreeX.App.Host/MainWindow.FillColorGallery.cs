@@ -35,7 +35,8 @@ public partial class MainWindow
     private void PopulateFillColorGallery(ContextMenu menu) =>
         FillColorGalleryBuilder.Populate(menu, _workbook.Theme,
             swatch => ApplyFillColorSwatch(swatch, menu),
-            (sender, args) => FillColorPickerBtn_Click(sender, args));
+            (sender, args) => FillColorPickerBtn_Click(sender, args),
+            _selectedFillColor, _selectedFillThemeColor);
 
     private void ApplyFillColorSwatch(CellColorSwatch? swatch, ContextMenu menu)
     {
@@ -50,28 +51,36 @@ public partial class MainWindow
 internal static class FillColorGalleryBuilder
 {
     internal static void Populate(ContextMenu menu, WorkbookTheme theme, Action<CellColorSwatch?> apply,
-        RoutedEventHandler moreColors)
+        RoutedEventHandler moreColors, CellColor? selectedColor = null,
+        WorkbookThemeColorReference? selectedThemeColor = null)
     {
         menu.Items.Clear();
         var palette = new StackPanel { Margin = new Thickness(6, 4, 6, 4) };
+        var swatchButtons = new List<(CellColorSwatch Swatch, Button Button)>();
         var columns = CellColorPalettePlanner.BuildThemePalette(theme);
         AddFillColorGallerySection(palette, UiText.Get("ColorPicker_ThemeColors"),
             Enumerable.Range(0, columns[0].Shades.Count)
-                .SelectMany(row => columns.Select(column => column.Shades[row])), apply);
+                .SelectMany(row => columns.Select(column => column.Shades[row])), apply, swatchButtons);
         AddFillColorGallerySection(palette, UiText.Get("ColorPicker_StandardColors"),
-            CellColorPalettePlanner.BuildStandardSwatches(), apply);
+            CellColorPalettePlanner.BuildStandardSwatches(), apply, swatchButtons);
 
-        menu.Items.Add(new MenuItem { Header = palette, Padding = new Thickness(0), StaysOpenOnClick = true, Focusable = false });
+        var paletteItem = new MenuItem { Header = palette, Padding = new Thickness(0), StaysOpenOnClick = true };
+        menu.Items.Add(paletteItem);
         var noFill = new MenuItem { Header = UiText.Get("FormatCells_NoFill") };
         noFill.Click += (_, _) => apply(null);
         menu.Items.Add(noFill);
         var more = new MenuItem { Header = UiText.Get("ColorPicker_MoreColorsEllipsis") };
         more.Click += moreColors;
         menu.Items.Add(more);
+
+        var initial = swatchButtons.FindIndex(entry =>
+            entry.Swatch.Color == selectedColor && entry.Swatch.ThemeColor == selectedThemeColor);
+        FillColorGalleryKeyboardNavigation.Attach(menu, paletteItem, swatchButtons.Select(entry => entry.Button).ToArray(),
+            noFill, more, initial < 0 ? 0 : initial);
     }
 
     private static void AddFillColorGallerySection(Panel panel, string title, IEnumerable<CellColorSwatch> swatches,
-        Action<CellColorSwatch?> apply)
+        Action<CellColorSwatch?> apply, List<(CellColorSwatch Swatch, Button Button)> swatchButtons)
     {
         panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 3, 0, 3) });
         var grid = new UniformGrid { Columns = 10 };
@@ -80,6 +89,9 @@ internal static class FillColorGalleryBuilder
             var button = new Button
             {
                 Width = 18, Height = 18, Margin = new Thickness(1), Padding = new Thickness(0),
+                Focusable = false,
+                BorderBrush = System.Windows.Media.Brushes.Gray,
+                BorderThickness = new Thickness(1),
                 Background = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(swatch.Color.R, swatch.Color.G, swatch.Color.B)),
                 ToolTip = UiText.Format("ColorPicker_GroupSwatchToolTip", title, swatch.Hex)
@@ -91,6 +103,7 @@ internal static class FillColorGalleryBuilder
                 args.Handled = true;
             };
             grid.Children.Add(button);
+            swatchButtons.Add((swatch, button));
         }
         panel.Children.Add(grid);
     }
