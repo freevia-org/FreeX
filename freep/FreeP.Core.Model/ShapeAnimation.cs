@@ -175,8 +175,11 @@ public sealed class ShapeAnimation
     public string? PreservedTextTargetXml { get; set; }
 
     /// <summary>Character and unrecognized text targets cannot be rendered as whole shapes.</summary>
-    public bool HasUnsupportedTextTarget => CharacterRangeStart.HasValue
-        || CharacterRangeEnd.HasValue || PreservedTextTargetXml is not null;
+    public bool HasCharacterRange => CharacterRangeStart.HasValue || CharacterRangeEnd.HasValue;
+
+    public bool HasUnsupportedTextTarget => PreservedTextTargetXml is not null
+        || (HasCharacterRange && (!CharacterRangeStart.HasValue || !CharacterRangeEnd.HasValue
+            || CharacterRangeEnd < CharacterRangeStart || ParagraphRangeStart.HasValue));
 }
 
 /// <summary>The role of the animation in the build sequence.</summary>
