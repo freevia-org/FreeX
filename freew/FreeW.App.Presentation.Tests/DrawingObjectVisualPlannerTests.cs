@@ -5,6 +5,26 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DrawingObjectVisualPlannerTests
 {
     [Fact]
+    public void TextLayout_AppliesDisplayCapsAndTrackingWithoutChangingSourceOffsets()
+    {
+        var format = RunFormatting.Default with { SmallCaps = true, FontSizePt = 10, CharacterSpacingPt = 2 };
+        var plan = new DrawingObjectTextPlan("aB", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+                [new DrawingObjectTextRunPlan("aB", format, 0, 0)])]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 60,
+            (s, f) => s.Length * (f.FontSizePt ?? 10), f => f.FontSizePt ?? 10);
+        layout.Glyphs.Select(g => g.Text).Should().Equal("A", "B");
+        layout.Glyphs.Select(g => g.Formatting.FontSizePt).Should().Equal(8, 10);
+        (layout.Glyphs[1].X - layout.Glyphs[0].X).Should().BeApproximately(8 + 8.0 / 3, 0.01);
+        layout.Glyphs.Select(g => g.Offset).Should().Equal(0, 1);
+        plan.Text.Should().Be("aB");
+        DrawingObjectTextTypography.Resolve("a", format with { AllCaps = true }, 11)
+            .Formatting.FontSizePt.Should().Be(10);
+    }
+
+    [Fact]
     public void CharacterDecorations_MergeVisualNeighborsButNotLinesOrGaps()
     {
         var format = RunFormatting.Default with

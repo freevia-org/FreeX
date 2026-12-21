@@ -56,6 +56,25 @@ public sealed partial class DocumentView
                 return starts.Length - 1;
             }
 
+            var display = new System.Text.StringBuilder(text.Length);
+            var displayRuns = new List<(int Start, int Length, RunFormatting Formatting)>();
+            for (var offset = 0; offset < text.Length;)
+            {
+                var element = StringInfo.GetNextTextElement(text, offset);
+                var f = paragraph.Runs[RunAt(offset, false)].Formatting;
+                var resolved = DrawingObjectTextTypography.Resolve(element, f, DefaultFontSizePt);
+                display.Append(resolved.Text);
+                if (displayRuns.Count > 0 && displayRuns[^1].Formatting == resolved.Formatting)
+                {
+                    var previous = displayRuns[^1];
+                    displayRuns[^1] = (previous.Start, previous.Length + element.Length, previous.Formatting);
+                }
+                else
+                    displayRuns.Add((offset, element.Length, resolved.Formatting));
+                offset += element.Length;
+            }
+            var displayText = display.ToString();
+
             static Typeface Face(RunFormatting f) => new(
                 f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
                 f.Italic ? FontStyle.Italic : FontStyle.Normal,
@@ -98,16 +117,16 @@ public sealed partial class DocumentView
                 var segmentWidth = Math.Max(1, contentWidth - segmentLeft - segmentRight);
                 var splitFirst = segmentStart == 0 && (segmentLeft != left || segmentRight != rightInset);
                 var spans = new List<ValueSpan<TextRunProperties>>();
-                for (var i = 0; i < paragraph.Runs.Count; i++)
+                foreach (var run in displayRuns)
                 {
-                    var f = paragraph.Runs[i].Formatting;
-                    var start = Math.Max(segmentStart, starts[i]);
-                    var end = starts[i] + paragraph.Runs[i].Text.Length;
+                    var f = run.Formatting;
+                    var start = Math.Max(segmentStart, run.Start);
+                    var end = run.Start + run.Length;
                     if (end > start && f != format)
                         spans.Add(new ValueSpan<TextRunProperties>(start - segmentStart, end - start,
                             new GenericTextRunProperties(Face(f), FontSizePx(f), foregroundBrush: BrushFor(f.ColorHex))));
                 }
-                var layout = new TextLayout(text[segmentStart..], Face(format), FontSizePx(format), BrushFor(format.ColorHex),
+                var layout = new TextLayout(displayText[segmentStart..], Face(format), FontSizePx(format), BrushFor(format.ColorHex),
                     alignment, TextWrapping.Wrap, TextTrimming.None, null, flow,
                     maxWidth: segmentWidth, lineHeight: lineHeight, maxLines: splitFirst ? 1 : 0, textStyleOverrides: spans);
                 var textX = inset + segmentLeft;
@@ -149,9 +168,10 @@ public sealed partial class DocumentView
                             var rtlElement = bounds[0].FlowDirection == FlowDirection.RightToLeft;
                             var index = RunAt(offset, false);
                             var run = paragraph.Runs[index];
+                            var resolved = DrawingObjectTextTypography.Resolve(element, run.Formatting, DefaultFontSizePt);
                             glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
-                                lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
-                                { Text = element, RightToLeft = rtlElement });
+                                lineIndex, textX + box.X, lineY, box.Width, line.Height, resolved.Formatting)
+                                { Text = resolved.Text, RightToLeft = rtlElement });
                             carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
                                 textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
                             var endIndex = RunAt(offset + length, true);
