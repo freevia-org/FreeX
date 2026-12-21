@@ -3190,7 +3190,7 @@ public class DocxRoundTripTests
             var word = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
             var xml = XDocument.Load(part);
             var element = xml.Descendants(word + (endnote ? "endnoteReference" : "footnoteReference")).Single();
-            element.Attribute(word + "customMarkFollows")?.Value.Should().Be("1");
+            element.Attribute(word + "customMarkFollows")!.Value.Should().Be("1");
         }
 
         var reopened = DocxReader.Read(new MemoryStream(bytes));
