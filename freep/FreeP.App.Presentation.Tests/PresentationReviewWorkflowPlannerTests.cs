@@ -365,7 +365,7 @@ public sealed class PresentationReviewWorkflowPlannerTests
             "Please ask @Nora.Reviewer ".Length,
             0,
             candidate,
-            null));
+            null) { MentionStart = 11, MentionLength = 14 });
     }
 
     [Fact]
