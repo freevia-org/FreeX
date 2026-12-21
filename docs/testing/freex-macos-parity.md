@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: In-place Advanced Filter recalculates visibility-dependent formulas such as SUBTOTAL. Copy-to-location retains the source rows and their totals. Focused Avalonia checks cover both paths. No WPF tests ran.
+
 - 2026-12-21: Histogram and Waterfall plots omit the default outline in Avalonia and PDF. Authored borders and explicit no-line settings remain supported. Focused policy, rendering and PDF checks cover these defaults. No WPF tests ran.
 
 - 2026-12-21: Rejected inline validation keeps the editor focused for correction on Enter, Tab and Ctrl+Enter. Warning cancellation discards the edit. Focused Avalonia checks cover both outcomes. No WPF tests ran.

@@ -24421,6 +24421,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (plan is null)
             return;
 
+        ApplyAdvancedFilterPlan(plan);
+    }
+
+    private void ApplyAdvancedFilterPlan(AdvancedFilterPlan plan)
+    {
         var result = _session.ExecuteAdvancedFilterPlan(plan);
         if (!result.Success)
         {
@@ -24428,6 +24433,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_AdvancedFilterFailed"));
             return;
         }
+
+        // In-place filtering changes row visibility without reporting edited cells. Formulas
+        // such as SUBTOTAL depend on that visibility and need a workbook recalculation.
+        if (plan.OutputMode == AdvancedFilterOutputMode.FilterInPlace)
+            RecalculateAfterAutoFilterMutation();
 
         _filterWorkflowSession.RememberAdvancedFilter(
             plan.ListRange,
