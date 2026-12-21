@@ -216,83 +216,72 @@ public static class DrawingObjectTextLayoutPlanner
             // The current line remains in the list; StartLine replaces it after a hard break.
         }
 
-        bool IsWordStart(IReadOnlyList<DrawingObjectTextRunPlan> paragraphRuns, int runPosition, int offset)
-        {
-            if (offset > 0)
-                return char.IsWhiteSpace(paragraphRuns[runPosition].Text[offset - 1]);
-
-            for (var previousRun = runPosition - 1; previousRun >= 0; previousRun--)
-            {
-                var previousText = paragraphRuns[previousRun].Text ?? string.Empty;
-                if (previousText.Length == 0)
-                    continue;
-                return char.IsWhiteSpace(previousText[^1]);
-            }
-
-            return true;
-        }
-
-        double MeasureWord(
-            IReadOnlyList<DrawingObjectTextRunPlan> paragraphRuns,
-            int runPosition,
-            int offset)
-        {
-            var wordWidth = 0d;
-            for (var wordRun = runPosition; wordRun < paragraphRuns.Count; wordRun++)
-            {
-                var wordText = paragraphRuns[wordRun].Text ?? string.Empty;
-                var wordOffset = wordRun == runPosition ? offset : 0;
-                for (; wordOffset < wordText.Length;)
-                {
-                    var element = System.Globalization.StringInfo.GetNextTextElement(wordText, wordOffset);
-                    if (char.IsWhiteSpace(element[0]))
-                        return wordWidth;
-                    wordWidth += Math.Max(1, measure(
-                        element, paragraphRuns[wordRun].Formatting));
-                    wordOffset += element.Length;
-                }
-            }
-
-            return wordWidth;
-        }
-
         for (var paragraphIndex = 0; paragraphIndex < plan.Paragraphs.Count; paragraphIndex++)
         {
             var paragraph = plan.Paragraphs[paragraphIndex];
             current.Alignment = paragraph.Alignment;
-            var hasRun = false;
-            for (var runPosition = 0; runPosition < paragraph.Runs.Count; runPosition++)
+            if (paragraph.Runs.Count == 0)
             {
-                var run = paragraph.Runs[runPosition];
-                var text = run.Text ?? string.Empty;
-                hasRun = true;
-                current.CaretStops.Add(new TextLayoutCaret(
-                    run.ParagraphIndex, run.RunIndex, 0, current.Width, run.Formatting));
+                current.CaretStops.Add(new TextLayoutCaret(paragraphIndex, 0, 0, current.Width, RunFormatting.Default));
+            }
+            else
+            {
+                var text = string.Concat(paragraph.Runs.Select(run => run.Text));
+                var starts = new int[paragraph.Runs.Count];
+                for (var index = 1; index < starts.Length; index++)
+                    starts[index] = starts[index - 1] + paragraph.Runs[index - 1].Text.Length;
+
+                // Text elements may span formatting runs. Resolve their endpoints back to source offsets.
+                int RunAt(int offset, bool end)
+                {
+                    for (var index = 0; index < starts.Length - 1; index++)
+                        if (offset < starts[index + 1] || (end && offset == starts[index + 1]))
+                            return index;
+                    return starts.Length - 1;
+                }
+
+                void AddCaret(int offset, bool end)
+                {
+                    var index = RunAt(offset, end);
+                    var source = paragraph.Runs[index];
+                    current.CaretStops.Add(new TextLayoutCaret(
+                        source.ParagraphIndex, source.RunIndex, offset - starts[index], current.Width, source.Formatting));
+                }
+
+                double MeasureWord(int offset)
+                {
+                    var width = 0d;
+                    while (offset < text.Length)
+                    {
+                        var element = System.Globalization.StringInfo.GetNextTextElement(text, offset);
+                        if (char.IsWhiteSpace(element[0]))
+                            break;
+                        width += Math.Max(1, measure(element, paragraph.Runs[RunAt(offset, false)].Formatting));
+                        offset += element.Length;
+                    }
+                    return width;
+                }
+
+                AddCaret(0, false);
                 for (var offset = 0; offset < text.Length;)
                 {
                     var element = System.Globalization.StringInfo.GetNextTextElement(text, offset);
                     var character = element[0];
+                    var run = paragraph.Runs[RunAt(offset, false)];
                     if (character is '\r' or '\n')
                     {
-                        var breakLength = character == '\r'
-                            && offset + 1 < text.Length
-                            && text[offset + 1] == '\n'
-                            ? 2
-                            : 1;
-                        current.CaretStops.Add(new TextLayoutCaret(
-                            run.ParagraphIndex, run.RunIndex, offset, current.Width, run.Formatting));
+                        AddCaret(offset, false);
                         FinishLine();
                         StartLine(paragraph.Alignment);
-                        current.CaretStops.Add(new TextLayoutCaret(
-                            run.ParagraphIndex, run.RunIndex, offset + breakLength, current.Width, run.Formatting));
-                        offset += breakLength;
+                        offset += element.Length;
+                        AddCaret(offset, true);
                         continue;
                     }
 
                     if (!char.IsWhiteSpace(character)
-                        && IsWordStart(paragraph.Runs, runPosition, offset))
+                        && (offset == 0 || char.IsWhiteSpace(text[offset - 1])))
                     {
-                        var wordWidth = MeasureWord(paragraph.Runs, runPosition, offset);
+                        var wordWidth = MeasureWord(offset);
 
                         if (current.Width > 0
                             && wordWidth <= contentWidth
@@ -300,8 +289,7 @@ public static class DrawingObjectTextLayoutPlanner
                         {
                             FinishLine();
                             StartLine(paragraph.Alignment);
-                            current.CaretStops.Add(new TextLayoutCaret(
-                                run.ParagraphIndex, run.RunIndex, offset, current.Width, run.Formatting));
+                            AddCaret(offset, false);
                         }
                     }
 
@@ -310,24 +298,19 @@ public static class DrawingObjectTextLayoutPlanner
                     {
                         FinishLine();
                         StartLine(paragraph.Alignment);
-                        current.CaretStops.Add(new TextLayoutCaret(
-                            run.ParagraphIndex, run.RunIndex, offset, current.Width, run.Formatting));
+                        AddCaret(offset, false);
                     }
 
                     var glyphHeight = Math.Max(1, lineHeight(run.Formatting));
                     current.LineHeight = Math.Max(current.LineHeight, glyphHeight);
                     current.Glyphs.Add(new TextLayoutGlyph(
-                        element, run.ParagraphIndex, run.RunIndex, offset,
+                        element, run.ParagraphIndex, run.RunIndex, offset - starts[RunAt(offset, false)],
                         current.Width, glyphWidth, glyphHeight, run.Formatting));
                     current.Width += glyphWidth;
-                    current.CaretStops.Add(new TextLayoutCaret(
-                        run.ParagraphIndex, run.RunIndex, offset + element.Length, current.Width, run.Formatting));
                     offset += element.Length;
+                    AddCaret(offset, true);
                 }
             }
-
-            if (!hasRun)
-                current.CaretStops.Add(new TextLayoutCaret(paragraphIndex, 0, 0, current.Width, RunFormatting.Default));
 
             // Paragraphs are hard line breaks even when the final run is empty. Keep the final line so
             // its caret stop remains addressable, but do not add a phantom line after the last paragraph.

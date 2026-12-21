@@ -763,6 +763,136 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Shape_text_vertical_and_line_edge_keys_extend_selection()
+    {
+        string? selected = null, edge = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "abc");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Add(new Paragraph("xy"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Down, KeyModifiers = KeyModifiers.Shift });
+            selected = view.SelectedText;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Home, KeyModifiers = KeyModifiers.Shift });
+            edge = view.SelectedText;
+        });
+        if (!ran) return;
+        selected.Should().Be("\nxy");
+        edge.Should().Be("\n");
+    }
+
+    [Fact]
+    public async Task Shape_text_keyboard_selection_and_clipboard_use_the_shape_story()
+    {
+        string? word = null, all = null, after = null;
+        int collapsed = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "alpha beta");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Left, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift });
+            word = view.SelectedText;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            collapsed = view.ShapeTextCaretInfo!.Value.Offset;
+            view.SelectAll();
+            all = view.SelectedText;
+            view.TryDeleteSelection().Should().BeTrue();
+            after = shape.PlainText;
+        });
+        if (!ran) return;
+        word.Should().Be("beta");
+        collapsed.Should().Be(6);
+        all.Should().Be("alpha beta");
+        after.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Rich_paste_replaces_shape_selection_without_editing_body()
+    {
+        string? text = null;
+        bool bold = false;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "old");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectAllText();
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("new", RunFormatting.Default with { Bold = true }));
+            source.Blocks.Add(paragraph);
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            text = shape.PlainText;
+            bold = shape.TextParagraphs[0].Runs.Any(run => run.Text == "new" && run.Formatting.Bold);
+        });
+        if (!ran) return;
+        text.Should().Be("new");
+        bold.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Shape_text_navigation_and_deletion_cross_formatting_runs()
+    {
+        string? result = null;
+        bool boldPreserved = false;
+        int leftRun = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var runs = shape.TextParagraphs[0].Runs;
+            runs.Clear();
+            runs.Add(new Run("Ae", RunFormatting.Default with { Bold = true }));
+            runs.Add(new Run("\u0301\U0001F469\u200D", RunFormatting.Default));
+            runs.Add(new Run("\U0001F4BBx", RunFormatting.Default with { Italic = true }));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            leftRun = view.ShapeTextCaretInfo!.Value.TextRunIndex;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            result = shape.PlainText;
+            boldPreserved = shape.TextParagraphs[0].Runs[0].Formatting.Bold;
+        });
+
+        if (!ran) return;
+        leftRun.Should().Be(1);
+        result.Should().Be("Ae\u0301x");
+        boldPreserved.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Pointer_caret_placement_applies_the_shape_text_rotation_transform()
     {
         var offsets = new Dictionary<ShapeTextDirection, int>();

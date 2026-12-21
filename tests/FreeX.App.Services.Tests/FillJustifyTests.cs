@@ -92,6 +92,7 @@ public sealed class FillJustifyTests
         session.SelectRange(GridRange.Parse("A1:A1", sheet.Id));
         var narrow = session.PlanFillJustify();
         narrow.ExtendsSelection.Should().BeTrue();
+        narrow.OverwritesBelowSelection.Should().BeFalse();
         Text(sheet, 1, 1).Should().Be("one two three four five six");
     }
 
@@ -125,7 +126,7 @@ public sealed class FillJustifyTests
     }
 
     [Fact]
-    public void OverflowDoesNotOverwriteExistingDataBelowTheSelection()
+    public void OverflowReportsExistingDataAndUndoRestoresItAfterConfirmation()
     {
         var (session, sheet) = Create();
         using var lifetime = session;
@@ -134,10 +135,14 @@ public sealed class FillJustifyTests
         Set(sheet, 2, 1, "keep");
         session.SelectRange(GridRange.Parse("A1:A1", sheet.Id));
 
-        var error = session.PlanFillJustify().Error!;
-        error.ResourceKey.Should().Be("FillJustify_WouldOverwrite");
-        error.Resolve(key => $"translated:{key}", (_, _) => throw new InvalidOperationException())
-            .Should().Be("translated:FillJustify_WouldOverwrite");
+        var plan = session.PlanFillJustify();
+        plan.Error.Should().BeNull();
+        plan.ExtendsSelection.Should().BeTrue();
+        plan.OverwritesBelowSelection.Should().BeTrue();
+        Text(sheet, 2, 1).Should().Be("keep");
+        session.ExecuteCommandPreservingSelection(plan.Command!).Success.Should().BeTrue();
+        Text(sheet, 2, 1).Should().NotBe("keep");
+        session.UndoLastEdit().Success.Should().BeTrue();
         Text(sheet, 2, 1).Should().Be("keep");
     }
 

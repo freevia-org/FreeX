@@ -213,6 +213,25 @@ public sealed class DrawingObjectVisualPlannerTests
     }
 
     [Fact]
+    public void TextLayout_ClustersAcrossFormattingRunsWithoutInteriorCaretStops()
+    {
+        var plan = new DrawingObjectTextPlan("", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+            [
+                new DrawingObjectTextRunPlan("e", RunFormatting.Default with { Bold = true }, 0, 0),
+                new DrawingObjectTextRunPlan("\u0301\U0001F469\u200D", RunFormatting.Default, 0, 1),
+                new DrawingObjectTextRunPlan("\U0001F4BBx", RunFormatting.Default, 0, 2)
+            ])]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 40, (_, _) => 10, _ => 10);
+        layout.Glyphs.Select(glyph => glyph.Text).Should().Equal("e\u0301", "\U0001F469\u200D\U0001F4BB", "x");
+        layout.Glyphs[0].Formatting.Bold.Should().BeTrue();
+        layout.CaretStops.Select(stop => (stop.RunIndex, stop.Offset)).Distinct()
+            .Should().Equal((0, 0), (1, 1), (2, 2), (2, 3));
+    }
+
+    [Fact]
     public void TextLayout_TreatsCrLfAsOneHardBreak()
     {
         var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(

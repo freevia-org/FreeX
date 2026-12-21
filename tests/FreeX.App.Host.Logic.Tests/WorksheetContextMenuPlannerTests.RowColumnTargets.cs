@@ -16,8 +16,8 @@ public sealed partial class WorksheetContextMenuPlannerTests
             "Insert",
             "Delete",
             "Clear Contents",
-            "Format Cells",
-            "Row Height",
+            "Format Cells...",
+            "Row Height...",
             "Hide",
             "Unhide");
         commands.Single(command => command.Header == "Paste Options").Children
@@ -38,8 +38,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
             "Hide Rows",
             "Unhide Rows",
             "Group",
-            "Ungroup",
-            "Format Cells..."
+            "Ungroup"
         ]);
     }
 
@@ -55,8 +54,8 @@ public sealed partial class WorksheetContextMenuPlannerTests
             "Insert",
             "Delete",
             "Clear Contents",
-            "Format Cells",
-            "Column Width",
+            "Format Cells...",
+            "Column Width...",
             "Hide",
             "Unhide");
         commands.Single(command => command.Header == "Paste Options").Children
@@ -69,11 +68,11 @@ public sealed partial class WorksheetContextMenuPlannerTests
             new WorksheetContextMenuCommand("Insert", WorksheetContextMenuAction.InsertColumnLeft, AccessHeader: "_Insert"));
         commands.Single(command => command.Header == "Delete").Should().BeEquivalentTo(
             new WorksheetContextMenuCommand("Delete", WorksheetContextMenuAction.DeleteColumns, AccessHeader: "_Delete"));
-        commands.Single(command => command.Header == "Format Cells").Should().BeEquivalentTo(
+        commands.Single(command => command.Header == "Format Cells...").Should().BeEquivalentTo(
             new WorksheetContextMenuCommand(
-                "Format Cells",
+                "Format Cells...",
                 WorksheetContextMenuAction.FormatCells,
-                AccessHeader: "Format _Cells"));
+                AccessHeader: "Format _Cells..."));
         commands.Select(command => command.Header).Should().NotContain([
             "Paste",
             "Insert Column Left",

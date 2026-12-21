@@ -14660,7 +14660,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (targetSheetId is null)
             return false;
 
-        SelectSheetTabFromKeyboard(targetSheetId.Value, selectRange);
+        // Worksheet shortcuts keep keyboard focus in the worksheet. Tab-key navigation
+        // uses SelectSheetTabFromKeyboard to move focus between the tabs themselves.
+        SelectSheet(targetSheetId.Value, selectRange, toggle: false);
         return true;
     }
 
@@ -22602,7 +22604,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
-            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow()) != UserMessageResult.Yes)
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow(plan.OverwritesBelowSelection)) != UserMessageResult.Yes)
             return;
         var result = _session.ExecuteCommandPreservingSelection(plan.Command);
         if (!result.Success)
