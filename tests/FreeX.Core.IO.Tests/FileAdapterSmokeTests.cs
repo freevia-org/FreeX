@@ -613,7 +613,7 @@ public partial class FileAdapterSmokeTests
         var loaded = adapter.Load(ms);
 
         var chart = loaded.GetSheetAt(0).Charts.Should().ContainSingle().Subject;
-        chart.XAxisLabelAngle.Should().Be(0);
+        chart.XAxisLabelAngle.Should().Be(-90);
         chart.YAxisLabelAngle.Should().Be(90);
         chart.DataLabelAngle.Should().Be(90);
     }
@@ -670,9 +670,9 @@ public partial class FileAdapterSmokeTests
         chart.ExplodedSliceDistance.Should().Be(0.1);
         chart.XAxisMajorUnit.Should().BeNull();
         chart.XAxisMinorUnit.Should().BeNull();
-        chart.XAxisGridlineThickness.Should().Be(1);
-        chart.XAxisLabelFontSize.Should().Be(11);
-        chart.XAxisLineThickness.Should().Be(1);
+        chart.XAxisGridlineThickness.Should().Be(0.25);
+        chart.XAxisLabelFontSize.Should().Be(72);
+        chart.XAxisLineThickness.Should().Be(0.5);
         chart.YAxisMajorUnit.Should().Be(double.Epsilon);
         chart.YAxisMinorUnit.Should().Be(double.Epsilon);
         chart.YAxisGridlineThickness.Should().Be(10);

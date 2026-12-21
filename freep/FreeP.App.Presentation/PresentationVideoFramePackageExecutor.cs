@@ -181,9 +181,10 @@ public static class PresentationVideoFramePackageExecutor
         PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
         Func<byte[], byte[], double, byte[]>? renderFade = null,
         PresentationVideoTransitionComposer? renderTransition = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
         => BuildPackageWithLimit(MaxPackageBytes, presentation, request, renderSlideToPng,
-            hostCapabilities, renderFade, renderTransition, cancellationToken);
+            hostCapabilities, renderFade, renderTransition, cancellationToken, renderShapes);
 
     internal static PresentationVideoFramePackage BuildPackageWithLimit(
         int maxPackageBytes,
@@ -193,7 +194,8 @@ public static class PresentationVideoFramePackageExecutor
         PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
         Func<byte[], byte[], double, byte[]>? renderFade = null,
         PresentationVideoTransitionComposer? renderTransition = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPackageBytes);
         ArgumentNullException.ThrowIfNull(presentation);
@@ -224,8 +226,44 @@ public static class PresentationVideoFramePackageExecutor
                 ? PresentationVideoFrameTimeline.Plan(transition, segment.Duration, PresentationVideoFrameTimeline.MaxTransitionSamplesPerSegment)
                     .Count(sample => sample.TransitionProgress.HasValue)
                 : 0).ToArray();
-        var allocated = PresentationVideoFrameTimeline.AllocateBudget(requested, PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage);
         var diagnostics = new List<string>();
+        var animationPlans = new PresentationVideoShapeAnimationPlan?[storyboard.Segments.Count];
+        var animationWindows = new TimeSpan[storyboard.Segments.Count];
+        var transitionWindows = new TimeSpan[storyboard.Segments.Count];
+        var demands = new int[storyboard.Segments.Count * 2];
+        for (int i = 0; i < storyboard.Segments.Count; i++)
+        {
+            var segment = storyboard.Segments[i];
+            demands[2 * i] = requested[i];
+            var slide = presentation.Slides[segment.SlideIndex];
+            if (slide.Animations.Count == 0) continue;
+            var transition = transitions[i];
+            var transitionTicks = PresentationVideoFrameTimeline.Supports(transition?.Kind)
+                ? Math.Min(segment.Duration.Ticks, Math.Max(0L, transition!.DurationMs) * TimeSpan.TicksPerMillisecond) : 0;
+            transitionWindows[i] = TimeSpan.FromTicks(Math.Max(0, transitionTicks));
+            animationWindows[i] = segment.Duration - transitionWindows[i];
+            if (renderShapes is null || animationWindows[i] <= TimeSpan.Zero ||
+                animationWindows[i].TotalMilliseconds > int.MaxValue ||
+                presentation.SlideSizeCxEmu <= 0 || presentation.SlideSizeCyEmu <= 0)
+            {
+                diagnostics.Add($"Slide {segment.SlideNumber}: shape animation unavailable (renderer, time window or slide dimensions). Exporting the static slide.");
+                continue;
+            }
+            int durationMs = Math.Max(1, (int)Math.Ceiling(animationWindows[i].TotalMilliseconds));
+            var animation = PresentationVideoShapeAnimationPlanner.Plan(slide, durationMs,
+                presentation.SlideSizeCxEmu / 9525d, presentation.SlideSizeCyEmu / 9525d,
+                PresentationVideoShapeAnimationPlanner.MaxSamples);
+            if (!animation.CanRender)
+            {
+                foreach (var diagnostic in animation.Diagnostics)
+                    diagnostics.Add($"Slide {segment.SlideNumber}, shape {diagnostic.ShapeId}: {diagnostic.Reason} Exporting the static slide.");
+                continue;
+            }
+            animationPlans[i] = animation;
+            demands[2 * i + 1] = Math.Max(0, animation.SampleOffsetsMs.Count - 1);
+        }
+        var allocation = PresentationVideoFrameTimeline.AllocateBudget(demands, PresentationVideoFrameTimeline.MaxExtraSamplesPerPackage);
+        var allocated = Enumerable.Range(0, requested.Length).Select(i => allocation[2 * i]).ToArray();
         for (var i = 0; i < requested.Length; i++)
             if (allocated[i] < requested[i])
                 diagnostics.Add($"Slide {storyboard.Segments[i].SlideNumber}: video transition reduced from {requested[i]} to {allocated[i]} samples by the package budget.");
@@ -234,6 +272,53 @@ public static class PresentationVideoFramePackageExecutor
         {
             cancellationToken.ThrowIfCancellationRequested();
             var segment = storyboard.Segments[index];
+            if (animationPlans[index] is { } animation)
+            {
+                int budget = allocation[2 * index + 1] + 1;
+                if (budget < animation.SampleOffsetsMs.Count)
+                    animation = PresentationVideoShapeAnimationPlanner.Plan(presentation.Slides[segment.SlideIndex],
+                        animation.DurationMs, presentation.SlideSizeCxEmu / 9525d,
+                        presentation.SlideSizeCyEmu / 9525d, budget);
+                if (!animation.CanRender)
+                {
+                    diagnostics.Add($"Slide {segment.SlideNumber}: shape animation exceeds the package sample budget. Exporting the static slide.");
+                }
+                else
+                {
+                    byte[] RenderState(int ms)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var result = renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                            storyboard.OutputWidthPx, storyboard.OutputHeightPx, animation.SampleAt(ms));
+                        if (result.Length == 0) throw new InvalidOperationException("Video shape renderer returned no bytes.");
+                        return result;
+                    }
+                    var initial = RenderState(0);
+                    var animatedTransition = transitions[index];
+                    if (transitionWindows[index] > TimeSpan.Zero)
+                    {
+                        var animatedPlayback = SlideShowPlaybackPlanner.PlanTransition(presentation,
+                            presentation.Slides[segment.SlideIndex], animatedTransition!);
+                        var frame = PresentationVideoTransitionFrame.Create(animatedTransition!, animatedPlayback);
+                        foreach (var sample in PresentationVideoFrameTimeline.Plan(animatedTransition, transitionWindows[index], allocated[index]))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var image = sample.TransitionProgress is double progress
+                                ? renderTransition is not null
+                                    ? renderTransition(previous!, initial, frame with { Progress = progress })
+                                    : renderFade!(previous!, initial, progress)
+                                : initial;
+                            AddFrame(image, sample.Offset, sample.Duration);
+                        }
+                    }
+                    foreach (var sample in PresentationVideoAnimationTimeline.Samples(animation, animationWindows[index]))
+                        AddFrame(sample.Offset == TimeSpan.Zero ? initial : RenderState(
+                            (int)(sample.Offset.Ticks / TimeSpan.TicksPerMillisecond)),
+                            transitionWindows[index] + sample.Offset, sample.Duration);
+                    previous = RenderState(animation.DurationMs);
+                    continue;
+                }
+            }
             var bytes = renderSlideToPng(
                 presentation,
                 segment.SlideIndex,
@@ -258,19 +343,23 @@ public static class PresentationVideoFramePackageExecutor
                         ? renderTransition(previous!, bytes, transitionFrame! with { Progress = progress })
                         : renderFade!(previous!, bytes, progress)
                     : bytes;
-                if (image.Length == 0)
-                    throw new InvalidOperationException("Video timeline renderer returned an empty frame.");
+                AddFrame(image, sample.Offset, sample.Duration);
+            }
+            previous = bytes;
+
+            void AddFrame(byte[] image, TimeSpan offset, TimeSpan duration)
+            {
+                if (image.Length == 0) throw new InvalidOperationException("Video timeline renderer returned an empty frame.");
                 var frameIndex = frames.Count;
                 var fileName =
                     $"frames/slide-{segment.SlideNumber.ToString($"D{slideDigits}")}-frame-{(frameIndex + 1).ToString($"D{frameDigits}")}.png";
                 var frame = new PresentationVideoFramePackageFrame(
                     index, segment.SlideIndex, segment.SlideNumber, segment.SlideTitle,
                     fileName, image.Length, storyboard.OutputWidthPx, storyboard.OutputHeightPx,
-                    segment.StartTime + sample.Offset, sample.Duration, segment.TimingSource);
+                    segment.StartTime + offset, duration, segment.TimingSource);
                 frames.Add(frame);
                 frameData.Write(image, 0, image.Length);
             }
-            previous = bytes;
         }
 
         using var stream = new PackageSizeLimitedStream(maxPackageBytes);
@@ -344,11 +433,12 @@ public static class PresentationVideoFramePackageExecutor
         PresentationVideoExportHandoffHostCapabilities? hostCapabilities = null,
         Func<byte[], byte[], double, byte[]>? renderFade = null,
         PresentationVideoTransitionComposer? renderTransition = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IPresentationVideoShapeAnimationRenderer? renderShapes = null)
     {
         var imageDiagnostics = new List<string>();
         using var capture = SlideImageRenderDiagnostics.Capture(imageDiagnostics);
-        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade, renderTransition, cancellationToken);
+        var package = BuildPackage(presentation, request, renderSlideToPng, hostCapabilities, renderFade, renderTransition, cancellationToken, renderShapes);
         imageDiagnostics.AddRange(package.TimelineDiagnostics);
         return new PresentationVideoFramePackageArtifact(package, imageDiagnostics);
     }

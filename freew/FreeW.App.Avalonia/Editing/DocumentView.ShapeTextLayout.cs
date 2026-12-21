@@ -10,7 +10,14 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    private sealed record NativeShapeParagraph(TextLayout Layout, double X, double Y);
+    private sealed record NativeShapeParagraph(TextLayout Layout, double X, double Y, TrackedShapeLine? Tracking = null)
+    {
+        public void Draw(DrawingContext context, Point origin)
+        {
+            if (Tracking is { } tracked) tracked.Draw(context, origin);
+            else Layout.Draw(context, origin);
+        }
+    }
 
     private bool TryBuildNativeShapeText(
         DrawingObjectTextPlan plan, double width, double height,
@@ -56,6 +63,29 @@ public sealed partial class DocumentView
                 return starts.Length - 1;
             }
 
+            var display = new System.Text.StringBuilder(text.Length);
+            var displayRuns = new List<(int Start, int Length, RunFormatting Formatting)>();
+            for (var offset = 0; offset < text.Length;)
+            {
+                var element = StringInfo.GetNextTextElement(text, offset);
+                var f = paragraph.Runs[RunAt(offset, false)].Formatting;
+                var resolved = DrawingObjectTextTypography.Resolve(element, f, DefaultFontSizePt);
+                display.Append(resolved.Text);
+                if (displayRuns.Count > 0 && displayRuns[^1].Formatting == resolved.Formatting)
+                {
+                    var previous = displayRuns[^1];
+                    displayRuns[^1] = (previous.Start, previous.Length + element.Length, previous.Formatting);
+                }
+                else
+                    displayRuns.Add((offset, element.Length, resolved.Formatting));
+                offset += element.Length;
+            }
+            var displayText = display.ToString();
+            var trackingValues = paragraph.Runs.Select(r => RunCharacterSpacingPlanner.ResolveAdvanceDip(r.Formatting))
+                .Distinct().ToArray();
+            var nativeTracking = trackingValues.Length == 1 ? trackingValues[0] : 0;
+            var mixedTracking = trackingValues.Length > 1;
+
             static Typeface Face(RunFormatting f) => new(
                 f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
                 f.Italic ? FontStyle.Italic : FontStyle.Normal,
@@ -96,22 +126,37 @@ public sealed partial class DocumentView
                     ? DrawingObjectParagraphGeometry.Insets(paragraph.Formatting, indent, rtl, firstLine: true)
                     : (left, rightInset);
                 var segmentWidth = Math.Max(1, contentWidth - segmentLeft - segmentRight);
-                var splitFirst = segmentStart == 0 && (segmentLeft != left || segmentRight != rightInset);
+                var splitFirst = mixedTracking || segmentStart == 0 && (segmentLeft != left || segmentRight != rightInset);
                 var spans = new List<ValueSpan<TextRunProperties>>();
-                for (var i = 0; i < paragraph.Runs.Count; i++)
+                foreach (var run in displayRuns)
                 {
-                    var f = paragraph.Runs[i].Formatting;
-                    var start = Math.Max(segmentStart, starts[i]);
-                    var end = starts[i] + paragraph.Runs[i].Text.Length;
+                    var f = run.Formatting;
+                    var start = Math.Max(segmentStart, run.Start);
+                    var end = run.Start + run.Length;
                     if (end > start && f != format)
                         spans.Add(new ValueSpan<TextRunProperties>(start - segmentStart, end - start,
                             new GenericTextRunProperties(Face(f), FontSizePx(f), foregroundBrush: BrushFor(f.ColorHex))));
                 }
-                var layout = new TextLayout(text[segmentStart..], Face(format), FontSizePx(format), BrushFor(format.ColorHex),
-                    alignment, TextWrapping.Wrap, TextTrimming.None, null, flow,
-                    maxWidth: segmentWidth, lineHeight: lineHeight, maxLines: splitFirst ? 1 : 0, textStyleOverrides: spans);
+                TextLayout CreateLayout(double maxWidth) => new(displayText[segmentStart..], Face(format), FontSizePx(format), BrushFor(format.ColorHex),
+                    mixedTracking ? global::Avalonia.Media.TextAlignment.Left : alignment, TextWrapping.Wrap, TextTrimming.None, null, flow,
+                    maxWidth: maxWidth, lineHeight: lineHeight, letterSpacing: nativeTracking,
+                    maxLines: splitFirst ? 1 : 0, textStyleOverrides: spans);
+                TrackedShapeLine? tracked = null;
+                TextLayout layout;
+                if (mixedTracking)
+                    (layout, tracked) = FitTrackedShapeLine(CreateLayout, segmentWidth, segmentStart,
+                        displayRuns, text.Length - segmentStart, alignment == global::Avalonia.Media.TextAlignment.Justify);
+                else
+                    layout = CreateLayout(segmentWidth);
                 var textX = inset + segmentLeft;
-                layouts.Add(new NativeShapeParagraph(layout, textX, inset + y));
+                if (tracked is not null)
+                    textX += alignment switch
+                    {
+                        global::Avalonia.Media.TextAlignment.Center => Math.Max(0, (segmentWidth - tracked.Width) / 2),
+                        global::Avalonia.Media.TextAlignment.Right => Math.Max(0, segmentWidth - tracked.Width),
+                        _ => 0
+                    };
+                layouts.Add(new NativeShapeParagraph(layout, textX, inset + y, tracked));
                 foreach (var line in layout.TextLines)
                 {
                     var lineStart = segmentStart + line.FirstTextSourceIndex;
@@ -120,8 +165,8 @@ public sealed partial class DocumentView
                     if (firstLine && markerWidth > 0 && y < height)
                     {
                         var bounds = lineEnd > lineStart ? line.GetTextBounds(lineStart - segmentStart, lineEnd - lineStart) : [];
-                        var markerLeft = bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
-                        var right = bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
+                        var markerLeft = tracked is not null ? 0 : bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
+                        var right = tracked is not null ? tracked.Width : bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
                             : rtl ? segmentWidth : 0;
                         glyphs.Add(new(marker![0], paragraph.Runs[0].ParagraphIndex, -1, 0,
                                 lineIndex, (rtl ? textX + right : textX + markerLeft)
@@ -146,12 +191,17 @@ public sealed partial class DocumentView
                             var box = bounds[0].Rectangle;
                             for (var b = 1; b < bounds.Count; b++)
                                 box = box.Union(bounds[b].Rectangle);
+                            if (tracked is not null)
+                                box = tracked.MapBounds(box, offset);
                             var rtlElement = bounds[0].FlowDirection == FlowDirection.RightToLeft;
                             var index = RunAt(offset, false);
                             var run = paragraph.Runs[index];
+                            var resolved = DrawingObjectTextTypography.Resolve(element, run.Formatting, DefaultFontSizePt);
                             glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
-                                lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
-                                { Text = element, RightToLeft = rtlElement });
+                                lineIndex, textX + box.X, lineY, box.Width, line.Height, resolved.Formatting)
+                                { Text = resolved.Text, RightToLeft = rtlElement,
+                                    NativeTrackingDip = mixedTracking
+                                        ? RunCharacterSpacingPlanner.ResolveAdvanceDip(run.Formatting) : nativeTracking });
                             carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
                                 textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
                             var endIndex = RunAt(offset + length, true);

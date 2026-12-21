@@ -2204,6 +2204,8 @@ public sealed class DocumentViewPdfExportTests
                 },
             });
             document.Blocks.Add(new Paragraph("Third"));
+            document.Blocks.Add(new Paragraph("Fourth"));
+            document.Blocks.Add(new Paragraph("Fifth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);
@@ -2214,7 +2216,7 @@ public sealed class DocumentViewPdfExportTests
                 .Where(text => text.Color == new PdfColor(0x60, 0x60, 0x60))
                 .ToArray();
 
-            lineNumbers.Select(text => text.Text).Should().Equal("3", "5");
+            lineNumbers.Select(text => text.Text).Should().Equal("4", "6");
             lineNumbers.Should().OnlyContain(text => text.FontSize == 8 && text.X < document.Page.MarginLeftPt);
             ops.IndexOf(lineNumbers[0]).Should().BeLessThan(
                 ops.FindIndex(op => op is PdfText text && text.Text.Contains("First", StringComparison.Ordinal)));
@@ -2230,6 +2232,12 @@ public sealed class DocumentViewPdfExportTests
                     gutterInk++;
             }
             gutterInk.Should().BeGreaterThan(3);
+
+            document.Page.LineNumberDistanceTwips = 225;
+            view.LoadDocument(document);
+            var spacedNumber = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfText>()
+                .First(text => text.Color == new PdfColor(0x60, 0x60, 0x60));
+            spacedNumber.X.Should().BeApproximately(lineNumbers[0].X - 5.25, 0.01);
         }, CancellationToken.None);
 
     [Fact]
@@ -3006,6 +3014,88 @@ public sealed class DocumentViewPdfExportTests
             var outline = group.Ops.OfType<PdfStrokeRect>().Single();
             outline.Dash.Should().NotBeNull();
             outline.Dash!.Segments.Should().Equal(4, 2, 1, 2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_TracksMixedSpacingInContextuallyShapedTextBox() =>
+        Session.Dispatch(() =>
+        {
+            double HebrewX(double spacing)
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                var shape = new Shape(ShapeKind.TextBox, 200, 80, "#FFFFFF")
+                {
+                    Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+                };
+                var text = new Paragraph();
+                text.Runs.Add(new Run("\u05d0\u05d1 ", RunFormatting.Default with { FontSizePt = 12 }));
+                text.Runs.Add(new Run("ab", RunFormatting.Default with { FontSizePt = 12, CharacterSpacingPt = spacing }));
+                shape.TextParagraphs.Add(text);
+                var anchor = new Paragraph();
+                anchor.Runs.Add(Run.FromShape(shape));
+                document.Blocks.Add(anchor);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.Measure(new global::Avalonia.Size(800, 1200));
+                return view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                    .Single(p => p.Text == "\u05d0\u05d1").X;
+            }
+
+            HebrewX(2).Should().BeGreaterThan(HebrewX(0) + 2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsNativeShapedTextBoxDisplayCapitals() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("\u05d0a", RunFormatting.Default with { AllCaps = true }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>();
+            letters.Should().Contain(p => p.Text.Contains("A"));
+            text.PlainText.Should().Be("\u05d0a");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTrackedTextBoxCapitalsAtSeparatePositions() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("ab", RunFormatting.Default with
+            {
+                AllCaps = true, CharacterSpacingPt = 2, FontSizePt = 10
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                .Where(p => p.Text is "A" or "B").OrderBy(p => p.X).ToArray();
+            letters.Should().HaveCount(2);
+            letters[1].X.Should().BeGreaterThan(letters[0].X + 7);
+            text.PlainText.Should().Be("ab");
         }, CancellationToken.None);
 
     [Fact]

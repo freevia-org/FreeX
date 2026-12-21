@@ -56,12 +56,19 @@ public static class LineNumberVisualPlanner
                 nextNumber = firstNumber;
 
             numberingActive = true;
+            if (line.SuppressNumber)
+            {
+                // Suppressed paragraph lines do not participate in the sequence.
+                result.Add(new LineNumberVisualPlanItem(line.PageIndex, 0, IsVisible: false));
+                continue;
+            }
+
             var number = nextNumber++;
-            var isIntervalLine = (number - firstNumber) % interval == 0;
+            var isIntervalLine = number % interval == 0;
             result.Add(new LineNumberVisualPlanItem(
                 line.PageIndex,
                 number,
-                IsVisible: isIntervalLine && !line.SuppressNumber));
+                IsVisible: isIntervalLine));
         }
 
         return result;

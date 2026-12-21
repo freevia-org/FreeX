@@ -104,7 +104,10 @@ public sealed class CharacterRangeAnimationTests
         if (!valid || element == "charRg")
         {
             SlideShowAnimationOverlayPlanner.Build(again, again.Slides[0]).Shapes.Should().BeEmpty();
-            SlideShowController.BuildSteps(again.Slides[0]).Should().BeEmpty();
+            if (!valid)
+                SlideShowController.BuildSteps(again.Slides[0]).Should().BeEmpty();
+            else
+                SlideShowController.BuildSteps(again.Slides[0]).Should().ContainSingle();
             var targets = new SlideShowAnimationTargetRegistry<object>();
             targets.Register(7, SlideShowAnimationPlaybackTargetKind.Primary, new object());
             SlideShowAnimationStepRendererPlanner.BuildOperations(
@@ -196,7 +199,7 @@ public sealed class CharacterRangeAnimationTests
                 ShapeId = 7, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Pulse,
                 Trigger = trigger, DurationMs = duration, DelayMs = delay, TriggerShapeId = triggerId,
                 CharacterRangeStart = unsupported ? 0u : null,
-                CharacterRangeEnd = unsupported ? 1u : null,
+                CharacterRangeEnd = null,
                 RepeatIndefinitely = unsupported
             };
 
@@ -246,7 +249,7 @@ public sealed class CharacterRangeAnimationTests
             slide.Animations.Add(new ShapeAnimation
             {
                 ShapeId = 7, TriggerShapeId = triggerId, Trigger = AnimationTrigger.OnClick,
-                CharacterRangeStart = 0, CharacterRangeEnd = 1
+                CharacterRangeStart = 0
             });
             slide.Animations.Add(new ShapeAnimation
             {
@@ -392,7 +395,7 @@ public sealed class CharacterRangeAnimationTests
         });
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 7, TriggerShapeId = 99, CharacterRangeStart = 0, CharacterRangeEnd = 1
+            ShapeId = 7, TriggerShapeId = 99, CharacterRangeStart = 0
         });
         SlideShowHostPlanner.HitTestTriggerShape(slide, new SlideShowPoint(48, 48)).Should().BeNull();
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, TriggerShapeId = 99 });

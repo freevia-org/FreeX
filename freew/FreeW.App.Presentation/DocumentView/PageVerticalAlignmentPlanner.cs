@@ -57,6 +57,18 @@ public static class PageVerticalAlignmentPlanner
     }
 
     /// <summary>
+    /// Word applies vertical justification only to full pages of a section. A page shared with
+    /// another section, or the section's final page, retains top alignment.
+    /// </summary>
+    public static bool IsJustifiablePage(IEnumerable<int> pageSections, IEnumerable<int> nextPageSections)
+    {
+        ArgumentNullException.ThrowIfNull(pageSections);
+        ArgumentNullException.ThrowIfNull(nextPageSections);
+        var sections = pageSections.Distinct().Take(2).ToArray();
+        return sections.Length == 1 && nextPageSections.Contains(sections[0]);
+    }
+
+    /// <summary>
     /// Resolves the extra space Word distributes at each paragraph boundary for section
     /// vertical alignment <c>both</c>. The caller supplies the number of boundaries on the
     /// page, so a page with one flow block remains unchanged.

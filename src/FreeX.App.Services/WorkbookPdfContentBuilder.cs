@@ -1253,6 +1253,8 @@ public static partial class WorkbookPdfContentBuilder
                         if (!renderedWithChartLayout || !isLayoutText)
                             AddTextOverlay(chartOps, overlay, pageHeightPoints, scaleX, scaleY);
                     }
+                    if (sheet.PrintBlackAndWhite)
+                        chartOps = ChartPrintPdfColors.Apply(chartOps);
                     if (chart.BodyClip is { } chartClip)
                         ops.Add(new PdfClipGroup(chartClip.Left * scaleX, pageHeightPoints - chartClip.Bottom * scaleY,
                             chartClip.Width * scaleX, chartClip.Height * scaleY, chartOps));
@@ -2230,6 +2232,23 @@ public static partial class WorkbookPdfContentBuilder
                 AddChartTrendlineOps(workbook, chartBlock.Bounds, additional, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         }
 
+        if (chartLayout.StackedSeriesLines.Count > 0)
+        {
+            var (color, thickness, dash) = ChartStylePlanner.ResolveSeriesLineStroke(chart, workbook.Theme);
+            if (thickness > 0)
+            {
+                var lines = new List<PdfDrawOp>();
+                foreach (var (from, to) in chartLayout.StackedSeriesLines)
+                    AddChartStyledPolyline(chartBlock.Bounds, [from, to], color, thickness, dash,
+                        lines, pageHeightPoints, scaleX, scaleY);
+                var plot = chartLayout.PlotArea;
+                ops.Add(new PdfClipGroup(
+                    ToPdfX(chartBlock.Bounds.Left + plot.Left, scaleX),
+                    ToPdfY(chartBlock.Bounds.Top + plot.Bottom, pageHeightPoints, scaleY),
+                    plot.Width * scaleX, plot.Height * scaleY, lines));
+            }
+        }
+
         // Draw the up/down bars above the plotted series, using the same geometry as the screen.
         foreach (var bar in chartLayout.DeviationBars)
         {
@@ -2319,7 +2338,7 @@ public static partial class WorkbookPdfContentBuilder
             AddFillRect(ops, bounds, PresentationRgb.FromCellColor(fill), pageHeightPoints, scaleX, scaleY);
         }
 
-        if (!chart.IsPlotAreaLineSuppressed && chart.PlotAreaBorderThickness > 0)
+        if (!ChartStylePlanner.IsPlotAreaBorderSuppressed(chart) && chart.PlotAreaBorderThickness > 0)
         {
             var outline = chart.ResolvePlotAreaBorderColor(theme) ?? new CellColor(0xD9, 0xD9, 0xD9);
             AddStrokeRect(

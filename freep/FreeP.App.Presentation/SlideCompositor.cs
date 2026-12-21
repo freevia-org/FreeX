@@ -117,7 +117,12 @@ public static class SlideCompositor
 
         // 3. Shapes in z-order (back to front)
         foreach (var shape in slide.Shapes)
+        {
+            int first = ops.Count;
             ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
+            for (int i = first; i < ops.Count; i++)
+                ops[i].SlideOwnedShapeId = shape.Id;
+        }
 
         return ops;
     }

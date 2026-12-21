@@ -284,6 +284,65 @@ public static class ChartLayoutRequestBuilder
             }
             categoryDates = CompleteDates(dates);
         }
+
+        // A single-column stacked progress chart can describe each row as a separate
+        // single-cell series. The repeated column mappings identify this shape. Treat
+        // the rows as segments of one category, as the Windows renderer does.
+        if (chart.Type is ChartType.StackedColumn or ChartType.PercentStackedColumn
+                or ChartType.StackedBar or ChartType.PercentStackedBar &&
+            categories.Count == 0 && dataStartCol == endCol && endRow > dataStartRow &&
+            chart.SeriesColumnMappings.Count > 1 &&
+            chart.SeriesColumnMappings.All(mapping => mapping.ValueColumn == dataStartCol))
+        {
+            var segments = new List<ChartSeriesData>();
+            var columnVisible = sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
+                !sourceSheet.IsColEffectivelyHidden(dataStartCol);
+            for (var row = dataStartRow; row <= endRow; row++)
+            {
+                var ordinal = checked((int)(row - dataStartRow));
+                var index = ordinal < chart.SeriesPlotOrder.Count ? chart.SeriesPlotOrder[ordinal] : ordinal;
+                var visible = columnVisible && (sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
+                    !sourceSheet.IsRowEffectivelyHidden(row));
+                if (visible && cellAccessor(row, dataStartCol, out var value, out var display) && double.IsFinite(value))
+                {
+                    var name = seriesNameResolver?.Invoke(index);
+                    segments.Add(new ChartSeriesData
+                    {
+                        SeriesIndex = index,
+                        Name = !string.IsNullOrEmpty(name) ? name :
+                            ResolveSeriesName(chart, cellAccessor, startRow, dataStartCol, index),
+                        Values = [value],
+                        DisplayValues = [display]
+                    });
+                }
+                if (row == endRow)
+                    break;
+            }
+            string[] singleCategory = [string.Empty];
+            // The Windows progress-chart path stacks segments in source-row order
+            // and prefers Y bounds for the value axis in either orientation.
+            var ordered = segments;
+            var segmentChart = chart.ShallowClone();
+            if (chart.Type is ChartType.StackedBar or ChartType.PercentStackedBar)
+            {
+                segmentChart.XAxisMinimum = chart.YAxisMinimum ?? chart.XAxisMinimum;
+                segmentChart.XAxisMaximum = chart.YAxisMaximum ?? chart.XAxisMaximum;
+            }
+            else
+            {
+                segmentChart.YAxisMinimum = chart.YAxisMinimum ?? chart.XAxisMinimum;
+                segmentChart.YAxisMaximum = chart.YAxisMaximum ?? chart.XAxisMaximum;
+            }
+            return new ChartLayoutRequest
+            {
+                Chart = segmentChart,
+                Categories = singleCategory,
+                Series = ordered,
+                DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, ordered, singleCategory),
+                PlotArea = plotArea,
+                TextMeasurer = textMeasurer
+            };
+        }
         var series = chart.Type switch
         {
             ChartType.Scatter => ExtractScatterSeries(

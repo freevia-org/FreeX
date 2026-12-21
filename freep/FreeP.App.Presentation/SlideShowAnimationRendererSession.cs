@@ -28,6 +28,7 @@ public sealed record SlideShowAnimationOverlayShapePlan(
     public bool IsParagraphBuild => ParagraphShapes.Count > 0;
     public bool IsParagraphRangeBuild => ParagraphRangeShapes.Count > 0;
     public bool GroupWholeShape { get; init; }
+    public IReadOnlyList<ShapeAnimation> CharacterRanges { get; init; } = [];
 }
 
 public sealed record SlideShowAnimationOverlayPlan(
@@ -193,7 +194,11 @@ public sealed record SlideShowAnimationOverlayElementPlan(
     uint ShapeId,
     SlideShowAnimationPlaybackTargetKind? TargetKind,
     double InitialOpacity,
-    bool UsesOpacityMask = false);
+    bool UsesOpacityMask = false)
+{
+    public IReadOnlyList<LayoutRect>? ClipRects { get; init; }
+    public bool ExcludeClipRects { get; init; }
+}
 
 /// <summary>
 /// Owns the renderer-neutral sequencing that materializes an animation overlay. Native hosts
@@ -209,7 +214,8 @@ public static class SlideShowAnimationOverlayMaterializer
         SlideShowAnimationTargetRegistry<TElement> targets,
         ISet<uint> suppressedShapeIds,
         Func<uint, double, TElement>? createGroup = null,
-        Action<TElement, TElement>? addGroupChild = null)
+        Action<TElement, TElement>? addGroupChild = null,
+        Func<SlideShape, uint, uint, IReadOnlyList<LayoutRect>?>? measureCharacters = null)
         where TElement : class
         where TBitmap : class
     {
@@ -223,6 +229,13 @@ public static class SlideShowAnimationOverlayMaterializer
         var materializedCount = 0;
         foreach (var shapePlan in plan.Shapes)
         {
+            if (shapePlan.CharacterRanges.Count > 0)
+            {
+                if (measureCharacters is not null && TryMaterializeCharacters(shapePlan, measureCharacters,
+                    renderShape, createElement, addElement, targets, ref materializedCount, createGroup, addGroupChild))
+                    suppressedShapeIds.Add(shapePlan.ShapeId);
+                continue;
+            }
             if ((!shapePlan.GroupWholeShape || (createGroup is not null && addGroupChild is not null))
                 && TryMaterializeParagraphRanges(
                     shapePlan,
@@ -290,6 +303,77 @@ public static class SlideShowAnimationOverlayMaterializer
         }
 
         return materializedCount;
+    }
+
+    private static bool TryMaterializeCharacters<TElement, TBitmap>(
+        SlideShowAnimationOverlayShapePlan plan,
+        Func<SlideShape, uint, uint, IReadOnlyList<LayoutRect>?> measure,
+        Func<SlideShape, TBitmap?> render,
+        Func<TBitmap, SlideShowAnimationOverlayElementPlan, TElement> create,
+        Action<TElement> add, SlideShowAnimationTargetRegistry<TElement> targets, ref int count,
+        Func<uint, double, TElement>? createGroup, Action<TElement, TElement>? addGroupChild)
+        where TElement : class where TBitmap : class
+    {
+        if (plan.GroupWholeShape && (createGroup is null || addGroupChild is null)) return false;
+        // Differently overlapping ranges cannot be composited independently without double painting.
+        var groups = plan.CharacterRanges.GroupBy(a => (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
+            .OrderBy(g => g.Key.Start).ToArray();
+        for (int i = 1; i < groups.Length; i++)
+            if (groups[i].Key.Start <= groups[i - 1].Key.End) return false;
+        var clips = new List<IReadOnlyList<LayoutRect>>();
+        foreach (var group in groups)
+        {
+            var rects = measure(plan.PrimaryShape, group.Key.Start, group.Key.End);
+            if (rects is null || rects.Count == 0) return false;
+            clips.Add(rects);
+        }
+        var body = SlideCloner.CloneShape(plan.PrimaryShape);
+        body.TextBody = null;
+        var text = SlideCloner.CloneShape(plan.PrimaryShape);
+        text.Fill = null;
+        text.Outline = null;
+        text.Effects = null;
+        var bodyBitmap = render(body);
+        var textBitmap = render(text);
+        if (bodyBitmap is null || textBitmap is null) return false;
+        TElement? parent = null;
+        if (plan.GroupWholeShape)
+        {
+            parent = createGroup!(plan.ShapeId, plan.InitialOpacity);
+            add(parent);
+            targets.Register(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.Primary, parent);
+        }
+        void Add(TElement element)
+        {
+            if (parent is null) add(element);
+            else addGroupChild!(parent, element);
+        }
+        if (bodyBitmap is not null)
+            CreateAndAdd(bodyBitmap, new(plan.ShapeId, null, 1), create, Add, ref count);
+        var all = clips.SelectMany(r => r).ToArray();
+        CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1) { ClipRects = all, ExcludeClipRects = true },
+            create, Add, ref count);
+        for (int i = 0; i < groups.Length; i++)
+        {
+            var ordinary = groups[i].Where(a => !SlideShowAnimationOverlayPlanner.IsCharacterStyle(a)).ToArray();
+            var initial = ordinary.Any(a => a.Kind is AnimationKind.Entrance or AnimationKind.Motion && a.TriggerShapeId is null) ? 0 : 1;
+            var element = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, initial)
+                { ClipRects = clips[i] }, create, Add, ref count);
+            foreach (var animation in ordinary) targets.RegisterParagraphRange(animation, element);
+            foreach (var animation in groups[i].Where(SlideShowAnimationOverlayPlanner.IsCharacterStyle))
+            {
+                var variant = SlideShowAnimationOverlayPlanner.CreateCharacterStyleShape(plan.PrimaryShape, animation);
+                if (variant is null) continue;
+                variant.Fill = null;
+                variant.Outline = null;
+                variant.Effects = null;
+                if (render(variant) is not { } bitmap) continue;
+                var styled = CreateAndAdd(bitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.ParagraphRange, 0)
+                    { ClipRects = clips[i] }, create, Add, ref count);
+                targets.RegisterParagraphRange(animation, styled);
+            }
+        }
+        return true;
     }
 
     private static bool TryMaterializeParagraphRanges<TElement, TBitmap>(
@@ -738,6 +822,16 @@ public sealed class SlideShowAnimationRendererSession
 
 public static class SlideShowAnimationOverlayPlanner
 {
+    internal static bool IsCharacterStyle(ShapeAnimation animation) =>
+        animation.Preset is AnimationPreset.ChangeFontStyle or AnimationPreset.Bold or AnimationPreset.Underline
+        || (animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
+            && SlideShowPlaybackPlanner.ResolveFontSizeBehavior(animation) is not null);
+
+    internal static SlideShape? CreateCharacterStyleShape(SlideShape shape, ShapeAnimation animation) =>
+        animation.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
+            ? BuildFontSizeShape(shape, [animation], animation)
+            : BuildFontStyleShape(shape, [animation], animation);
+
     public static SlideShowAnimationOverlayPlan Build(Presentation presentation, Slide slide)
     {
         ArgumentNullException.ThrowIfNull(presentation);
@@ -752,8 +846,11 @@ public static class SlideShowAnimationOverlayPlanner
         var animationsByShapeId = new Dictionary<uint, List<ShapeAnimation>>();
         foreach (var animation in slide.Animations)
         {
-            // Until character overlays are supported, leave the base shape visible.
             if (animation.HasUnsupportedTextTarget)
+                continue;
+            if (animation.HasCharacterRange &&
+                (!shapesById.TryGetValue(animation.ShapeId, out var characterShape) ||
+                 !SlideShowCharacterRangeGeometry.IsValid(characterShape, animation.CharacterRangeStart!.Value, animation.CharacterRangeEnd!.Value)))
                 continue;
             if (animation.ParagraphRangeStart is uint start &&
                 (!shapesById.TryGetValue(animation.ShapeId, out var target) ||
@@ -796,12 +893,19 @@ public static class SlideShowAnimationOverlayPlanner
             }
 
             var shapeAnimations = animationsByShapeId[shapeId];
+            var characterRanges = shapeAnimations.Where(a => a.HasCharacterRange).ToArray();
             var rangedAnimations = shapeAnimations
                 .Where(animation => animation.ParagraphRangeStart.HasValue)
                 .ToArray();
-            var wholeAnimations = shapeAnimations.Where(animation => !animation.ParagraphRangeStart.HasValue).ToArray();
+            var wholeAnimations = shapeAnimations.Where(animation => !animation.ParagraphRangeStart.HasValue && !animation.HasCharacterRange).ToArray();
+            // Paragraph and character overlays cannot independently paint the same text.
+            if (characterRanges.Length > 0 && rangedAnimations.Length > 0)
+                continue;
+            var auxiliary = BuildAuxiliaryLayers(presentation, slide.ColorMapOverride, shape, wholeAnimations);
+            if (characterRanges.Length > 0 && auxiliary.Count > 0)
+                continue;
             // Whole-shape effects target the parent; ranges remain independently addressable children.
-            var groupWholeShape = rangedAnimations.Length > 0 && wholeAnimations.Length > 0;
+            var groupWholeShape = (rangedAnimations.Length > 0 || characterRanges.Length > 0) && wholeAnimations.Length > 0;
             var paragraphRangeShapes = rangedAnimations.Length > 0
                 ? rangedAnimations
                     .Select(animation =>
@@ -847,9 +951,10 @@ public static class SlideShowAnimationOverlayPlanner
                 paragraphBackground,
                 paragraphShapes,
                 paragraphRangeShapes,
-                BuildAuxiliaryLayers(presentation, slide.ColorMapOverride, shape, wholeAnimations))
+                auxiliary)
             {
-                GroupWholeShape = groupWholeShape
+                GroupWholeShape = groupWholeShape,
+                CharacterRanges = characterRanges
             });
         }
 
@@ -959,7 +1064,8 @@ public static class SlideShowAnimationOverlayPlanner
 
     private static SlideShape? BuildFontStyleShape(
         SlideShape shape,
-        IReadOnlyList<ShapeAnimation> animations)
+        IReadOnlyList<ShapeAnimation> animations,
+        ShapeAnimation? characterTarget = null)
     {
         var animation = animations.FirstOrDefault(candidate =>
             candidate.Preset is AnimationPreset.ChangeFontStyle
@@ -985,7 +1091,11 @@ public static class SlideShowAnimationOverlayPlanner
         }
 
         var fontStyleShape = SlideCloner.CloneShape(shape);
-        foreach (var run in fontStyleShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs))
+        var styledRuns = characterTarget is null
+            ? fontStyleShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            : TextBodyRunMutator.SplitRunsAtSelection(fontStyleShape.TextBody!,
+                (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
+        foreach (var run in styledRuns)
         {
             if (style.Italic is bool italic)
             {
@@ -1006,7 +1116,8 @@ public static class SlideShowAnimationOverlayPlanner
 
     private static SlideShape? BuildFontSizeShape(
         SlideShape shape,
-        IReadOnlyList<ShapeAnimation> animations)
+        IReadOnlyList<ShapeAnimation> animations,
+        ShapeAnimation? characterTarget = null)
     {
         var animation = animations.FirstOrDefault(candidate =>
             candidate.Preset is AnimationPreset.Grow or AnimationPreset.Shrink
@@ -1024,7 +1135,11 @@ public static class SlideShowAnimationOverlayPlanner
         }
 
         var fontSizeShape = SlideCloner.CloneShape(shape);
-        foreach (var run in fontSizeShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs))
+        var sizedRuns = characterTarget is null
+            ? fontSizeShape.TextBody!.Paragraphs.SelectMany(paragraph => paragraph.Runs)
+            : TextBodyRunMutator.SplitRunsAtSelection(fontSizeShape.TextBody!,
+                (int)characterTarget.CharacterRangeStart!.Value, (int)characterTarget.CharacterRangeEnd!.Value + 1);
+        foreach (var run in sizedRuns)
         {
             run.FontSizePt = run.FontSizePt!.Value * size.Multiplier;
         }
@@ -1062,7 +1177,7 @@ public static class SlideShowAnimationStepRendererPlanner
                 continue;
             }
             // An unmaterialized text range must never broaden to the entire shape.
-            if (playback.Animation.ParagraphRangeStart.HasValue)
+            if (playback.Animation.ParagraphRangeStart.HasValue || playback.Animation.HasCharacterRange)
                 continue;
 
             if (targets.ParagraphCounts.TryGetValue(shapeId, out var paragraphCount)

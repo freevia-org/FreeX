@@ -30,6 +30,67 @@ namespace FreeX.App.Services.Tests;
 public sealed class R128_PdfChartPlotAllKindsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_ChartColorsFollowBlackAndWhitePrintSetting(bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "ChartPrintColors.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            Title = "Red title", ChartTitleTextColor = new CellColor(255, 0, 0),
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(0, 0, 255))]
+        };
+        sheet.Charts.Add(chart);
+        var ops = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).ToArray();
+        ops.OfType<PdfText>().Single(text => text.Text == "Red title").Color
+            .Should().Be(blackAndWhite ? new PdfColor(54, 54, 54) : new PdfColor(255, 0, 0));
+        var seriesColor = blackAndWhite ? new PdfColor(18, 18, 18) : new PdfColor(0, 0, 255);
+        ops.OfType<PdfFillRect>().Should().Contain(rect => rect.Color == seriesColor);
+        chart.ChartTitleTextColor.Should().Be(new CellColor(255, 0, 0));
+        chart.SeriesFormats[0].FillColor.Should().Be(new CellColor(0, 0, 255));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Histogram, false)]
+    [InlineData(ChartType.Waterfall, false)]
+    [InlineData(ChartType.Column, true)]
+    public void BuildWithPageSetup_ChartExPlotHasNoDefaultBorder(ChartType type, bool defaultBorder)
+    {
+        int CountBorders(CellColor? color, bool noLine, PdfColor expected)
+        {
+            var workbook = new Workbook { Name = "PlotBorder.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            PopulateChartSource(sheet);
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+                FirstRowIsHeader = true, FirstColIsCategories = type != ChartType.Histogram,
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                PlotAreaBorderColor = color, PlotAreaNoLine = noLine ? true : null
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfStrokeRect>()
+                .Count(rect => rect.Color == expected && rect.Width > 100 && rect.Height > 50);
+        }
+
+        // The chart's outer border can share the default plot color.
+        var gray = new PdfColor(0xD9, 0xD9, 0xD9);
+        var explicitColor = new PdfColor(12, 34, 56);
+        CountBorders(null, false, gray).Should().Be(CountBorders(null, true, gray) + (defaultBorder ? 1 : 0));
+        CountBorders(new CellColor(12, 34, 56), false, explicitColor).Should().Be(1);
+        CountBorders(new CellColor(12, 34, 56), true, explicitColor).Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(ChartType.Line, false)]
     [InlineData(ChartType.ThreeDLine, true)]
     public void BuildWithPageSetup_ThreeDLineEmitsShadedRibbon(ChartType type, bool hasRibbon)
@@ -1330,6 +1391,45 @@ public sealed class R128_PdfChartPlotAllKindsTests
             group.Ops.OfType<PdfPath>().Any(path => path.FillColor == new PdfColor(82, 122, 164)));
         flat.OfType<PdfPath>().Should().Contain(path => path.FillColor == new PdfColor(168, 168, 168),
             "the negative bar's inverted white fill has its own shaded side facet");
+    }
+
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void BuildWithPageSetup_StackedSeriesLinesFollowVisibilityAndStyle(ChartType type)
+    {
+        bool HasConnector(bool show)
+        {
+            var workbook = new Workbook { Name = "StackedConnectors.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            void Set(uint row, uint col, ScalarValue value) => sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+            Set(1, 1, new TextValue("Category"));
+            Set(1, 2, new TextValue("First"));
+            Set(1, 3, new TextValue("Second"));
+            for (uint row = 2; row <= 4; row++)
+            {
+                Set(row, 1, new TextValue($"Item {row}"));
+                Set(row, 2, new NumberValue(row * 10));
+                Set(row, 3, new NumberValue(row * 5 + 2));
+            }
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:C4", sheet.Id),
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                ShowSeriesLines = show, SeriesLineColor = new CellColor(12, 34, 56),
+                SeriesLineThickness = 2, SeriesLineDashStyle = ChartLineDashStyle.Dash
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfPath>().Any(path => path.StrokeColor == new PdfColor(12, 34, 56) &&
+                path.StrokeDash is not null);
+        }
+
+        HasConnector(false).Should().BeFalse();
+        HasConnector(true).Should().BeTrue();
     }
 
     [Fact]

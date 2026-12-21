@@ -777,6 +777,28 @@ public class DocxRoundTripTests
 
         page.LineNumberMode.Should().Be(LineNumberMode.None);
         page.LineNumberCountBy.Should().Be(1);
+        page.LineNumberDistanceTwips.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(721)]
+    public void LineNumbers_ExplicitDistance_RoundTripsExactTwips(int distance)
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("numbered lines"));
+        doc.Page.LineNumberMode = LineNumberMode.Continuous;
+        doc.Page.LineNumberDistanceTwips = distance;
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+            reader.ReadToEnd().Should().Contain($"w:distance=\"{distance}\"");
+
+        stream.Position = 0;
+        DocxReader.Read(stream).Page.LineNumberDistanceTwips.Should().Be(distance);
     }
 
     [Fact]
@@ -3162,6 +3184,83 @@ public class DocxRoundTripTests
         endnotesXml.Should().Contain("An endnote.");
         endnotesXml.Should().Contain("w:id=\"1\"");
         endnotesXml.Should().Contain("endnoteRef");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomNoteReference_RoundTripsItsFlagAndAuthoredText(bool endnote)
+    {
+        var document = new TextDocument();
+        var body = new Paragraph("Body");
+        var reference = endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1);
+        reference.CustomNoteMarkFollows = true;
+        body.Runs.Add(reference);
+        body.Runs.Add(new Run("*"));
+        document.Blocks.Add(body);
+        if (endnote)
+            document.Endnotes[1] = new Endnote(1, "* Note") { HasAutomaticReferenceMark = false };
+        else
+            document.Footnotes[1] = new Footnote(1, "* Note") { HasAutomaticReferenceMark = false };
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(document, stream);
+        var bytes = stream.ToArray();
+        using (var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read))
+        using (var part = archive.GetEntry("word/document.xml")!.Open())
+        {
+            var word = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var xml = XDocument.Load(part);
+            var element = xml.Descendants(word + (endnote ? "endnoteReference" : "footnoteReference")).Single();
+            element.Attribute(word + "customMarkFollows")!.Value.Should().Be("1");
+        }
+
+        var reopened = DocxReader.Read(new MemoryStream(bytes));
+        var runs = ((Paragraph)reopened.Blocks.Single()).Runs;
+        runs.Single(run => run.FootnoteId is not null || run.EndnoteId is not null)
+            .CustomNoteMarkFollows.Should().BeTrue();
+        runs.Select(run => run.Text).Should().Contain("*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomNoteReference_WithInlineSymbol_PreservesTheGlyph(bool endnote)
+    {
+        var document = new TextDocument();
+        var body = new Paragraph();
+        var reference = endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1);
+        reference.CustomNoteMarkFollows = true;
+        body.Runs.Add(reference);
+        document.Blocks.Add(body);
+        if (endnote)
+            document.Endnotes[1] = new Endnote(1, "Note") { HasAutomaticReferenceMark = false };
+        else
+            document.Footnotes[1] = new Footnote(1, "Note") { HasAutomaticReferenceMark = false };
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(document, stream);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = archive.GetEntry("word/document.xml")!;
+            XDocument xml;
+            using (var input = entry.Open())
+                xml = XDocument.Load(input);
+            var word = (XNamespace)"http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var referenceElement = xml.Descendants(word + (endnote ? "endnoteReference" : "footnoteReference")).Single();
+            referenceElement.AddAfterSelf(new XElement(word + "sym",
+                new XAttribute(word + "font", "Symbol"), new XAttribute(word + "char", "F0B7")));
+            using var output = entry.Open();
+            output.SetLength(0);
+            xml.Save(output);
+        }
+
+        stream.Position = 0;
+        var reopened = DocxReader.Read(stream);
+        var runs = ((Paragraph)reopened.Blocks.Single()).Runs;
+        runs[0].CustomNoteMarkFollows.Should().BeTrue();
+        runs[1].Text.Should().Be("\uF0B7");
+        runs[1].Formatting.SymbolFont.Should().Be("Symbol");
     }
 
     [Theory]

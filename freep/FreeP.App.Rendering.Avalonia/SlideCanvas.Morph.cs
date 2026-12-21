@@ -24,6 +24,12 @@ public sealed partial class SlideCanvas
         MorphTextGeometry.Create<MorphParagraph>(presentation, slide, CreateMorphParagraph,
             MeasureMorphRange, paragraph => paragraph.Layout.Dispose());
 
+    public static SlideShowCharacterRangeMeasure CreateCharacterRangeMeasure(Presentation presentation, Slide slide) =>
+        SlideShowCharacterRangeGeometry.Create<MorphParagraph>(presentation, slide, CreateMorphParagraph,
+            (paragraph, start, length) => paragraph.Layout.HitTestTextRange(start, length)
+                .Select(r => new LayoutRect(r.X, r.Y + paragraph.OriginOffsetY, r.Width, r.Height)).ToArray(),
+            paragraph => paragraph.Layout.Dispose());
+
     internal static LayoutRect? MeasureMorphRange(MorphParagraph paragraph, int start, int length)
     {
         var rects = paragraph.Layout.HitTestTextRange(start, length).ToArray();

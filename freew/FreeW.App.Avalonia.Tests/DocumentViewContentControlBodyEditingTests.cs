@@ -344,14 +344,13 @@ public sealed class DocumentViewContentControlBodyEditingTests
 
     // Laying out a note mark needs the headless font manager.
     [Fact]
-    public async Task A_field_is_typable_in_a_paragraph_whose_offsets_are_display_offsets() =>
+    public async Task A_field_is_typable_after_a_note_mark_with_different_display_length() =>
         await Session.Dispatch(EditFieldBesideANoteMark, CancellationToken.None);
 
     private static void EditFieldBesideANoteMark()
     {
-        // A note mark renders its COMPUTED number ("1") rather than its stored text, so every caret
-        // offset after it in this paragraph is a display offset that no longer matches the model. The
-        // field's edit path has to speak that space, or it addresses the wrong characters.
+        // A note mark renders its computed number rather than its stored text. Caret offsets after
+        // the mark must still address the model, not the shorter display string.
         var paragraph = new Paragraph();
         paragraph.Runs.Add(new Run("Note"));
         paragraph.Runs.Add(new Run("STORED-MARK-TEXT") { FootnoteId = 1 });
@@ -369,10 +368,9 @@ public sealed class DocumentViewContentControlBodyEditingTests
         var glyphs = view.ContentControlGlyphsForTest(0);
         new string(glyphs.Select(glyph => glyph.Ch).ToArray()).Should().Be("Bob");
 
-        // Address the caret the way the layout does — the placed glyphs' own offsets — rather than by
-        // counting model characters, which is exactly the mismatch this case is about.
+        // The placed field must begin at its model offset despite the shorter note mark.
         var modelStart = paragraph.PlainText.LastIndexOf("Bob", StringComparison.Ordinal);
-        glyphs[0].Offset.Should().NotBe(modelStart, "the note mark makes the two offset spaces diverge");
+        glyphs[0].Offset.Should().Be(modelStart);
 
         view.MoveCaretToBlockForTest(0, glyphs[^1].Offset + 1);
         view.InsertText("by");

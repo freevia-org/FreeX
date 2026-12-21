@@ -2678,17 +2678,22 @@ public static partial class DocxWriter
                 var tcPr = BuildCellProperties(cell, effectiveShade);
                 if (tcPr is not null)
                     tc.Add(tcPr);
-                // Nested tables are written before the cell's own paragraphs: a table cell must always end
-                // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
-                // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
-                // every cell's content schema-valid regardless of whether it also has real text paragraphs.
-                foreach (var nestedTable in cell.NestedTables)
-                    tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
-                if (cell.Paragraphs.Count == 0)
-                    tc.Add(new XElement(W + "p"));
-                else
-                    foreach (var paragraph in cell.Paragraphs)
+                var endsWithParagraph = false;
+                foreach (var child in TextDocumentStoryTraversal.EnumerateCellBlocks(cell))
+                {
+                    if (child is Table nestedTable)
+                    {
+                        tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
+                        endsWithParagraph = false;
+                    }
+                    else if (child is Paragraph paragraph)
+                    {
                         tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                        endsWithParagraph = true;
+                    }
+                }
+                if (!endsWithParagraph)
+                    tc.Add(new XElement(W + "p"));
                 tr.Add(tc);
             }
             tbl.Add(tr);
@@ -4294,11 +4299,13 @@ public static partial class DocxWriter
         // Carry the run's real formatting (forcing vertAlign=superscript) so a bold/coloured/sized
         // marker is preserved rather than discarded.
         if (run.FootnoteId is { } footnoteId)
-            return MarkerRun(run, new XElement(W + "footnoteReference", new XAttribute(W + "id", footnoteId)));
+            return MarkerRun(run, new XElement(W + "footnoteReference", new XAttribute(W + "id", footnoteId),
+                run.CustomNoteMarkFollows ? new XAttribute(W + "customMarkFollows", "1") : null));
 
         // An endnote reference is a superscript run carrying a w:endnoteReference (no literal text).
         if (run.EndnoteId is { } endnoteId)
-            return MarkerRun(run, new XElement(W + "endnoteReference", new XAttribute(W + "id", endnoteId)));
+            return MarkerRun(run, new XElement(W + "endnoteReference", new XAttribute(W + "id", endnoteId),
+                run.CustomNoteMarkFollows ? new XAttribute(W + "customMarkFollows", "1") : null));
 
         // The textless comment anchor run carries the w:commentReference for its id (no literal text).
         // Guarded against document.Comments (drawings.ValidCommentIds): a reference run whose comment was
@@ -8878,7 +8885,10 @@ public static partial class DocxWriter
         return new XElement(W + "lnNumType",
             new XAttribute(W + "countBy", Math.Max(1, page.LineNumberCountBy)),
             new XAttribute(W + "restart", restart),
-            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)));
+            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)),
+            page.LineNumberDistanceTwips is >= 0
+                ? new XAttribute(W + "distance", page.LineNumberDistanceTwips.Value)
+                : null);
     }
 
     private static XElement? BuildPageNumbering(PageSettings page)
