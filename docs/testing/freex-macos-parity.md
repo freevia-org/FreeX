@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Evaluate Formula recalculates before displaying a result in manual mode. Focused Avalonia checks cover stale formulas and nonformula selection. No WPF tests ran.
+
 - 2026-12-21: Single-column stacked progress charts with repeated column mappings render source rows as segments of one bar. Focused checks cover both orientations, percent variants, axis bounds and ordinary charts. No WPF tests ran.
 
 - 2026-12-21: Remove Duplicates registers a repeatable command across the current sheet group. Focused session checks cover no-op, protected-sheet failure, retry and undo. No WPF tests ran.
