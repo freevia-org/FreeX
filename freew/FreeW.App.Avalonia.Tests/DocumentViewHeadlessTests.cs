@@ -186,10 +186,89 @@ public sealed class DocumentViewHeadlessTests
         if (!ran)
             return;
 
-        visible.Should().Be("2/locked/missing-cache/ii/relative-cache");
+        visible.Should().Be("2/locked/missing-cache/ii/on page 2");
         reference.Text.Should().Be("old");
         locked.Text.Should().Be("locked");
         missing.Text.Should().Be("missing-cache");
+    }
+
+    [Fact]
+    public async Task Relative_page_refs_follow_bookmark_boundaries_and_field_pages()
+    {
+        string? first = null;
+        string? second = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs =
+                {
+                    new Run("A"),
+                    Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"),
+                    new Run("B"),
+                    Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"),
+                    Run.ComplexFieldRun(" PAGEREF later \\p ", "old")
+                }
+            };
+            paragraph.BookmarkNames.Add("middle");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("m", BookmarkBoundaryKind.Start, 2, "middle"));
+            doc.Blocks.Add(paragraph);
+            var later = new Paragraph("Later")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            later.BookmarkNames.Add("later");
+            doc.Blocks.Add(later);
+            later.Runs.Add(Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            first = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            second = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        first.Should().Be("AbelowBaboveon page 2");
+        second.Should().Be("Lateron page 1");
+    }
+
+    [Fact]
+    public async Task Page_refs_resolve_bookmarks_after_an_inline_page_break()
+    {
+        string? visible = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs =
+                {
+                    Run.ComplexFieldRun(" PAGEREF target \\p ", "old"),
+                    new Run("A"),
+                    Run.PageBreak(),
+                    new Run("B"),
+                    Run.ComplexFieldRun(" PAGEREF target \\p ", "old"),
+                    Run.ComplexFieldRun(" PAGEREF target ", "old")
+                }
+            };
+            paragraph.BookmarkNames.Add("target");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("t", BookmarkBoundaryKind.Start, 3, "target"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("on page 2ABabove2");
     }
 
     [Fact]
