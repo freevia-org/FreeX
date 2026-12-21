@@ -9,9 +9,9 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
     private readonly CitationFieldOptions[] _options;
     private readonly ComboBox _source = new();
     private readonly TextBox _pages = new(), _prefix = new(), _suffix = new();
-    private readonly CheckBox _author = new() { Content = "Suppress author" };
-    private readonly CheckBox _year = new() { Content = "Suppress year" };
-    private readonly CheckBox _title = new() { Content = "Suppress title" };
+    private readonly CheckBox _author = new() { Content = UiText.Get("CitationOptions_SuppressAuthor_Label") };
+    private readonly CheckBox _year = new() { Content = UiText.Get("CitationOptions_SuppressYear_Label") };
+    private readonly CheckBox _title = new() { Content = UiText.Get("CitationOptions_SuppressTitle_Label") };
     private int _index;
 
     public IReadOnlyList<CitationFieldOptions>? Result { get; private set; }
@@ -20,7 +20,7 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
     {
         _options = options.ToArray();
         Owner = owner;
-        Title = "Edit Citation";
+        Title = UiText.Get("CitationOptions_Title");
         Width = 380;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -34,17 +34,17 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
         }
         _source.ItemsSource = _options.Select(option => option.Tag).ToArray();
         _source.SelectedIndex = 0;
-        Add("Source", _source);
-        Add("Pages", _pages);
-        Add("Prefix", _prefix);
-        Add("Suffix", _suffix);
+        Add(UiText.Get("CitationOptions_Source_Label"), _source);
+        Add(UiText.Get("CitationOptions_Pages_Label"), _pages);
+        Add(UiText.Get("CitationOptions_Prefix_Label"), _prefix);
+        Add(UiText.Get("CitationOptions_Suffix_Label"), _suffix);
         panel.Children.Add(_author);
         panel.Children.Add(_year);
         panel.Children.Add(_title);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 12, 0, 0) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        var ok = new Button { Content = UiText.Get("Common_OkText"), Width = 80, IsDefault = true };
+        var cancel = new Button { Content = UiText.Get("Common_CancelText"), Width = 80, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         ok.Click += (_, _) => { Save(); Result = _options; Close(); };
         cancel.Click += (_, _) => Close();
         buttons.Children.Add(ok);
