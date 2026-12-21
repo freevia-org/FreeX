@@ -16,9 +16,11 @@ public sealed class HeadlessWindowLifetimeTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            await HeadlessUiThread.RunWithWindow(_ =>
+            await HeadlessUiThread.RunWithWindow(window =>
             {
                 AvaloniaAutosaveHost<Presentation>.ActiveCount.Should().Be(baseline + 1);
+                window.Editor.InsertSlide();
+                window.IsDirty.Should().BeTrue();
                 throw new InvalidOperationException("test failure");
             });
         });
