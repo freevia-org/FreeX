@@ -168,21 +168,28 @@ public static class Scene3dProjectionPlanner
 {
     public static ShapeAffineTransform Plan(LayoutRect bounds, string? cameraPreset)
     {
-        if (!string.Equals(cameraPreset, "isometricTopUp", StringComparison.OrdinalIgnoreCase))
+        ShapeAffineTransform projection;
+        if (string.Equals(cameraPreset, "isometricTopUp", StringComparison.OrdinalIgnoreCase))
+        {
+            // Preserve the existing imported top-up calibration.
+            projection = new ShapeAffineTransform(0.505, 0.2925, -1.015, 0.588, 0, 0);
+        }
+        else if (string.Equals(cameraPreset, "isometricRightUp", StringComparison.OrdinalIgnoreCase))
+        {
+            // The OOXML right-up example has a vertical Y axis and an X axis
+            // rising to the right. Project unit axes of an isometric cube:
+            // both have length sqrt(2/3), with a 120-degree included angle.
+            projection = new ShapeAffineTransform(
+                Math.Sqrt(0.5), -1 / Math.Sqrt(6), 0, Math.Sqrt(2.0 / 3), 0, 0);
+        }
+        else
+        {
             return ShapeAffineTransform.Identity;
-
-        // PowerPoint's isometricTopUp camera projects the local X axis down-right
-        // and the local Y axis down-left at a 120-degree angle. This oblique basis
-        // is deliberately not expressible as a simple rotation plus scale.
-        const double xAxisX = 0.505;
-        const double xAxisY = 0.2925;
-        const double yAxisX = -1.015;
-        const double yAxisY = 0.588;
+        }
 
         double cx = bounds.X + bounds.Width / 2.0;
         double cy = bounds.Y + bounds.Height / 2.0;
         var toOrigin = new ShapeAffineTransform(1, 0, 0, 1, -cx, -cy);
-        var projection = new ShapeAffineTransform(xAxisX, xAxisY, yAxisX, yAxisY, 0, 0);
         var fromOrigin = new ShapeAffineTransform(1, 0, 0, 1, cx, cy);
 
         return toOrigin.Append(projection).Append(fromOrigin);
