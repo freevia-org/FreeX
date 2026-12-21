@@ -18050,6 +18050,18 @@ public sealed partial class DocumentView : Control
     /// <summary>Insert a real paragraph break at the active text-box caret.</summary>
     public void InsertShapeTextParagraphBreak()
     {
+        if (CurrentShapeTextSelection is null && _shapeCaret is { } listCaret
+            && TryGetShapeTextTarget(listCaret.BlockIndex, listCaret.RunIndex, _activeShapeTextChildPath, out _, out var listShape)
+            && listCaret.TextParagraphIndex >= 0 && listCaret.TextParagraphIndex < listShape.TextParagraphs.Count
+            && listShape.TextParagraphs[listCaret.TextParagraphIndex] is { } item
+            && item.PlainText.Length == 0 && item.Formatting.ListKind != ListKind.None)
+        {
+            TryFormatShapeParagraphs(f => f with
+            {
+                ListKind = ListKind.None, ListLevel = 0, ListStartOverride = null
+            });
+            return;
+        }
         if (CurrentShapeTextSelection is { } selection)
         {
             if (IsEditingLocked || _shapeCaret is not { } active
@@ -21282,6 +21294,10 @@ public sealed partial class DocumentView : Control
                     return;
                 case Key.Enter:
                     InsertShapeTextParagraphBreak();
+                    e.Handled = true;
+                    return;
+                case Key.Tab:
+                    ShapeTextTab(shift);
                     e.Handled = true;
                     return;
                 case Key.Back when ctrl && CurrentShapeTextSelection is null:
@@ -25104,6 +25120,8 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
+        if (TryFormatShapeParagraphs(f => f with { Alignment = alignment, AlignmentIsSet = true }))
+            return;
         if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
             return;
         _editingSession.FormatParagraphs(
@@ -25126,6 +25144,26 @@ public sealed partial class DocumentView : Control
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (_shapeCaret is not null)
+        {
+            var ownsGroup = !_bus.IsUndoGroupOpen;
+            if (ownsGroup) _bus.BeginUndoGroup();
+            try
+            {
+                TryFormatShapeParagraphs(
+                    (paragraphs, index, _, _) => MultilevelListDialogPlanner.ApplyDefinition(
+                        paragraphs[index].Formatting, definition),
+                    f => MultilevelListDialogPlanner.ResolveLinkedHeadingStyleId(f.ListLevel, definition),
+                    () => _editingSession.SetMultiLevelNumberFormats(definition.NumberFormats));
+                if (ownsGroup) _bus.CommitUndoGroup("Define Multilevel List");
+            }
+            catch
+            {
+                if (ownsGroup) _bus.AbortUndoGroup();
+                throw;
+            }
+            return;
+        }
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;
@@ -25206,6 +25244,8 @@ public sealed partial class DocumentView : Control
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
+        if (TryFormatShapeParagraphs(transform))
+            return;
         var indices = SelectedParagraphIndices();
         if (indices.Count == 0)
             return;
@@ -25213,29 +25253,65 @@ public sealed partial class DocumentView : Control
         _editingSession.FormatParagraphs(indices, transform);
     }
 
-    public void ToggleKeepWithNext() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
+    public void ToggleKeepWithNext()
+    {
+        if (!TryToggleShapeParagraphFlag(f => f.KeepWithNext, (f, v) => f with { KeepWithNext = v }))
+            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
+    }
 
-    public void ToggleKeepLinesTogether() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
+    public void ToggleKeepLinesTogether()
+    {
+        if (!TryToggleShapeParagraphFlag(f => f.KeepLinesTogether, (f, v) => f with { KeepLinesTogether = v }))
+            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
+    }
 
-    public void ToggleWidowControl() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControl);
+    public void ToggleWidowControl()
+    {
+        if (!TryToggleShapeParagraphFlag(f => f.WidowControl,
+                (f, v) => f with { WidowControl = v, WidowControlIsSet = true }))
+            ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControl);
+    }
 
-    public void SetParagraphBorder(ParagraphBorder? border) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
+    public void SetParagraphBorder(ParagraphBorder? border)
+    {
+        if (!TryFormatShapeParagraphs(f => f with { Border = border }))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
+    }
 
-    public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
+    public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5)
+    {
+        if (!TryToggleShapeParagraphFlag(f => f.Border is not null,
+                (f, v) => f with { Border = v ? new ParagraphBorder(colorHex, widthPt) : null }))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
+    }
 
-    public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShading(indices, colorHex, pattern));
+    public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear)
+    {
+        var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (!TryFormatShapeParagraphs(f => f with
+            { ShadingColorHex = color, ShadingPattern = color is null ? ShadingPattern.Clear : pattern }))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShading(indices, colorHex, pattern));
+    }
 
-    public void ToggleParagraphShading(string? colorHex = "#FFF2CC") =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleShading(indices, colorHex));
+    public void ToggleParagraphShading(string? colorHex = "#FFF2CC")
+    {
+        var color = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
+        if (!TryToggleShapeParagraphFlag(
+                f => string.Equals(f.ShadingColorHex, color, StringComparison.OrdinalIgnoreCase),
+                (f, v) => f with
+                {
+                    ShadingColorHex = v ? color : null,
+                    ShadingPattern = ShadingPattern.Clear
+                }))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleShading(indices, colorHex));
+    }
 
-    public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
+    public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops)
+    {
+        ArgumentNullException.ThrowIfNull(tabStops);
+        if (!TryFormatShapeParagraphs(f => f with { TabStops = tabStops.ToArray() }))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
+    }
 
     public bool IsCaretInTable() => CaretTableCell() is not null;
 
@@ -25307,7 +25383,35 @@ public sealed partial class DocumentView : Control
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
         bool contextualSpacing)
-        => ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
+    {
+        if (TryFormatShapeParagraphs(f => f with
+            {
+                IndentLeftPt = Math.Max(0, indentLeftPt),
+                IndentRightPt = Math.Max(0, indentRightPt),
+                FirstLineIndentPt = firstLineIndentPt,
+                IndentLeftIsSet = true,
+                IndentRightIsSet = true,
+                FirstLineIndentIsSet = true,
+                SpaceBeforePt = Math.Max(0, spaceBeforePt),
+                SpaceAfterPt = Math.Max(0, spaceAfterPt),
+                SpaceBeforeIsSet = true,
+                SpaceAfterIsSet = true,
+                LineRule = LineSpacingRule.Multiple,
+                LineSpacing = Math.Max(0.5, lineSpacing),
+                LineSpacingIsSet = true,
+                KeepWithNext = keepWithNext,
+                KeepLinesTogether = keepLinesTogether,
+                WidowControl = widowControl,
+                WidowControlIsSet = true,
+                PageBreakBefore = pageBreakBefore,
+                SuppressAutoHyphens = suppressAutoHyphens,
+                SuppressAutoHyphensIsSet = true,
+                SuppressLineNumbers = suppressLineNumbers,
+                SuppressLineNumbersIsSet = true,
+                ContextualSpacing = contextualSpacing
+            }))
+            return;
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,
             indentLeftPt,
             indentRightPt,
@@ -25322,6 +25426,7 @@ public sealed partial class DocumentView : Control
             suppressAutoHyphens,
             suppressLineNumbers,
             contextualSpacing));
+    }
 
     public void SetSelectionFontSize(double points) => ApplyRunFormatting(f => f with { FontSizePt = points });
 
@@ -27879,8 +27984,11 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
-    public void ToggleList(ListKind kind) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKind(indices, kind));
+    public void ToggleList(ListKind kind)
+    {
+        if (!TryToggleShapeList(kind))
+            ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKind(indices, kind));
+    }
 
     // AV-LIST: Tab at the start of a list item (caret offset == 0) demotes (Tab) or promotes
     // (Shift+Tab) the list level. Returns true when the key was consumed; false when the caller

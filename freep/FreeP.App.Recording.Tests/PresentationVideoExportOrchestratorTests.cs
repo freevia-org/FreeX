@@ -85,6 +85,8 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
     [InlineData(TransitionKind.Cover)]
     [InlineData(TransitionKind.Uncover)]
     [InlineData(TransitionKind.Split)]
+    [InlineData(TransitionKind.Comb)]
+    [InlineData(TransitionKind.Strips)]
     public async Task ExportAsync_TransitionSamplesHaveDistinctWorkspaceFiles(TransitionKind kind)
     {
         var deck = Presentation.CreateEmpty();

@@ -205,7 +205,8 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("SlideShowMaskGeometryPlanner.BuildRandomBarsTransitionRects(");
         source.Should().Contain("SlideShowMaskGeometryPlanner.BuildStrips(");
         source.Should().Contain("BuildStripsTransitionGeometry(");
-        source.Should().Contain("plan.StripsSlopeDown");
+        source.Should().Contain("SlideShowStripsTransitionPlan.FromPlayback(");
+        source.Should().Contain("SlideShowStripsTransitionFrameStatePlanner.Build(");
         source.Should().Contain("BuildWheelTransitionGeometry(");
         source.Should().Contain("plan.WheelSpokeCount");
         source.Should().Contain("plan.WheelReverse");

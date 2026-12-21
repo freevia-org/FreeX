@@ -271,10 +271,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 var computedMixedValue = false;
                 if (scalarSeries is not null)
                 {
-                    if (scalarSeries.MonthLines is not null)
+                    if (scalarSeries.TryGetMonthLine(addr, out var monthLine))
                     {
                         newCell = Cell.FromValue(new DateTimeValue(AddMonthsToSerial(
-                            scalarSeries.MonthLineFor(addr), offset, ctx.Workbook.Uses1904DateSystem)));
+                            monthLine, offset, ctx.Workbook.Uses1904DateSystem)));
                     }
                     else
                     {
@@ -1026,12 +1026,14 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // one line below.
         var lines = new Dictionary<uint, (double Anchor, double Step)>();
         var monthLines = new Dictionary<uint, MonthLine>();
-        var allMonthly = values.All(value => value is DateTimeValue);
+        var isDateSeries = values.All(value => value is DateTimeValue);
+        var allMonthly = isDateSeries;
         foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
         {
             var numbers = cells.Select(addr => ToSeriesNumber(sheet.GetValue(addr))).ToList();
             lines[lineKey] = FitScalarLine(numbers, plan);
-            if (allMonthly && TryFitMonthLine(numbers, plan, uses1904DateSystem) is { } monthLine)
+            // Month recognition is per line, even after another line used a day-based fit.
+            if (isDateSeries && TryFitMonthLine(numbers, plan, uses1904DateSystem) is { } monthLine)
                 monthLines[lineKey] = monthLine;
             else
             {
@@ -1042,7 +1044,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
             }
         }
 
-        return new ScalarSeries(lines, plan.Axis, createValue) { MonthLines = allMonthly && monthLines.Count > 0 ? monthLines : null };
+        return new ScalarSeries(lines, plan.Axis, createValue) { MonthLines = monthLines.Count > 0 ? monthLines : null };
     }
 
     /// <summary>
@@ -1683,13 +1685,14 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         FillAxis Axis,
         Func<double, ScalarValue> CreateValue)
     {
-        /// <summary>When set, the series steps by whole months (see <see cref="TryFitMonthLine"/>).</summary>
+        /// <summary>Lines that step by whole months (see <see cref="TryFitMonthLine"/>).</summary>
         public IReadOnlyDictionary<uint, MonthLine>? MonthLines { get; init; }
 
-        public MonthLine MonthLineFor(CellAddress addr)
+        public bool TryGetMonthLine(CellAddress addr, out MonthLine line)
         {
             var key = Axis == FillAxis.Vertical ? addr.Col : addr.Row;
-            return MonthLines!.TryGetValue(key, out var line) ? line : MonthLines.Values.First();
+            line = default;
+            return MonthLines?.TryGetValue(key, out line) == true;
         }
 
         public (double Anchor, double Step) LineFor(CellAddress addr)

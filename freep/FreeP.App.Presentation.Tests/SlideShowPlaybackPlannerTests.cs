@@ -1238,7 +1238,7 @@ public sealed class SlideShowPlaybackPlannerTests
     [Theory]
     [InlineData(TransitionDirection.Horizontal, true)]
     [InlineData(TransitionDirection.Vertical, false)]
-    public void PlanTransition_CombUsesSharedBlindsActionAndAxis(
+    public void PlanTransition_CombUsesDedicatedActionAndSharedAxis(
         TransitionDirection direction,
         bool expectedHorizontal)
     {
@@ -1249,9 +1249,9 @@ public sealed class SlideShowPlaybackPlannerTests
             DurationMs = 420
         });
 
-        plan.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.Blinds);
-        plan.SourceKind.Should().Be(SlideShowTransitionPlaybackKind.Blinds);
-        plan.BlindsHorizontal.Should().Be(expectedHorizontal);
+        plan.ActionKind.Should().Be(SlideShowTransitionPlaybackActionKind.Comb);
+        plan.SourceKind.Should().Be(SlideShowTransitionPlaybackKind.Comb);
+        SlideShowCombTransitionPlan.FromPlayback(plan).HorizontalAxis.Should().Be(expectedHorizontal);
         plan.DurationMs.Should().Be(420);
     }
 
