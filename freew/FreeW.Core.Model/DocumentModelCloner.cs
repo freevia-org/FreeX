@@ -44,6 +44,7 @@ public static class DocumentModelCloner
         target.Page.ColumnSpacingPt = source.Page.ColumnSpacingPt;
         target.Page.ColumnsLineBetween = source.Page.ColumnsLineBetween;
         target.Page.ColumnWidthsPt = source.Page.ColumnWidthsPt is null ? null : new List<double>(source.Page.ColumnWidthsPt);
+        target.Page.ColumnGapsPt = source.Page.ColumnGapsPt is null ? null : new List<double>(source.Page.ColumnGapsPt);
         target.Page.PageBorder = source.Page.PageBorder;
         target.Page.Watermark = source.Page.Watermark;
         target.Page.LineNumberMode = source.Page.LineNumberMode;

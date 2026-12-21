@@ -547,6 +547,10 @@ public sealed partial class DocumentView : Control
     private double _colWidth     = 0;
     // Gap between adjacent columns in DIP (0 when single-column).
     private double _colGap       = 0;
+    private DocumentColumnLayoutPlan _columnPlan = new(1, 0, 0, false);
+    private readonly Dictionary<int, DocumentColumnLayoutPlan> _sectionColumnPlans = new();
+    private readonly Dictionary<int, (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)> _sectionColumnGeometry = new();
+    private readonly Dictionary<int, DocumentColumnLayoutPlan> _pageColumnPlans = new();
     // Whether to draw a vertical rule line in each inter-column gap.
     private bool   _colLineBetween = false;
 
@@ -5338,12 +5342,11 @@ public sealed partial class DocumentView : Control
                 var segmentOps = new List<Free.Shared.Pdf.PdfDrawOp>();
                 foreach (var segment in ContinuousColumnSegments(pageIndex))
                 {
-                    if (!segment.Rule)
+                    if (!segment.Plan.LineBetween)
                         continue;
-                    for (var column = 0; column < segment.Count - 1; column++)
+                    for (var column = 0; column < segment.Plan.Count - 1; column++)
                     {
-                        var x = PdfPageX(Math.Floor(segment.Left
-                            + (column + 1) * (segment.Width + segment.Gap) - segment.Gap / 2) - 0.5);
+                        var x = PdfPageX(Math.Floor(segment.Plan.RuleDip(segment.Left, column)) - 0.5);
                         segmentOps.Add(new Free.Shared.Pdf.PdfLine(x,
                             pageHeightPt - segment.Bottom / PxPerPoint, x,
                             pageHeightPt - segment.Top / PxPerPoint,
@@ -5355,6 +5358,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
             var columns = ColumnGeometryForPage(pageIndex);
+            var plan = ColumnPlanForPage(pageIndex);
             if (columns.Count <= 1 || !columns.Rule)
                 continue;
             var yBottom = _surfacePlan.PageStack is null ? columns.Bottom / PxPerPoint
@@ -5364,9 +5368,7 @@ public sealed partial class DocumentView : Control
             var ops = new List<Free.Shared.Pdf.PdfDrawOp>(columns.Count - 1);
             for (var columnIndex = 0; columnIndex < columns.Count - 1; columnIndex++)
             {
-                var gapCenterDip = columns.Left
-                    + (columnIndex + 1) * (columns.Width + columns.Gap)
-                    - columns.Gap / 2;
+                var gapCenterDip = plan.RuleDip(columns.Left, columnIndex);
                 var pixelCenteredDip = Math.Floor(gapCenterDip) - 0.5;
                 var x = PdfPageX(pixelCenteredDip);
                 ops.Add(new Free.Shared.Pdf.PdfLine(
@@ -7136,6 +7138,9 @@ public sealed partial class DocumentView : Control
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
         _pageColumnGeometry.Clear();
+        _sectionColumnPlans.Clear();
+        _sectionColumnGeometry.Clear();
+        _pageColumnPlans.Clear();
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
         _bodyPageCount = 0;
@@ -7161,8 +7166,7 @@ public sealed partial class DocumentView : Control
             && sections.Take(sections.Count - 1).Select((section, index) =>
                 section.BreakKind == SectionBreakKind.Continuous
                 && SamePaperSize(section.Page, sections[index + 1].Page)
-                && (section.Page.ColumnCount != sections[index + 1].Page.ColumnCount
-                    || Math.Abs(section.Page.ColumnSpacingPt - sections[index + 1].Page.ColumnSpacingPt) > 0.01))
+                && ColumnLayoutDiffers(section.Page, sections[index + 1].Page))
                 .Any(changed => changed);
         _flowBalanceHeights.Clear();
         _flowSegmentTops.Clear();
@@ -7172,8 +7176,7 @@ public sealed partial class DocumentView : Control
                 section.BreakKind != SectionBreakKind.Continuous
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid))
             && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)
-                || section.Page.ColumnCount != _doc.Page.ColumnCount
-                || Math.Abs(section.Page.ColumnSpacingPt - _doc.Page.ColumnSpacingPt) > 0.01
+                || ColumnLayoutDiffers(section.Page, _doc.Page)
                 || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
@@ -7235,25 +7238,12 @@ public sealed partial class DocumentView : Control
                 _doc.Page,
                 _contentWidth,
                 usePageColumns: _surfacePlan.IsPrintLayout);
+            _columnPlan = columnPlan;
             _colCount       = columnPlan.Count;
             _colWidth       = columnPlan.WidthDip;
             _colGap         = columnPlan.GapDip;
             _colLineBetween = columnPlan.LineBetween;
 
-            // AV-COL: unlike WPF's FlowDocument (which stretches via IsColumnWidthFlexible while
-            // keeping the count WPF itself derives), this hand-rolled flow places a fixed _colCount
-            // at _contentLeft + colIndex * (_colWidth + _colGap) -- so an approximated WidthDip (the
-            // narrowest of explicit unequal widths, e.g. FreeW's 'Left'/'Right' column presets) leaves
-            // the remainder of the content width unused as blank space instead of filling the page.
-            // Column COUNT is never touched here, so this cannot introduce a phantom extra column the
-            // way WPF's flexible-width stretch can; it only redistributes the already-fixed count
-            // across the already-known content width. For the common equal-width case this is a no-op
-            // (BuildColumnPlan already computes this exact quotient), so it only changes anything when
-            // PageSettings.ColumnWidthsPt specifies unequal widths.
-            if (_colCount > 1)
-            {
-                _colWidth = Math.Max(1, (_contentWidth - (_colCount - 1) * _colGap) / _colCount);
-            }
         }
 
         // Body text layout uses _colWidth as the per-column wrap width.
@@ -8078,6 +8068,7 @@ public sealed partial class DocumentView : Control
         var savedColumnCount = _colCount;
         var savedColumnGap = _colGap;
         var savedColumnRule = _colLineBetween;
+        var savedColumnPlan = _columnPlan;
         try
         {
             if (!_continuousColumnFlow)
@@ -8088,6 +8079,7 @@ public sealed partial class DocumentView : Control
 
             for (var pass = 0; pass < 6; pass++)
             {
+                _columnPlan = savedColumnPlan;
                 RunBodyLayoutBlocksCore(textWidth, savedLeft, savedWidth, savedColumnWidth);
                 var stable = _flowBalanceHeights.Count == _flowBalanceRequests.Count
                     && _flowBalanceRequests.All(pair => _flowBalanceHeights.TryGetValue(pair.Key, out var height)
@@ -8114,6 +8106,7 @@ public sealed partial class DocumentView : Control
             _colCount = savedColumnCount;
             _colGap = savedColumnGap;
             _colLineBetween = savedColumnRule;
+            _columnPlan = savedColumnPlan;
         }
     }
 
@@ -8123,6 +8116,7 @@ public sealed partial class DocumentView : Control
         _slotBodySections.Clear();
         _flowSegmentTops.Clear();
         _flowBalanceRequests.Clear();
+        _flowMinimumHeights.Clear();
         _surfacePlan.PageStack?.Reset();
         void FinishParagraph(Paragraph paragraph)
         {
@@ -8157,6 +8151,7 @@ public sealed partial class DocumentView : Control
         var baseColumnCount = _colCount;
         var baseColumnGap = _colGap;
         var baseColumnRule = _colLineBetween;
+        var baseColumnPlan = _columnPlan;
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
             _layoutSectionIndex = blockIndex < _bodyBlockSectionAssignments.Length
@@ -8167,6 +8162,7 @@ public sealed partial class DocumentView : Control
             _colCount = baseColumnCount;
             _colGap = baseColumnGap;
             _colLineBetween = baseColumnRule;
+            _columnPlan = baseColumnPlan;
             var textWidth = baseTextWidth;
             if (_surfacePlan.IsPrintLayout && (_colCount == 1 || _surfacePlan.PageStack is not null)
                 && blockIndex < _bodyBlockSectionAssignments.Length)
@@ -8185,6 +8181,7 @@ public sealed partial class DocumentView : Control
                     _contentLeft = _pageLeft + left;
                     _contentWidth = Math.Max(1, width);
                     var columns = DocumentViewLayoutPlanner.BuildColumnPlan(sectionPage, _contentWidth, true);
+                    _columnPlan = columns;
                     _colCount = columns.Count;
                     _colGap = columns.GapDip;
                     _colLineBetween = columns.LineBetween;
@@ -8194,10 +8191,16 @@ public sealed partial class DocumentView : Control
             if (hiddenBlocks.Contains(blockIndex))
                 continue;
             var block = _doc.Blocks[blockIndex];
+            if (_columnPlan.WidthsDip is not null)
+                textWidth = ColumnWidthFor(PeekFirstLineContentY());
             if (block is Paragraph paragraph)
             {
                 if (paragraph.Formatting.PageBreakBefore)
+                {
                     AdvanceToNextPageBoundary(forceAdvance: false);
+                    if (_columnPlan.WidthsDip is not null)
+                        textWidth = ColumnWidthFor(PeekFirstLineContentY());
+                }
 
                 // Route to the image-paragraph path only when the paragraph contains inline images.
                 // Paragraphs whose images are ALL floating (anchored) are laid out as normal text
@@ -9907,6 +9910,7 @@ public sealed partial class DocumentView : Control
     private readonly Dictionary<(int Page, int Section), double> _flowSegmentTops = new();
     private readonly Dictionary<(int Page, int Section), double> _flowBalanceHeights = new();
     private readonly Dictionary<(int Page, int Section), double> _flowBalanceRequests = new();
+    private readonly Dictionary<(int Page, int Section), double> _flowMinimumHeights = new();
     private (double Top, double Height)[]? _sectionBodyBounds;
     private readonly Dictionary<int, int> _slotBodySections = new();
     private int _layoutSectionIndex;
@@ -9922,7 +9926,7 @@ public sealed partial class DocumentView : Control
     private double FlowSegmentTop(int page, int section) =>
         _flowSegmentTops.TryGetValue((page, section), out var top) ? top : _sectionBodyBounds![section].Top;
 
-    private IEnumerable<(double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)>
+    private IEnumerable<(double Left, DocumentColumnLayoutPlan Plan, double Top, double Bottom)>
         ContinuousColumnSegments(int physicalPage)
     {
         var page = LogicalBodyPageForPhysicalPage(physicalPage);
@@ -9942,8 +9946,7 @@ public sealed partial class DocumentView : Control
             var top = FlowSegmentTop(page, section);
             var bottom = index + 1 < sections.Length ? FlowSegmentTop(page, sections[index + 1])
                 : _sectionBodyBounds[section].Top + _sectionBodyBounds[section].Height;
-            yield return (_pageLeft + left, Math.Max(1, (width - (columns.Count - 1) * columns.GapDip) / columns.Count),
-                columns.GapDip, columns.Count, columns.LineBetween, top, bottom);
+            yield return (_pageLeft + left, columns, top, bottom);
         }
     }
 
@@ -9979,9 +9982,10 @@ public sealed partial class DocumentView : Control
         if (_colCount > 1)
         {
             // Balance the final page of a continuous section, leaving earlier pages full.
+            var minimum = _flowMinimumHeights.GetValueOrDefault((page, section), 1);
             var target = _flowBalanceHeights.TryGetValue((page, section), out var prior)
                 ? prior
-                : Math.Min(available, Math.Max(1, (column * capacity + used) / _colCount
+                : Math.Min(available, Math.Max(minimum, (column * capacity + used) / _colCount
                     + 0.5));
             _flowBalanceRequests[(page, section)] = target;
             end = top + capacity;
@@ -10018,6 +10022,12 @@ public sealed partial class DocumentView : Control
 
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>
         Math.Abs(first.WidthPt - second.WidthPt) < 0.01 && Math.Abs(first.HeightPt - second.HeightPt) < 0.01;
+
+    private static bool ColumnLayoutDiffers(PageSettings first, PageSettings second) =>
+        first.ColumnCount != second.ColumnCount
+        || Math.Abs(first.ColumnSpacingPt - second.ColumnSpacingPt) > 0.01
+        || !(first.ColumnWidthsPt ?? Array.Empty<double>()).SequenceEqual(second.ColumnWidthsPt ?? Array.Empty<double>())
+        || !(first.ColumnGapsPt ?? Array.Empty<double>()).SequenceEqual(second.ColumnGapsPt ?? Array.Empty<double>());
 
     private static (double Width, double Height) LayoutPaperSize(PageSettings page)
     {
@@ -10772,7 +10782,10 @@ public sealed partial class DocumentView : Control
             _colCount,
             wrapColumnWidth,
             _colGap,
-            baseTextWidthDip);
+            baseTextWidthDip,
+            columnPlan: _columnPlan.WidthsDip is null ? null : _columnPlan,
+            columnAtContentY: _columnPlan.WidthsDip is null ? null : y =>
+                FlowColumn(Math.Max(0, (int)(y / _layoutTextAreaHeight))));
     }
 
     /// <summary>
@@ -10827,7 +10840,9 @@ public sealed partial class DocumentView : Control
         // Total left offset = list inset (already in leftInset) + paragraph indent.
         var paraLeftInset = leftInset + indentLeft;
         // Available width shrinks by both left+right paragraph indents.
-        var availableWidth = Math.Max(60, textWidth - leftInset - indentLeft - indentRight);
+        double AvailableWidthAt(double y) => Math.Max(60,
+            (_columnPlan.WidthsDip is null ? textWidth : ColumnWidthFor(y)) - leftInset - indentLeft - indentRight);
+        var availableWidth = AvailableWidthAt(_layoutContentY);
 
         _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
@@ -10927,7 +10942,7 @@ public sealed partial class DocumentView : Control
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = FlowColumn(markerSlot);
-            var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
+            var markerColLeft  = _columnPlan.LeftDip(_contentLeft, markerColIndex);
             _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
         }
 
@@ -11088,6 +11103,13 @@ public sealed partial class DocumentView : Control
 
         while (i < cells.Count)
         {
+            if (_columnPlan.WidthsDip is not null)
+            {
+                var natural = DefaultFontSizePt * PxPerPoint * 1.3;
+                for (var c = lineStart; c <= i && c < heights.Length; c++)
+                    natural = Math.Max(natural, heights[c]);
+                availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
+            }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
@@ -11241,6 +11263,13 @@ public sealed partial class DocumentView : Control
 
         {
             // Last (or only) line of the paragraph.
+            if (_columnPlan.WidthsDip is not null)
+            {
+                var natural = DefaultFontSizePt * PxPerPoint * 1.3;
+                for (var c = lineStart; c < cells.Count; c++)
+                    natural = Math.Max(natural, heights[c]);
+                availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
+            }
             var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
@@ -11315,6 +11344,12 @@ public sealed partial class DocumentView : Control
 
         // Ensure the whole line fits on one page (push to next page if it overflows).
         var contentY = ReserveContentY(lineHeight);
+        if (_continuousColumnFlow)
+        {
+            var key = (FlowPage((int)(contentY / _layoutTextAreaHeight)), _layoutSectionIndex);
+            _flowMinimumHeights[key] = Math.Max(_flowMinimumHeights.GetValueOrDefault(key),
+                lineHeight + Math.Max(0, pf.SpaceAfterPt * PxPerPoint));
+        }
 
         // Word-spacing expansion for justify (last line stays left).
         // OO1 fix: exclude the trailing space from BOTH the visible-width sum and the gap-add loop.
@@ -11359,7 +11394,7 @@ public sealed partial class DocumentView : Control
         // AV-COL: compute the left edge of the column this line lands in.
         // slot = which column-slot (0-based across all pages); colIndex = slot % _colCount.
         var lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
-        var colLeft = _contentLeft + FlowColumn(lineSlot) * (_colWidth + _colGap);
+        var colLeft = _columnPlan.LeftDip(_contentLeft, FlowColumn(lineSlot));
 
         DocumentFloatingTextWrapLinePlan? wrapLinePlan = null;
         if (_wrapExclusions.Count > 0)
@@ -11674,7 +11709,13 @@ public sealed partial class DocumentView : Control
             return _contentLeft;
         var slot     = (int)(contentY / _layoutTextAreaHeight);
         var colIndex = FlowColumn(slot);
-        return _contentLeft + colIndex * (_colWidth + _colGap);
+        return _columnPlan.LeftDip(_contentLeft, colIndex);
+    }
+
+    private double ColumnWidthFor(double contentY)
+    {
+        var slot = _layoutTextAreaHeight > 0 ? Math.Max(0, (int)(contentY / _layoutTextAreaHeight)) : 0;
+        return _columnPlan.WidthAt(FlowColumn(slot));
     }
 
     // ── AV-TAB: tab-stop resolution helpers ───────────────────────────────────────────────────────
@@ -14070,12 +14111,12 @@ public sealed partial class DocumentView : Control
                     var segmentPageTop = _surfacePlan.RenderedPageTopDip(pi);
                     foreach (var segment in ContinuousColumnSegments(pi))
                     {
-                        if (!segment.Rule)
+                        if (!segment.Plan.LineBetween)
                             continue;
-                        for (var ci = 0; ci < segment.Count - 1; ci++)
+                        for (var ci = 0; ci < segment.Plan.Count - 1; ci++)
                         {
-                            var x = _surfacePlan.RenderedPageLeftDip(pi) + segment.Left - _pageLeft
-                                + (ci + 1) * (segment.Width + segment.Gap) - segment.Gap / 2;
+                            var x = _surfacePlan.RenderedPageLeftDip(pi) - _pageLeft
+                                + segment.Plan.RuleDip(segment.Left, ci);
                             x = Math.Floor(x) - 0.5;
                             context.DrawLine(ColumnRulePen, new Point(x, segmentPageTop + segment.Top),
                                 new Point(x, segmentPageTop + segment.Bottom));
@@ -14084,6 +14125,7 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
                 var columns = ColumnGeometryForPage(pi);
+                var plan = ColumnPlanForPage(pi);
                 if (columns.Count <= 1 || !columns.Rule)
                     continue;
                 var pageTop = _surfacePlan.RenderedPageTopDip(pi);
@@ -14092,9 +14134,8 @@ public sealed partial class DocumentView : Control
                 for (var ci = 0; ci < columns.Count - 1; ci++)
                 {
                     // Gap centre X = left edge of next column minus half gap.
-                    var gapCentreX = _surfacePlan.RenderedPageLeftDip(pi)
-                        + (columns.Left - _pageLeft)
-                        + (ci + 1) * (columns.Width + columns.Gap) - columns.Gap / 2;
+                    var gapCentreX = _surfacePlan.RenderedPageLeftDip(pi) - _pageLeft
+                        + plan.RuleDip(columns.Left, ci);
                     var pixelCenteredX = Math.Floor(gapCentreX) - 0.5;
                     context.DrawLine(ColumnRulePen, new Point(pixelCenteredX, ruleTop), new Point(pixelCenteredX, ruleBottom));
                 }
@@ -14660,8 +14701,10 @@ public sealed partial class DocumentView : Control
             var pageLeft = _surfacePlan.RenderedPageLeftDip(line.PageIndex);
             var columns = _continuousColumnFlow ? ColumnGeometryForSection(line.SectionIndex)
                 : ColumnGeometryForPage(line.PageIndex);
+            var planColumns = _continuousColumnFlow ? ColumnPlanForSection(line.SectionIndex)
+                : ColumnPlanForPage(line.PageIndex);
             var columnLeft = pageLeft + (columns.Left - _pageLeft)
-                + line.ColumnIndex * (columns.Width + columns.Gap);
+                + planColumns.LeftDip(0, line.ColumnIndex);
             results.Add(new LineNumberRenderItem(
                 plan.Number,
                 plan.PageIndex,
@@ -14674,10 +14717,34 @@ public sealed partial class DocumentView : Control
         return results;
     }
 
-    private int ColumnIndexFor(double x) =>
-        _colCount <= 1 || _colWidth <= 0
-            ? 0
-            : Math.Clamp((int)Math.Floor((x - _contentLeft) / (_colWidth + _colGap)), 0, _colCount - 1);
+    private int ColumnIndexFor(double x) => _columnPlan.ColumnAt(x, _contentLeft);
+
+    private DocumentColumnLayoutPlan ColumnPlanForSection(int section)
+    {
+        if (_sectionColumnPlans.TryGetValue(section, out var cached))
+            return cached;
+        var settings = _layoutSections[section].Page;
+        var (left, _, right, _) = PageLayout.MarginsDip(
+            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+        var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+            LayoutPaperSize(settings).Width - left - right);
+        return _sectionColumnPlans[section] = DocumentViewLayoutPlanner.BuildColumnPlan(settings, width, true);
+    }
+
+    private DocumentColumnLayoutPlan ColumnPlanForPage(int page)
+    {
+        if (_surfacePlan.PageStack is null || _pageSectionPlans.Count == 0)
+            return _columnPlan;
+        page = Math.Clamp(page, 0, _pageSectionPlans.Count - 1);
+        if (_pageColumnPlans.TryGetValue(page, out var cached))
+            return cached;
+        var settings = _pageSectionPlans[page].PageSettings;
+        var (left, _, right, _) = PageLayout.MarginsDip(
+            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+        var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
+            LayoutPaperSize(settings).Width - left - right);
+        return _pageColumnPlans[page] = DocumentViewLayoutPlanner.BuildColumnPlan(settings, width, true);
+    }
 
     private (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)
         ColumnGeometryForPage(int page)
@@ -14703,20 +14770,21 @@ public sealed partial class DocumentView : Control
         if (_surfacePlan.PageStack is null)
             return ColumnIndexFor(x);
         var columns = ColumnGeometryForPage(page);
-        return columns.Count <= 1 ? 0 : Math.Clamp(
-            (int)Math.Floor((x - columns.Left) / (columns.Width + columns.Gap)), 0, columns.Count - 1);
+        return ColumnPlanForPage(page).ColumnAt(x, columns.Left);
     }
 
     private (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)
         ColumnGeometryForSection(int section)
     {
+        if (_sectionColumnGeometry.TryGetValue(section, out var cached))
+            return cached;
         var settings = _layoutSections[section].Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
             settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         var width = Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSize(settings).Width - left - right);
-        var columns = DocumentViewLayoutPlanner.BuildColumnPlan(settings, width, true);
-        return (_pageLeft + left, Math.Max(1, (width - (columns.Count - 1) * columns.GapDip) / columns.Count),
+        var columns = ColumnPlanForSection(section);
+        return _sectionColumnGeometry[section] = (_pageLeft + left, columns.WidthDip,
             columns.GapDip, columns.Count, columns.LineBetween, top, bottom);
     }
 
@@ -14725,8 +14793,7 @@ public sealed partial class DocumentView : Control
         var columns = ColumnGeometryForSection(section);
         var pageOffset = _surfacePlan.UsesProjectedPageFlow
             ? _surfacePlan.RenderedPageLeftDip(page) - _surfacePlan.PageLeftDip : 0;
-        return columns.Count <= 1 ? 0 : Math.Clamp(
-            (int)Math.Floor((x - pageOffset - columns.Left) / (columns.Width + columns.Gap)), 0, columns.Count - 1);
+        return ColumnPlanForSection(section).ColumnAt(x - pageOffset, columns.Left);
     }
 
     private int ColumnIndexForRenderedX(double x, int pageIndex)

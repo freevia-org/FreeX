@@ -663,8 +663,7 @@ public sealed partial class DocumentView
     internal (double Left, double Width) LayoutColumnBand(int colIndex)
     {
         if (_laidOutWidth < 0) Relayout(FallbackWidth);
-        var left = _contentLeft + colIndex * (_colWidth + _colGap);
-        return (left, _colWidth);
+        return (_columnPlan.LeftDip(_contentLeft, colIndex), _columnPlan.WidthAt(colIndex));
     }
 
     /// <summary>

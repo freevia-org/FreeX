@@ -44,6 +44,8 @@ public sealed class DocumentViewColumnLayoutTests
         doc.Page.MarginBottomPt  = page.MarginBottomPt  > 0 ? page.MarginBottomPt  : 72;
         doc.Page.ColumnCount        = page.ColumnCount;
         doc.Page.ColumnSpacingPt    = page.ColumnSpacingPt > 0 ? page.ColumnSpacingPt : 36;
+        doc.Page.ColumnWidthsPt     = page.ColumnWidthsPt;
+        doc.Page.ColumnGapsPt       = page.ColumnGapsPt;
         doc.Page.ColumnsLineBetween = page.ColumnsLineBetween;
         return doc;
     }
@@ -775,7 +777,7 @@ public sealed class DocumentViewColumnLayoutTests
     /// content width, matching the no-explicit-widths equal-column formula.
     /// </summary>
     [Fact]
-    public async Task TwoColumn_unequal_preset_width_stretches_to_fill_content_width()
+    public async Task TwoColumn_unequal_preset_uses_authored_proportions()
     {
         int colCount = -1;
         double colWidth = -1, colGap = -1, contentWidthUsed = -1;
@@ -810,14 +812,75 @@ public sealed class DocumentViewColumnLayoutTests
 
         colCount.Should().Be(2, "the preset still declares two columns");
         colGap.Should().BeApproximately(48, 0.01, "36pt gap converts to 48 DIP");
-        // Equal redistribution over the fixed count: (624 - 48) / 2 = 288 DIP per column.
-        colWidth.Should().BeApproximately(288, 0.01,
-            "the column width must be redistributed to fill the content width, not left at the " +
-            "narrowest-approximation 144 DIP");
-        band1.Left.Should().BeApproximately(band0.Left + colWidth + colGap, 0.01);
-        // Before the fix this totalled 336 DIP (144+48+144), leaving ~288 DIP of the page unused.
+        colWidth.Should().BeApproximately(288, 0.01);
+        band0.Width.Should().BeApproximately(144, 0.01);
+        band1.Width.Should().BeApproximately(432, 0.01);
+        band1.Left.Should().BeApproximately(band0.Left + band0.Width + colGap, 0.01);
         contentWidthUsed.Should().BeApproximately(624, 0.5,
             "both columns plus the gap between them must span the full content width");
+    }
+
+    [Fact]
+    public async Task Unequal_columns_wrap_text_to_each_actual_width()
+    {
+        int narrowLines = 0, wideLines = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings
+            {
+                ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [108, 336]
+            }, 0);
+            var paragraph = new Paragraph(string.Concat(Enumerable.Repeat("word ", 24)));
+            paragraph.Runs.Add(Run.ColumnBreak());
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("word ", 24))));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var first = view.LayoutColumnBand(0);
+            var second = view.LayoutColumnBand(1);
+            var glyphs = view.GetPlacedForBlock(0).ToArray();
+            narrowLines = glyphs.Where(g => g.X >= first.Left - 1 && g.X < first.Left + first.Width)
+                .Select(g => Math.Round(g.Y)).Distinct().Count();
+            wideLines = glyphs.Where(g => g.X >= second.Left - 1 && g.X < second.Left + second.Width)
+                .Select(g => Math.Round(g.Y)).Distinct().Count();
+        });
+        if (!ran) return;
+        wideLines.Should().BeGreaterThan(0);
+        narrowLines.Should().BeGreaterThan(wideLines);
+    }
+
+    [Fact]
+    public async Task Continuous_sections_with_equal_counts_use_their_own_widths_and_rules()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWith(new PageSettings
+            {
+                ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [324, 120],
+                ColumnsLineBetween = true
+            }, 0);
+            doc.Blocks.Add(new Paragraph("FirstSection")
+            {
+                SectionBreak = new Section(new PageSettings
+                {
+                    ColumnCount = 2, ColumnSpacingPt = 24, ColumnWidthsPt = [120, 324],
+                    ColumnsLineBetween = true
+                }, SectionBreakKind.Continuous)
+            });
+            doc.Blocks.Add(new Paragraph("SecondSection"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(1);
+            var rules = pages[0].Ops.OfType<Free.Shared.Pdf.PdfLine>().ToArray();
+            rules.Should().HaveCount(2);
+            rules[0].X1.Should().NotBeApproximately(rules[1].X1, 1);
+            var firstY = view.GetPlacedForBlock(0).Min(glyph => glyph.Y);
+            var secondY = view.GetPlacedForBlock(1).Min(glyph => glyph.Y);
+            (secondY - firstY).Should().BeGreaterThan(10);
+        });
+        if (!ran) return;
     }
 
     /// <summary>
