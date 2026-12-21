@@ -8633,16 +8633,15 @@ public sealed partial class DocumentView : Control
         {
             if (_doc.Blocks[target.BlockIndex] is not Table table || rowIndex >= table.Rows.Count)
                 return false;
-            var column = 0;
-            foreach (var cell in table.Rows[rowIndex].Cells)
+            foreach (var projected in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
             {
+                var cell = projected.Cell;
                 paragraphIndex = cell.Paragraphs.FindIndex(p => ReferenceEquals(p, target.Paragraph));
                 if (paragraphIndex >= 0)
                 {
-                    cellColumn = column;
+                    cellColumn = projected.StartColumn;
                     break;
                 }
-                column += Math.Max(1, cell.GridSpan);
             }
             if (cellColumn < 0)
                 return false;
