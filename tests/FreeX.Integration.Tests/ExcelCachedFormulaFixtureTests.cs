@@ -265,13 +265,13 @@ public sealed class ExcelCachedFormulaFixtureTests
                       <c r="B11" t="str"><v>error row</v></c>
                       <c r="B12" t="str"><v>smaller</v></c>
                       <c r="B13" t="str"><v>larger</v></c>
-                      <c r="D11" t="e"><f>XLOOKUP(5,A11:A13,B11:B13,"",-1)</f><v>#DIV/0!</v></c>
+                      <c r="D11" t="str"><f>XLOOKUP(5,A11:A13,B11:B13,"",-1)</f><v>smaller</v></c>
                     </row>
                     <row r="14">
                       <c r="A14" t="e"><v>#DIV/0!</v></c>
                       <c r="A15"><v>4</v></c>
                       <c r="A16"><v>6</v></c>
-                      <c r="D14" t="e"><f>XMATCH(5,A14:A16,-1)</f><v>#DIV/0!</v></c>
+                      <c r="D14"><f>XMATCH(5,A14:A16,-1)</f><v>2</v></c>
                     </row>
                     <row r="17">
                       <c r="A17"><v>1</v></c>

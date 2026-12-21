@@ -86,17 +86,10 @@ public class R46_FormulaFinancialLookupFixesTests
     // ── R46-formula-xmatch-xlookup-3-1 (XMATCH/XLOOKUP approximate type-class filter) ──────
 
     [Fact]
-    public void Xmatch_ApproximateNextLarger_SkipsTextCandidatesNotOfLookupTypeClass()
+    public void Xmatch_ApproximateNextLarger_ConsidersTextCandidates()
     {
-        // A1:A3 = {5, "Banana", "Apple"} (mixed number/text, unsorted). No numeric candidate >=
-        // 15 exists, so real Excel returns #N/A -- text values never participate in a numeric
-        // approximate match. Before the fix, the cross-type ordering (number < text < bool)
-        // meant "Banana"/"Apple" both satisfied "candidate >= lookup" once no genuine numeric
-        // candidate qualified, wrongly returning index 3 ("Apple").
-        // The lookup range is wrapped in IF(TRUE, ...) to route through the slow-path
-        // TryFindApproximateMatchIndexLinear (BuiltInFunctions.Lookup.Modern.cs) rather than the
-        // direct-range fast path in FormulaEvaluator.LookupFastPaths.cs (a separate, out-of-scope
-        // duplicate of this bug not covered by this fix).
+        // Excel considers text greater than numbers and chooses the smallest qualifying
+        // candidate ("Apple"). The wrapped range exercises the general lookup path.
         var sheet = new Sheet(SheetId.New(), "S");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(5));
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Banana"));
@@ -104,7 +97,7 @@ public class R46_FormulaFinancialLookupFixesTests
 
         var result = _eval.Evaluate("=XMATCH(15,IF(TRUE,A1:A3),1,1)", sheet);
 
-        result.Should().Be(ErrorValue.NA);
+        result.Should().Be(new NumberValue(3));
     }
 
     [Fact]

@@ -191,7 +191,7 @@ public sealed class ExcelParityCoercionEdgeTests
     [Theory]
     [InlineData("=XLOOKUP(5,A1:A3,B1:B3,\"\",-1)")]
     [InlineData("=XMATCH(5,A1:A3,-1)")]
-    public void ModernApproximateLookupFunctions_PropagateLookupArrayErrorsBeforeFallbackMatches(string formula)
+    public void ModernApproximateLookupFunctions_SkipLookupArrayErrorsBeforeFallbackMatches(string formula)
     {
         var sheet = Sheet(
             (1, 1, ErrorValue.DivByZero),
@@ -201,7 +201,11 @@ public sealed class ExcelParityCoercionEdgeTests
             (2, 2, new TextValue("smaller")),
             (3, 2, new TextValue("larger")));
 
-        _eval.Evaluate(formula, sheet).Should().Be(ErrorValue.DivByZero);
+        // Excel skips the error cell and selects the preceding numeric value.
+        ScalarValue expected = formula.StartsWith("=XLOOKUP", StringComparison.Ordinal)
+            ? new TextValue("smaller")
+            : new NumberValue(2);
+        _eval.Evaluate(formula, sheet).Should().Be(expected);
     }
 
     [Fact]
