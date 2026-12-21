@@ -8562,17 +8562,17 @@ public sealed partial class DocumentView : Control
             && !run.FieldCodeVisible && !run.FieldLocked));
 
     private bool HasVisibleBodyPageFields() =>
-        _doc.Blocks.Any(block => block switch
-        {
-            Paragraph paragraph => paragraph.Runs.Any(IsLivePageField),
-            Table table => table.Rows.SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs).Any(paragraph => paragraph.Runs.Any(IsLivePageField)),
-            _ => false,
-        });
+        DocumentFieldStories.Enumerate(_doc)
+            .Where(story => story.StoryKind == DocumentFieldStoryKind.MainDocument)
+            .Any(story => story.Paragraph.Runs.Any(run => IsLivePageField(run) || IsLivePageReference(run)));
 
     private static bool IsLivePageField(Run run) => run.ComplexField is { } field
         ? field is { Keyword: "PAGE", ShowCode: false, IsLocked: false }
         : run.FieldKind == RunFieldKind.PageNumber && !run.FieldCodeVisible && !run.FieldLocked;
+
+    private static bool IsLivePageReference(Run run) =>
+        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false } field
+        && !field.Instruction.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(@"\p");
 
     private bool UpdateBodyPageFieldValues()
     {
@@ -8595,10 +8595,71 @@ public sealed partial class DocumentView : Control
             }
             values.Add(run, label);
         }
+
+        foreach (var story in DocumentFieldStories.Enumerate(_doc))
+        {
+            if (story.StoryKind != DocumentFieldStoryKind.MainDocument)
+                continue;
+            foreach (var run in story.Paragraph.Runs.Where(IsLivePageReference))
+            {
+                var field = run.ComplexField!;
+                values[run] = ComplexFieldEngine.ResolvePageRefDisplayForTarget(
+                    _doc, field.Instruction, run.Text, target =>
+                    {
+                        if (!TryResolveBookmarkPage(target, out var physicalPage))
+                            return null;
+                        var plan = labels[Math.Clamp(physicalPage, 0, labels.Count - 1)];
+                        return HasNumericPagePicture(field.Instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
+                            : plan.Text;
+                    });
+            }
+        }
         var changed = values.Count != _bodyPageFieldValues.Count
             || values.Any(pair => !_bodyPageFieldValues.TryGetValue(pair.Key, out var old) || old != pair.Value);
         _bodyPageFieldValues = values;
         return changed;
+    }
+
+    private bool TryResolveBookmarkPage(BookmarkPageResolution.Target target, out int page)
+    {
+        page = 0;
+        if (target.StoryKind != DocumentFieldStoryKind.MainDocument)
+            return false;
+
+        var cellColumn = -1;
+        var paragraphIndex = -1;
+        if (target.TableRowIndex is { } rowIndex)
+        {
+            if (_doc.Blocks[target.BlockIndex] is not Table table || rowIndex >= table.Rows.Count)
+                return false;
+            foreach (var projected in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
+            {
+                var cell = projected.Cell;
+                paragraphIndex = cell.Paragraphs.FindIndex(p => ReferenceEquals(p, target.Paragraph));
+                if (paragraphIndex >= 0)
+                {
+                    cellColumn = projected.StartColumn;
+                    break;
+                }
+            }
+            if (cellColumn < 0)
+                return false;
+        }
+
+        foreach (var placed in _placed)
+        {
+            if (placed.Block != target.BlockIndex || placed.Sentinel)
+                continue;
+            if (target.TableRowIndex is { } row
+                && (placed.CellRow != row || placed.CellCol != cellColumn || placed.CellParaIdx != paragraphIndex))
+                continue;
+            page = RenderedPageIndexForPoint(placed.X, placed.Y);
+            if (_surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0)
+                page = PhysicalPageForBodyPage(page);
+            return true;
+        }
+        return false;
     }
 
     private static bool HasNumericPagePicture(string instruction)
@@ -28012,6 +28073,8 @@ public sealed partial class DocumentView : Control
     private string ResolveComplexField(Run run, string fallback)
     {
         var field = run.ComplexField!;
+        if (field.Keyword == "PAGEREF")
+            return _bodyPageFieldValues.GetValueOrDefault(run, fallback);
         var resolved = ResolveLiveField(
             ComplexFieldDisplayPlanner.ResolveLiveKind(field.Keyword),
             fallback,
@@ -30464,7 +30527,9 @@ public sealed partial class DocumentView : Control
         if (complexField.IsLocked)
             return ComplexFieldDisplayPlanner.Build(complexField, run.Text, _doc);
 
-        var resolved = ComplexFieldEngine.CanRecompute(complexField)
+        var resolved = IsLivePageReference(run)
+            ? _bodyPageFieldValues.GetValueOrDefault(run, run.Text)
+            : ComplexFieldEngine.CanRecompute(complexField)
             ? run.Text
             : ResolveComplexField(run, run.Text);
         if (ComplexFieldDisplayPlanner.IsPageSectionField(complexField.Keyword)

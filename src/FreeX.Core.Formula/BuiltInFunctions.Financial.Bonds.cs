@@ -100,8 +100,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (rate < 0 || yld < 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double price = CalcBondPrice(sd, md, rate, yld, redemption, frequency, basis);
         return NumberResult(price);
@@ -134,8 +134,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (rate < 0 || pr <= 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         // Newton-Raphson: find y such that Price(y) = pr
         double y = 0.1;
@@ -176,8 +176,8 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(discount) || !double.IsFinite(redemption))
             return ErrorValue.Num;
         if (discount <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         return NumberResult(redemption * (1 - discount * dcf));
@@ -208,9 +208,9 @@ public static partial class BuiltInFunctions
             !double.IsFinite(rate) || !double.IsFinite(yld))
             return ErrorValue.Num;
         if (rate < 0 || yld < 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md) ||
-            !ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime id)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(issue, out DateTime id, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dim = DayCountFraction(id, md, basis);
         double dsm = DayCountFraction(sd, md, basis);
@@ -242,8 +242,8 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(pr) || !double.IsFinite(redemption))
             return ErrorValue.Num;
         if (pr <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -275,9 +275,9 @@ public static partial class BuiltInFunctions
             !double.IsFinite(rate) || !double.IsFinite(pr))
             return ErrorValue.Num;
         if (rate < 0 || pr <= 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md) ||
-            !ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime id)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem) ||
+            !TryGetFinancialDate(issue, out DateTime id, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dim = DayCountFraction(id, md, basis);
         double dsm = DayCountFraction(sd, md, basis);
@@ -313,8 +313,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (coupon < 0 || yld < 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         // Build coupon schedule
         DateTime pcd = CouponDateBefore(sd, md, frequency);
