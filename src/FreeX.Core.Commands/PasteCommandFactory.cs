@@ -226,7 +226,8 @@ public static class PasteCommandFactory
         // the destination workbook itself; null (the default, same as sourceSheetOverride) keeps
         // every pre-existing caller's behavior unchanged -- including same-window paste, where
         // source and destination are the same workbook and this is simply never needed.
-        Workbook? sourceWorkbookOverride = null)
+        Workbook? sourceWorkbookOverride = null,
+        IReadOnlyList<DataValidation>? sourceValidationsOverride = null, string? sourceSheetNameOverride = null)
     {
         var destination = destinationRange.Start;
         var validationError = PasteCommandValidator.ValidateInternalPaste(
@@ -278,7 +279,8 @@ public static class PasteCommandFactory
                         new GridRange(areaDestination, areaDestination), mode, options,
                         mergeConditionalFormats: mergeConditionalFormats,
                         sourceSheetOverride: sourceSheetOverride,
-                        sourceWorkbookOverride: sourceWorkbookOverride));
+                        sourceWorkbookOverride: sourceWorkbookOverride,
+                        sourceValidationsOverride: sourceValidationsOverride, sourceSheetNameOverride: sourceSheetNameOverride));
                 }
             }
             return new CompositeWorkbookCommand("Paste", areaCommands);
@@ -286,11 +288,17 @@ public static class PasteCommandFactory
 
         var targetSheet = workbook.GetSheet(targetSheetId);
         var activeSheetName = targetSheet?.Name ?? "";
-        // Commands for merged regions, validation, conditional formatting and pictures still
-        // resolve their source through the destination workbook. Keep their lookup separate from
-        // the captured source used for rich cell content and comment snapshots.
-        var sourceSheet = workbook.GetSheet(sourceRange.Start.Sheet);
+        // Commands for merged regions, conditional formatting and pictures still resolve
+        // their source through the destination workbook. Validation uses the captured rules.
+        var sourceSheet = sourceWorkbookOverride is not null && !ReferenceEquals(sourceWorkbookOverride, workbook)
+            ? null
+            : workbook.GetSheet(sourceRange.Start.Sheet);
         var richContentSourceSheet = sourceSheetOverride ?? sourceSheet;
+        // A captured source can belong to another workbook, even when its SheetId collides
+        // with a destination sheet. Validation commands must never resolve it there.
+        IReadOnlyList<DataValidation>? validationSourceRules = sourceValidationsOverride ?? sourceSheetOverride?.DataValidations;
+        var validationSourceName = sourceSheetNameOverride ?? sourceSheetOverride?.Name ?? sourceSheet?.Name;
+        var hasValidationSource = validationSourceRules is not null || sourceSheet is not null;
         // freex-cell-styles-F1: mirrors richContentSourceSheet immediately above, but for
         // resolving StyleId -> CellStyle content instead of sheet-scoped rich content. Null for an
         // ordinary same-window paste (workbook IS the source workbook already, so PasteCellsCommand
@@ -339,7 +347,7 @@ public static class PasteCommandFactory
                 mode,
                 options,
                 sourceAreas,
-                styleSourceWorkbook);
+                styleSourceWorkbook, validationSourceRules, validationSourceName);
         }
 
         if (options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats)
@@ -369,7 +377,8 @@ public static class PasteCommandFactory
                 sourceAreas,
                 mergeConditionalFormats: true,
                 sourceSheetOverride: sourceSheetOverride,
-                sourceWorkbookOverride: sourceWorkbookOverride);
+                sourceWorkbookOverride: sourceWorkbookOverride,
+                sourceValidationsOverride: sourceValidationsOverride, sourceSheetNameOverride: sourceSheetNameOverride);
         }
 
         if (options.Transpose ||
@@ -619,8 +628,8 @@ public static class PasteCommandFactory
                 // left with NO validation (matching the source). Paste Special > Values intentionally
                 // does not reach this branch at all (mode gate above), so it correctly leaves the
                 // destination's own validation untouched, as Excel does.
-                if (sourceSheet is not null)
-                    specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, specialFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
+                if (hasValidationSource)
+                    specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, specialFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges, sourceValidationsOverride: validationSourceRules, sourceSheetNameOverride: validationSourceName));
 
                 if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, specialFootprint))
                 {
@@ -650,7 +659,7 @@ public static class PasteCommandFactory
 
             else if (mode == PasteCellsMode.All &&
                      options.Operation != PasteSpecialOperation.None &&
-                     sourceSheet is not null &&
+                     hasValidationSource &&
                      ContentKindCarriesRichTextRuns(options.ContentKind))
             {
                 // Excel (COM-verified): Paste Special > All with an arithmetic operation (Add/Subtract/
@@ -661,9 +670,10 @@ public static class PasteCommandFactory
                 var operationFootprint = new GridRange(
                     destination,
                     new CellAddress(targetSheetId, destination.Row + pasteRows - 1, destination.Col + pasteCols - 1));
-                specialExtraCommands.Add(new PasteConditionalFormatsCommand(
-                    targetSheetId, sourceRange, operationFootprint, options.Transpose, merge: mergeConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
-                specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
+                if (sourceSheet is not null)
+                    specialExtraCommands.Add(new PasteConditionalFormatsCommand(
+                        targetSheetId, sourceRange, operationFootprint, options.Transpose, merge: mergeConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
+                specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges, sourceValidationsOverride: validationSourceRules, sourceSheetNameOverride: validationSourceName));
                 if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationFootprint))
                 {
                     specialExtraCommands.AddRange(BuildCommentCarryCommands(
@@ -807,8 +817,8 @@ public static class PasteCommandFactory
             // pre-existing destination rule instead of leaving it silently in force over the pasted
             // value (matching real Excel, which carries the source's validation state -- including
             // "none" -- on an ordinary paste).
-            if (sourceSheet is not null)
-                extraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, transpose: false, sourceAreas));
+            if (hasValidationSource)
+                extraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, transpose: false, sourceAreas, validationSourceRules, validationSourceName));
 
             var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (picturesToCarry.Count > 0)
@@ -995,7 +1005,8 @@ public static class PasteCommandFactory
         // but for resolving a source cell's StyleId back to real CellStyle content instead of
         // sheet-scoped rich content. See the identical parameter on the non-tiled
         // CreateInternalPasteCommand for the full rationale.
-        Workbook? styleSourceWorkbook = null)
+        Workbook? styleSourceWorkbook = null,
+        IReadOnlyList<DataValidation>? validationSourceRules = null, string? validationSourceName = null)
     {
         var sourceLookup = sourceCells.ToDictionary(c => c.Source, c => c.Cell);
         var includedSourceRanges = options.SkipBlanks ? BuildNonBlankSourceRanges(sourceCells, sourceAreas) : null;
@@ -1088,17 +1099,18 @@ public static class PasteCommandFactory
                 operationExtraCommands.AddRange(mergedRegionCommands);
             if (operationFormatEdits is { Count: > 0 })
                 operationExtraCommands.Add(new PasteFormatsCommand(targetSheetId, operationFormatEdits));
-            if (tiledCarriesOperationCompanions && sourceSheet is not null)
+            if (tiledCarriesOperationCompanions && (sourceSheet is not null || validationSourceRules is not null))
             {
                 // Tiled counterpart of the non-tiled operation carry: conditional format, data
                 // validation and comment of the copied block, anchored once like the plain tiled paste.
                 var operationTiledFootprint = new GridRange(
                     destination,
                     new CellAddress(targetSheetId, destination.Row + targetRows - 1, destination.Col + targetCols - 1));
-                operationExtraCommands.Add(new PasteConditionalFormatsCommand(
-                    targetSheetId, sourceRange, operationTiledFootprint, options.Transpose,
-                    merge: options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
-                operationExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationTiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
+                if (sourceSheet is not null)
+                    operationExtraCommands.Add(new PasteConditionalFormatsCommand(
+                        targetSheetId, sourceRange, operationTiledFootprint, options.Transpose,
+                        merge: options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
+                operationExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationTiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges, sourceValidationsOverride: validationSourceRules, sourceSheetNameOverride: validationSourceName));
                 if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationTiledFootprint))
                 {
                     operationExtraCommands.AddRange(BuildTiledCommentCarryCommands(
@@ -1215,8 +1227,8 @@ public static class PasteCommandFactory
             }
 
             // Validation is replaced across the same footprint, including cells with no source rule.
-            if (sourceSheet is not null)
-                tiledExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, tiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
+            if (sourceSheet is not null || validationSourceRules is not null)
+                tiledExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, tiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges, sourceValidationsOverride: validationSourceRules, sourceSheetNameOverride: validationSourceName));
 
             if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, tiledFootprint))
             {
