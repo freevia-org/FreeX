@@ -37,6 +37,7 @@ public sealed partial class MainWindow
     };
 
     private Action<IReadOnlyList<CommentListRowPlan>>? _refreshCommentListWindow;
+    private Sheet? _commentsPaneSheet;
     private double? _commentsPaneUserWidth;
 
     private static AvaloniaCompactDialogChromeStyle SheetOptionsDialogChromeStyle => new(FormulaBarFontFamily);
@@ -87,6 +88,7 @@ public sealed partial class MainWindow
             _commentsPaneUserWidth ?? ThreadedCommentActivationPlanner.DefaultPaneWidth(hostWidth),
             hostWidth);
         _refreshCommentListWindow = surface.Refresh;
+        _commentsPaneSheet = sheet;
         _commentsPaneHost.IsVisible = true;
         Dispatcher.UIThread.Post(surface.FocusList, DispatcherPriority.Input);
         return Task.CompletedTask;
@@ -106,8 +108,19 @@ public sealed partial class MainWindow
         _commentsPaneHost.IsVisible = false;
         _commentsPaneHost.Child = null;
         _refreshCommentListWindow = null;
+        _commentsPaneSheet = null;
         if (restoreGridFocus)
             _sheetGridHost.Focus();
+    }
+
+    private void RefreshCommentsPaneForActiveSheet(bool force = false)
+    {
+        if (_refreshCommentListWindow is null ||
+            (!force && ReferenceEquals(_commentsPaneSheet, _session.ActiveSheet)))
+            return;
+
+        _commentsPaneSheet = _session.ActiveSheet;
+        _refreshCommentListWindow(CollectThreadedComments(_session.ActiveSheet));
     }
 
     private double CommentsPaneHostWidth() =>
@@ -309,6 +322,7 @@ public sealed partial class MainWindow
             var index = listBox.SelectedIndex;
             var sheetNow = _session.ActiveSheet;
             if (index < 0 || index >= currentComments.Count ||
+                currentComments[index].Address.Sheet != sheetNow.Id ||
                 ThreadedCommentCardPlanner.BuildCard(sheetNow, currentComments[index].Address) is not { } card)
             {
                 toggleResolvedButton.IsEnabled = false;
@@ -353,8 +367,12 @@ public sealed partial class MainWindow
                 return;
 
             var address = currentComments[index].Address;
-            if (ThreadedCommentCardPlanner.BuildCard(_session.ActiveSheet, address) is not { } card)
+            if (address.Sheet != _session.ActiveSheet.Id ||
+                ThreadedCommentCardPlanner.BuildCard(_session.ActiveSheet, address) is not { } card)
+            {
+                RefreshList(CollectThreadedComments(_session.ActiveSheet));
                 return;
+            }
 
             var result = ReviewSessionController.ApplyThreadedCommentCardAction(
                 address,
@@ -376,8 +394,15 @@ public sealed partial class MainWindow
             if (index < 0 || index >= currentComments.Count)
                 return;
 
-            _session.SelectCell(currentComments[index].Address);
-            RefreshShell(UiText.Format("ShellLoc_SelectedCell", FormatCellReference(currentComments[index].Address)));
+            var address = currentComments[index].Address;
+            if (address.Sheet != _session.ActiveSheet.Id || !_session.ActiveSheet.ThreadedComments.ContainsKey(address))
+            {
+                RefreshList(CollectThreadedComments(_session.ActiveSheet));
+                return;
+            }
+
+            _session.SelectCell(address);
+            RefreshShell(UiText.Format("ShellLoc_SelectedCell", FormatCellReference(address)));
         }
 
         listBox.SelectionChanged += (_, _) =>

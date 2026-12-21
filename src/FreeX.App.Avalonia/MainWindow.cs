@@ -4644,6 +4644,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshPivotFieldPane();
         RefreshSlicerTimelinePane();
         RefreshChartFormatPane();
+        RefreshCommentsPaneForActiveSheet();
         RefreshPivotContextualTab();
         UpdateSaveButton();
         WorkbookHomeFormatRibbonStatePublisher.Publish(
@@ -27936,6 +27937,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // (and this method is only reached via a Success result, so every call here is a real change).
         SetClipboardMarquee(null, isCut: false);
 
+        // History can restore comments on the same sheet without changing the active sheet.
+        RefreshCommentsPaneForActiveSheet(force: true);
         RefreshShell(successStatus);
 
         // Undo/Redo can return the workbook to its last-saved state (WorkbookSession clears
