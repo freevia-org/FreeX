@@ -19,6 +19,20 @@ namespace FreeP.App.Avalonia.Tests;
 /// </summary>
 internal static class HeadlessUiThread
 {
+    /// <summary>Closes the test window even when the dispatched assertions fail.</summary>
+    internal static Task<bool> RunWithWindow(Action<MainWindow> action) => Run(() =>
+    {
+        var window = new MainWindow(Array.Empty<string>());
+        try
+        {
+            action(window);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreePHeadlessApp).Assembly);
 
