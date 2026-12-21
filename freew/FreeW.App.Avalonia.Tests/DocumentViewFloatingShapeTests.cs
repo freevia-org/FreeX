@@ -763,6 +763,44 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Shape_text_navigation_and_deletion_cross_formatting_runs()
+    {
+        string? result = null;
+        bool boldPreserved = false;
+        int leftRun = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var runs = shape.TextParagraphs[0].Runs;
+            runs.Clear();
+            runs.Add(new Run("Ae", RunFormatting.Default with { Bold = true }));
+            runs.Add(new Run("\u0301\U0001F469\u200D", RunFormatting.Default));
+            runs.Add(new Run("\U0001F4BBx", RunFormatting.Default with { Italic = true }));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            leftRun = view.ShapeTextCaretInfo!.Value.TextRunIndex;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            result = shape.PlainText;
+            boldPreserved = shape.TextParagraphs[0].Runs[0].Formatting.Bold;
+        });
+
+        if (!ran) return;
+        leftRun.Should().Be(1);
+        result.Should().Be("Ae\u0301x");
+        boldPreserved.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Pointer_caret_placement_applies_the_shape_text_rotation_transform()
     {
         var offsets = new Dictionary<ShapeTextDirection, int>();
