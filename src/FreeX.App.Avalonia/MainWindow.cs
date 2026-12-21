@@ -627,6 +627,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly MenuItem _fillUpFlyoutItem = new();
     private readonly MenuItem _fillLeftFlyoutItem = new();
     private readonly MenuItem _fillSeriesFlyoutItem = new();
+    private readonly MenuItem _fillJustifyFlyoutItem = new();
+    private readonly NativeMenuItem _fillJustifyMenuItem = new();
     private readonly DropDownButton _clearButton = new();
     private readonly MenuItem _clearAllFlyoutItem = new();
     private readonly MenuItem _clearFormatsFlyoutItem = new();
@@ -1271,6 +1273,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Up"] = () => FillSelectedRange(FillCellsDirection.Up),
                     ["Left"] = () => FillSelectedRange(FillCellsDirection.Left),
                     ["Series"] = FillSeries,
+                    ["Justify"] = FillJustify,
                     // Home ▸ Editing ▸ Clear dropdown items (canonical menu ids from HomeRibbonMenus.Clear).
                     ["Clear All"] = ClearSelectedRangeAll,
                     ["Clear Formats"] = ClearSelectedRangeFormats,
@@ -2705,6 +2708,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillLeftMenuItem.Click += (_, _) => FillSelectedRange(FillCellsDirection.Left);
 
         _fillSeriesMenuItem.Click += (_, _) => FillSeries();
+        _fillJustifyMenuItem.Click += (_, _) => FillJustify();
 
         _clearMenuItem.Menu = CreateNativeClearMenu();
 
@@ -3052,6 +3056,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             NativeMenuItemId.FillUp => _fillUpMenuItem,
             NativeMenuItemId.FillLeft => _fillLeftMenuItem,
             NativeMenuItemId.FillSeries => _fillSeriesMenuItem,
+            NativeMenuItemId.FillJustify => _fillJustifyMenuItem,
             NativeMenuItemId.Clear => _clearMenuItem,
             NativeMenuItemId.ClearAll => _clearAllMenuItem,
             NativeMenuItemId.ClearFormats => _clearFormatsMenuItem,
@@ -3532,6 +3537,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillSeriesFlyoutItem.Header = UiText.Get("MainWindow_Header_Series");
         AutomationProperties.SetAutomationId(_fillSeriesFlyoutItem, "HomeFillSeriesMenuItem");
         _fillSeriesFlyoutItem.Click += (_, _) => FillSeries();
+        _fillJustifyFlyoutItem.Header = "Justify";
+        AutomationProperties.SetAutomationId(_fillJustifyFlyoutItem, "HomeFillJustifyMenuItem");
+        _fillJustifyFlyoutItem.Click += (_, _) => FillJustify();
 
         _clearButton.Content = UiText.Get("Common_Clear");
         _clearButton.Padding = new Thickness(10, 4);
@@ -4833,6 +4841,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillRightFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Right);
         _fillUpFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Up);
         _fillLeftFlyoutItem.IsEnabled = isIdle && _session.CanFillSelectedRange(FillCellsDirection.Left);
+        _fillJustifyFlyoutItem.IsEnabled = isIdle;
         _fillSeriesFlyoutItem.IsEnabled = isIdle &&
             (_session.CanFillSelectedRange(FillCellsDirection.Down) ||
              _session.CanFillSelectedRange(FillCellsDirection.Right));
@@ -4840,7 +4849,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _fillRightFlyoutItem.IsEnabled ||
             _fillUpFlyoutItem.IsEnabled ||
             _fillLeftFlyoutItem.IsEnabled ||
-            _fillSeriesFlyoutItem.IsEnabled;
+            _fillSeriesFlyoutItem.IsEnabled || _fillJustifyFlyoutItem.IsEnabled;
         _clearButton.IsEnabled = isIdle;
         _boldButton.IsEnabled = isIdle;
         _italicButton.IsEnabled = isIdle;
@@ -13950,6 +13959,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _fillLeftFlyoutItem,
                 new Separator(),
                 _fillSeriesFlyoutItem,
+                _fillJustifyFlyoutItem,
             },
         };
 
@@ -22521,6 +22531,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "MainLoc_ActionRangeStatusFormat",
             functionName.ToUpperInvariant(),
             targetReference));
+    }
+
+    private void FillJustify()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+        var plan = _session.PlanFillJustify();
+        if (plan.Error is { } error)
+        {
+            ShowEditIssue(error);
+            return;
+        }
+        if (plan.Command is null || plan.ExtendsSelection &&
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow()) != UserMessageResult.Yes)
+            return;
+        var result = _session.ExecuteCommandPreservingSelection(plan.Command);
+        if (!result.Success)
+            ShowEditIssue(result.ErrorMessage ?? "Fill Justify failed.");
+        else
+            RefreshShell("Fill Justify");
     }
 
     private void FillSelectedRange(FillCellsDirection direction)

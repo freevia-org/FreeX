@@ -59,6 +59,22 @@ public partial class MainWindow
         if (sender is System.Windows.Controls.Button btn && btn.ContextMenu is { } cm)
             OpenRibbonContextMenu(btn, cm);
     }
+    private void FillJustifyMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        SynchronizeWorkbookSessionSelection();
+        var plan = _session.PlanFillJustify();
+        if (plan.Error is { } error)
+        {
+            _messageService.ShowWarning(error, "Fill Justify");
+            return;
+        }
+        if (plan.Command is null || plan.ExtendsSelection &&
+            !_messageService.AskYesNo("Text will extend below the selected range. Continue?", "Fill Justify"))
+            return;
+        if (TryExecuteWorksheetLayout(() => _session.ExecuteCommandPreservingSelection(plan.Command), "Fill Justify"))
+            UpdateViewport();
+    }
+
     private void FillDownMenuItem_Click(object sender, RoutedEventArgs e)
         => ExecuteFillCells(FillCellsDirection.Down);
 

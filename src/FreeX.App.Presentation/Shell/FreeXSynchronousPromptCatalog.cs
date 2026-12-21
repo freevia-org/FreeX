@@ -18,6 +18,7 @@ public enum FreeXSynchronousPromptKind
     ConvertTableToRange,
     DeleteSheet,
     DeleteSheetBlocked,
+    FillJustifyOverflow,
 }
 
 /// <summary>Renderer-neutral text, buttons, severity, and dismissal policy for a synchronous prompt.</summary>
@@ -121,13 +122,16 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageIcon.Warning,
             UserMessageResult.No);
 
-    /// <summary>
-    /// Excel's "Sort Warning": the sort selection is a proper subset of a larger contiguous data
-    /// block. Yes ("Expand the selection") re-sorts the whole block so every column/row of a
-    /// record travels together; No/dismiss ("Continue with the current selection") sorts exactly
-    /// what the user selected, matching WorkbookSession.SortSelectedRange(bool)'s pre-existing
-    /// behavior when nothing resolves the prompt.
-    /// </summary>
+    public static FreeXSynchronousPromptDescriptor ForFillJustifyOverflow() =>
+        new(
+            FreeXSynchronousPromptKind.FillJustifyOverflow,
+            LocalizedTextDescriptor.Literal("Fill Justify"),
+            LocalizedTextDescriptor.Literal("Text will extend below the selected range. Continue?"),
+            UserMessageButtons.YesNo,
+            UserMessageIcon.Warning,
+            UserMessageResult.No);
+
+    /// <summary>Prompts whether to include adjacent data when sorting.</summary>
     public static FreeXSynchronousPromptDescriptor ForSortAdjacentData() =>
         new(
             FreeXSynchronousPromptKind.SortAdjacentData,
