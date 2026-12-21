@@ -664,7 +664,42 @@ public static class SmartArtEditingPlanner
             cachedFallbacks.Select(shape => NormalizeText(shape.PlainText))
                 .SequenceEqual(previousTexts, StringComparer.Ordinal);
 
-        if (!canUseOrdinalMapping && changedNodes.GroupBy(change => change.OldText, StringComparer.Ordinal)
+        // The reader preserves flat drawing order. Pair only verified text sequences;
+        // grouped drawings require a different mapping to the nested fallback tree.
+        var canPairCachedShapes =
+            !document.Descendants(Dsp + "grpSp").Any() &&
+            cachedBodies.Length == cachedFallbacks.Length &&
+            cachedBodies.Select(ReadDrawingText).SequenceEqual(
+                cachedFallbacks.Select(shape => NormalizeText(shape.PlainText)), StringComparer.Ordinal);
+        var bodiesByModelId = canPairCachedShapes
+            ? cachedBodies.Select((body, index) => (Body: body, Index: index,
+                    Id: ((string?)body.Parent?.Attribute("modelId"))?.Trim()))
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.Id))
+                .GroupBy(entry => entry.Id!, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal)
+            : null;
+        var duplicateDrawingIds = cachedBodies
+            .Select(body => ((string?)body.Parent?.Attribute("modelId"))?.Trim())
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .GroupBy(id => id!, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        if (changedNodes.Any(change => duplicateDrawingIds.Contains(previousNodes[change.Index].ModelId)))
+        {
+            return NotAppliedDrawingCacheResult(
+                smartArt, "A changed SmartArt node has multiple cached text owners.");
+        }
+
+        var canUseIdentityMapping = bodiesByModelId is not null &&
+            changedNodes.All(change =>
+                bodiesByModelId.TryGetValue(previousNodes[change.Index].ModelId, out var entry) &&
+                StringComparer.Ordinal.Equals(ReadDrawingText(entry.Body), change.OldText)) &&
+            changedNodes.Select(change => previousNodes[change.Index].ModelId)
+                .Distinct(StringComparer.Ordinal).Count() == changedNodes.Length;
+
+        if (!canUseIdentityMapping && !canUseOrdinalMapping && changedNodes.GroupBy(change => change.OldText, StringComparer.Ordinal)
             .Any(group => group.Count() > 1))
         {
             return NotAppliedDrawingCacheResult(
@@ -676,7 +711,9 @@ public static class SmartArtEditingPlanner
         var usedBodies = new HashSet<XElement>();
         foreach (var change in changedNodes)
         {
-            var matchingBody = canUseOrdinalMapping
+            var matchingBody = canUseIdentityMapping
+                ? new[] { bodiesByModelId![previousNodes[change.Index].ModelId].Body }
+                : canUseOrdinalMapping
                 ? new[] { cachedBodies[change.Index] }
                 : cachedBodies
                     .Where(body => !usedBodies.Contains(body) &&
@@ -704,7 +741,9 @@ public static class SmartArtEditingPlanner
         var usedFallbacks = new HashSet<SlideShape>();
         foreach (var change in changedNodes)
         {
-            var matchingFallback = canUseOrdinalMapping
+            var matchingFallback = canUseIdentityMapping
+                ? new[] { cachedFallbacks[bodiesByModelId![previousNodes[change.Index].ModelId].Index] }
+                : canUseOrdinalMapping
                 ? new[] { cachedFallbacks[change.Index] }
                 : cachedFallbacks
                     .Where(shape => !usedFallbacks.Contains(shape) &&

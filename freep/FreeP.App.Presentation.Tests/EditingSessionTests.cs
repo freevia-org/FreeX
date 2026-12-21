@@ -890,6 +890,60 @@ public sealed class EditingSessionTests
         raw.Should().Contain("Discover").And.Contain("Construct");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SynchronizePreservedDrawingText_UsesUniqueModelIdsForReorderedDuplicateText(bool duplicateId)
+    {
+        var (_, smartArt) = MakeSmartArtSession();
+        smartArt.Data!.IsLiveLayoutSupported = false;
+        smartArt.Data.Nodes[1].Text = "Plan";
+        smartArt.Data.Nodes.Add(new SmartArtNode { ModelId = "n3", Text = "Build" });
+        var previousData = SlideCloner.CloneSmartArt(smartArt).Data!;
+        var drawingPart = smartArt.Parts[smartArt.DrawingPartPath!];
+        var entries = new[] { (Id: "n2", Text: "Plan"), (Id: "n3", Text: "Build"),
+            (Id: duplicateId ? "n2" : "n1", Text: "Plan") };
+        var shapes = string.Concat(entries.Select(entry =>
+            $"<dsp:sp modelId=\"{entry.Id}\"><dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr b=\"1\"/><a:t>{entry.Text}</a:t></a:r></a:p></dsp:txBody></dsp:sp>"));
+        drawingPart.Bytes = System.Text.Encoding.UTF8.GetBytes(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            shapes + "</dsp:spTree></dsp:drawing>");
+        smartArt.FallbackShapes.AddRange(entries.Select(entry => new SlideShape
+        {
+            Kind = SlideShapeKind.AutoShape,
+            TextBody = new TextBody
+            {
+                Paragraphs = { new Paragraph { Runs = { new Run { Text = entry.Text, Bold = true } } } },
+            },
+        }));
+        var originalBytes = drawingPart.Bytes.ToArray();
+        SmartArtEditingPlanner.Apply(smartArt.Data,
+            SmartArtNodeEditIntent.ChangeText("n1", "Discover")).Applied.Should().BeTrue();
+        SmartArtEditingPlanner.Apply(smartArt.Data,
+            SmartArtNodeEditIntent.ChangeText("n2", "Construct")).Applied.Should().BeTrue();
+
+        var result = SmartArtEditingPlanner.SynchronizePreservedDrawingText(smartArt, previousData);
+
+        if (duplicateId)
+        {
+            result.Applied.Should().BeFalse();
+            drawingPart.Bytes.Should().Equal(originalBytes);
+            smartArt.FallbackShapes.Select(shape => shape.PlainText).Should().Equal("Plan", "Build", "Plan");
+            return;
+        }
+
+        result.Applied.Should().BeTrue(result.Message);
+        smartArt.FallbackShapes.Select(shape => shape.PlainText).Should().Equal("Construct", "Build", "Discover");
+        var drawing = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(drawingPart.Bytes));
+        System.Xml.Linq.XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        System.Xml.Linq.XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        drawing.Descendants(dsp + "sp").Select(shape => (string?)shape.Descendants(a + "t").Single())
+            .Should().Equal("Construct", "Build", "Discover");
+        drawing.Descendants(a + "rPr").Select(run => (string?)run.Attribute("b"))
+            .Should().OnlyContain(value => value == "1");
+    }
+
     [Fact]
     public void SynchronizePreservedDrawingText_RejectsParagraphShapeChangesAtomically()
     {
