@@ -14,6 +14,29 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 public sealed class DocumentNoteRegionPlannerNumberRestartTests
 {
     [Fact]
+    public void FootnoteRows_FollowReferencesAcrossSectionNumberRestarts()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.FootnoteNumbering.NumberRestart = NoteNumberRestart.EachSection;
+        var first = new Paragraph { Runs = { Run.FootnoteReference(30) } };
+        var boundary = new Paragraph
+        {
+            Runs = { Run.FootnoteReference(20) },
+            SectionBreak = new Section(new PageSettings(), SectionBreakKind.Continuous)
+        };
+        document.Blocks.Add(first);
+        document.Blocks.Add(boundary);
+        document.Blocks.Add(new Paragraph { Runs = { Run.FootnoteReference(10) } });
+        foreach (var id in new[] { 10, 20, 30 })
+            document.Footnotes[id] = new Footnote(id, "note");
+
+        var region = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [10, 20, 30], 1, 500);
+        region.Rows.Select(row => row.NoteId).Should().Equal(30, 20, 10);
+        region.Rows.Select(row => row.Label).Should().Equal("1", "2", "1");
+    }
+
+    [Fact]
     public void Continuous_NumbersFootnotesAcrossWholeDocument_FromStartAt()
     {
         var document = BuildDocumentWithFootnotes(1, 2, 3);

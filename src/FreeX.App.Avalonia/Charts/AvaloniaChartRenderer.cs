@@ -180,6 +180,13 @@ public sealed class AvaloniaChartRenderer
         foreach (var series in layout.Series)
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
+        if (layout.StackedSeriesLines.Count > 0)
+        {
+            var lineInkStart = canvas.Children.Count;
+            RenderSeriesLineConnectors(canvas, layout.StackedSeriesLines);
+            ClipPlotInk(canvas, lineInkStart);
+        }
+
         var deviationInkStart = canvas.Children.Count;
         foreach (var bar in layout.DeviationBars)
         {
@@ -671,7 +678,7 @@ public sealed class AvaloniaChartRenderer
 
         // Waterfall connector lines are the Excel "Series Lines" option and are off by default.
         if (_chart.ShowSeriesLines && series.WaterfallConnectors.Count > 0)
-            RenderWaterfallConnectors(canvas, series.WaterfallConnectors);
+            RenderSeriesLineConnectors(canvas, series.WaterfallConnectors);
     }
 
     private void AddThreeDSideFacet(Canvas canvas, LayoutRect rect, CellColor fill, byte alpha, LayoutPoint? depth)
@@ -697,7 +704,7 @@ public sealed class AvaloniaChartRenderer
             StrokeThickness = 0.5,
         };
 
-    private void RenderWaterfallConnectors(
+    private void RenderSeriesLineConnectors(
         Canvas canvas,
         IReadOnlyList<(LayoutPoint Left, LayoutPoint Right)> connectors)
     {

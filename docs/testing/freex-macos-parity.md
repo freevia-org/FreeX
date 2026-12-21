@@ -11,6 +11,10 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Stacked and 100% stacked column and bar charts render optional Series Lines in Avalonia and PDF output. Shared geometry follows the outer edges of the displayed segments and bridges missing categories like the Windows renderer. Focused layout, PDF and Skia pixel checks cover visibility, orientation, signs and styling. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Chart axis labels inherit the chart's current default font size until an axis specifies its own size. Primary and secondary overrides survive XLSX and native saves, duplication and undo. Editing other axis settings preserves inheritance. Focused shared and Avalonia rendering checks cover these paths. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-21: Ctrl+Enter during formula pointing commits to the original cell in both Avalonia editing surfaces. The referenced range remains unchanged, and ordinary multi-cell fills retain their selection. Focused headless checks cover both surfaces. No WPF tests ran.
 
 - 2026-12-21: Plain cell text in Avalonia print preview follows the effective reading order, including explicit overrides of the sheet direction. Focused checks cover both directions and their propagation to the preview controls. Native Windows comparison remains open. No WPF tests ran.
