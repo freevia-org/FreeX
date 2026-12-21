@@ -36,6 +36,8 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public sealed partial class SlideCanvas : Control
 {
+    public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
+
     /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
     public bool RenderSlideShapesOnly { get; set; }
     private const double PowerPointDefaultLineSpacingFactor = 1.18;
@@ -384,7 +386,14 @@ public sealed partial class SlideCanvas : Control
                          SuppressedShapeIds,
                          ActiveTextEditShapeId))
             {
-                RenderCommand(context, command);
+                if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var transform))
+                {
+                    if (state!.Opacity <= 0) continue;
+                    using (context.PushOpacity(state.Opacity))
+                    using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
+                        RenderCommand(context, command);
+                }
+                else RenderCommand(context, command);
             }
 
             if (RenderPrintMarkup && _presentation is not null && _slide is not null)
