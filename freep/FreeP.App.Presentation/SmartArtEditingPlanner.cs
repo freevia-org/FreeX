@@ -619,6 +619,7 @@ public static class SmartArtEditingPlanner
         drawingPart.Bytes = SerializeXml(
             BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument));
         smartArt.DrawingPartPath = drawingPart.PartPath;
+        smartArt.PreferPreservedDrawing = false;
         smartArt.FallbackShapes.Clear();
         foreach (var shape in shapes)
             smartArt.FallbackShapes.Add(SlideCloner.CloneShape(shape));
@@ -853,6 +854,7 @@ public static class SmartArtEditingPlanner
             ReplaceShapeText(update.Shape, update.Text);
 
         drawingPart.Bytes = SerializeXml(document);
+        smartArt.PreferPreservedDrawing = true;
         return new SmartArtDrawingCacheRegenerationResult(
             true,
             changedNodes.Length == 1

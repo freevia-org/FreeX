@@ -92,11 +92,17 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         drawing.Bytes = Encoding.UTF8.GetBytes(
             "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
             "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
-            CachedShape("n1", "Plan", scenario == "mixed-runs", 987) +
-            CachedShape("n2", secondText, false, 654) + "</dsp:spTree></dsp:drawing>");
-        smartArt.FallbackShapes.AddRange(new[] { "Plan", secondText }.Select(text => new SlideShape
+            CachedShape("n1", "Plan", scenario == "mixed-runs", 952500) +
+            CachedShape("n2", secondText, false, 1905000) + "</dsp:spTree></dsp:drawing>");
+        smartArt.FallbackShapes.AddRange(new[] { "Plan", secondText }.Select((text, index) => new SlideShape
         {
+            Id = (uint)(111 + index),
             Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle,
+            OffsetXEmu = 952500 * (index + 1),
+            OffsetYEmu = 45,
+            ExtentCxEmu = 123,
+            ExtentCyEmu = 456,
             TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = text } } } } },
         }));
         var originalDrawing = drawing.Bytes.ToArray();
@@ -119,11 +125,30 @@ public sealed class PresentationSmartArtTextPaneSessionTests
 
         result.Applied.Should().BeTrue(result.Message);
         var xml = Encoding.UTF8.GetString(shape.SmartArt!.Parts[smartArt.DrawingPartPath!].Bytes);
-        xml.Should().Contain("x=\"987\"").And.Contain("x=\"654\"")
+        xml.Should().Contain("x=\"952500\"").And.Contain("x=\"1905000\"")
             .And.Contain("b=\"1\"").And.Contain("Discover");
         shape.SmartArt.FallbackShapes.Select(item => item.PlainText).Should().Equal("Discover", secondText);
+        shape.SmartArt.PreferPreservedDrawing.Should().BeTrue();
+        // WPF and Avalonia both consume these shared compositor operations.
+        var ops = SlideCompositor.Compose(editor.Presentation, editor.CurrentSlide!);
+        ops.OfType<DrawOp.Shape>().Single(op => op.ShapeId == 111).BoundsDip.X.Should().Be(196);
+        ops.OfType<DrawOp.Shape>().Single(op => op.ShapeId == 112).BoundsDip.X.Should().Be(296);
         editor.Undo();
         shape.SmartArt.Parts[smartArt.DrawingPartPath!].Bytes.Should().Equal(originalDrawing);
+        shape.SmartArt.PreferPreservedDrawing.Should().BeFalse();
+        editor.Redo();
+        shape.SmartArt.PreferPreservedDrawing.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SmartArtGeometry_BothHostCanvasesConsumeSharedCompositor()
+    {
+        var root = FindWorkspaceRoot();
+        foreach (var renderer in new[] { "FreeP.App.Rendering.Wpf", "FreeP.App.Rendering.Avalonia" })
+        {
+            var canvas = File.ReadAllText(Path.Combine(root, "freep", renderer, "SlideCanvas.cs"));
+            canvas.Should().Contain("SlideCompositor.Compose(");
+        }
     }
 
     [Fact]

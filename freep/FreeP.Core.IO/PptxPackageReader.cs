@@ -2906,6 +2906,25 @@ public static class PptxPackageReader
         try
         {
             smart.Data = ReadSmartArtData(smart);
+            // Native drawings reference presentation points through presOf. Reopen
+            // those authored caches as authoritative too, without a private marker.
+            if (smart.FallbackShapes.Count > 0 && dataPartPath is not null &&
+                smart.Parts.TryGetValue(dataPartPath, out var dataPart) &&
+                smart.DrawingPartPath is { } cachePath && smart.Parts.TryGetValue(cachePath, out var cachePart))
+            {
+                var dataXml = OpcXml.TryLoadXml(dataPart.Bytes);
+                var cacheXml = OpcXml.TryLoadXml(cachePart.Bytes);
+                XNamespace diagram = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+                XNamespace drawing = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+                var presentationIds = dataXml?.Root?.Element(diagram + "cxnLst")?.Elements(diagram + "cxn")
+                    .Where(connection => (string?)connection.Attribute("type") == "presOf")
+                    .Select(connection => (string?)connection.Attribute("destId"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .ToHashSet(StringComparer.Ordinal);
+                smart.PreferPreservedDrawing = presentationIds is { Count: > 0 } &&
+                    cacheXml?.Descendants(drawing + "sp").Any(shape =>
+                        (string?)shape.Attribute("modelId") is { } id && presentationIds.Contains(id)) == true;
+            }
             if (smart.Data is { } data
                 && IsGroupedListLayout(data.LayoutUniqueId)
                 && (CanUseGroupedListNodeAndBandCache(smart, data)
