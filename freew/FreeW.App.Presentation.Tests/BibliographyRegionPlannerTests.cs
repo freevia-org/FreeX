@@ -5,6 +5,39 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class BibliographyRegionPlannerTests
 {
     [Fact]
+    public void NativeRefreshPlans_RespectFieldOwnershipAndKeepInstructionsAndStyles()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Title = "Work", Year = "2024" });
+        var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \l 1033 ");
+        var locked = new ComplexField(@" BIBLIOGRAPHY ").WithLock(true);
+        document.Blocks.Add(new Paragraph("Heading"));
+        document.Blocks.Add(new Paragraph("Old entry")
+            { StyleId = "ImportedEntry", SpanningFieldStart = first, SpanningFieldOwner = first });
+        document.Blocks.Add(new Paragraph("Unrelated"));
+        document.Blocks.Add(new Paragraph("More")
+            { SpanningFieldOwner = first, EndsSpanningField = true });
+        document.Blocks.Add(new Paragraph("Other")
+            { SpanningFieldStart = second, SpanningFieldOwner = second, EndsSpanningField = true });
+        document.Blocks.Add(new Paragraph("Locked")
+            { SpanningFieldStart = locked, SpanningFieldOwner = locked, EndsSpanningField = true });
+
+        var plans = BibliographyRegionPlanner.BuildNativeRefreshPlans(document);
+
+        plans.Should().HaveCount(2);
+        plans[0].DeleteIndicesDescending.Should().Equal(4);
+        plans[1].DeleteIndicesDescending.Should().Equal(3, 1);
+        var entry = plans[1].Paragraphs.Single();
+        entry.StyleId.Should().Be("ImportedEntry");
+        entry.SpanningFieldStart.Should().BeSameAs(first);
+        entry.SpanningFieldOwner!.Instruction.Should().Be(first.Instruction);
+        entry.EndsSpanningField.Should().BeTrue();
+        entry.PlainText.Should().Contain("Smith");
+    }
+
+    [Fact]
     public void BuildInsertPlan_ClampsInsertIndexAndBuildsStyledBibliography()
     {
         var document = TextDocument.CreateEmpty();
