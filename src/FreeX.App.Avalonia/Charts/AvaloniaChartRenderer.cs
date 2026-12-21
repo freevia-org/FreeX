@@ -180,6 +180,7 @@ public sealed class AvaloniaChartRenderer
         foreach (var series in layout.Series)
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
+        var deviationInkStart = canvas.Children.Count;
         foreach (var bar in layout.DeviationBars)
         {
             var color = (bar.IsRising ? _chart.UpBarFillThemeColor : _chart.DownBarFillThemeColor)
@@ -195,7 +196,10 @@ public sealed class AvaloniaChartRenderer
             canvas.Children.Add(rect);
         }
 
+        ClipPlotInk(canvas, deviationInkStart);
+
         // Whiskers overlay all series, including later stacked or overlapping bars.
+        var errorInkStart = canvas.Children.Count;
         foreach (var series in layout.Series)
         {
             if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
@@ -203,6 +207,8 @@ public sealed class AvaloniaChartRenderer
             foreach (var additional in series.AdditionalErrorBars)
                 RenderErrorBars(canvas, additional);
         }
+
+        ClipPlotInk(canvas, errorInkStart);
 
         RenderLegend(canvas, layout.Legend, layout.Series);
         RenderFreeLabels(canvas, layout.FreeLabels);
@@ -460,6 +466,7 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderSeries(Canvas canvas, SeriesLayout series, IReadOnlyList<DataLabelBox> extraLabels, int barSeriesCount = 0)
     {
+        var inkStart = canvas.Children.Count;
         switch (series.Kind)
         {
             case SeriesGeometryKind.Columns:
@@ -501,12 +508,35 @@ public sealed class AvaloniaChartRenderer
                 break;
         }
 
+        ClipPlotInk(canvas, inkStart);
+
         // Fix 4: Trendlines — draw trendline overlay after the series geometry.
         if (series.Trendline is { Points.Count: >= 2 } tl)
             RenderTrendline(canvas, tl, series.SeriesIndex);
         foreach (var additional in series.AdditionalTrendlines)
             RenderTrendline(canvas, additional, series.SeriesIndex);
 
+    }
+
+    // Keep ink in its original parent and paint order. Geometry is already expressed in chart
+    // coordinates; positioned rectangles/markers need the plot clip translated into local space.
+    // Do not clamp data points: an out-of-range segment can still cross the visible plot.
+    private void ClipPlotInk(Canvas canvas, int firstChild)
+    {
+        if (!ChartPlotClipPolicy.ShouldClip(_chart.Type))
+            return;
+
+        for (var index = firstChild; index < canvas.Children.Count; index++)
+        {
+            var child = canvas.Children[index];
+            var left = Canvas.GetLeft(child);
+            var top = Canvas.GetTop(child);
+            child.Clip = new RectangleGeometry(new Rect(
+                _plotArea.Left - (double.IsFinite(left) ? left : 0),
+                _plotArea.Top - (double.IsFinite(top) ? top : 0),
+                Math.Max(0, _plotArea.Width),
+                Math.Max(0, _plotArea.Height)));
+        }
     }
 
     private void RenderBars(Canvas canvas, SeriesLayout series, int barSeriesCount = 0)
@@ -1503,7 +1533,9 @@ public sealed class AvaloniaChartRenderer
         if (dashArray is not null)
             polyline.StrokeDashArray = dashArray;
 
+        var inkStart = canvas.Children.Count;
         canvas.Children.Add(polyline);
+        ClipPlotInk(canvas, inkStart);
 
         // F18: equation / R-squared annotation text, mirroring the WPF TextAnnotation placed at the
         // trendline's data anchor (top-left = source data's min X, max Y) with a light background box.

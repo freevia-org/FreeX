@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Cartesian chart data ink is clipped to the plot on Avalonia, including error bars and trendlines. Selection and highlight bounds follow the same plot limits. Skia pixel checks cover boundary crossings and markers; projected and non-Cartesian charts retain their existing extents. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-21: The Avalonia Comments pane refreshes when the active sheet changes and after undo or redo. Its filter survives sheet switches, and stale rows cannot navigate to or modify another sheet. Focused headless checks cover populated and empty sheets, filtering, navigation, and history. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Date-axis tick labels honor the authored number format in automatic and explicit intervals, including 1904 workbooks. Repeated formatted labels retain their tick marks. Native Windows comparison remains open. No WPF tests ran.
