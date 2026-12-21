@@ -50,9 +50,10 @@ public sealed class AdvancedChartFamilyPixelTests
         using var png = new MemoryStream();
         rendered.Save(png);
         using var bitmap = SKBitmap.Decode(png.ToArray())!;
-        // Anti-aliased glyphs blend the red label colour with the white chart area, so count
-        // red-dominant pixels rather than pure red; Linux font rasterization leaves few pure-red ones.
-        bitmap.Pixels.Count(pixel => pixel.Red > 140 && pixel.Red - pixel.Green > 60 && pixel.Red - pixel.Blue > 60)
+        // Small digits rarely cover whole pixels (that depends on the platform font and its
+        // hinting), so count antialiased label ink: red clearly above the green/blue channels.
+        // Gray axis glyphs keep equal channels because chart text uses grayscale antialiasing.
+        bitmap.Pixels.Count(pixel => pixel.Red > 140 && pixel.Red - pixel.Green > 80 && pixel.Red - pixel.Blue > 80)
             .Should().BeGreaterThan(20, "the numbered category labels are visible in the raster");
         return true;
     }, CancellationToken.None);
