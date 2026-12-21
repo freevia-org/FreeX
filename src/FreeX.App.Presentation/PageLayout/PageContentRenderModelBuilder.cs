@@ -702,6 +702,7 @@ public static class PageContentRenderModelBuilder
                     DiagonalBorders = diagonals,
                     TextLayout = textLayout,
                     RichTextLayout = richTextLayout,
+                    TextIsRightToLeft = rightToLeftText,
                     AccountingUnderlines = textLayout is not null && style.AccountingUnderline
                         ? AccountingUnderlineLayout.Plan(bounds, style.DoubleUnderline, scaleRatio * PixelsPerPoint)
                         : [],

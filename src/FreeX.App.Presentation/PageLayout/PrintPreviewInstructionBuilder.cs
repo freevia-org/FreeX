@@ -421,7 +421,8 @@ public static class PrintPreviewInstructionBuilder
                 AddCellTextLayout(instructions, cell, textLayout);
             else if (!string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                    cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
+                    cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left)
+                    with { TextRightToLeft = cell.TextIsRightToLeft });
             foreach (var stroke in cell.AccountingUnderlines)
                 instructions.Add(PrintPreviewPaintInstruction.Line(new(stroke.X1, stroke.Y),
                     new(stroke.X2, stroke.Y), cell.Font.Color, stroke.Thickness));
@@ -841,6 +842,7 @@ public static class PrintPreviewInstructionBuilder
             {
                 Baseline = line.Baseline,
                 Clip = textLayout.Clip,
+                TextRightToLeft = cell.TextIsRightToLeft,
                 TextSource = offsets.Count == textLayout.Lines.Count ? new(firstInstruction, cell.Text, offsets[lineIndex]) : null
             });
             lineIndex++;

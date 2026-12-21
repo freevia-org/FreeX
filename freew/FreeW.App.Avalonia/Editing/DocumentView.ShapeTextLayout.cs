@@ -30,6 +30,7 @@ public sealed partial class DocumentView
         var layouts = new List<NativeShapeParagraph>();
         var glyphs = new List<DrawingObjectTextGlyphPlan>();
         var carets = new List<DrawingObjectTextCaretStopPlan>();
+        var decorations = new List<DrawingObjectParagraphDecoration>();
         var inset = DrawingObjectTextLayoutPlanner.TextInsetDip;
         var contentWidth = Math.Max(1, width - inset * 2);
         var y = 0d;
@@ -72,6 +73,7 @@ public sealed partial class DocumentView
             var gap = DrawingObjectParagraphGeometry.GapBefore(
                 paragraphIndex > 0 ? source[paragraphIndex - 1] : null, paragraph);
             y += gap;
+            var paragraphTop = inset + y;
             var alignment = paragraph.Alignment switch
             {
                 FreeW.Core.Model.TextAlignment.Center => global::Avalonia.Media.TextAlignment.Center,
@@ -167,9 +169,14 @@ public sealed partial class DocumentView
                     break;
                 segmentStart += consumed;
             }
+            var decorationHeight = Math.Min(inset + y, height) - paragraphTop;
+            if (DrawingObjectParagraphDecorations.ForParagraph(paragraph.Formatting, contentWidth,
+                    left, rightInset, paragraphTop, decorationHeight) is { } decoration)
+                decorations.Add(decoration);
         }
         paragraphs = layouts;
-        geometry = new DrawingObjectTextLayoutPlan(width, height, glyphs, carets);
+        geometry = new DrawingObjectTextLayoutPlan(width, height, glyphs, carets)
+        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations) };
         return true;
     }
 
