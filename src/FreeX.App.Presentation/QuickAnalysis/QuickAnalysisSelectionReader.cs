@@ -66,6 +66,34 @@ public static class QuickAnalysisSelectionReader
         return HasHeaderRow(sheet, range, StructuredTableSelectionPlanner.Describe(sheet, range));
     }
 
+    /// <summary>Guesses a sort header from the first two rows, as Excel does.</summary>
+    public static bool HasSortHeaderRow(Sheet sheet, GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (StructuredTableSelectionPlanner.Describe(sheet, range) is { } table)
+            return table.IncludesHeader;
+        if (range.RowCount < 2)
+            return false;
+
+        var firstRow = range.Start.Row;
+        for (var col = range.Start.Col; col <= range.End.Col; col++)
+        {
+            var first = sheet.GetValue(firstRow, col);
+            var second = sheet.GetValue(firstRow + 1, col);
+            if (first is BlankValue || second is BlankValue)
+                continue;
+
+            // Dates are numeric values in Excel; their number format is compared below.
+            var firstKind = first is DateTimeValue ? typeof(NumberValue) : first.GetType();
+            var secondKind = second is DateTimeValue ? typeof(NumberValue) : second.GetType();
+            if (firstKind != secondKind ||
+                sheet.GetEffectiveStyleId(firstRow, col) != sheet.GetEffectiveStyleId(firstRow + 1, col))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Classifies a single column over the bounded content range. A numeric column with trailing blanks is
     /// still Numeric; a
@@ -131,8 +159,8 @@ public static class QuickAnalysisSelectionReader
     /// numeric/date itself (e.g. a year used as a column heading) does not veto detection, as long as it does not
     /// contradict the pattern -- i.e. as long as that column's data rows below aren't purely text (which would
     /// suggest the "header" is really just a stray data value sitting over label data, not a heading). A
-    /// text-only grid can also have a header when the first row's formatting differs from the
-    /// data below. Excel's sort header guess uses formatting differences even for all-text data.
+    /// text-only grid (no numeric/date data anywhere) is treated as having no header so it does not masquerade
+    /// as a typed table.
     /// </summary>
     private static bool DetectHeaderRow(Sheet sheet, GridRange range)
     {
@@ -145,12 +173,10 @@ public static class QuickAnalysisSelectionReader
 
         var headerRow = range.Start.Row;
         var sawLabelOverValueColumn = false;
-        var sawTextFormattingDifference = false;
 
         for (var col = contentRange.Value.Start.Col; col <= contentRange.Value.End.Col; col++)
         {
             var headerIsText = sheet.GetValue(headerRow, col) is TextValue { Value.Length: > 0 };
-            var headerStyle = headerIsText ? sheet.GetEffectiveStyleId(headerRow, col) : StyleId.Default;
 
             var belowHasNumericOrDate = false;
             var belowHasNonText = false;
@@ -163,11 +189,6 @@ public static class QuickAnalysisSelectionReader
                     continue;
 
                 belowHasAnyValue = true;
-                if (headerIsText && value is TextValue { Value.Length: > 0 } &&
-                    sheet.GetEffectiveStyleId(row, col) != headerStyle)
-                {
-                    sawTextFormattingDifference = true;
-                }
                 if (value is NumberValue or DateTimeValue or BoolValue)
                     belowHasNumericOrDate = true;
                 if (value is not TextValue)
@@ -191,7 +212,7 @@ public static class QuickAnalysisSelectionReader
                 return false;
         }
 
-        return sawLabelOverValueColumn || sawTextFormattingDifference;
+        return sawLabelOverValueColumn;
     }
 
     private static bool HasHeaderRow(

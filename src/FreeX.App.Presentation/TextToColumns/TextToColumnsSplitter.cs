@@ -27,9 +27,11 @@ public static class TextToColumnsSplitter
         var current = new StringBuilder();
         var inQualifiedText = false;
         var atFieldStart = true;
+        var endedWithDelimiter = false;
         for (var index = 0; index < text.Length; index++)
         {
             var ch = text[index];
+            endedWithDelimiter = false;
             if (inQualifiedText)
             {
                 if (ch == qualifier)
@@ -61,6 +63,7 @@ public static class TextToColumnsSplitter
                 parts.Add(current.ToString());
                 current.Clear();
                 atFieldStart = true;
+                endedWithDelimiter = true;
                 index += delimiterLength - 1;
 
                 if (treatConsecutiveDelimitersAsOne)
@@ -76,7 +79,9 @@ public static class TextToColumnsSplitter
             atFieldStart = false;
         }
 
-        parts.Add(current.ToString());
+        // Excel does not create an extra field after a collapsed trailing delimiter run.
+        if (!treatConsecutiveDelimitersAsOne || !endedWithDelimiter)
+            parts.Add(current.ToString());
         return parts.ToArray();
     }
 
@@ -140,7 +145,8 @@ public static class TextToColumnsSplitter
             start = index + 1;
         }
 
-        parts[writeIndex] = text[start..];
+        if (writeIndex < parts.Length)
+            parts[writeIndex] = text[start..];
         return parts;
     }
 
@@ -165,6 +171,18 @@ public static class TextToColumnsSplitter
             }
         }
 
+        if (treatConsecutiveDelimitersAsOne && count > 1)
+        {
+            // A trailing run terminates the preceding field without adding a field.
+            var index = text.Length - 1;
+            if (index >= 0)
+            {
+                if (char.IsLowSurrogate(text[index]) && index > 0 && char.IsHighSurrogate(text[index - 1]))
+                    index--;
+                if (DelimiterLengthAt(text, index, delimiters) > 0)
+                    count--;
+            }
+        }
         return count;
     }
 
