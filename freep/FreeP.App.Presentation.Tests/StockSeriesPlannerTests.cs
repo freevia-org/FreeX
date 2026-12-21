@@ -108,4 +108,34 @@ public sealed class StockSeriesPlannerTests
         Assert.Equal(50, bar.Bounds.Height);
         Assert.Equal(100, bar.Bounds.Bottom);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VolumeLabelsAlignWithRenderedRectangles(bool reverseCategories)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Stock,
+            SecondaryValueAxis = new ChartAxis { Min = 0, Max = 2000 } };
+        chart.CategoryAxis.ReverseOrder = reverseCategories;
+        chart.Categories.AddRange(["A", "B", "C"]);
+        foreach (double value in new[] { 14d, 8d, 12d, 1000d })
+        {
+            var series = new ChartSeries { PlotGroupIndex = chart.Series.Count == 3 ? 1 : 0,
+                OnSecondaryAxis = chart.Series.Count == 3 };
+            series.Values.AddRange([value, null, value / 2]);
+            chart.Series.Add(series);
+        }
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
+            DataLabels = new ChartDataLabels { ShowValue = true, Position = DataLabelPosition.Center } });
+        var plot = new ChartPlanRect(10, 20, 300, 200);
+        var bars = ChartRenderPlanner.BuildStockVolumePrimitives(chart, plot);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(label => label.SeriesIndex == 3).ToArray();
+        Assert.Equal(2, labels.Length);
+        foreach (var label in labels)
+        {
+            var bar = bars.Single(b => b.CategoryIndex == label.CategoryIndex).Bounds;
+            Assert.Equal(bar.X + bar.Width / 2, label.Bounds.X + label.Bounds.Width / 2, 8);
+            Assert.Equal(bar.Y + bar.Height / 2, label.Bounds.Y + label.Bounds.Height / 2, 8);
+        }
+    }
 }
