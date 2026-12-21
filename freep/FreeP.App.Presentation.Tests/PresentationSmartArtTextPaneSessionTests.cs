@@ -1,4 +1,5 @@
 using Free.Shared.Shell;
+using FreeP.Core.IO;
 using System.Text;
 
 namespace FreeP.App.Compositor.Tests;
@@ -138,6 +139,76 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         shape.SmartArt.PreferPreservedDrawing.Should().BeFalse();
         editor.Redo();
         shape.SmartArt.PreferPreservedDrawing.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SmartArtGeometry_RoundTripRestoresOnlyUnambiguousOwnership()
+    {
+        foreach (var mode in new[] { "direct", "text", "presentation", "duplicate", "conflict" })
+        {
+            var (editor, shape) = CreateEditor();
+            var smart = shape.SmartArt!;
+            if (mode == "duplicate")
+                smart.Data!.Nodes[1].Text = "Plan";
+            SmartArtEditingPlanner.RewriteDataPart(smart).Applied.Should().BeTrue();
+            smart.DiagramRelIds["dm"] = "rIdDm1";
+            smart.DiagramRelIds["lo"] = "rIdLo1";
+            smart.Parts["ppt/diagrams/layout1.xml"] = new DiagramPart
+            {
+                PartPath = "ppt/diagrams/layout1.xml",
+                ContentType = "application/vnd.openxmlformats-officedocument.drawingml.diagramLayout+xml",
+                Bytes = Encoding.UTF8.GetBytes(
+                    "<dgm:layoutDef xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" " +
+                    "uniqueId=\"urn:microsoft.com/office/officeart/2005/8/layout/verticalBoxList\" />")
+            };
+            smart.PartRels["ppt/diagrams/data1.xml"] = Encoding.UTF8.GetBytes(
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rIdDrawing1\" Type=\"http://schemas.microsoft.com/office/2007/relationships/diagramDrawing\" Target=\"drawing1.xml\" /></Relationships>");
+            if (mode == "presentation")
+            {
+                var part = smart.Parts["ppt/diagrams/data1.xml"];
+                var doc = System.Xml.Linq.XDocument.Parse(Encoding.UTF8.GetString(part.Bytes));
+                System.Xml.Linq.XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+                var points = doc.Root!.Element(d + "ptLst")!;
+                var connections = doc.Root.Element(d + "cxnLst")!;
+                foreach (var (node, id) in new[] { ("n1", "p1"), ("n2", "p2") })
+                {
+                    points.Add(new System.Xml.Linq.XElement(d + "pt",
+                        new System.Xml.Linq.XAttribute("modelId", id), new System.Xml.Linq.XAttribute("type", "pres")));
+                    connections.Add(new System.Xml.Linq.XElement(d + "cxn",
+                        new System.Xml.Linq.XAttribute("modelId", "c" + id),
+                        new System.Xml.Linq.XAttribute("type", "presOf"),
+                        new System.Xml.Linq.XAttribute("srcId", node), new System.Xml.Linq.XAttribute("destId", id)));
+                }
+                part.Bytes = Encoding.UTF8.GetBytes(doc.ToString());
+            }
+            string Cached(string id, string text, int x)
+            {
+                var identity = mode is "text" or "duplicate" ? "" : $" modelId=\"{id}\"";
+                return $"<dsp:sp{identity}><dsp:nvSpPr><dsp:cNvPr id=\"{x}\" name=\"node\" /></dsp:nvSpPr>" +
+                    $"<dsp:spPr><a:xfrm><a:off x=\"{x * 9525}\" y=\"0\"/><a:ext cx=\"952500\" cy=\"476250\"/></a:xfrm>" +
+                    "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></dsp:spPr>" +
+                    $"<dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></dsp:txBody></dsp:sp>";
+            }
+            var firstId = mode == "presentation" ? "p1" : mode == "conflict" ? "n2" : "n1";
+            var secondId = mode == "presentation" ? "p2" : mode == "conflict" ? "n1" : "n2";
+            smart.Parts[smart.DrawingPartPath!].Bytes = Encoding.UTF8.GetBytes(
+                "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+                "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+                Cached(firstId, "Plan", 100) + Cached(secondId, mode == "duplicate" ? "Plan" : "Build", 200) +
+                "</dsp:spTree></dsp:drawing>");
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(editor.Presentation, stream);
+            stream.Position = 0;
+            var reloaded = PptxPackageReader.Read(stream);
+            var restored = reloaded.Slides[0].Shapes.Single(item => item.Kind == SlideShapeKind.SmartArt).SmartArt!;
+            restored.PreferPreservedDrawing.Should().Be(mode is "direct" or "text" or "presentation", mode);
+            if (restored.PreferPreservedDrawing)
+            {
+                var ops = SlideCompositor.Compose(reloaded, reloaded.Slides[0]).OfType<DrawOp.Shape>();
+                ops.Single(op => op.ShapeId == 100).BoundsDip.X.Should().Be(196);
+            }
+        }
     }
 
     [Fact]
