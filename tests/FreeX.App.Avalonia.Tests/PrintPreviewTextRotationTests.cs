@@ -20,6 +20,24 @@ public sealed class PrintPreviewTextRotationTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PlainCellTextUsesPreviewReadingOrder(bool rightToLeft) => Session.Dispatch(() =>
+    {
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var canvas = (Canvas)Activator.CreateInstance(main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+        var font = new PageTextFont("Arial", 16, false, false, new PresentationRgb(0, 0, 0));
+        var instruction = PrintPreviewPaintInstruction.TextRun(new LayoutPoint(10, 10), 100,
+            "שלום 123", font, PageTextAlignment.Left) with { TextRightToLeft = rightToLeft };
+        main.GetMethod("AddPreviewText", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [canvas, 0, instruction, false]);
+        var text = Assert.Single(canvas.Children.OfType<SelectableTextBlock>());
+        if (rightToLeft) Assert.Equal(global::Avalonia.Media.FlowDirection.RightToLeft, text.FlowDirection);
+        else Assert.NotEqual(global::Avalonia.Media.FlowDirection.RightToLeft, text.FlowDirection);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(true, false, 0)]
     [InlineData(false, true, 0)]
     [InlineData(true, true, 90)]
