@@ -2678,17 +2678,22 @@ public static partial class DocxWriter
                 var tcPr = BuildCellProperties(cell, effectiveShade);
                 if (tcPr is not null)
                     tc.Add(tcPr);
-                // Nested tables are written before the cell's own paragraphs: a table cell must always end
-                // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
-                // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
-                // every cell's content schema-valid regardless of whether it also has real text paragraphs.
-                foreach (var nestedTable in cell.NestedTables)
-                    tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
-                if (cell.Paragraphs.Count == 0)
-                    tc.Add(new XElement(W + "p"));
-                else
-                    foreach (var paragraph in cell.Paragraphs)
+                var endsWithParagraph = false;
+                foreach (var child in TextDocumentStoryTraversal.EnumerateCellBlocks(cell))
+                {
+                    if (child is Table nestedTable)
+                    {
+                        tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
+                        endsWithParagraph = false;
+                    }
+                    else if (child is Paragraph paragraph)
+                    {
                         tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                        endsWithParagraph = true;
+                    }
+                }
+                if (!endsWithParagraph)
+                    tc.Add(new XElement(W + "p"));
                 tr.Add(tc);
             }
             tbl.Add(tr);

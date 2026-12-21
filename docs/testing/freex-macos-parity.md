@@ -11,6 +11,20 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Rejected inline validation keeps the editor focused for correction on Enter, Tab and Ctrl+Enter. Warning cancellation discards the edit. Focused Avalonia checks cover both outcomes. No WPF tests ran.
+
+- 2026-12-21: Removing an active AutoFilter through the Avalonia toggle immediately recalculates visibility-dependent formulas such as SUBTOTAL. A focused headless check verifies the restored rows and total. No WPF tests ran.
+
+- 2026-12-21: Stacked and 100% stacked column and bar charts render optional Series Lines in Avalonia and PDF output. Shared geometry follows the outer edges of the displayed segments and bridges missing categories like the Windows renderer. Focused layout, PDF and Skia pixel checks cover visibility, orientation, signs and styling. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Chart axis labels inherit the chart's current default font size until an axis specifies its own size. Primary and secondary overrides survive XLSX and native saves, duplication and undo. Editing other axis settings preserves inheritance. Focused shared and Avalonia rendering checks cover these paths. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Ctrl+Enter during formula pointing commits to the original cell in both Avalonia editing surfaces. The referenced range remains unchanged, and ordinary multi-cell fills retain their selection. Focused headless checks cover both surfaces. No WPF tests ran.
+
+- 2026-12-21: Plain cell text in Avalonia print preview follows the effective reading order, including explicit overrides of the sheet direction. Focused checks cover both directions and their propagation to the preview controls. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-21: Cartesian chart data ink is clipped to the plot on Avalonia, including error bars and trendlines. Selection and highlight bounds follow the same plot limits. Skia pixel checks cover boundary crossings and markers; projected and non-Cartesian charts retain their existing extents. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-21: The Avalonia Comments pane refreshes when the active sheet changes and after undo or redo. Its filter survives sheet switches, and stale rows cannot navigate to or modify another sheet. Focused headless checks cover populated and empty sheets, filtering, navigation, and history. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Date-axis tick labels honor the authored number format in automatic and explicit intervals, including 1904 workbooks. Repeated formatted labels retain their tick marks. Native Windows comparison remains open. No WPF tests ran.

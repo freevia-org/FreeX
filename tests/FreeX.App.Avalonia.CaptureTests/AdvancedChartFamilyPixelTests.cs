@@ -20,7 +20,7 @@ using SkiaSharp;
 namespace FreeX.App.Avalonia.Tests;
 
 [Collection(AvaloniaHeadlessCollectionOrderer.ParityCaptureCollectionName)]
-public sealed class AdvancedChartFamilyPixelTests
+public sealed partial class AdvancedChartFamilyPixelTests
 {
     private static readonly HeadlessUnitTestSession Session = AvaloniaParityCaptureSession.Session;
 

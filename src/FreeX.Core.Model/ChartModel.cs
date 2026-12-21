@@ -361,7 +361,13 @@ public sealed class ChartModel
     public ChartAxisTickLabelPosition XAxisTickLabelPosition { get; set; } = ChartAxisTickLabelPosition.NextTo;
     public CellColor? XAxisLabelTextColor { get; set; }
     public WorkbookThemeColorReference? XAxisLabelTextThemeColor { get; set; }
-    public double XAxisLabelFontSize { get; set; } = 11;
+    /// <summary>Null inherits the chart's default text size. Setting the resolved property records an explicit size.</summary>
+    public double? XAxisLabelFontSizeOverride { get; set; }
+    public double XAxisLabelFontSize
+    {
+        get => XAxisLabelFontSizeOverride ?? ChartDefaultFontSize;
+        set => XAxisLabelFontSizeOverride = value;
+    }
     public double XAxisLabelAngle { get; set; }
     public int XAxisLabelSkip { get; set; }
     public int XAxisTickMarkSkip { get; set; }
@@ -406,7 +412,13 @@ public sealed class ChartModel
     public ChartAxisTickLabelPosition YAxisTickLabelPosition { get; set; } = ChartAxisTickLabelPosition.NextTo;
     public CellColor? YAxisLabelTextColor { get; set; }
     public WorkbookThemeColorReference? YAxisLabelTextThemeColor { get; set; }
-    public double YAxisLabelFontSize { get; set; } = 11;
+    /// <summary>Null inherits the chart's default text size. Setting the resolved property records an explicit size.</summary>
+    public double? YAxisLabelFontSizeOverride { get; set; }
+    public double YAxisLabelFontSize
+    {
+        get => YAxisLabelFontSizeOverride ?? ChartDefaultFontSize;
+        set => YAxisLabelFontSizeOverride = value;
+    }
     public double YAxisLabelAngle { get; set; }
     public CellColor? YAxisLineColor { get; set; }
     public double YAxisLineThickness { get; set; } = 1;

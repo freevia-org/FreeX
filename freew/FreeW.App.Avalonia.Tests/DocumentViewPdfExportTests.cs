@@ -3009,6 +3009,159 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_TracksMixedSpacingInContextuallyShapedTextBox() =>
+        Session.Dispatch(() =>
+        {
+            double HebrewX(double spacing)
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                var shape = new Shape(ShapeKind.TextBox, 200, 80, "#FFFFFF")
+                {
+                    Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+                };
+                var text = new Paragraph();
+                text.Runs.Add(new Run("\u05d0\u05d1 ", RunFormatting.Default with { FontSizePt = 12 }));
+                text.Runs.Add(new Run("ab", RunFormatting.Default with { FontSizePt = 12, CharacterSpacingPt = spacing }));
+                shape.TextParagraphs.Add(text);
+                var anchor = new Paragraph();
+                anchor.Runs.Add(Run.FromShape(shape));
+                document.Blocks.Add(anchor);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.Measure(new global::Avalonia.Size(800, 1200));
+                return view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                    .Single(p => p.Text == "\u05d0\u05d1").X;
+            }
+
+            HebrewX(2).Should().BeGreaterThan(HebrewX(0) + 2);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsNativeShapedTextBoxDisplayCapitals() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("\u05d0a", RunFormatting.Default with { AllCaps = true }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>();
+            letters.Should().Contain(p => p.Text.Contains("A"));
+            text.PlainText.Should().Be("\u05d0a");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTrackedTextBoxCapitalsAtSeparatePositions() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("ab", RunFormatting.Default with
+            {
+                AllCaps = true, CharacterSpacingPt = 2, FontSizePt = 10
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                .Where(p => p.Text is "A" or "B").OrderBy(p => p.X).ToArray();
+            letters.Should().HaveCount(2);
+            letters[1].X.Should().BeGreaterThan(letters[0].X + 7);
+            text.PlainText.Should().Be("ab");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTextBoxCharacterShadingAndJoinedBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("Decorated", RunFormatting.Default with
+            {
+                CharacterShadingHex = "#FFFF00", CharacterShadingPattern = ShadingPattern.Pct25,
+                CharacterBorder = new ParagraphBorder("#C00000", 1) { LineStyle = BorderLineStyle.Dashed }
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            var borders = ops.OfType<PdfPath>().Where(p => p.StrokeColor == new PdfColor(0xC0, 0, 0)).ToArray();
+            borders.Should().HaveCount(4);
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(borders[0]));
+            ops.IndexOf(borders[0]).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTextBoxParagraphShadingAndBorderBeforeText() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ShadingColorHex = "#FFFF00", ShadingPattern = ShadingPattern.Pct25,
+                    Border = new ParagraphBorder("#C00000", 1, BottomOnly: true)
+                    { LineStyle = BorderLineStyle.Dashed }
+                }
+            };
+            text.Runs.Add(new Run("Decorated"));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            shade.Pattern.CustomRecipe!.Primitives.Should().HaveCount(5);
+            var border = ops.OfType<PdfPath>().Single(p => p.StrokeDash is not null
+                && p.StrokeColor == new PdfColor(0xC0, 0, 0));
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(border));
+            ops.IndexOf(border).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_PreservesFloatingShapePatternForegroundBackgroundOutlineAndText() =>
         Session.Dispatch(() =>
         {

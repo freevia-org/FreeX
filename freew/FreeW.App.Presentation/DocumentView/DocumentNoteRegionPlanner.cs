@@ -689,6 +689,13 @@ public static class DocumentNoteRegionPlanner
     public static string ComputeDisplayNumber(int sequenceIndex, NoteNumberingOptions options)
         => NoteNumberFormatter.Format(sequenceIndex, options);
 
+    public static IReadOnlyList<int> OrderNoteIdsByReference(TextDocument document, bool isFootnote, IReadOnlyList<int> ids)
+    {
+        var locations = ResolveReferenceLocationsById(document, isFootnote, ids);
+        return ids.OrderBy(id => locations.TryGetValue(id, out var location) ? location.Order : int.MaxValue)
+            .ThenBy(id => id).ToArray();
+    }
+
     /// <summary>
     /// Computes each footnote's (or endnote's) Word-compatible display sequence number, honoring
     /// <see cref="NoteNumberingOptions.NumberRestart"/> instead of always numbering the whole
@@ -843,9 +850,7 @@ public static class DocumentNoteRegionPlanner
                 {
                     foreach (var cell in row.Cells)
                     {
-                        Scan(cell.Paragraphs);
-                        foreach (var nestedTable in cell.NestedTables)
-                            Scan([nestedTable]);
+                        Scan(TextDocumentStoryTraversal.EnumerateCellBlocks(cell));
                     }
                 }
             }
@@ -895,16 +900,8 @@ public static class DocumentNoteRegionPlanner
         var rows = new List<DocumentNoteRegionRow>();
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
         var sequenceById = ComputeSequenceById(document, isFootnote, ids);
-        // Lay rows out in the same reading-order sequence used for their display numbers, not in
-        // whatever order the caller happened to supply ids. Callers pass ids sorted by raw internal
-        // id, which drifts from reading order as soon as a note is inserted earlier in the text
-        // after a later one -- without this sort the note list would show a higher display number
-        // above a lower one. An id with no resolved sequence (should not normally happen) sorts
-        // after every located id, falling back to id order among itself for determinism.
-        var orderedIds = ids
-            .OrderBy(id => sequenceById.TryGetValue(id, out var seq) ? seq : int.MaxValue)
-            .ThenBy(id => id)
-            .ToList();
+        // A section restart can repeat numbers on the same physical page.
+        var orderedIds = OrderNoteIdsByReference(document, isFootnote, ids);
 
         foreach (var id in orderedIds)
         {

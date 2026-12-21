@@ -1180,6 +1180,43 @@ public sealed class DocumentViewNoteRenderTests
         return doc;
     }
 
+    [Fact]
+    public async Task EachPageRestart_BodyAndTableMarksMatchTheirPageBands()
+    {
+        string[]? marks = null;
+        string[]? bandMarks = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.FootnoteNumbering.NumberRestart = NoteNumberRestart.EachPage;
+            var first = new Paragraph { Runs = { new Run("A"), Run.FootnoteReference(10), Run.FootnoteReference(20) } };
+            var second = new Paragraph { Runs = { Run.PageBreak(), new Run("B"), Run.FootnoteReference(30), Run.FootnoteReference(40) } };
+            doc.Blocks.Add(first);
+            doc.Blocks.Add(second);
+            var table = Table.Create(1, 1);
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs[0].Runs.Add(Run.FootnoteReference(50));
+            var nested = Table.Create(1, 1);
+            nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(60));
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(table);
+            foreach (var id in new[] { 10, 20, 30, 40, 50, 60 })
+                doc.Footnotes[id] = new Footnote(id, "note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            marks = Enumerable.Range(0, 3).Select(block => new string(view.GetPlacedForBlock(block)
+                .Where(g => char.IsDigit(g.Ch)).Select(g => g.Ch).ToArray())).ToArray();
+            bandMarks = view.NoteRenderItems.Where(item => item.IsNumberMarker)
+                .OrderBy(item => item.Y).Select(item => item.Text.Trim()).ToArray();
+        });
+        ran.Should().BeTrue();
+        marks.Should().Equal("12", "12", "4");
+        bandMarks.Should().Equal("1", "2", "1", "2", "3", "4");
+    }
+
     // ── Test 16: the in-body reference mark shows the computed display sequence, not the raw id ──────
 
     /// <summary>

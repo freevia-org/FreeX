@@ -1,3 +1,4 @@
+using System.Globalization;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.TextToColumns;
@@ -29,16 +30,28 @@ public static class TextToColumnsApplyPlanner
 
     private static string FormatSourceValue(ScalarValue value, bool uses1904DateSystem)
     {
-        if (uses1904DateSystem && value is DateTimeValue date)
+        if (value is DateTimeValue date)
         {
             try
             {
-                return new DateTime(1904, 1, 1).AddDays(date.Value)
-                    .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                var timeOnly = !uses1904DateSystem && date.Value is >= 0 and < 1;
+                var calendar = uses1904DateSystem
+                    ? new DateTime(1904, 1, 1).AddDays(date.Value)
+                    : timeOnly ? DateTime.MinValue.AddDays(date.Value) : date.ToDateTime();
+                // Match the millisecond precision of OADate conversion and avoid displaying
+                // floating-point noise from the 1904 epoch conversion as fractional seconds.
+                var remainder = calendar.Ticks % TimeSpan.TicksPerMillisecond;
+                var adjustment = remainder < TimeSpan.TicksPerMillisecond / 2
+                    ? -remainder : TimeSpan.TicksPerMillisecond - remainder;
+                if (calendar.Ticks <= DateTime.MaxValue.Ticks - adjustment)
+                    calendar = calendar.AddTicks(adjustment);
+                var format = timeOnly ? "HH:mm:ss.FFFFFFF" :
+                    calendar.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm:ss.FFFFFFF";
+                return calendar.ToString(format, CultureInfo.InvariantCulture);
             }
-            catch (ArgumentOutOfRangeException)
+            catch (Exception error) when (error is ArgumentException or OverflowException)
             {
-                return date.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return date.Value.ToString(CultureInfo.InvariantCulture);
             }
         }
 
@@ -308,6 +321,15 @@ public static class TextToColumnsApplyPlanner
             }
 
             var parts = split(text);
+            // An unsplit date in a General column already has the correct workbook serial.
+            // Retain it directly so formatting and reparsing cannot lose time precision.
+            if (cellValue is DateTimeValue && parts.Length == 1 && parts[0] == text &&
+                GetColumnFormat(columnFormats, 0) == TextToColumnsColumnFormat.General)
+            {
+                edits.Add((new CellAddress(sheet.Id, targetRow, destination.Col), Cell.FromValue(cellValue)));
+                continue;
+            }
+
             AddFieldEdits(
                 edits,
                 sheet.Id,

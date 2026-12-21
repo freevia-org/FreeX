@@ -11113,13 +11113,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             var text = editor.Text ?? _inlineCellEditText ?? "";
             _formulaBox.Text = text;
-            ClearInlineCellEditorState();
-            if (CommitEditAcrossSelection(text))
+            if (CommitEditAcrossSelection(text, formulaRangeEntryActive))
             {
+                ClearInlineCellEditorState();
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
                 FocusShellRegion(ShellFocusTarget.Worksheet);
             }
+            else
+                RestoreInlineCellEditorFocus(editor, address);
             args.Handled = true;
         }
         else if (args.Key == Key.Escape)
@@ -11204,8 +11206,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void CommitInlineCellEdit(CellAddress current, CellAddress adjustedTarget, Key key, bool shiftHeld)
     {
+        var editor = _inlineCellEditor;
         _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
-        ClearInlineCellEditorState();
         if (CommitFormulaBox())
         {
             MoveActiveCellAfterEditCommit(current, adjustedTarget, key, shiftHeld);
@@ -11216,6 +11218,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // and keeping the next physical F2/text packet on the worksheet rather than the shell
             // host after an Enter/Tab edit continuation.
             MoveFocusToActiveCellBorder();
+        }
+        else
+            RestoreInlineCellEditorFocus(editor, current);
+    }
+
+    private void RestoreInlineCellEditorFocus(TextBox? editor, CellAddress address)
+    {
+        if (editor is not null && ReferenceEquals(_inlineCellEditor, editor) &&
+            _session.FormulaEditAddress == address)
+        {
+            // A rejected edit remains available for correction. The validation prompt may have
+            // taken focus, so return it to the same editor without changing its selection.
+            editor.Focus();
         }
     }
 
@@ -21928,7 +21943,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             }
-            else if (CommitEditAcrossSelection(_formulaBox.Text ?? ""))
+            else if (CommitEditAcrossSelection(_formulaBox.Text ?? "", formulaRangeEntryActive))
             {
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22439,6 +22454,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ShouldDiscardFormulaEditOnDecline(declinedAlertStyle, decision))
             {
                 _session.CancelFormulaEdit();
+                ClearInlineCellEditorState();
                 _formulaBoxEditOriginalText = null;
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22481,13 +22497,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // cell of the current selection as a single undoable command, mirroring the WPF host's
     // CommitEditAcrossSelection (MainWindow.Editing.cs). Unlike CommitAndMove, the selection is
     // not collapsed to one cell -- Excel keeps the whole range selected after a Ctrl+Enter fill.
-    private bool CommitEditAcrossSelection(string text)
+    private bool CommitEditAcrossSelection(string text, bool formulaRangeEntryActive)
     {
         if (_isOpening || _isSaving)
         {
             ShowSaveIssue(UiText.Get("File_FinishSavingBeforeEditing"));
             return false;
         }
+
+        // Pointing moves the grid selection to the referenced cells while the edit remains
+        // attached to the original cell. Ctrl+Enter must commit there without overwriting
+        // the reference. An ordinary multi-cell selection still receives the fill.
+        if (formulaRangeEntryActive && _session.FormulaEditAddress is { } formulaCell &&
+            !_session.SelectedRange.Contains(formulaCell))
+            return CommitFormulaBox();
 
         var result = _session.CommitCellTextAcrossSelection(text, UseR1C1ReferenceStyle);
 
@@ -22746,6 +22769,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         _filterWorkflowSession.ResetAutoFilterState();
+        RecalculateAfterAutoFilterMutation();
         RefreshShell(wasEnabled ? UiText.Get("MainLoc_RemovedFilter") : UiText.Get("MainLoc_AddedFilter"));
     }
 

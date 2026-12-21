@@ -162,6 +162,7 @@ public sealed partial class DocumentView : Control
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
     private readonly Dictionary<int, double> _footnoteBandHeightByPage = new();
+    private Dictionary<int, string> _footnoteMarkTextById = new();
     // Long footnotes may continue on inserted physical pages. Keys are logical body-page indices;
     // the map is deliberately kept separate from _pageCount because body layout still advances in
     // logical page slots while its rendered coordinates use the physical page map.
@@ -6874,6 +6875,39 @@ public sealed partial class DocumentView : Control
         var currentHeight = 0.0;
         var textStartIndex = ops.Count;
 
+        foreach (var p in layout.Decorations.Concat(
+                     layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
+        {
+            double PdfY(double y) => pageHeightPt - (originY + y - pageTopDip) / PxPerPoint;
+            if (!string.IsNullOrWhiteSpace(p.ShadingHex))
+            {
+                var x = PdfPageX(originX + p.X);
+                var y = PdfY(p.Y + p.Height);
+                var width = p.Width / PxPerPoint;
+                var height = p.Height / PxPerPoint;
+                var color = ParseColor(p.ShadingHex);
+                if (DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe)
+                    ops.Add(new PdfFillRectPattern(x, y, width, height,
+                        new PdfPatternFill(PdfPatternKind.Dot, PdfColor.Black, color, 1 / PxPerPoint) { CustomRecipe = recipe }));
+                else
+                    ops.Add(new PdfFillRect(x, y, width, height, color));
+            }
+            foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+            {
+                var width = s.Width / PxPerPoint;
+                var dash = s.Style switch
+                {
+                    BorderLineStyle.Dashed => new PdfDashPattern([4 * width, 3 * width]),
+                    BorderLineStyle.Dotted => new PdfDashPattern([width, 2 * width]),
+                    _ => null
+                };
+                ops.Add(new PdfPath([new PdfPathContour(
+                    new PdfPathPoint(PdfPageX(originX + s.X1), PdfY(s.Y1)),
+                    [PdfPathSegment.LineTo(new PdfPathPoint(PdfPageX(originX + s.X2), PdfY(s.Y2)))], false)],
+                    null, ParseColor(s.ColorHex), width, dash));
+            }
+        }
+
         void Flush()
         {
             if (currentText.Length == 0 || currentFormatting is null)
@@ -6919,17 +6953,21 @@ public sealed partial class DocumentView : Control
                     var clusters = Free.Shared.Pdf.Skia.SkiaTextClusterShaper.ShapeDirectional(
                         text, typeface, fontSizePt, first.RightToLeft);
                     var glyphs = new List<PdfGlyphPlacement>();
+                    var trackingPt = first.NativeTrackingDip / PxPerPoint;
+                    var glyphCount = clusters.Sum(c => c.Glyphs.Count);
+                    var naturalWidth = Math.Max(0, width / PxPerPoint - trackingPt * glyphCount);
+                    var scale = clusters.Sum(c => c.Width) is var natural && natural > 0 ? naturalWidth / natural : 1;
                     var advance = 0d;
+                    var tracking = 0d;
                     foreach (var cluster in clusters)
                     {
                         foreach (var glyph in cluster.Glyphs)
-                            glyphs.Add(glyph with { X = advance / fontSizePt + glyph.X });
-                        advance += cluster.Width;
+                        {
+                            glyphs.Add(glyph with { X = (advance + tracking) / fontSizePt + glyph.X * scale });
+                            tracking += trackingPt;
+                        }
+                        advance += cluster.Width * scale;
                     }
-                    var scale = advance > 0 ? width / PxPerPoint / advance : 1;
-                    if (glyphs.Count > 0 && scale > 0 && double.IsFinite(scale))
-                        for (var i = 0; i < glyphs.Count; i++)
-                            glyphs[i] = glyphs[i] with { X = glyphs[i].X * scale };
                     var baseline = originY + first.Y + first.Height * 0.82
                         + RunBaselinePositionPlanner.ResolveOffsetDip(formatting, PxPerPoint);
                     ops.Add(new PdfText(PdfPageX(originX + x),
@@ -6974,7 +7012,8 @@ public sealed partial class DocumentView : Control
                 }
 
                 currentText.Append(glyph.Text);
-                if (glyph.Text == " "
+                if (RunCharacterSpacingPlanner.ResolveAdvanceDip(glyph.Formatting) != 0
+                    || glyph.Text == " "
                     && glyph.Width > Build(" ", glyph.Formatting).WidthIncludingTrailingWhitespace + 0.5)
                     Flush();
             }
@@ -7233,6 +7272,7 @@ public sealed partial class DocumentView : Control
         _noteItems.Clear();           // AV-NOTERENDER
         _noteSeparators.Clear();      // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
+        _footnoteMarkTextById.Clear();
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
         _pageColumnGeometry.Clear();
@@ -7469,6 +7509,9 @@ public sealed partial class DocumentView : Control
                     : _bodyPageCount;
             }
         }
+        if (_viewMode == DocumentViewMode.PrintLayout && _doc.Footnotes.Count > 0
+            && _doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage)
+            StabilizePageRestartFootnoteMarks(textWidth);
         _verticalWrapOffsetForLine = null;
         _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
             ? ComputePageSectionMap(_pageCount)
@@ -9383,8 +9426,10 @@ public sealed partial class DocumentView : Control
     /// layout), NOT the raw internal <see cref="Run.FootnoteId"/>/<see cref="Run.EndnoteId"/>. Mirrors
     /// the WPF host's identically-named helper so both shells show the same number.
     /// </summary>
-    private static string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote)
+    private string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote)
     {
+        if (isFootnote && _footnoteMarkTextById.TryGetValue(noteId, out var pageText))
+            return pageText;
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
@@ -9881,6 +9926,7 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
+            var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
             var geometry = FootnotePageGeometry(pg);
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
@@ -9902,9 +9948,9 @@ public sealed partial class DocumentView : Control
 
             // DB2: true total band height = separator + true wrapped heights of all notes on this page.
             var trueHeight = FootnoteTopPadding + FootnoteSeparatorHeight;
-            for (var index = 0; index < ids.Count; index++)
+            for (var index = 0; index < orderedIds.Count; index++)
             {
-                var id = ids[index];
+                var id = orderedIds[index];
                 var note2 = _doc.Footnotes[id];
                 var dn = note2.HasAutomaticReferenceMark
                     ? ComputeNoteDisplayNumber(sequenceById[id], opts)
@@ -9913,7 +9959,7 @@ public sealed partial class DocumentView : Control
                     ? note2.Content
                     : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
                 trueHeight += MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
-                trueHeight += index == ids.Count - 1
+                trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
                     : FootnoteInterNoteSpacing;
             }
@@ -9932,9 +9978,9 @@ public sealed partial class DocumentView : Control
             _noteSeparators.Add((geometry.Left, geometry.Left + sepWidth, bandTop));
 
             var y = bandTop + FootnoteTopPadding;
-            for (var index = 0; index < ids.Count; index++)
+            for (var index = 0; index < orderedIds.Count; index++)
             {
-                var id = ids[index];
+                var id = orderedIds[index];
                 var note = _doc.Footnotes[id];
                 // DB3: compute display number from NoteNumberingOptions.
                 var displayNum = note.HasAutomaticReferenceMark
@@ -9949,7 +9995,7 @@ public sealed partial class DocumentView : Control
                 if (y < bandTop + availBandHeight)
                 {
                     y = LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
-                    if (index < ids.Count - 1)
+                    if (index < orderedIds.Count - 1)
                         y += FootnoteInterNoteSpacing;
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
                     y = Math.Min(y, bandTop + availBandHeight);
@@ -10045,7 +10091,7 @@ public sealed partial class DocumentView : Control
         _noteSeparators.Add((left, left + separatorWidth, separatorY));
         var y = separatorY + EndnoteSeparatorToTextGap;
         var options = _doc.EndnoteNumbering;
-        var ids = _doc.Endnotes.Keys.OrderBy(id => id).ToList();
+        var ids = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: false, _doc.Endnotes.Keys.ToList());
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
         for (var index = 0; index < ids.Count; index++)
         {
@@ -11007,7 +11053,7 @@ public sealed partial class DocumentView : Control
             : DisplayCells(blockIndex, paragraph, includeFlowBreaks: true);
         var flowBreakPlan = InlineFlowBreakSegmentationPlanner.Build(
             rawCells.Select(cell => new InlineFlowRunInput(
-                SourceLength: 1,
+                SourceLength: cell.SourceLength,
                 IsPageBreak: cell.IsPageBreak,
                 IsColumnBreak: cell.IsColumnBreak)).ToList());
         // Resolve document defaults and named styles for display only; editing re-derives raw cells
@@ -13481,6 +13527,11 @@ public sealed partial class DocumentView : Control
         var fgBrush = new SolidColorBrush(fg);
         var bgBrush = new SolidColorBrush(bg);
         var recipe = DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
+        return BuildAvaloniaPatternBrush(recipe, fgBrush, bgBrush);
+    }
+
+    private static TileBrush BuildAvaloniaPatternBrush(DrawingMlPatternFillRecipe recipe, IBrush fgBrush, IBrush bgBrush)
+    {
         var tile = new global::Avalonia.Media.DrawingGroup();
 
         foreach (var primitive in recipe.Primitives)
@@ -13649,7 +13700,12 @@ public sealed partial class DocumentView : Control
             // RunFieldKind field (DATE/PAGE/AUTHOR/...) inside a cell needs the same live-vs-locked
             // resolution DisplayCells applies for the body, or it stays frozen at its cached text there
             // too. See ResolveSimpleFieldDisplayText / DisplayCells for the identical body-level fix.
-            var text = run.ComplexField is not null
+            var isNote = run.FootnoteId is not null || run.EndnoteId is not null;
+            var text = run.FootnoteId is { } footnoteId
+                ? ResolveNoteBodyMarkDisplayNumber(_doc, footnoteId, isFootnote: true)
+                : run.EndnoteId is { } endnoteId
+                    ? ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false)
+                : run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run)
@@ -13689,8 +13745,9 @@ public sealed partial class DocumentView : Control
                     runIndex,
                     run.Control,
                     IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
-                    SourceStart: sourceStarts[runIndex] + Math.Min(textIndex, run.Text.Length),
-                    SourceEnd: sourceStarts[runIndex] + Math.Min(textIndex + 1, run.Text.Length)));
+                    SourceLength: isNote ? textIndex == 0 ? run.Text.Length : 0 : 1,
+                    SourceStart: sourceStarts[runIndex] + (isNote ? textIndex == 0 ? 0 : run.Text.Length : Math.Min(textIndex, run.Text.Length)),
+                    SourceEnd: sourceStarts[runIndex] + (isNote ? run.Text.Length : Math.Min(textIndex + 1, run.Text.Length))));
             }
         }
 
@@ -15682,6 +15739,47 @@ public sealed partial class DocumentView : Control
             : 0;
     }
 
+    private void DrawShapeParagraphDecorations(
+        DrawingContext context, DrawingObjectTextLayoutPlan layout, Point origin,
+        ShapeTextDirection direction, Point center)
+    {
+        IDisposable? rotation = null;
+        if (direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
+        {
+            var angle = direction == ShapeTextDirection.Rotate90 ? Math.PI / 2 : -Math.PI / 2;
+            rotation = context.PushTransform(Matrix.CreateTranslation(-center.X, -center.Y)
+                * Matrix.CreateRotation(angle) * Matrix.CreateTranslation(center.X, center.Y));
+        }
+        try
+        {
+            foreach (var p in layout.Decorations.Concat(
+                         layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
+            {
+                if (!string.IsNullOrWhiteSpace(p.ShadingHex))
+                {
+                    var background = BrushFor(p.ShadingHex);
+                    IBrush fill = DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe
+                        ? BuildAvaloniaPatternBrush(recipe, Brushes.Black, background) : background;
+                    context.FillRectangle(fill, new Rect(origin.X + p.X, origin.Y + p.Y, p.Width, p.Height));
+                }
+                foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+                {
+                    var dash = s.Style switch
+                    {
+                        BorderLineStyle.Dashed => new DashStyle([4, 3], 0),
+                        BorderLineStyle.Dotted => new DashStyle([1, 2], 0),
+                        _ => null
+                    };
+                    var pen = dash is null ? new Pen(BrushFor(s.ColorHex), s.Width)
+                        : new Pen(BrushFor(s.ColorHex), s.Width, dash);
+                    context.DrawLine(pen, new Point(origin.X + s.X1, origin.Y + s.Y1),
+                        new Point(origin.X + s.X2, origin.Y + s.Y2));
+                }
+            }
+        }
+        finally { rotation?.Dispose(); }
+    }
+
     private void DrawShapeTextSelection(
         DrawingContext context,
         FloatingShapeData shapeData,
@@ -15851,6 +15949,7 @@ public sealed partial class DocumentView : Control
             {
                 var origin = ShapeTextLayoutOrigin(rect, textLayout);
                 using var clip = context.PushClip(rect);
+                DrawShapeParagraphDecorations(context, textLayout, origin, sd.TextDirection, new Point(cx, cy));
                 DrawShapeTextSelection(context, sd, rect, textLayout, origin, new Point(cx, cy));
                 IDisposable? rotation = null;
                 if (sd.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
@@ -15866,7 +15965,7 @@ public sealed partial class DocumentView : Control
                 }
                 if (sd.NativeShapeText is { } nativeText)
                     foreach (var paragraph in nativeText)
-                        paragraph.Layout.Draw(context, new Point(origin.X + paragraph.X, origin.Y + paragraph.Y));
+                        paragraph.Draw(context, new Point(origin.X + paragraph.X, origin.Y + paragraph.Y));
                 foreach (var glyph in textLayout.Glyphs)
                 {
                     var point = new Point(origin.X + glyph.X, origin.Y + glyph.Y);
@@ -30220,12 +30319,15 @@ public sealed partial class DocumentView : Control
                 displayText = ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false);
             }
 
+            var displayIndex = 0;
             foreach (var ch in displayText)
                 // AV-CCEDIT: carry the control on the display path too, so a field keeps its chrome in a
                 // paragraph that layout routes here (one holding a note mark, field or equation).
                 cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
                     run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
-                    IsLegacyFormField: run.ComplexField?.FormField is not null));
+                    IsLegacyFormField: run.ComplexField?.FormField is not null,
+                    SourceLength: run.FootnoteId is not null || run.EndnoteId is not null
+                        ? displayIndex++ == 0 ? run.Text.Length : 0 : 1));
         }
         return cells;
     }
@@ -31120,7 +31222,8 @@ public sealed partial class DocumentView : Control
         string? TextElement = null,
         bool IsTextElementContinuation = false,
         Equation? Equation = null,
-        Run? EquationRun = null);
+        Run? EquationRun = null,
+        int SourceLength = 1);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
