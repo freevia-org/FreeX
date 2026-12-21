@@ -28,7 +28,7 @@ public sealed class PasteSpecialTextErrorTests
         var outcome = command.Apply(new TestCommandContext(workbook));
 
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
-        outcome.AffectedCells.Should().NotContain(destination);
+        outcome.IsNoOp.Should().BeTrue();
         sheet.GetValue(destination).Should().Be(new TextValue("abc"));
         sheet.GetCell(destination)!.StyleId.Should().Be(destinationCell.StyleId);
     }
@@ -54,7 +54,7 @@ public sealed class PasteSpecialTextErrorTests
         var outcome = command.Apply(new TestCommandContext(workbook));
 
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
-        outcome.AffectedCells.Should().NotContain(destination);
+        outcome.IsNoOp.Should().BeTrue();
         sheet.GetValue(destination).Should().Be(new ErrorValue("#DIV/0!"));
     }
 }
