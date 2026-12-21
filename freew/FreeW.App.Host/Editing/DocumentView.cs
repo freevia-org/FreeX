@@ -8140,7 +8140,8 @@ public sealed partial class DocumentView : RichTextBox
             VerticalAlignment = VerticalAlignment.Center,
             Clip = new RectangleGeometry(new Rect(0, 0, layout.Width, layout.Height))
         };
-        foreach (var p in layout.Decorations)
+        foreach (var p in layout.Decorations.Concat(
+                     layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
         {
             if (!string.IsNullOrWhiteSpace(p.ShadingHex) && TryParseColor(p.ShadingHex, out var shade))
             {
