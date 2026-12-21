@@ -2352,6 +2352,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _animOverlay.Width  = w;
         _animOverlay.Height = h;
 
+        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0)
+            ? SlideCanvas.CreateCharacterRangeMeasure(_presentation, slide) : null;
         SlideShowAnimationOverlayMaterializer.Materialize<FrameworkElement, BitmapSource>(
             overlayPlan,
             shape => RenderShapeToOverlayBitmap(slide, shape, w, h),
@@ -2374,12 +2376,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 Canvas.SetLeft(child, 0);
                 Canvas.SetTop(child, 0);
                 ((Canvas)group).Children.Add(child);
-            });
+            },
+            characters is null ? null : characters.Measure);
 
         _slideCanvas.Refresh();
     }
 
-    private static FrameworkElement CreateAnimationOverlayElement(
+    private FrameworkElement CreateAnimationOverlayElement(
         BitmapSource bitmap,
         double width,
         double height,
@@ -2398,7 +2401,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             };
         }
 
-        return new Image
+        var image = new Image
         {
             Source = bitmap,
             Width = width,
@@ -2410,6 +2413,24 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 ? plan.ShapeId
                 : null,
         };
+        if (plan.ClipRects is { } clips)
+        {
+            double sw = _presentation.SlideSizeCxEmu / 9525d, sh = _presentation.SlideSizeCyEmu / 9525d;
+            var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var r in plan.ExcludeClipRects ? SlideShowCharacterRangeGeometry.Complement(clips, sw, sh) : clips)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X * width / sw, r.Y * height / sh,
+                    r.Width * width / sw, r.Height * height / sh)));
+            image.Clip = geometry;
+            // Bake the range into the source so effect clips cannot replace the range clip.
+            image.Measure(new Size(width, height));
+            image.Arrange(new Rect(0, 0, width, height));
+            var clipped = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+            clipped.Render(image);
+            clipped.Freeze();
+            image.Source = clipped;
+            image.Clip = null;
+        }
+        return image;
     }
 
     private readonly List<Storyboard> _pendingStoryboards = new();
@@ -3954,6 +3975,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             Fill = brush,
             Opacity = 0,
             OpacityMask = new ImageBrush(source) { Stretch = Stretch.None },
+            Clip = element.Clip,
             IsHitTestVisible = false
         };
         var left = Canvas.GetLeft(element);

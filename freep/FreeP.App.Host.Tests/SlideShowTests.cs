@@ -1541,7 +1541,7 @@ public sealed class ParagraphRangeOverlayPrecedenceTests
         {
             ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
             Trigger = AnimationTrigger.OnClick, DurationMs = 900,
-            CharacterRangeStart = 0, CharacterRangeEnd = 2
+            CharacterRangeStart = 0
         });
         var after = new ShapeAnimation { ShapeId = 43, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 20 };
         var interactive = new ShapeAnimation { ShapeId = 43, TriggerShapeId = 99, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 30 };
@@ -1549,7 +1549,7 @@ public sealed class ParagraphRangeOverlayPrecedenceTests
         slide.Animations.Add(new ShapeAnimation
         {
             ShapeId = 42, TriggerShapeId = 99, Trigger = AnimationTrigger.OnClick,
-            CharacterRangeStart = 0, CharacterRangeEnd = 2, DurationMs = 900
+            CharacterRangeStart = 0, DurationMs = 900
         });
         slide.Animations.Add(interactive);
         var window = new SlideShowWindow(pres, startIndex: 1);

@@ -85,13 +85,13 @@ public sealed class SlideShowWindowHeadlessTests
             {
                 ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
                 Trigger = AnimationTrigger.OnClick, DurationMs = 900,
-                CharacterRangeStart = 0, CharacterRangeEnd = 2
+                CharacterRangeStart = 0
             });
             slide.Animations.Add(new ShapeAnimation { ShapeId = 43, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 20 });
             slide.Animations.Add(new ShapeAnimation
             {
                 ShapeId = 42, TriggerShapeId = 99, Trigger = AnimationTrigger.OnClick,
-                CharacterRangeStart = 0, CharacterRangeEnd = 2, DurationMs = 900
+                CharacterRangeStart = 0, DurationMs = 900
             });
             slide.Animations.Add(new ShapeAnimation { ShapeId = 43, TriggerShapeId = 99, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 30 });
             var window = new SlideShowWindow(pres, startIndex: 1);

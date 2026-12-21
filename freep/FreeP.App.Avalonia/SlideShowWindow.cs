@@ -2445,6 +2445,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _animOverlay.Width  = w;
         _animOverlay.Height = h;
 
+        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0)
+            ? FreeP.App.Rendering.Avalonia.SlideCanvas.CreateCharacterRangeMeasure(_presentation, slide) : null;
         SlideShowAnimationOverlayMaterializer.Materialize<Control, RenderTargetBitmap>(
             overlayPlan,
             shape => RenderShapeToOverlayBitmap(slide, shape, w, h),
@@ -2467,13 +2469,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 Canvas.SetLeft(child, 0);
                 Canvas.SetTop(child, 0);
                 ((Canvas)group).Children.Add(child);
-            });
+            },
+            characters is null ? null : characters.Measure);
 
         // DA1: trigger a repaint so the suppressed shapes are hidden from the base canvas.
         _slideCanvas.Refresh();
     }
 
-    private static Control CreateAnimationOverlayElement(
+    private Control CreateAnimationOverlayElement(
         RenderTargetBitmap bitmap,
         double width,
         double height,
@@ -2492,7 +2495,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             };
         }
 
-        return new Image
+        var image = new Image
         {
             Source = bitmap,
             Width = width,
@@ -2501,6 +2504,23 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             Opacity = plan.InitialOpacity,
             IsHitTestVisible = false,
         };
+        if (plan.ClipRects is { } clips)
+        {
+            double sw = _presentation.SlideSizeCxEmu / 9525d, sh = _presentation.SlideSizeCyEmu / 9525d;
+            var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+            foreach (var r in plan.ExcludeClipRects ? SlideShowCharacterRangeGeometry.Complement(clips, sw, sh) : clips)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X * width / sw, r.Y * height / sh,
+                    r.Width * width / sw, r.Height * height / sh)));
+            image.Clip = geometry;
+            // Bake the range into the source so effect clips cannot replace the range clip.
+            image.Measure(new Size(width, height));
+            image.Arrange(new Rect(0, 0, width, height));
+            var clipped = new RenderTargetBitmap(new PixelSize((int)width, (int)height));
+            clipped.Render(image);
+            image.Source = clipped;
+            image.Clip = null;
+        }
+        return image;
     }
 
     /// <summary>
@@ -2524,13 +2544,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     {
         try
         {
-            var tempSlide = new Slide { Background = null };
-            tempSlide.Shapes.Add(shape);
+            var tempSlide = MorphTextGeometry.CreateRasterSlide(slide, shape);
 
             var tempCanvas = new SlideCanvas
             {
                 Presentation = _presentation,
                 Slide        = tempSlide,
+                RenderSlideBackground = false,
+                RenderSlideShapesOnly = true,
                 Width        = w,
                 Height       = h,
             };
@@ -3928,6 +3949,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 Fill = new SolidColorBrush(ToAnimationColor(track.Colors[0].Value)),
                 Opacity = 0,
                 OpacityMask = new ImageBrush(source) { Stretch = Stretch.None },
+                Clip = element.Clip,
                 IsHitTestVisible = false
             });
         var brush = (SolidColorBrush)tint.Fill!;
