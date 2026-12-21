@@ -90,6 +90,25 @@ public class ShapesTests
     }
 
     [Fact]
+    public void ShapeTextSplit_does_not_repeat_a_list_restart_on_the_new_item()
+    {
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        var shape = Shape.TextBoxWith("First item", 120, 60);
+        shape.TextParagraphs[0].Formatting = ParagraphFormatting.Default with
+        {
+            ListKind = ListKind.Number, ListStartOverride = 7
+        };
+        paragraph.Runs.Add(Run.FromShape(shape));
+        doc.Blocks.Add(paragraph);
+        var command = new InsertShapeTextParagraphBreakCommand(0, 0, 0, 0, 5);
+        command.Apply(new ShapeTestContext(doc));
+        shape.TextParagraphs[0].Formatting.ListStartOverride.Should().Be(7);
+        shape.TextParagraphs[1].Formatting.ListStartOverride.Should().BeNull();
+        shape.TextParagraphs[1].Formatting.ListKind.Should().Be(ListKind.Number);
+    }
+
+    [Fact]
     public void ShapeTextCommands_edit_a_nested_group_leaf_without_flattening_the_group()
     {
         var doc = TextDocument.CreateEmpty();
