@@ -10124,75 +10124,72 @@ public sealed partial class DocumentView : Control
 
     private void BuildFootnoteContinuationItems()
     {
-        var sourceByNote = new Dictionary<int, (List<(string Text, RunFormatting Format, Equation? Equation)> Spans, int Offset)>();
+        var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
 
-        Paragraph FragmentParagraph(DocumentFootnoteContinuationFragment fragment)
+        IReadOnlyList<Paragraph> FragmentParagraphs(DocumentFootnoteContinuationFragment fragment)
         {
-            if (!sourceByNote.TryGetValue(fragment.NoteId, out var source))
+            if (!sourceByNote.TryGetValue(fragment.NoteId, out var spans))
             {
-                var normalized = new List<(string Text, RunFormatting Format, Equation? Equation)>();
+                spans = [];
                 if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
                 {
-                    var pendingSpace = false;
+                    var first = true;
                     foreach (var paragraph in note.Content)
                     {
+                        if (!first)
+                            spans.Add(("\n", RunFormatting.Default, null));
+                        first = false;
                         foreach (var span in NoteSpans(paragraph))
-                        {
-                            var text = span.Text.ReplaceLineEndings(" ");
-                            foreach (var ch in text)
-                            {
-                                if (ch == ' ')
-                                {
-                                    pendingSpace = normalized.Count > 0;
-                                    continue;
-                                }
-                                if (pendingSpace)
-                                {
-                                    normalized.Add((" ", span.Format, null));
-                                    pendingSpace = false;
-                                }
-                                normalized.Add((ch.ToString(), span.Format, span.Equation));
-                            }
-                        }
-                        pendingSpace = normalized.Count > 0;
+                            spans.Add((span.Text.ReplaceLineEndings("\n"), span.Format, span.Equation));
                     }
                 }
-                source = (normalized, 0);
+                sourceByNote[fragment.NoteId] = spans;
             }
 
-            var paragraphResult = new Paragraph();
-            var slices = SliceNoteSpans(source.Spans, source.Offset, fragment.Text.Length).ToList();
+            var paragraphs = new List<Paragraph> { new() };
+            var slices = SliceNoteSpans(spans, fragment.SourceOffset, fragment.Text.Length).ToList();
             if (string.Concat(slices.Select(span => span.Text)) == fragment.Text)
             {
-                // Coalesce adjacent characters before laying out the fragment.
                 foreach (var span in slices)
                 {
+                    var paragraphResult = paragraphs[^1];
                     if (span.Equation is { } equation)
                     {
                         var run = Run.FromEquation(equation);
                         run.Formatting = span.Format;
                         paragraphResult.Runs.Add(run);
                     }
-                    else if (paragraphResult.Runs.Count > 0 && paragraphResult.Runs[^1].Equation is null
-                        && paragraphResult.Runs[^1].Formatting == span.Format)
-                        paragraphResult.Runs[^1].Text += span.Text;
                     else
-                        paragraphResult.Runs.Add(new Run(span.Text, span.Format));
+                    {
+                        var parts = span.Text.Split('\n');
+                        for (var index = 0; index < parts.Length; index++)
+                        {
+                            if (index > 0)
+                            {
+                                paragraphResult = new Paragraph();
+                                paragraphs.Add(paragraphResult);
+                            }
+                            if (parts[index].Length > 0)
+                                paragraphResult.Runs.Add(new Run(parts[index], span.Format));
+                        }
+                    }
                 }
             }
             else
             {
-                paragraphResult.Runs.Add(new Run(fragment.Text));
+                foreach (var (part, index) in fragment.Text.Split('\n').Select((part, index) => (part, index)))
+                {
+                    if (index > 0) paragraphs.Add(new Paragraph());
+                    paragraphs[^1].Runs.Add(new Run(part));
+                }
             }
-            if (!fragment.EndsNote)
+            if (fragment.BoundarySeparator is " " or "\t")
             {
-                var format = paragraphResult.Runs.Count > 0
-                    ? paragraphResult.Runs[^1].Formatting
-                    : RunFormatting.Default;
-                paragraphResult.Runs.Add(new Run(" ", format));
+                var runs = paragraphs[^1].Runs;
+                var format = runs.Count > 0 ? runs[^1].Formatting : RunFormatting.Default;
+                runs.Add(new Run(fragment.BoundarySeparator, format));
             }
-            sourceByNote[fragment.NoteId] = (source.Spans, source.Offset + fragment.Text.Length + 1);
-            return paragraphResult;
+            return paragraphs;
         }
 
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
@@ -10217,7 +10214,7 @@ public sealed partial class DocumentView : Control
                 {
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
-                        [FragmentParagraph(fragment)],
+                        FragmentParagraphs(fragment),
                         geometry.Left,
                         y,
                         geometry.Width);
