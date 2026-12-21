@@ -54,6 +54,18 @@ public sealed class ColorScaleEvaluatorTests
     }
 
     [Fact]
+    public void TwoColor_UsesExcelChannelDeltaTruncationForPrintedColors()
+    {
+        var rule = TwoColorRule();
+        rule.MinColor = new(0, 255, 0);
+        rule.MaxColor = new(255, 0, 255);
+        var stats = ConditionalFormatStatistics.FromValues([0, 50, 100]);
+
+        ConditionalFormatEvaluator.EvaluateColorScale(rule, 50, stats)!.Value.Fill
+            .Should().Be(new PresentationRgb(127, 128, 127));
+    }
+
+    [Fact]
     public void TwoColor_MaxEqualsMin_ReturnsMinColor()
     {
         var rule = TwoColorRule();
