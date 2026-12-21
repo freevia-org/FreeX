@@ -2232,7 +2232,9 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         RemoveDuplicateRowsCommand? activeSheetCommand = null;
-        var command = CreateGroupedSheetCommand(
+        // Recreate the command for the currently grouped sheets on each F4 repeat, as the
+        // Windows host does. The accepted plan retains the dialog's range and column choices.
+        IWorkbookCommand CreateCommand() => CreateGroupedSheetCommand(
             "Remove Duplicates",
             sheetId =>
             {
@@ -2243,7 +2245,7 @@ public sealed partial class WorkbookSession : IDisposable
                 return removeCommand;
             });
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
         if (!result.Success)
             return new WorkbookRemoveDuplicatesResult(false, result.ErrorMessage, RemovedRowCount: 0, result);
 
