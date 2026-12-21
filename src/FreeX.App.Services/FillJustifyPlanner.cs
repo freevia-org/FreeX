@@ -38,14 +38,30 @@ public static class FillJustifyPlanner
             return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_TextLimit"));
 
         var fontSize = workbook.GetStyle(sheet.GetEffectiveStyleId(range.Start.Row, range.Start.Col)).FontSize;
-        var text = string.Join(" ", source.Select(item => ((TextValue)item.Cell.Value).Value.Trim()).Where(value => value.Length > 0));
-        var lines = Wrap(text, width, fontSize);
+        // Empty rows separate paragraphs. Preserve their spacing while each paragraph reflows.
+        var paragraphs = source.Where(item => !string.IsNullOrWhiteSpace(((TextValue)item.Cell.Value).Value)).ToArray();
+        var lines = new List<(long Offset, string Text)>();
+        long offset = 0;
+        long previousSourceRow = (long)range.Start.Row - 1;
+        for (var index = 0; index < paragraphs.Length;)
+        {
+            var first = index;
+            offset += paragraphs[index].Address.Row - previousSourceRow - 1;
+            while (index + 1 < paragraphs.Length && paragraphs[index + 1].Address.Row == paragraphs[index].Address.Row + 1)
+                index++;
+            var text = string.Join(" ", paragraphs[first..(index + 1)].Select(item => ((TextValue)item.Cell.Value).Value.Trim()));
+            foreach (var line in Wrap(text, width, fontSize))
+                lines.Add((offset++, line));
+            previousSourceRow = paragraphs[index].Address.Row;
+            index++;
+        }
         if (lines.Count == 0)
             return new(null, false);
-        if ((ulong)range.Start.Row + (ulong)lines.Count - 1 > CellAddress.MaxRow)
+        var lastOffset = lines[^1].Offset;
+        if ((ulong)range.Start.Row + (ulong)lastOffset > CellAddress.MaxRow)
             return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_BeyondWorksheet"));
 
-        var endRow = Math.Max(range.End.Row, range.Start.Row + (uint)lines.Count - 1);
+        var endRow = Math.Max(range.End.Row, range.Start.Row + (uint)lastOffset);
         var target = new GridRange(range.Start, new CellAddress(sheet.Id, endRow, range.End.Col));
         if (sheet.MergedRegions.Any(region => region.Overlaps(target)))
             return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_MergedCells"));
@@ -55,14 +71,17 @@ public static class FillJustifyPlanner
             return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_WouldOverwrite"));
 
         var edits = new List<(CellAddress Address, Cell NewCell)>();
-        for (var index = 0; index < lines.Count; index++)
+        var outputRows = new HashSet<uint>();
+        foreach (var line in lines)
         {
-            var address = new CellAddress(sheet.Id, range.Start.Row + (uint)index, range.Start.Col);
-            edits.Add((address, Cell.FromValue(new TextValue(lines[index]))));
+            var row = range.Start.Row + (uint)line.Offset;
+            outputRows.Add(row);
+            var address = new CellAddress(sheet.Id, row, range.Start.Col);
+            edits.Add((address, Cell.FromValue(new TextValue(line.Text))));
         }
         foreach (var item in source)
         {
-            if (item.Address.Row >= range.Start.Row + (uint)lines.Count)
+            if (!outputRows.Contains(item.Address.Row))
                 edits.Add((item.Address, Cell.FromValue(BlankValue.Instance)));
         }
         return new(new EditCellsCommand(sheet.Id, edits), endRow > range.End.Row);

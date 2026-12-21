@@ -6,6 +6,53 @@ namespace FreeX.App.Services.Tests;
 public sealed class FillJustifyTests
 {
     [Fact]
+    public void BlankRowsSeparateParagraphsAndUndoRestoresTheirPositions()
+    {
+        var (session, sheet) = Create();
+        using var lifetime = session;
+        sheet.ColumnWidths[1] = 30;
+        Set(sheet, 1, 1, "one");
+        Set(sheet, 2, 1, "two");
+        Set(sheet, 4, 1, "three");
+        Set(sheet, 5, 1, "four");
+        session.SelectRange(GridRange.Parse("A1:A5", sheet.Id));
+
+        var plan = session.PlanFillJustify();
+        plan.Error.Should().BeNull();
+        session.ExecuteCommandPreservingSelection(plan.Command!).Success.Should().BeTrue();
+        Text(sheet, 1, 1).Should().Be("one two");
+        sheet.GetValue(2, 1).Should().BeOfType<BlankValue>();
+        Text(sheet, 3, 1).Should().Be("three four");
+        sheet.GetValue(4, 1).Should().BeOfType<BlankValue>();
+        sheet.GetValue(5, 1).Should().BeOfType<BlankValue>();
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        Text(sheet, 2, 1).Should().Be("two");
+        sheet.GetValue(3, 1).Should().BeOfType<BlankValue>();
+        Text(sheet, 4, 1).Should().Be("three");
+        Text(sheet, 5, 1).Should().Be("four");
+    }
+
+    [Fact]
+    public void ExpandedParagraphKeepsItsSeparatorAndReportsOverflow()
+    {
+        var (session, sheet) = Create();
+        using var lifetime = session;
+        sheet.ColumnWidths[1] = 5;
+        Set(sheet, 1, 1, "one two three four");
+        Set(sheet, 3, 1, "last");
+        session.SelectRange(GridRange.Parse("A1:A3", sheet.Id));
+
+        var plan = session.PlanFillJustify();
+        plan.Error.Should().BeNull();
+        plan.ExtendsSelection.Should().BeTrue();
+        session.ExecuteCommandPreservingSelection(plan.Command!).Success.Should().BeTrue();
+        var last = sheet.EnumerateCells().Single(item => item.Cell.Value is TextValue { Value: "last" });
+        last.Address.Row.Should().BeGreaterThan(3);
+        sheet.GetValue(last.Address.Row - 1, 1).Should().BeOfType<BlankValue>();
+    }
+
+    [Fact]
     public void TextFromSelectedRowsIsReflowedAndUndoRestoresIt()
     {
         var (session, sheet) = Create();
