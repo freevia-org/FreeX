@@ -689,6 +689,13 @@ public static class DocumentNoteRegionPlanner
     public static string ComputeDisplayNumber(int sequenceIndex, NoteNumberingOptions options)
         => NoteNumberFormatter.Format(sequenceIndex, options);
 
+    public static IReadOnlyList<int> OrderNoteIdsByReference(TextDocument document, bool isFootnote, IReadOnlyList<int> ids)
+    {
+        var locations = ResolveReferenceLocationsById(document, isFootnote, ids);
+        return ids.OrderBy(id => locations.TryGetValue(id, out var location) ? location.Order : int.MaxValue)
+            .ThenBy(id => id).ToArray();
+    }
+
     /// <summary>
     /// Computes each footnote's (or endnote's) Word-compatible display sequence number, honoring
     /// <see cref="NoteNumberingOptions.NumberRestart"/> instead of always numbering the whole
@@ -894,11 +901,7 @@ public static class DocumentNoteRegionPlanner
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
         var sequenceById = ComputeSequenceById(document, isFootnote, ids);
         // A section restart can repeat numbers on the same physical page.
-        var locations = ResolveReferenceLocationsById(document, isFootnote, ids);
-        var orderedIds = ids
-            .OrderBy(id => locations.TryGetValue(id, out var location) ? location.Order : int.MaxValue)
-            .ThenBy(id => id)
-            .ToList();
+        var orderedIds = OrderNoteIdsByReference(document, isFootnote, ids);
 
         foreach (var id in orderedIds)
         {

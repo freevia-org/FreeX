@@ -162,6 +162,7 @@ public sealed partial class DocumentView : Control
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
     // the effective text area on that page so body text reflows above the footnote band.
     private readonly Dictionary<int, double> _footnoteBandHeightByPage = new();
+    private Dictionary<int, string> _footnoteMarkTextById = new();
     // Long footnotes may continue on inserted physical pages. Keys are logical body-page indices;
     // the map is deliberately kept separate from _pageCount because body layout still advances in
     // logical page slots while its rendered coordinates use the physical page map.
@@ -7271,6 +7272,7 @@ public sealed partial class DocumentView : Control
         _noteItems.Clear();           // AV-NOTERENDER
         _noteSeparators.Clear();      // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
+        _footnoteMarkTextById.Clear();
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
         _pageColumnGeometry.Clear();
@@ -7507,6 +7509,9 @@ public sealed partial class DocumentView : Control
                     : _bodyPageCount;
             }
         }
+        if (_viewMode == DocumentViewMode.PrintLayout && _doc.Footnotes.Count > 0
+            && _doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage)
+            StabilizePageRestartFootnoteMarks(textWidth);
         _verticalWrapOffsetForLine = null;
         _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
             ? ComputePageSectionMap(_pageCount)
@@ -9421,8 +9426,10 @@ public sealed partial class DocumentView : Control
     /// layout), NOT the raw internal <see cref="Run.FootnoteId"/>/<see cref="Run.EndnoteId"/>. Mirrors
     /// the WPF host's identically-named helper so both shells show the same number.
     /// </summary>
-    private static string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote)
+    private string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote)
     {
+        if (isFootnote && _footnoteMarkTextById.TryGetValue(noteId, out var pageText))
+            return pageText;
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
@@ -9919,6 +9926,7 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
+            var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
             var geometry = FootnotePageGeometry(pg);
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
@@ -9940,9 +9948,9 @@ public sealed partial class DocumentView : Control
 
             // DB2: true total band height = separator + true wrapped heights of all notes on this page.
             var trueHeight = FootnoteTopPadding + FootnoteSeparatorHeight;
-            for (var index = 0; index < ids.Count; index++)
+            for (var index = 0; index < orderedIds.Count; index++)
             {
-                var id = ids[index];
+                var id = orderedIds[index];
                 var note2 = _doc.Footnotes[id];
                 var dn = note2.HasAutomaticReferenceMark
                     ? ComputeNoteDisplayNumber(sequenceById[id], opts)
@@ -9951,7 +9959,7 @@ public sealed partial class DocumentView : Control
                     ? note2.Content
                     : (IReadOnlyList<Paragraph>)new List<Paragraph> { new Paragraph(string.Empty) };
                 trueHeight += MeasureNoteContentHeight(dn, content2, geometry.Left, geometry.Width);
-                trueHeight += index == ids.Count - 1
+                trueHeight += index == orderedIds.Count - 1
                     ? FootnoteTrailingPadding
                     : FootnoteInterNoteSpacing;
             }
@@ -9970,9 +9978,9 @@ public sealed partial class DocumentView : Control
             _noteSeparators.Add((geometry.Left, geometry.Left + sepWidth, bandTop));
 
             var y = bandTop + FootnoteTopPadding;
-            for (var index = 0; index < ids.Count; index++)
+            for (var index = 0; index < orderedIds.Count; index++)
             {
-                var id = ids[index];
+                var id = orderedIds[index];
                 var note = _doc.Footnotes[id];
                 // DB3: compute display number from NoteNumberingOptions.
                 var displayNum = note.HasAutomaticReferenceMark
@@ -9987,7 +9995,7 @@ public sealed partial class DocumentView : Control
                 if (y < bandTop + availBandHeight)
                 {
                     y = LayoutNoteContent(displayNum, content, geometry.Left, y, geometry.Width);
-                    if (index < ids.Count - 1)
+                    if (index < orderedIds.Count - 1)
                         y += FootnoteInterNoteSpacing;
                     // DB2: clamp y to band bottom so subsequent notes don't escape past the footer.
                     y = Math.Min(y, bandTop + availBandHeight);
@@ -10083,7 +10091,7 @@ public sealed partial class DocumentView : Control
         _noteSeparators.Add((left, left + separatorWidth, separatorY));
         var y = separatorY + EndnoteSeparatorToTextGap;
         var options = _doc.EndnoteNumbering;
-        var ids = _doc.Endnotes.Keys.OrderBy(id => id).ToList();
+        var ids = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: false, _doc.Endnotes.Keys.ToList());
         var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(_doc, isFootnote: false);
         for (var index = 0; index < ids.Count; index++)
         {
@@ -11045,7 +11053,7 @@ public sealed partial class DocumentView : Control
             : DisplayCells(blockIndex, paragraph, includeFlowBreaks: true);
         var flowBreakPlan = InlineFlowBreakSegmentationPlanner.Build(
             rawCells.Select(cell => new InlineFlowRunInput(
-                SourceLength: 1,
+                SourceLength: cell.SourceLength,
                 IsPageBreak: cell.IsPageBreak,
                 IsColumnBreak: cell.IsColumnBreak)).ToList());
         // Resolve document defaults and named styles for display only; editing re-derives raw cells
@@ -13692,7 +13700,12 @@ public sealed partial class DocumentView : Control
             // RunFieldKind field (DATE/PAGE/AUTHOR/...) inside a cell needs the same live-vs-locked
             // resolution DisplayCells applies for the body, or it stays frozen at its cached text there
             // too. See ResolveSimpleFieldDisplayText / DisplayCells for the identical body-level fix.
-            var text = run.ComplexField is not null
+            var isNote = run.FootnoteId is not null || run.EndnoteId is not null;
+            var text = run.FootnoteId is { } footnoteId
+                ? ResolveNoteBodyMarkDisplayNumber(_doc, footnoteId, isFootnote: true)
+                : run.EndnoteId is { } endnoteId
+                    ? ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false)
+                : run.ComplexField is not null
                 ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run)
@@ -13732,8 +13745,9 @@ public sealed partial class DocumentView : Control
                     runIndex,
                     run.Control,
                     IsHardBreak: isHardBreak, TextElement: element, IsTextElementContinuation: continuation,
-                    SourceStart: sourceStarts[runIndex] + Math.Min(textIndex, run.Text.Length),
-                    SourceEnd: sourceStarts[runIndex] + Math.Min(textIndex + 1, run.Text.Length)));
+                    SourceLength: isNote ? textIndex == 0 ? run.Text.Length : 0 : 1,
+                    SourceStart: sourceStarts[runIndex] + (isNote ? textIndex == 0 ? 0 : run.Text.Length : Math.Min(textIndex, run.Text.Length)),
+                    SourceEnd: sourceStarts[runIndex] + (isNote ? run.Text.Length : Math.Min(textIndex + 1, run.Text.Length))));
             }
         }
 
@@ -30305,12 +30319,15 @@ public sealed partial class DocumentView : Control
                 displayText = ResolveNoteBodyMarkDisplayNumber(_doc, endnoteId, isFootnote: false);
             }
 
+            var displayIndex = 0;
             foreach (var ch in displayText)
                 // AV-CCEDIT: carry the control on the display path too, so a field keeps its chrome in a
                 // paragraph that layout routes here (one holding a note mark, field or equation).
                 cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
                     run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
-                    IsLegacyFormField: run.ComplexField?.FormField is not null));
+                    IsLegacyFormField: run.ComplexField?.FormField is not null,
+                    SourceLength: run.FootnoteId is not null || run.EndnoteId is not null
+                        ? displayIndex++ == 0 ? run.Text.Length : 0 : 1));
         }
         return cells;
     }
@@ -31205,7 +31222,8 @@ public sealed partial class DocumentView : Control
         string? TextElement = null,
         bool IsTextElementContinuation = false,
         Equation? Equation = null,
-        Run? EquationRun = null);
+        Run? EquationRun = null,
+        int SourceLength = 1);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
