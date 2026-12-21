@@ -105,7 +105,7 @@ public static class ImportedInkStrokeEditor
 
     private static bool IsEditableShape(SlideShape shape) =>
         shape.Kind == SlideShapeKind.Ink && shape.PreservedObject?.ObjectKind == PreservedObjectKind.Ink
-        && shape.RotationDeg == 0 && !shape.FlipH && !shape.FlipV;
+        && InkFrame.FromShape(shape).IsValid && double.IsFinite(shape.RotationDeg);
 
     private static bool TryReadEditableDocument(
         SlideShape shape, out XDocument? document, out string? partPath, out XElement[] traces)

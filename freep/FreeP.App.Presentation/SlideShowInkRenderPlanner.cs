@@ -76,11 +76,12 @@ public static class SlideShowInkRenderPlanner
         var brushes = ReadBrushes(root, channels);
         var slideWidthDip = presentation.SlideSizeCxEmu / DrawingMlCoordinateUnits.EmuPerPixel;
         var slideHeightDip = presentation.SlideSizeCyEmu / DrawingMlCoordinateUnits.EmuPerPixel;
+        var source = InkShapeCoordinates.SourceFrame(shape, root);
         var frame = new LayoutRect(
-            shape.OffsetXEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.OffsetYEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.ExtentCxEmu / DrawingMlCoordinateUnits.EmuPerPixel,
-            shape.ExtentCyEmu / DrawingMlCoordinateUnits.EmuPerPixel);
+            source.X / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Y / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Width / DrawingMlCoordinateUnits.EmuPerPixel,
+            source.Height / DrawingMlCoordinateUnits.EmuPerPixel);
         var isFreePAbsolute = string.Equals(
             GetAttribute(root, "format", FreePInk),
             "freep-slideshow-ink",
@@ -101,6 +102,8 @@ public static class SlideShowInkRenderPlanner
                     .Select(point => new LayoutPoint(point.X + frame.Left, point.Y + frame.Top))
                     .ToList();
             }
+
+            points = points.Select(point => InkShapeCoordinates.Transform(point, source, shape)).ToList();
 
             var brush = ResolveBrush(trace, brushes, channels);
             result.Add(new SlideShowInkRenderStrokePlan(

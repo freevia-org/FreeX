@@ -2075,10 +2075,12 @@ public static class PresentationPdfExporter
             return Array.Empty<InkStroke>();
 
         var brushes = ReadInkBrushes(root);
-        var frameWidthDip = PresentationPdfScenePlanner.EmuToPoints(shape.ExtentCxEmu) / DipToPoint;
-        var frameHeightDip = PresentationPdfScenePlanner.EmuToPoints(shape.ExtentCyEmu) / DipToPoint;
-        var frameLeftDip = PresentationPdfScenePlanner.EmuToPoints(shape.OffsetXEmu) / DipToPoint;
-        var frameTopDip = PresentationPdfScenePlanner.EmuToPoints(shape.OffsetYEmu) / DipToPoint;
+        var source = InkShapeCoordinates.SourceFrame(shape, root);
+        const double emuPerDip = DrawingMlCoordinateUnits.EmuPerPixel;
+        var frameWidthDip = source.Width / emuPerDip;
+        var frameHeightDip = source.Height / emuPerDip;
+        var frameLeftDip = source.X / emuPerDip;
+        var frameTopDip = source.Y / emuPerDip;
         var isFreePAbsolute = string.Equals(
             GetInkAttribute(root, "format", FreePInkNamespace),
             "freep-slideshow-ink",
@@ -2113,6 +2115,12 @@ public static class PresentationPdfExporter
                     .Select(point => (point.X + frameLeftDip, point.Y + frameTopDip))
                     .ToList();
             }
+
+            points = points.Select(point =>
+            {
+                var placed = InkShapeCoordinates.Transform(new LayoutPoint(point.X, point.Y), source, shape);
+                return (placed.X, placed.Y);
+            }).ToList();
 
             var brushId = GetInkAttribute(trace, "brushRef")?.TrimStart('#');
             var brush = brushId is not null && brushes.TryGetValue(brushId, out var parsedBrush)

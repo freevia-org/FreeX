@@ -1,5 +1,7 @@
 using System.Text;
+using System.IO.Compression;
 using System.Xml.Linq;
+using Free.Shared.Pdf;
 using FreeP.App.Compositor;
 using FreeP.Core.IO;
 using FreeP.Core.Model;
@@ -8,6 +10,107 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class ImportedInkStrokeEditorTests
 {
+    [Fact]
+    public void TransformedNativeInkRetainsAndRepositionsItsAlternatePreview()
+    {
+        var (presentation, shape, _) = CreateInk();
+        XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        var info = shape.PreservedObject!;
+        info.WasAlternateContent = true;
+        info.McRequiresToken = "p14";
+        info.McRequiresNsUri = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+        info.AlternateContentFallbackXml = new XElement(p + "pic",
+            new XElement(p + "nvPicPr", new XElement(p + "cNvPr", new XAttribute("id", shape.Id), new XAttribute("name", "ink"))),
+            new XElement(p + "blipFill", new XElement(a + "blip", new XAttribute(r + "embed", "oldPreview"))),
+            new XElement(p + "spPr", new XElement(a + "xfrm",
+                new XElement(a + "off", new XAttribute("x", 0), new XAttribute("y", 0)),
+                new XElement(a + "ext", new XAttribute("cx", 500 * 9525), new XAttribute("cy", 500 * 9525)))))
+            .ToString(SaveOptions.DisableFormatting);
+        shape.Picture = new ImagePart { Bytes = [1, 2, 3], ContentType = "image/png" };
+        shape.OffsetXEmu = 40 * 9525;
+        shape.RotationDeg = 45;
+        using var package = new MemoryStream();
+        PptxPackageWriter.Write(presentation, package);
+        package.Position = 0;
+        using (var zip = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            using var slideStream = zip.GetEntry("ppt/slides/slide1.xml")!.Open();
+            var slideXml = XDocument.Load(slideStream);
+            var preview = slideXml.Descendants(p + "pic").Single();
+            preview.Descendants(a + "off").Single().Attribute("x")!.Value.Should().Be((40 * 9525).ToString());
+            preview.Descendants(a + "xfrm").Single().Attribute("rot")!.Value.Should().Be((45 * 60000).ToString());
+            var previewId = preview.Descendants(a + "blip").Single().Attribute(r + "embed")!.Value;
+            previewId.Should().NotBe("oldPreview");
+            using var relStream = zip.GetEntry("ppt/slides/_rels/slide1.xml.rels")!.Open();
+            XDocument.Load(relStream).Root!.Elements().Should().Contain(e => e.Attribute("Id")!.Value == previewId);
+        }
+        package.Position = 0;
+        var loaded = PptxPackageReader.Read(package).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Ink);
+        loaded.PreservedObject!.AlternateContentFallbackXml.Should().Contain("pic");
+        loaded.Picture.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void TransformedInkUsesTheSameCoordinatesForRenderingSelectionAndRoundTrip()
+    {
+        var (presentation, shape, _) = CreateInk();
+        var bus = new PresentationCommandBus(presentation);
+        bus.Execute(new ResizeShapeCommand(0, shape.Id, 100 * 9525, 50 * 9525, 1000 * 9525, 250 * 9525));
+        bus.Execute(new FlipShapeCommand(0, shape.Id, horizontal: true));
+        bus.Execute(new RotateShapeCommand(0, shape.Id, 90));
+
+        var stroke = SlideShowInkRenderPlanner.Build(shape, presentation)[0];
+        stroke.Points[0].X.Should().BeApproximately(715, 0.01);
+        stroke.Points[0].Y.Should().BeApproximately(655, 0.01);
+        ImportedInkStrokeEditor.HitTestSlide(presentation.Slides[0], presentation, 715, 600, 2)!
+            .Value.Shape.Should().BeSameAs(shape);
+        ImportedInkStrokeEditor.HitTest(shape, presentation, 50, 20, 2).Should().BeNull();
+        var pdf = PresentationPdfExporter.BuildSlidePage(presentation.Slides[0],
+            presentation.SlideSizeCxEmu, presentation.SlideSizeCyEmu, includeCommentsAndInkMarkup: true);
+        pdf.Ops.OfType<PdfLine>().Should().Contain(line =>
+            Math.Abs(line.X1 - 715 * 0.75) < 0.01
+            && Math.Abs(line.Y1 - (presentation.SlideSizeCyEmu / 12700d - 655 * 0.75)) < 0.01);
+
+        using var package = new MemoryStream();
+        PptxPackageWriter.Write(presentation, package);
+        package.Position = 0;
+        var reloaded = PptxPackageReader.Read(package);
+        var loaded = reloaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Ink);
+        loaded.FlipH.Should().BeTrue();
+        loaded.RotationDeg.Should().BeApproximately(90, 0.01);
+        loaded.ExtentCxEmu.Should().Be(1000 * 9525);
+        var loadedStroke = SlideShowInkRenderPlanner.Build(loaded, reloaded)[0];
+        loadedStroke.Points[0].X.Should().BeApproximately(715, 0.01);
+        loadedStroke.Points[0].Y.Should().BeApproximately(655, 0.01);
+        ImportedInkStrokeEditor.TryCreateErase(0, loaded, 0, out var erase).Should().BeTrue();
+        var loadedBus = new PresentationCommandBus(reloaded);
+        loadedBus.Execute(erase!);
+        SlideShowInkRenderPlanner.Build(loaded, reloaded).Should().ContainSingle();
+        loadedBus.Undo();
+        SlideShowInkRenderPlanner.Build(loaded, reloaded).Should().HaveCount(2);
+
+        bus.Undo();
+        bus.Undo();
+        bus.Undo();
+        SlideShowInkRenderPlanner.Build(shape, presentation)[0].Points[0].X.Should().BeApproximately(10, 0.01);
+    }
+
+    [Theory]
+    [InlineData(true, false, 490, 20)]
+    [InlineData(false, true, 10, 480)]
+    [InlineData(true, true, 490, 480)]
+    public void FlipsUseTheFrameCenter(bool horizontal, bool vertical, double x, double y)
+    {
+        var (presentation, shape, _) = CreateInk();
+        shape.FlipH = horizontal;
+        shape.FlipV = vertical;
+        var point = SlideShowInkRenderPlanner.Build(shape, presentation)[0].Points[0];
+        point.X.Should().BeApproximately(x, 0.01);
+        point.Y.Should().BeApproximately(y, 0.01);
+    }
+
     [Fact]
     public void ModifierKeysDoNotTurnStrokeDeleteIntoShapeDelete()
     {
@@ -217,6 +320,15 @@ public sealed class ImportedInkStrokeEditorTests
         shape.OffsetXEmu = shape.OffsetYEmu = 0;
         shape.ExtentCxEmu = shape.ExtentCyEmu = 500 * 9525;
         var info = shape.PreservedObject!;
+        var content = XElement.Parse(info.RawXml);
+        var transform = content.Elements().Single(e => e.Name.LocalName == "xfrm");
+        var offset = transform.Elements().Single(e => e.Name.LocalName == "off");
+        var extent = transform.Elements().Single(e => e.Name.LocalName == "ext");
+        offset.SetAttributeValue("x", 0);
+        offset.SetAttributeValue("y", 0);
+        extent.SetAttributeValue("cx", 500 * 9525);
+        extent.SetAttributeValue("cy", 500 * 9525);
+        info.RawXml = content.ToString(SaveOptions.DisableFormatting);
         var path = info.PartContentTypes.Single(p => p.Value.Contains("inkml")).Key;
         info.Parts[path] = Encoding.UTF8.GetBytes(
             """
