@@ -21,6 +21,11 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private sealed class SlicerWheelCanvas : Canvas, IWorksheetWheelScrollOwner
+    {
+        public bool OwnsWorksheetWheel { get; set; }
+    }
+
     private sealed class SlicerViewState
     {
         public int FirstRow { get; set; }
@@ -149,7 +154,7 @@ public sealed partial class MainWindow
         var selectedTileBrush = ToBrush(style.SelectedTile);
         var itemTextBrush = ToBrush(style.ItemText);
 
-        var canvas = new Canvas
+        var canvas = new SlicerWheelCanvas
         {
             Width = Math.Max(1, width),
             Height = Math.Max(1, height),
@@ -232,6 +237,8 @@ public sealed partial class MainWindow
         RenderTiles();
         if (interactive && layout.MaximumFirstVisibleRow > 0 && layout.ScrollBarRect.Width > 0)
         {
+            canvas.OwnsWorksheetWheel = true;
+            var wheelAccumulator = new PointerWheelNotchAccumulator();
             var rect = layout.ScrollBarRect;
             scroll = new ScrollBar
             {
@@ -268,11 +275,12 @@ public sealed partial class MainWindow
             };
             canvas.PointerWheelChanged += (_, args) =>
             {
-                if (args.Delta.Y == 0)
+                if (!double.IsFinite(args.Delta.Y) || args.Delta.Y == 0)
                     return;
-                scroll.Value = Math.Clamp(scroll.Value - Math.Sign(args.Delta.Y) * Math.Max(1, Math.Abs(args.Delta.Y) * 3),
-                    scroll.Minimum, scroll.Maximum);
                 args.Handled = true;
+                var notches = ResolveChildWheelNotches(args.Delta.Y, wheelAccumulator);
+                scroll.Value = Math.Clamp(scroll.Value - (double)notches * 3,
+                    scroll.Minimum, scroll.Maximum);
             };
             canvas.Children.Add(scroll);
         }
