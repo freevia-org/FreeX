@@ -1,0 +1,101 @@
+using System.IO.Compression;
+using FreeP.Core.Model;
+using Xunit;
+
+namespace FreeP.App.Compositor.Tests;
+
+public sealed class PresentationVideoAnimationExportTests
+{
+    [Fact]
+    public void TransitionsUseAnimatedInitialAndTerminalFramesWithoutAddingTime()
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides.Clear();
+        deck.Slides.Add(new Slide());
+        var animated = new Slide { Transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = 250 } };
+        animated.Shapes.Add(new SlideShape { Id = 7 });
+        animated.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 1000
+        });
+        deck.Slides.Add(animated);
+        deck.Slides.Add(new Slide { Transition = new SlideTransition { Kind = TransitionKind.Fade, DurationMs = 250 } });
+        var blends = new List<(byte From, byte To)>();
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, index, _, _) => [(byte)(index + 10)],
+            renderTransition: (from, to, _) => { blends.Add((from[0], to[0])); return [99]; },
+            renderShapes: new RecordingRenderer());
+        Assert.Empty(package.TimelineDiagnostics);
+        Assert.Contains(((byte)10, (byte)0), blends);
+        Assert.Contains(((byte)255, (byte)12), blends);
+        Assert.Equal(TimeSpan.FromSeconds(6).Ticks, package.Frames.Sum(f => f.Duration.Ticks));
+        Assert.Equal(TimeSpan.FromMilliseconds(2250), package.Frames.First(f =>
+            f.SegmentIndex == 1 && f.StartTime >= TimeSpan.FromMilliseconds(2250)).StartTime);
+    }
+
+    [Fact]
+    public void PackageContainsSampledStatesAndPreservesDurationAndMetadata()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(new SlideShape { Id = 7 });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 7, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 1000
+        });
+        var renderer = new RecordingRenderer();
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, _, _, _) => throw new InvalidOperationException("Static rendering was used"),
+            renderShapes: renderer);
+        Assert.Empty(package.TimelineDiagnostics);
+        Assert.True(package.Frames.Count > 2);
+        Assert.Equal(TimeSpan.FromSeconds(2).Ticks, package.Frames.Sum(f => f.Duration.Ticks));
+        using var zip = new ZipArchive(new MemoryStream(package.Bytes));
+        byte Read(PresentationVideoFramePackageFrame frame)
+        {
+            using var stream = zip.GetEntry(frame.FileName)!.Open();
+            return (byte)stream.ReadByte();
+        }
+        Assert.Equal((byte)0, Read(package.Frames[0]));
+        Assert.Contains(package.Frames, f => Read(f) is > 0 and < 255);
+        Assert.Equal((byte)255, Read(package.Frames[^1]));
+        Assert.All(package.Frames, f => Assert.Equal(0, f.SegmentIndex));
+        Assert.Equal(package.Frames.Count, package.Frames.Select(f => f.FileName).Distinct().Count());
+        for (int i = 1; i < package.Frames.Count; i++)
+            Assert.Equal(package.Frames[i - 1].StartTime + package.Frames[i - 1].Duration, package.Frames[i].StartTime);
+    }
+
+    [Fact]
+    public void UnsupportedAnimationFallsBackWithDiagnosticAndCancellationIsObserved()
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.Slides[0].Shapes.Clear();
+        deck.Slides[0].Shapes.Add(new SlideShape { Id = 1 });
+        deck.Slides[0].Animations.Add(new ShapeAnimation { ShapeId = 1, Preset = AnimationPreset.Wipe });
+        var request = new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false);
+        var renderer = new RecordingRenderer();
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck, request,
+            (_, _, _, _) => [42], renderShapes: renderer);
+        Assert.Single(package.Frames);
+        Assert.Contains(package.TimelineDiagnostics, d => d.Contains("not supported"));
+        Assert.Equal(0, renderer.Calls);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => PresentationVideoFramePackageExecutor.BuildPackage(
+            deck, request, (_, _, _, _) => [42], cancellationToken: cancellation.Token, renderShapes: renderer));
+    }
+
+    private sealed class RecordingRenderer : IPresentationVideoShapeAnimationRenderer
+    {
+        public int Calls { get; private set; }
+        public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+            IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        {
+            Calls++;
+            return [(byte)Math.Round(Assert.Single(states).Opacity * 255)];
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using System.IO;
 using Avalonia;
 using Avalonia.Media.Imaging;
+using FreeP.App.Compositor;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Rendering.Avalonia;
@@ -17,6 +18,10 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public static class SlideRenderer
 {
+    public static byte[] RenderAnimatedToBytes(Presentation presentation, int slideIndex, int widthPx, int heightPx,
+        IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        => RenderToBytesCore(presentation, slideIndex, widthPx, heightPx, false, states);
+
     /// <summary>
     /// Renders slide <paramref name="slideIndex"/> to an in-memory PNG byte array.
     /// </summary>
@@ -40,7 +45,8 @@ public static class SlideRenderer
         int slideIndex,
         int widthPx,
         int heightPx,
-        bool includeCommentsAndInkMarkup)
+        bool includeCommentsAndInkMarkup,
+        IReadOnlyList<PresentationVideoShapeAnimationState>? states = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         if (slideIndex < 0 || slideIndex >= presentation.Slides.Count)
@@ -57,6 +63,7 @@ public static class SlideRenderer
             RenderPrintMarkup = includeCommentsAndInkMarkup,
             // WPF's off-screen renderer leaves editor-only aids out of exported images.
             RenderViewAidsEnabled = false,
+            VideoShapeStates = states?.ToDictionary(state => state.ShapeId),
         };
 
         var size = new Size(widthPx, heightPx);

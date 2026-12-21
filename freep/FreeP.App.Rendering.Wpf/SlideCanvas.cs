@@ -29,6 +29,8 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
+
     /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
     public bool RenderSlideShapesOnly { get; set; }
     private const double ImportedAptosWpfRasterScale = 0.95;
@@ -545,7 +547,16 @@ public sealed partial class SlideCanvas : FrameworkElement
                      SuppressedShapeIds,
                      ActiveTextEditShapeId))
         {
-            RenderCommand(dc, command);
+            if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var matrix))
+            {
+                if (state!.Opacity <= 0) continue;
+                dc.PushOpacity(state.Opacity);
+                dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
+                RenderCommand(dc, command);
+                dc.Pop();
+                dc.Pop();
+            }
+            else RenderCommand(dc, command);
         }
 
         if (RenderPrintMarkup && Presentation is not null && Slide is not null)

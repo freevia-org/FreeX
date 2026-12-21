@@ -1,4 +1,5 @@
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor;
 
@@ -100,15 +101,20 @@ public static class PresentationVideoShapeAnimationPlanner
         foreach (var animation in slide.Animations)
         {
             string? reason = animation.TriggerShapeId is not null ? "Interactive shape triggers require an input policy."
-                : animation.HasUnsupportedTextTarget || animation.ParagraphRangeStart.HasValue ||
+                : animation.HasUnsupportedTextTarget || animation.CharacterRangeStart.HasValue ||
+                  animation.CharacterRangeEnd.HasValue || animation.ParagraphRangeStart.HasValue ||
                   animation.ParagraphRangeEnd.HasValue ? "Text-range animation is not supported."
                 : animation.RawPresetClass is not null ? "Unmodeled authored preset."
                 : animation.PreservedIterationXml is not null ||
                   (animation.BehaviorAutoReverse is { } flags &&
                    flags.Any(flag => flag.Enabled) && flags.Any(flag => !flag.Enabled))
                     ? "Text iteration or mixed behavior timing is not supported."
-                : !shapes.TryGetValue(animation.ShapeId, out var count) || count != 1
+                : animation.ShapeId == 0 || !shapes.TryGetValue(animation.ShapeId, out var count) || count != 1
                     ? "Target must be a unique top-level shape."
+                : slide.Shapes.First(shape => shape.Id == animation.ShapeId) is { } target &&
+                  (target.IsHidden || target.Kind is not (SlideShapeKind.AutoShape or SlideShapeKind.Connector
+                      or SlideShapeKind.Picture or SlideShapeKind.Table or SlideShapeKind.Chart))
+                    ? "Hidden, grouped or composite targets cannot be sampled as a single draw operation."
                 : animation.Kind == AnimationKind.Motion
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
