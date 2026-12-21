@@ -7,6 +7,25 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PageCurlVideoTimelineTests
 {
     [Theory]
+    [InlineData(TransitionKind.PageCurlSingle, 0)]
+    [InlineData(TransitionKind.PageCurlSingle, 1)]
+    [InlineData(TransitionKind.PageCurlSingle, 2)]
+    [InlineData(TransitionKind.PageCurlDouble, 1)]
+    [InlineData(TransitionKind.PageCurlDouble, 2)]
+    public void FullSegmentCurlAlwaysEndsOnIncomingStill(TransitionKind kind, int budget)
+    {
+        var duration = TimeSpan.FromMilliseconds(250);
+        var samples = PresentationVideoFrameTimeline.Plan(
+            new SlideTransition { Kind = kind, DurationMs = 250 }, duration, budget);
+        Assert.Equal(budget + 1, samples.Count);
+        Assert.Null(samples[^1].TransitionProgress);
+        Assert.True(samples[^1].Duration > TimeSpan.Zero);
+        Assert.Equal(duration.Ticks, samples.Sum(s => s.Duration.Ticks));
+        for (var i = 1; i < samples.Count; i++)
+            Assert.Equal(samples[i - 1].Offset + samples[i - 1].Duration, samples[i].Offset);
+    }
+
+    [Theory]
     [InlineData(TransitionKind.PageCurlSingle)]
     [InlineData(TransitionKind.PageCurlDouble)]
     public void ShortCurlsSampleIntermediateGeometry(TransitionKind kind)
