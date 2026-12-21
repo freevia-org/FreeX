@@ -28,7 +28,7 @@ internal static class ModernCommentTextCodec
         var result = new List<SlideCommentMention>();
         var text = ReadText(body);
         foreach (var e in body?.Descendants(A + "ext").Where(e => (string?)e.Attribute("uri") == ExtensionUri)
-                     .Elements(F + "mention") ?? [])
+                     .Elements(F + "mentions").Elements(F + "mention") ?? [])
         {
             if (!int.TryParse((string?)e.Attribute("start"), NumberStyles.None, CultureInfo.InvariantCulture, out int start) ||
                 !int.TryParse((string?)e.Attribute("length"), NumberStyles.None, CultureInfo.InvariantCulture, out int length))

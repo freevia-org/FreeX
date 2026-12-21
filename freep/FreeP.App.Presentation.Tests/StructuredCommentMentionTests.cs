@@ -64,8 +64,16 @@ public sealed class StructuredCommentMentionTests
             UsesModernCommentSchema = true, Text = "Reply here" });
         using var stream = new MemoryStream();
         PptxPackageWriter.Write(presentation, stream);
+        using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+        using (var reader = new StreamReader(zip.GetEntry("ppt/comments/comment1.xml")!.Open()))
+        {
+            var xml = XElement.Parse(reader.ReadToEnd());
+            XNamespace mentions = "https://freex.local/freep/comment-mentions/2026";
+            xml.Descendants(mentions + "mention").Count().Should().Be(2);
+        }
         stream.Position = 0;
         var loaded = PptxPackageReader.Read(stream).Slides[0].Comments;
+        loaded[0].Text.Should().Be(comment.Text);
         loaded[0].Mentions.Should().Equal(comment.Mentions);
         loaded.Select(c => c.ModernAuthorId).Should().Equal(FirstId, SecondId);
         loaded[0].Mentions.Select(m => m.AuthorId).Should().Equal(FirstId, SecondId);
