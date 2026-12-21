@@ -88,7 +88,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         if (bandPages.Count > 0)
         {
             var (bandWidth, _) = PageLayout.ContentAreaDip(_model.Page);
-            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, bandWidth);
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, bandWidth, WpfNoteTextMeasure.Measure);
             for (var k = 0; k < bands.Count && k < bandPageIndexes.Count; k++)
                 _footnoteBands[bandPageIndexes[k]] = bands[k];
         }
@@ -306,7 +306,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             return;
 
         var plan = footnoteIds.Count > 0
-            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, footnoteIds, box.PageNumber, contentWidth)
+            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, footnoteIds, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure)
             : DocumentNoteRegionPlanner.BuildEndnoteRegion(
                 _model, endnoteIds, box.PageNumber, contentWidth, box.IsEndnoteSyntheticPage);
         if (plan.Rows.Count == 0)
@@ -412,7 +412,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         double contentWidth)
     {
         var ids = box.FootnoteIds.Count > 0 ? box.FootnoteIds : band.Fragments.Select(f => f.NoteId).Distinct().ToList();
-        var metricsPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, ids, box.PageNumber, contentWidth);
+        var metricsPlan = DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, ids, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure);
         var noteFont = DocumentFontFamilies.Create(metricsPlan.TextFontFamily ?? "Calibri");
         var visual = new ContainerVisual();
         var rules = new DrawingVisual();

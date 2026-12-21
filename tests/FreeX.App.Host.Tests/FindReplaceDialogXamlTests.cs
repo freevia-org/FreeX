@@ -58,8 +58,12 @@ public sealed class FindReplaceDialogXamlTests
 
         WithDialog(dialog =>
         {
-            GetPrivateControl<TabItem>(dialog, "FindTab").Header.Should().Be("_Find");
-            GetPrivateControl<TabItem>(dialog, "ReplaceTab").Header.Should().Be("_Replace");
+            GetPrivateControl<TabItem>(dialog, "FindTab").Header.Should().Be("Fin_d");
+            GetPrivateControl<TabItem>(dialog, "ReplaceTab").Header.Should().Be("Re_place");
+            var buttonKeys = new[] { "FindAllBtn", "FindNextBtn", "ReplaceBtn", "ReplaceAllBtn", "CloseBtn" }
+                .Select(name => (string)GetPrivateControl<Button>(dialog, name).Content)
+                .Select(text => char.ToUpperInvariant(text[text.IndexOf('_') + 1]));
+            buttonKeys.Intersect(new[] { 'D', 'P' }).Should().BeEmpty();
         });
 
         AssertNamedElement(document, presentation, xaml, "TextBox", "FindBox");

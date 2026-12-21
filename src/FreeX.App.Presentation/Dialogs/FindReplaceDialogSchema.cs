@@ -111,6 +111,22 @@ public static class FindReplaceDialogSchema
     public static LocalizedTextDescriptor Describe(FindReplaceDialogText text, params object?[] arguments) =>
         LocalizedTextDescriptor.Resource(ResourceKey(text), arguments);
 
+    // The English tab access keys must be distinct from the action buttons and field labels.
+    // Keep translated headers and their authored access keys intact.
+    public static string ResolveTabHeader(FindReplaceDialogText tab, Func<string, string> getText)
+    {
+        if (tab is not (FindReplaceDialogText.Find or FindReplaceDialogText.Replace))
+            throw new ArgumentOutOfRangeException(nameof(tab));
+
+        var text = getText(ResourceKey(tab));
+        return (tab, text) switch
+        {
+            (FindReplaceDialogText.Find, "_Find") => "Fin_d",
+            (FindReplaceDialogText.Replace, "_Replace") => "Re_place",
+            _ => text,
+        };
+    }
+
     public static string Resolve(
         FindReplaceDialogText text,
         Func<string, string> getText,

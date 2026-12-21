@@ -1210,7 +1210,7 @@ internal sealed class PageBox : Border
         var panel = new StackPanel { Orientation = Orientation.Vertical };
         double textSizePx = FootnoteTextSizePt * (96.0 / 72.0);
         var plan = footnoteIds.Count > 0
-            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth)
+            ? DocumentNoteRegionPlanner.BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth, WpfNoteTextMeasure.Measure)
             : DocumentNoteRegionPlanner.BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isEndnotePage);
 
         if (plan.Kind == DocumentNoteRegionKind.Footnotes && plan.Rows.Count > 0)
