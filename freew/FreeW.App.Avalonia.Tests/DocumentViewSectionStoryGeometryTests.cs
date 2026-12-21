@@ -604,15 +604,11 @@ public sealed class DocumentViewSectionStoryGeometryTests
             {
                 var firstShift = top[start] - actual[start];
                 var secondShift = top[start + 1] - actual[start + 1];
-                if (alignment == PageVerticalAlignment.Top)
+                // Both sections in this fixture occupy one page, so Word does not justify them.
+                if (alignment is PageVerticalAlignment.Top or PageVerticalAlignment.Justified)
                 {
                     firstShift.Should().BeApproximately(0, 0.1);
                     secondShift.Should().BeApproximately(0, 0.1);
-                }
-                else if (alignment == PageVerticalAlignment.Justified)
-                {
-                    firstShift.Should().BeApproximately(0, 0.1);
-                    secondShift.Should().BeGreaterThan(100);
                 }
                 else
                 {
