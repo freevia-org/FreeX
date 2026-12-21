@@ -8529,7 +8529,11 @@ public sealed partial class DocumentView : Control
                     // The shared sequence is intentionally left untouched here.
                 }
 
-                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker);
+                var suppressBefore = SpacingNeighbor(blockIndex, -1) is { } previous
+                    && SuppressParagraphSpacing(previous, paragraph);
+                var suppressAfter = SpacingNeighbor(blockIndex, 1) is { } next
+                    && SuppressParagraphSpacing(paragraph, next);
+                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker, suppressBefore, suppressAfter);
 
                 FinishParagraph(paragraph);
             }
@@ -11420,6 +11424,37 @@ public sealed partial class DocumentView : Control
             _layoutContentY = plan.PlannedContentYDip;
     }
 
+    private Paragraph? SpacingNeighbor(int blockIndex, int direction)
+    {
+        for (var index = blockIndex + direction; index >= 0 && index < _doc.Blocks.Count; index += direction)
+        {
+            if (_doc.Blocks[index] is not Paragraph paragraph) return null;
+            if (DocumentParagraphPaginationPlanner.IsFullyDeletedParagraphCollapsedInFinalView(
+                    paragraph, CurrentReviewDisplayPolicy.IsRevisionTextVisible(RevisionKind.Deleted))
+                || DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_doc, paragraph))
+                continue;
+            if (paragraph.Runs.Any(run => run.Image is { IsFloating: false }
+                    || run.Shape is { IsFloating: false } || run.Chart is { IsFloating: false }
+                    || run.WordArt is { IsFloating: false } || run.SmartArt is { IsFloating: false }
+                    || run.EmbeddedObject is not null
+                    || (run.PreservedDrawing is not null && run.PreservedDrawingPreview is { IsFloating: false })))
+                return null;
+            return paragraph;
+        }
+        return null;
+    }
+
+    private bool SuppressParagraphSpacing(Paragraph previous, Paragraph current)
+    {
+        if (previous.SectionBreak is not null || current.Formatting.PageBreakBefore) return false;
+        var prior = ResolveParagraphFmt(previous);
+        var next = ResolveParagraphFmt(current);
+        return (string.Equals(previous.StyleId, current.StyleId, StringComparison.OrdinalIgnoreCase)
+                && next.ContextualSpacing == true)
+            || (prior.ListKind != ListKind.None && next.ListKind != ListKind.None
+                && prior.AfterAutoSpacing && next.BeforeAutoSpacing);
+    }
+
     private double ListInset(Paragraph paragraph, int level)
     {
         var direct = paragraph.Formatting;
@@ -11428,7 +11463,8 @@ public sealed partial class DocumentView : Control
             ? 0 : ListIndentStep * (level + 1);
     }
 
-    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0, string? marker = null)
+    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
+        string? marker = null, bool suppressBefore = false, bool suppressAfter = false)
     {
         var rawCells = IsEditable(paragraph)
             ? ParaCells(paragraph, includeFlowBreaks: true)
@@ -11451,7 +11487,7 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
-        var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
+        var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
             ? ImportedWordApplicationLineHeightScale
@@ -11470,7 +11506,8 @@ public sealed partial class DocumentView : Control
             (_columnPlan.WidthsDip is null ? textWidth : ColumnWidthFor(y)) - leftInset - indentLeft - indentRight);
         var availableWidth = AvailableWidthAt(_layoutContentY);
 
-        _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
+        if (!suppressBefore)
+            _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
         // Collect floating images AND shapes AFTER the SpaceBeforePt advance, using the post-break
         // first-line content Y so that VerticalAnchor.Paragraph floats are anchored to where the

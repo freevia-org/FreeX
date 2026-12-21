@@ -20,6 +20,37 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewPdfExportTests
 {
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, true)]
+    public Task ParagraphSpacing_SuppressesOnlyContextualOrAutomaticListGaps(
+        bool contextual, bool sameStyle, bool autoList, bool suppressed) => Session.Dispatch(() =>
+    {
+        double Gap(bool withSpacing)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var format = ParagraphFormatting.Default with
+            {
+                ListKind = autoList ? ListKind.Bullet : ListKind.None,
+                ContextualSpacing = contextual,
+                SpaceBeforeIsSet = true, SpaceAfterIsSet = true,
+                SpaceBeforePt = withSpacing ? 24 : 0, SpaceAfterPt = withSpacing ? 18 : 0,
+                BeforeAutoSpacing = autoList, AfterAutoSpacing = autoList
+            };
+            doc.Blocks.Add(new Paragraph("A") { StyleId = "StyleA", Formatting = format });
+            doc.Blocks.Add(new Paragraph("B") { StyleId = sameStyle ? "StyleA" : "StyleB", Formatting = format });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
+        }
+
+        (Gap(true) - Gap(false)).Should().BeApproximately(suppressed ? 0 : 42, 0.5);
+    }, CancellationToken.None);
+
     [Fact]
     public Task ImportedList_UsesNumberingIndentAndHangingMarkerStop() => Session.Dispatch(() =>
     {
