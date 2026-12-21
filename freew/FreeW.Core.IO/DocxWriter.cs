@@ -3691,6 +3691,11 @@ public static partial class DocxWriter
                 {
                     if (text.Length == 0)
                         return;
+                    if (!instructionText)
+                    {
+                        elements.Add(WithProps(BuildRunTextContent(text, "t")));
+                        return;
+                    }
                     elements.Add(WithProps(new XElement(
                         instructionText ? W + "instrText" : W + "t",
                         new XAttribute(XNamespace.Xml + "space", "preserve"),
