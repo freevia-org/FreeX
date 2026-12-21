@@ -1388,7 +1388,7 @@ internal sealed class PagedLayoutSession
         {
             if (ids.Count == 0)
                 return false;
-            var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip);
+            var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             return plan.EstimatedHeightDip > 0
                 && PaginationEngine.ClampFootnoteReserveDip(plan.EstimatedHeightDip + footnoteFrameClearanceDip, segment.Page) > 0;
         }
@@ -1940,7 +1940,7 @@ internal sealed class PagedLayoutSession
             var ids = NoteIdsOnFirstPage(blockCount);
             if (ids.Count == 0)
                 return carriedNoteDip;
-            var own = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip);
+            var own = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, ids, pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure);
             return carriedNoteDip <= 0
                 ? own.EstimatedHeightDip
                 : own.EstimatedHeightDip + carriedNoteDip - own.SeparatorHeightDip;
@@ -1957,7 +1957,7 @@ internal sealed class PagedLayoutSession
 
             carryChain.Add((pageIds, reserveDip, carryChain.Count + 1));
             var probe = carryChain.Append((Array.Empty<int>(), 1_000_000.0, carryChain.Count + 1)).ToList();
-            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(document, probe, contentWidthDip);
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(document, probe, contentWidthDip, WpfNoteTextMeasure.Measure);
             carriedNoteDip = bands.Count > 0 && bands[^1].HasContent ? bands[^1].EstimatedHeightDip : 0;
             if (carriedNoteDip <= 0)
                 carryChain.Clear();

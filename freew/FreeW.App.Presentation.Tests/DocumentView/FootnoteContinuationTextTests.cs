@@ -6,6 +6,32 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 public sealed class FootnoteContinuationTextTests
 {
     [Fact]
+    public void MeasuredBands_BreakAtWordsUsingGlyphWidths()
+    {
+        var document = new TextDocument();
+        const string source = "WWWW iiiii WWWW";
+        document.Footnotes[1] = new Footnote(1, source);
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
+            document, [1], 1, 60, 23, 23,
+            measureText: (_, text) => text.Sum(ch => ch == 'W' ? 12.0 : ch == ' ' ? 3.0 : 2.0));
+        var fragments = plan.Pages.SelectMany(p => p.Fragments).ToArray();
+        fragments.Select(f => f.Text).Should().Equal("WWWW", "iiiii", "WWWW");
+        string.Concat(fragments.Select(f => f.Text + f.BoundarySeparator)).Should().Be(source);
+    }
+
+    [Fact]
+    public void MeasuredBands_KeepCombiningSequencesTogether()
+    {
+        var document = new TextDocument();
+        const string source = "a\u0301b\u0301c\u0301";
+        document.Footnotes[1] = new Footnote(1, source);
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
+            document, [1], 1, 1, 23, 23, measureText: (_, text) => text.Length);
+        var fragments = plan.Pages.SelectMany(p => p.Fragments).ToArray();
+        fragments.Select(f => f.Text).Should().Equal("a\u0301", "b\u0301", "c\u0301");
+    }
+
+    [Fact]
     public void Continuations_PreserveParagraphsWhitespaceAndSourceOffsets()
     {
         var document = new TextDocument();
