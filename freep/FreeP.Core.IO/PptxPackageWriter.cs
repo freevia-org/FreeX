@@ -2136,12 +2136,13 @@ public static class PptxPackageWriter
     private static bool ShouldUseModernComments(Slide slide)
         => slide.Comments.Any(comment =>
             comment.UsesModernCommentSchema ||
+            comment.Mentions.Count > 0 ||
             comment.IsResolved ||
             comment.Replies.Count > 0);
 
-    private static Dictionary<(string name, string initials), ModernCommentAuthorProfile> BuildModernAuthorMap(List<Slide> slides)
+    private static Dictionary<string, ModernCommentAuthorProfile> BuildModernAuthorMap(List<Slide> slides)
     {
-        var map = new Dictionary<(string name, string initials), ModernCommentAuthorProfile>();
+        var map = new Dictionary<string, ModernCommentAuthorProfile>(StringComparer.OrdinalIgnoreCase);
         foreach (var comment in slides.SelectMany(slide => slide.Comments))
         {
             AddModernAuthor(
@@ -2158,7 +2159,11 @@ public static class PptxPackageWriter
                     reply.ModernAuthorId,
                     reply.ModernAuthorUserId,
                     reply.ModernAuthorProviderId);
+                foreach (var mention in reply.Mentions)
+                    AddModernAuthor(mention.DisplayName, mention.Initials, mention.AuthorId, mention.UserId, mention.ProviderId);
             }
+            foreach (var mention in comment.Mentions)
+                AddModernAuthor(mention.DisplayName, mention.Initials, mention.AuthorId, mention.UserId, mention.ProviderId);
         }
 
         return map;
@@ -2170,14 +2175,14 @@ public static class PptxPackageWriter
             string? preservedUserId,
             string? preservedProviderId)
         {
-            var key = (name, initials);
             var hasPreservedId = !string.IsNullOrWhiteSpace(preservedId);
+            var key = hasPreservedId ? preservedId!.Trim() : SlideCommentMentionEdits.LegacyAuthorId(name, initials);
             var profile = new ModernCommentAuthorProfile(
                 name,
                 initials,
                 hasPreservedId
                     ? preservedId!.Trim()
-                    : DeterministicGuidString($"freep-modern-comment-author|{name}|{initials}"),
+                    : key,
                 string.IsNullOrWhiteSpace(preservedUserId)
                     ? $"{NormalizeModernUserId(name)}::freep"
                     : preservedUserId!.Trim(),
@@ -2192,7 +2197,7 @@ public static class PptxPackageWriter
     }
 
     private static XDocument BuildModernAuthorsXml(
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap)
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap)
     {
         var authorElements = modernAuthorMap.Values.Select(profile =>
             new XElement(P188 + "author",
@@ -2212,11 +2217,11 @@ public static class PptxPackageWriter
     private static XDocument BuildModernCommentsXml(
         List<SlideComment> comments,
         int slideIndex,
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap)
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap)
     {
         var cmElements = comments.Select((comment, commentIndex) =>
         {
-            var authorId = ModernAuthorId(modernAuthorMap, comment.Author, comment.Initials);
+            var authorId = ModernAuthorId(modernAuthorMap, comment.Author, comment.Initials, comment.ModernAuthorId);
             var children = new List<object>
             {
                 BuildModernAnchorElement(comment),
@@ -2230,7 +2235,7 @@ public static class PptxPackageWriter
                 children.Add(new XElement(P188 + "replyLst",
                     comment.Replies.Select((reply, replyIndex) =>
                     {
-                        var replyAuthorId = ModernAuthorId(modernAuthorMap, reply.Author, reply.Initials);
+                        var replyAuthorId = ModernAuthorId(modernAuthorMap, reply.Author, reply.Initials, reply.ModernAuthorId);
                         return new XElement(P188 + "reply",
                             new XAttribute("id", string.IsNullOrWhiteSpace(reply.ModernReplyId)
                                 ? DeterministicGuidString(
@@ -2239,11 +2244,11 @@ public static class PptxPackageWriter
                             new XAttribute("authorId", replyAuthorId),
                             new XAttribute("status", "active"),
                             new XAttribute("created", FormatModernDate(reply.DateTime)),
-                            BuildModernTextBody(reply.Text));
+                            ModernCommentTextCodec.Build(reply.Text, reply.ModernTextBodyXml, reply.Mentions));
                     })));
             }
 
-            children.Add(BuildModernTextBody(comment.Text));
+            children.Add(ModernCommentTextCodec.Build(comment.Text, comment.ModernTextBodyXml, comment.Mentions));
 
             return new XElement(P188 + "cm",
                 new XAttribute("id", string.IsNullOrWhiteSpace(comment.ModernCommentId)
@@ -2294,21 +2299,14 @@ public static class PptxPackageWriter
             "txMkLst";
     }
 
-    private static XElement BuildModernTextBody(string text)
-        => new(P188 + "txBody",
-            new XElement(A + "bodyPr"),
-            new XElement(A + "lstStyle"),
-            new XElement(A + "p",
-                new XElement(A + "r",
-                    new XElement(A + "t", text))));
-
     private static string ModernAuthorId(
-        Dictionary<(string name, string initials), ModernCommentAuthorProfile> modernAuthorMap,
+        Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap,
         string name,
-        string initials)
-        => modernAuthorMap.TryGetValue((name, initials), out var profile)
+        string initials, string? preservedId)
+        => modernAuthorMap.TryGetValue(string.IsNullOrWhiteSpace(preservedId)
+                ? SlideCommentMentionEdits.LegacyAuthorId(name, initials) : preservedId.Trim(), out var profile)
             ? profile.Id
-            : DeterministicGuidString($"freep-modern-comment-author|{name}|{initials}");
+            : SlideCommentMentionEdits.LegacyAuthorId(name, initials);
 
     private static string FormatModernDate(DateTime? value)
         => (value ?? DateTime.UtcNow).ToString("O", CultureInfo.InvariantCulture);

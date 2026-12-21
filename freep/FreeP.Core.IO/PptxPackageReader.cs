@@ -1077,7 +1077,10 @@ public static class PptxPackageReader
                 ModernAuthorProviderId = author.ProviderId,
                 ModernAnchorKind = anchorEl?.Name.LocalName ?? string.Empty,
                 ModernAnchorXml = anchorEl?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                ModernTextBodyXml = cmEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                CanEditModernTextBody = ModernCommentTextCodec.CanEdit(cmEl.Element(P188 + "txBody")),
             };
+            comment.Mentions.AddRange(ModernCommentTextCodec.ReadMentions(cmEl.Element(P188 + "txBody")));
 
             foreach (var replyEl in cmEl.Element(P188 + "replyLst")?.Elements(P188 + "reply") ?? [])
             {
@@ -1093,7 +1096,10 @@ public static class PptxPackageReader
                     Initials = replyAuthor.Initials,
                     Text = ReadModernCommentText(replyEl),
                     DateTime = ParseDateTime(replyEl.Attribute("created")?.Value),
+                    ModernTextBodyXml = replyEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
+                    CanEditModernTextBody = ModernCommentTextCodec.CanEdit(replyEl.Element(P188 + "txBody")),
                 });
+                comment.Replies[^1].Mentions.AddRange(ModernCommentTextCodec.ReadMentions(replyEl.Element(P188 + "txBody")));
             }
 
             comments.Add(comment);

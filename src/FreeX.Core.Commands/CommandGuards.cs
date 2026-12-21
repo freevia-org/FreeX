@@ -75,25 +75,15 @@ public static class CommandGuards
     }
 
     /// <summary>
-    /// Excel refuses to delete rows on a protected sheet when ANY cell of those rows is locked, even
-    /// with "Delete rows" allowed. Cells past the used range hold the default (locked) style, so an
-    /// otherwise-unlocked row still counts as locked only when its used-range cells are.
+    /// Excel refuses to delete rows on a protected sheet when any cell of those rows is locked,
+    /// including empty cells outside the used range, even with "Delete rows" allowed.
     /// </summary>
     public static CommandOutcome? RejectIfLockedCellsInRows(Workbook workbook, Sheet sheet, uint startRow, uint endRow)
     {
         if (!sheet.IsProtected)
             return null;
 
-        var used = sheet.GetUsedRange();
-        var lastCol = Math.Max(used?.End.Col ?? 1u, 1u);
-        var lastUsedRow = used?.End.Row ?? 0u;
-        var scanEnd = Math.Min(endRow, Math.Max(lastUsedRow, startRow));
-        for (var row = startRow; row <= scanEnd; row++)
-            for (uint col = 1; col <= lastCol; col++)
-                if (!CanEditCell(workbook, sheet, new CellAddress(sheet.Id, row, col)))
-                    return RejectSheetProtected();
-
-        return null;
+        return RejectIfLockedCellsInWholeAxis(workbook, sheet, startRow, endRow, isRow: true);
     }
 
     /// <summary>Column counterpart of <see cref="RejectIfLockedCellsInRows"/>.</summary>
@@ -102,14 +92,46 @@ public static class CommandGuards
         if (!sheet.IsProtected)
             return null;
 
-        var used = sheet.GetUsedRange();
-        var lastRow = Math.Max(used?.End.Row ?? 1u, 1u);
-        var lastUsedCol = used?.End.Col ?? 0u;
-        var scanEnd = Math.Min(endCol, Math.Max(lastUsedCol, startCol));
-        for (var col = startCol; col <= scanEnd; col++)
-            for (uint row = 1; row <= lastRow; row++)
-                if (!CanEditCell(workbook, sheet, new CellAddress(sheet.Id, row, col)))
+        return RejectIfLockedCellsInWholeAxis(workbook, sheet, startCol, endCol, isRow: false);
+    }
+
+    private static CommandOutcome? RejectIfLockedCellsInWholeAxis(
+        Workbook workbook, Sheet sheet, uint start, uint end, bool isRow)
+    {
+        var defaults = isRow ? sheet.RowStyles : sheet.ColumnStyles;
+        var otherStyles = isRow ? sheet.ColumnStyles : sheet.RowStyles;
+        var otherLimit = isRow ? CellAddress.MaxCol : CellAddress.MaxRow;
+
+        CellAddress Address(uint axis, uint other) => isRow
+            ? new CellAddress(sheet.Id, axis, other)
+            : new CellAddress(sheet.Id, other, axis);
+
+        for (var axis = start; axis <= end; axis++)
+        {
+            // A whole-axis unlocked default covers empty cells beyond the used range.
+            // Check overrides separately below rather than walking a million empty rows.
+            if (defaults.TryGetValue(axis, out var styleId) && !workbook.GetStyle(styleId).Locked)
+            {
+                foreach (var other in otherStyles.Keys)
+                    if (!CanEditCell(workbook, sheet, Address(axis, other)))
+                        return RejectSheetProtected();
+                continue;
+            }
+
+            // A bounded collection of cell overrides or allowed-edit ranges may cover the
+            // entire axis even without an unlocked default. Stop at the first locked cell.
+            for (uint other = 1; other <= otherLimit; other++)
+                if (!CanEditCell(workbook, sheet, Address(axis, other)))
                     return RejectSheetProtected();
+        }
+
+        var range = new GridRange(Address(start, 1), Address(end, otherLimit));
+        foreach (var (key, _) in sheet.GetStyleOnlyEntries(range))
+            if (!CanEditCell(workbook, sheet, new CellAddress(sheet.Id, key.Row, key.Col)))
+                return RejectSheetProtected();
+        foreach (var (address, _) in sheet.EnumerateCells())
+            if (range.Contains(address) && !CanEditCell(workbook, sheet, address))
+                return RejectSheetProtected();
 
         return null;
     }
