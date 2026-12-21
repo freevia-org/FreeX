@@ -985,6 +985,9 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// </summary>
     public int? FootnoteId { get; set; }
 
+    /// <summary>The reference is followed by an authored mark rather than an automatic number.</summary>
+    public bool CustomNoteMarkFollows { get; set; }
+
     /// <summary>
     /// When set, this run is an endnote reference marker pointing at the endnote with this id in
     /// <see cref="TextDocument.Endnotes"/>. It carries no literal text of its own; the marker number
@@ -3793,11 +3796,17 @@ public sealed class PageSettings
     public int LineNumberCountBy { get; set; } = 1;
 
     /// <summary>
-    /// The starting number for the first line number shown (w:lnNumType/@w:start). Defaults to 1
+    /// The starting number for the first counted line (w:lnNumType/@w:start). Defaults to 1
     /// (Word's default). Only meaningful when <see cref="LineNumberMode"/> is not
     /// <see cref="LineNumberMode.None"/>. Always at least 1.
     /// </summary>
     public int LineNumberStartAt { get; set; } = 1;
+
+    /// <summary>
+    /// Distance from the text margin to the edge of line numbers, in twips
+    /// (w:lnNumType/@w:distance). Null lets the renderer position them automatically.
+    /// </summary>
+    public int? LineNumberDistanceTwips { get; set; }
 
     /// <summary>
     /// Number style used by PAGE fields in this section (w:sectPr/w:pgNumType/@w:fmt). Defaults to
@@ -3934,6 +3943,7 @@ public sealed class PageSettings
         LineNumberMode = LineNumberMode,
         LineNumberCountBy = LineNumberCountBy,
         LineNumberStartAt = LineNumberStartAt,
+        LineNumberDistanceTwips = LineNumberDistanceTwips,
         PageNumberFormat = PageNumberFormat,
         PageNumberStartAt = PageNumberStartAt,
         PageNumberChapterStyleLevel = PageNumberChapterStyleLevel,

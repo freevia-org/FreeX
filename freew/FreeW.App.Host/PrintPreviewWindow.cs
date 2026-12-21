@@ -919,7 +919,8 @@ internal static class PrintLayout
     private static bool LineNumberingDiffers(PageSettings left, PageSettings right) =>
         left.LineNumberMode != right.LineNumberMode
         || left.LineNumberStartAt != right.LineNumberStartAt
-        || left.LineNumberCountBy != right.LineNumberCountBy;
+        || left.LineNumberCountBy != right.LineNumberCountBy
+        || left.LineNumberDistanceTwips != right.LineNumberDistanceTwips;
 
     private static bool PageGeometryDiffers(PageSettings left, PageSettings right) =>
         left.WidthPt != right.WidthPt
@@ -1827,12 +1828,12 @@ internal sealed class HeaderFooterPaginator(
             : zeroBasedPageNumber * linesPerPage;
 
         // Place numbers just left of the content box (in the left margin), right-aligned to a small gutter.
-        var gutterRight = Math.Max(0, content.Left - PageLayout.PointsToDip(6));
+        var gutterRight = LineNumberGutterPlanner.RightEdgeDip(content.Left, 0, page.LineNumberDistanceTwips);
 
         using var dc = visual.RenderOpen();
         for (var i = 0; i < linesThisPage; i++)
         {
-            var lineNumber = startLine + i + 1; // 1-based
+            var lineNumber = startLine + i + Math.Max(1, page.LineNumberStartAt);
             if (lineNumber % countBy != 0)
                 continue;
 

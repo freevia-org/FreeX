@@ -4849,9 +4849,16 @@ public static partial class DocxReader
         if (footnoteRef is not null && int.TryParse(footnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var footnoteId))
         {
             var footnoteRun = Run.FootnoteReference(footnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            footnoteRun.CustomNoteMarkFollows = ReadOnOffValue(footnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             footnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(footnoteRun);
             paragraph.Runs.Add(footnoteRun);
+            if (footnoteRun.CustomNoteMarkFollows && string.Concat(r.Elements(W + "t").Select(t => t.Value)) is { Length: > 0 } footnoteMark)
+                paragraph.Runs.Add(new Run(footnoteMark, footnoteRun.Formatting) { StyleId = footnoteRun.StyleId });
+            if (footnoteRun.CustomNoteMarkFollows && r.Element(W + "sym") is { } footnoteSymbol
+                && ReadSymbolCharacter(footnoteSymbol) is { } fs)
+                paragraph.Runs.Add(new Run(fs.Character, footnoteRun.Formatting with { SymbolFont = fs.Font ?? "Symbol" })
+                    { StyleId = footnoteRun.StyleId });
             return;
         }
 
@@ -4860,9 +4867,16 @@ public static partial class DocxReader
         if (endnoteRef is not null && int.TryParse(endnoteRef.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var endnoteId))
         {
             var endnoteRun = Run.EndnoteReference(endnoteId, ReadRunFormatting(r.Element(W + "rPr")));
+            endnoteRun.CustomNoteMarkFollows = ReadOnOffValue(endnoteRef.Attribute(W + "customMarkFollows")?.Value, defaultValue: false);
             endnoteRun.StyleId = ReadRunStyleId(r.Element(W + "rPr"));
             ApplyRevision(endnoteRun);
             paragraph.Runs.Add(endnoteRun);
+            if (endnoteRun.CustomNoteMarkFollows && string.Concat(r.Elements(W + "t").Select(t => t.Value)) is { Length: > 0 } endnoteMark)
+                paragraph.Runs.Add(new Run(endnoteMark, endnoteRun.Formatting) { StyleId = endnoteRun.StyleId });
+            if (endnoteRun.CustomNoteMarkFollows && r.Element(W + "sym") is { } endnoteSymbol
+                && ReadSymbolCharacter(endnoteSymbol) is { } es)
+                paragraph.Runs.Add(new Run(es.Character, endnoteRun.Formatting with { SymbolFont = es.Font ?? "Symbol" })
+                    { StyleId = endnoteRun.StyleId });
             return;
         }
 
@@ -8234,6 +8248,11 @@ public static partial class DocxReader
 
         if (int.TryParse(lnNumType.Attribute(W + "start")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var startAt) && startAt >= 1)
             page.LineNumberStartAt = startAt;
+
+        page.LineNumberDistanceTwips = int.TryParse(lnNumType.Attribute(W + "distance")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var distance) && distance >= 0
+                ? distance
+                : null;
     }
 
     private static void ReadPageNumbering(XElement? pgNumType, PageSettings page)

@@ -7,6 +7,43 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionRemoveDuplicatesTests
 {
     [Fact]
+    public void ExecuteRemoveDuplicatesPlan_RepeatUsesCurrentGroupedSheetsAndRetainsFactoryAfterNoOpOrFailure()
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Details");
+        SeedRows(first, "Region", "Rep", "North", "Ada", "North", "Ada");
+        SeedRows(second, "Region", "Rep", "East", "Cora", "East", "Cora");
+        var session = CreateSession(workbook);
+        var range = Range(first, 1, 1, 3, 2);
+        session.SelectRange(range);
+        var plan = CreateReadyPlan(first, range, hasHeaders: true);
+
+        session.ExecuteRemoveDuplicatesPlan(plan).RemovedRowCount.Should().Be(1);
+        session.CanRepeatLastAction.Should().BeTrue();
+        var version = session.UndoStackVersion;
+        var noOp = session.ExecuteRemoveDuplicatesPlan(plan);
+        noOp.Success.Should().BeTrue();
+        noOp.RemovedRowCount.Should().Be(0);
+        session.UndoStackVersion.Should().Be(version);
+        session.CanRepeatLastAction.Should().BeTrue();
+
+        session.SelectAllVisibleSheets();
+        second.IsProtected = true;
+        session.RepeatLastAction().Success.Should().BeFalse();
+        second.GetValue(3, 1).Should().Be(new TextValue("East"));
+        session.CanRepeatLastAction.Should().BeTrue();
+        second.IsProtected = false;
+
+        session.RepeatLastAction().Success.Should().BeTrue();
+        first.GetValue(3, 1).Should().BeOfType<BlankValue>();
+        second.GetValue(2, 1).Should().Be(new TextValue("East"));
+        second.GetValue(3, 1).Should().BeOfType<BlankValue>();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        second.GetValue(3, 1).Should().Be(new TextValue("East"));
+    }
+
+    [Fact]
     public void ExecuteRemoveDuplicatesPlan_RemovesDuplicateRowsAndUndoRedoRestores()
     {
         var workbook = CreateWorkbook();

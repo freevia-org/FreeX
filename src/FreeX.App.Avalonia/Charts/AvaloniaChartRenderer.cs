@@ -448,13 +448,14 @@ public sealed class AvaloniaChartRenderer
                 ? SolidBrush(plotFill)
                 : DefaultPlotBackground;
 
-        IBrush borderBrush = _chart.IsPlotAreaLineSuppressed
+        var suppressBorder = ChartStylePlanner.IsPlotAreaBorderSuppressed(_chart);
+        IBrush borderBrush = suppressBorder
             ? Brushes.Transparent
             : _chart.ResolvePlotAreaBorderColor(_theme) is { } plotBorder
                 ? SolidBrush(plotBorder)
                 : DefaultPlotBorderBrush;
 
-        double borderThickness = _chart.IsPlotAreaLineSuppressed ? 0 : _chart.PlotAreaBorderThickness;
+        double borderThickness = suppressBorder ? 0 : _chart.PlotAreaBorderThickness;
 
         var rect = new AvaloniaRectangle
         {

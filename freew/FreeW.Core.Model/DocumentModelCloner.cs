@@ -50,6 +50,7 @@ public static class DocumentModelCloner
         target.Page.LineNumberMode = source.Page.LineNumberMode;
         target.Page.LineNumberCountBy = source.Page.LineNumberCountBy;
         target.Page.LineNumberStartAt = source.Page.LineNumberStartAt;
+        target.Page.LineNumberDistanceTwips = source.Page.LineNumberDistanceTwips;
         target.Page.AutoHyphenation = source.Page.AutoHyphenation;
         target.Page.VerticalAlignment = source.Page.VerticalAlignment;
         target.Page.DifferentFirstPage = source.Page.DifferentFirstPage;
@@ -303,6 +304,7 @@ public static class DocumentModelCloner
         TableFormula = source.TableFormula,
         FootnoteId = source.FootnoteId,
         EndnoteId = source.EndnoteId,
+        CustomNoteMarkFollows = source.CustomNoteMarkFollows,
         CommentId = source.CommentId,
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,

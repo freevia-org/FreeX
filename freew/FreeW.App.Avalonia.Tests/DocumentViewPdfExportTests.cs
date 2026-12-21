@@ -2204,6 +2204,8 @@ public sealed class DocumentViewPdfExportTests
                 },
             });
             document.Blocks.Add(new Paragraph("Third"));
+            document.Blocks.Add(new Paragraph("Fourth"));
+            document.Blocks.Add(new Paragraph("Fifth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);
@@ -2214,7 +2216,7 @@ public sealed class DocumentViewPdfExportTests
                 .Where(text => text.Color == new PdfColor(0x60, 0x60, 0x60))
                 .ToArray();
 
-            lineNumbers.Select(text => text.Text).Should().Equal("3", "5");
+            lineNumbers.Select(text => text.Text).Should().Equal("4", "6");
             lineNumbers.Should().OnlyContain(text => text.FontSize == 8 && text.X < document.Page.MarginLeftPt);
             ops.IndexOf(lineNumbers[0]).Should().BeLessThan(
                 ops.FindIndex(op => op is PdfText text && text.Text.Contains("First", StringComparison.Ordinal)));
@@ -2230,6 +2232,12 @@ public sealed class DocumentViewPdfExportTests
                     gutterInk++;
             }
             gutterInk.Should().BeGreaterThan(3);
+
+            document.Page.LineNumberDistanceTwips = 225;
+            view.LoadDocument(document);
+            var spacedNumber = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfText>()
+                .First(text => text.Color == new PdfColor(0x60, 0x60, 0x60));
+            spacedNumber.X.Should().BeApproximately(lineNumbers[0].X - 5.25, 0.01);
         }, CancellationToken.None);
 
     [Fact]

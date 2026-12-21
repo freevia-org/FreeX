@@ -7642,6 +7642,10 @@ public sealed partial class DocumentView : Control
         var justifiedBoundariesByPage = new PageVerticalAlignmentPlanner.BodyFlowStart[pageCount][];
         var alignmentByPage = new PageVerticalAlignment[pageCount];
         var sections = _sectionBodyBounds is not null ? _doc.Sections : null;
+        var blockSections = ComputeBlockSectionAssignments();
+        var pageSections = bodyBlockStarts.Select(starts => starts.Keys
+            .Where(block => block < blockSections.Length)
+            .Select(block => blockSections[block]).Distinct().ToArray()).ToArray();
         for (var page = 0; page < pageCount; page++)
         {
             var pageTop = _surfacePlan.PageTopDip(page);
@@ -7652,6 +7656,12 @@ public sealed partial class DocumentView : Control
             var section = _sectionBodyBounds is not null && _slotBodySections.TryGetValue(logicalBodyPage, out var index)
                 ? Math.Clamp(index, 0, _sectionBodyBounds.Length - 1) : -1;
             var alignment = section >= 0 ? sections![section].Page.VerticalAlignment : _doc.Page.VerticalAlignment;
+            if (alignment == PageVerticalAlignment.Justified
+                && !PageVerticalAlignmentPlanner.IsJustifiablePage(
+                    pageSections[page], page + 1 < pageCount ? pageSections[page + 1] : []))
+            {
+                alignment = PageVerticalAlignment.Top;
+            }
             var top = section >= 0 ? _sectionBodyBounds![section].Top : _marginTopDip;
             var height = section >= 0 ? _sectionBodyBounds![section].Height : _surfacePlan.TextAreaHeightDip;
             alignmentByPage[page] = alignment;
@@ -9417,7 +9427,7 @@ public sealed partial class DocumentView : Control
     /// </para>
     /// </summary>
     private static string ComputeNoteDisplayNumber(int sequenceIndex, NoteNumberingOptions opts)
-        => NoteNumberFormatter.Format(sequenceIndex, opts);
+        => DocumentNoteRegionPlanner.ComputeDisplayNumber(sequenceIndex, opts);
 
     /// <summary>
     /// Resolves the number a note's in-body superscript reference mark should display: the note's
@@ -9435,7 +9445,8 @@ public sealed partial class DocumentView : Control
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
             : Math.Max(1, options.StartAt);
-        return DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        return display.Length == 0 ? "\u200B" : display;
     }
 
     /// <summary>
@@ -15212,7 +15223,8 @@ public sealed partial class DocumentView : Control
                 plan.Number,
                 plan.PageIndex,
                 line.ColumnIndex,
-                Math.Max(_pageLeft, columnLeft - 8),
+                LineNumberGutterPlanner.RightEdgeDip(
+                    columnLeft, pageLeft, sections[line.SectionIndex].Page.LineNumberDistanceTwips),
                 line.Y,
                 line.LineHeight));
         }
@@ -30250,6 +30262,7 @@ public sealed partial class DocumentView : Control
                     run.FormatRevision,
                     FootnoteId: run.FootnoteId,
                     EndnoteId: run.EndnoteId,
+                    CustomNoteMarkFollows: run.CustomNoteMarkFollows,
                     StyleId: run.StyleId,
                     // AV-CCEDIT: carry the run's content control so the field survives an edit to the
                     // body text around it.
@@ -30545,6 +30558,7 @@ public sealed partial class DocumentView : Control
             // flattened into the surrounding text.
             var footnoteId = cells[i].FootnoteId;
             var endnoteId = cells[i].EndnoteId;
+            var customNoteMarkFollows = cells[i].CustomNoteMarkFollows;
             // AV-CCEDIT: a run is also one contiguous span of the same content-control instance, so a
             // w:sdt keeps its exact character extent across an edit to the text around it instead of
             // being flattened away (or swallowing its neighbours).
@@ -30561,6 +30575,7 @@ public sealed partial class DocumentView : Control
                    && cells[i].FormatRevision == formatRevision
                    && cells[i].FootnoteId == footnoteId
                    && cells[i].EndnoteId == endnoteId
+                   && cells[i].CustomNoteMarkFollows == customNoteMarkFollows
                    && SameContentControl(cells[i].Control, control))
                 i++;
             var text = new string(cells.Skip(start).Take(i - start).Select(c => c.Ch).ToArray());
@@ -30576,6 +30591,7 @@ public sealed partial class DocumentView : Control
                 FormatRevision = formatRevision,
                 FootnoteId = footnoteId,
                 EndnoteId = endnoteId,
+                CustomNoteMarkFollows = customNoteMarkFollows,
                 Control = control,
             });
             if (commentId is { } cid)
@@ -31206,6 +31222,7 @@ public sealed partial class DocumentView : Control
         // text, which is why note-bearing paragraphs used to be excluded from editing outright.
         int? FootnoteId = null,
         int? EndnoteId = null,
+        bool CustomNoteMarkFollows = false,
         // AV-CHARSTYLE: the source run's linked character style id (w:rPr/w:rStyle), carried per-character
         // so ResolveRunFmt can still resolve it after the run has been flattened into per-glyph cells --
         // otherwise a style applied purely via a linked character style (no direct formatting baked in)

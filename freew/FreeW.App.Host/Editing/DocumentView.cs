@@ -10465,7 +10465,9 @@ public sealed partial class DocumentView : RichTextBox
                 // model (numbering.xml carries the list definition). Drop it on commit.
                 break;
             case WpfRun { Tag: FootnoteMarker marker }:
-                modelParagraph.Runs.Add(ModelRun.FootnoteReference(marker.FootnoteId));
+                var footnoteRun = ModelRun.FootnoteReference(marker.FootnoteId);
+                footnoteRun.CustomNoteMarkFollows = marker.CustomMarkFollows;
+                modelParagraph.Runs.Add(footnoteRun);
                 break;
             case WpfRun { Tag: PageBreakMarker }:
                 modelParagraph.Runs.Add(ModelRun.PageBreak());
@@ -10492,7 +10494,9 @@ public sealed partial class DocumentView : RichTextBox
                 modelParagraph.Runs.Add(citationRun);
                 break;
             case WpfRun { Tag: EndnoteMarker endnoteMarker }:
-                modelParagraph.Runs.Add(ModelRun.EndnoteReference(endnoteMarker.EndnoteId));
+                var endnoteRun = ModelRun.EndnoteReference(endnoteMarker.EndnoteId);
+                endnoteRun.CustomNoteMarkFollows = endnoteMarker.CustomMarkFollows;
+                modelParagraph.Runs.Add(endnoteRun);
                 break;
             case WpfRun { Tag: TableFormulaMarker formulaMarker } formulaRun:
                 // A table-cell formula field round-trips its formula (expression + number format); the run's
@@ -13685,10 +13689,10 @@ public sealed partial class DocumentView : RichTextBox
             return WrapHyperlinkIfNeeded(run, BuildEmbeddedObjectRun(embedded));
 
         if (run.FootnoteId is { } footnoteId)
-            return HideTextInlineWhenNeeded(BuildFootnoteReference(footnoteId, document), effectiveFormatting);
+            return HideTextInlineWhenNeeded(BuildFootnoteReference(footnoteId, document, run.CustomNoteMarkFollows), effectiveFormatting);
 
         if (run.EndnoteId is { } endnoteId)
-            return HideTextInlineWhenNeeded(BuildEndnoteReference(endnoteId, document), effectiveFormatting);
+            return HideTextInlineWhenNeeded(BuildEndnoteReference(endnoteId, document, run.CustomNoteMarkFollows), effectiveFormatting);
 
         if (run.TableFormula is not null)
             return HideTextInlineWhenNeeded(BuildTableFormulaRun(run, document), effectiveFormatting);
@@ -15190,11 +15194,11 @@ public sealed partial class DocumentView : RichTextBox
     /// with a <see cref="FootnoteMarker"/> so <see cref="ReadInline"/> can recover the id on commit.
     /// A tooltip surfaces the footnote text when the document carries it.
     /// </summary>
-    private static WpfRun BuildFootnoteReference(int footnoteId, TextDocument document)
+    private static WpfRun BuildFootnoteReference(int footnoteId, TextDocument document, bool customMarkFollows = false)
     {
         var marker = new WpfRun(ResolveNoteBodyMarkDisplayNumber(document, footnoteId, isFootnote: true))
         {
-            Tag = new FootnoteMarker(footnoteId)
+            Tag = new FootnoteMarker(footnoteId, customMarkFollows)
         };
         // A print clone (XAML round-trip) loses the Tag but keeps the automation id; under "restart each page"
         // print still has to find the mark to renumber it for the page it lands on (RenumberFootnoteMarksByPage).
@@ -15230,11 +15234,12 @@ public sealed partial class DocumentView : RichTextBox
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
             : Math.Max(1, options.StartAt);
-        return DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        var display = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence, options);
+        return display.Length == 0 ? "\u200B" : display;
     }
 
     /// <summary>Carried on a footnote-marker WPF run's Tag so CommitToModel can round-trip its id.</summary>
-    private sealed record FootnoteMarker(int FootnoteId);
+    private sealed record FootnoteMarker(int FootnoteId, bool CustomMarkFollows = false);
 
     /// <summary>
     /// Refreshes footnote in-body reference mark text after the pagination engine has assigned WPF
@@ -15531,11 +15536,11 @@ public sealed partial class DocumentView : RichTextBox
     /// A tooltip surfaces the endnote text when the document carries it. Mirrors
     /// <see cref="BuildFootnoteReference"/>.
     /// </summary>
-    private static WpfRun BuildEndnoteReference(int endnoteId, TextDocument document)
+    private static WpfRun BuildEndnoteReference(int endnoteId, TextDocument document, bool customMarkFollows = false)
     {
         var marker = new WpfRun(ResolveNoteBodyMarkDisplayNumber(document, endnoteId, isFootnote: false))
         {
-            Tag = new EndnoteMarker(endnoteId)
+            Tag = new EndnoteMarker(endnoteId, customMarkFollows)
         };
         ApplyNoteReferencePresentation(marker, document);
         if (document.Endnotes.TryGetValue(endnoteId, out var endnote) && endnote.PlainText is { Length: > 0 } text)
@@ -15558,7 +15563,7 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>Carried on an endnote-marker WPF run's Tag so CommitToModel can round-trip its id.</summary>
-    private sealed record EndnoteMarker(int EndnoteId);
+    private sealed record EndnoteMarker(int EndnoteId, bool CustomMarkFollows = false);
 
     /// <summary>
     /// Renders a document field run (DATE/TIME/FILENAME/AUTHOR/NUMPAGES/PAGE) as a WPF run showing the
@@ -21997,7 +22002,6 @@ public sealed partial class DocumentView : RichTextBox
             // Page geometry used to (a) place numbers in the left margin and (b) approximate page resets.
             var (_, contentHeight) = PageLayout.ContentAreaDip(page);
             var (leftMarginDip, _, _, _) = PageLayout.MarginsDip(page);
-            var gutterRight = Math.Max(0, leftMarginDip - PageLayout.PointsToDip(6));
 
             var origin = FirstLineTop(doc);
             if (origin is not { } topY)
@@ -22067,7 +22071,12 @@ public sealed partial class DocumentView : RichTextBox
                     var rect = laidOutLines[index].Rect;
                     if (plan.IsVisible && !rect.IsEmpty
                         && rect.Bottom >= bounds.Top && rect.Top <= bounds.Bottom)
+                    {
+                        var section = sections[laidOutLines[index].Source.SectionIndex];
+                        var gutterRight = LineNumberGutterPlanner.RightEdgeDip(
+                            leftMarginDip, 0, section.Page.LineNumberDistanceTwips);
                         DrawNumber(drawingContext, plan.Number, rect, gutterRight, pixelsPerDip);
+                    }
                 }
             }
             finally

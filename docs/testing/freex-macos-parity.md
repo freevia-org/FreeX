@@ -11,6 +11,16 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Remove Duplicates registers a repeatable command across the current sheet group. Focused session checks cover no-op, protected-sheet failure, retry and undo. No WPF tests ran.
+
+- 2026-12-21: Black-and-white printing converts chart ink to neutral tones in Avalonia preview and PDF while preserving the workbook’s authored colors. Focused checks cover both print modes. No WPF tests ran.
+
+- 2026-12-21: Quick Sort and Custom Sort recalculate the workbook after success, including in manual calculation mode. Rejected and cancelled sorts leave dirty formulas unchanged. Focused Avalonia checks cover both paths. No WPF tests ran.
+
+- 2026-12-21: In-place Advanced Filter recalculates visibility-dependent formulas such as SUBTOTAL. Copy-to-location retains the source rows and their totals. Focused Avalonia checks cover both paths. No WPF tests ran.
+
+- 2026-12-21: Histogram and Waterfall plots omit the default outline in Avalonia and PDF. Authored borders and explicit no-line settings remain supported. Focused policy, rendering and PDF checks cover these defaults. No WPF tests ran.
+
 - 2026-12-21: Rejected inline validation keeps the editor focused for correction on Enter, Tab and Ctrl+Enter. Warning cancellation discards the edit. Focused Avalonia checks cover both outcomes. No WPF tests ran.
 
 - 2026-12-21: Removing an active AutoFilter through the Avalonia toggle immediately recalculates visibility-dependent formulas such as SUBTOTAL. A focused headless check verifies the restored rows and total. No WPF tests ran.
