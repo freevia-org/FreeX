@@ -36,6 +36,7 @@ public sealed class DocumentViewLineNumberRenderTests
             });
             document.Blocks.Add(new Paragraph("Third"));
             document.Blocks.Add(new Paragraph("Fourth"));
+            document.Blocks.Add(new Paragraph("Fifth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);
@@ -47,7 +48,7 @@ public sealed class DocumentViewLineNumberRenderTests
             return;
 
         var renderedItems = items!;
-        renderedItems.Select(item => item.Number).Should().Equal(3, 5);
+        renderedItems.Select(item => item.Number).Should().Equal(4, 6);
         renderedItems.Select(item => item.PageIndex).Should().OnlyContain(pageIndex => pageIndex == 0);
         renderedItems.Select(item => item.GutterRight).Should().OnlyContain(x => x > 0);
     }

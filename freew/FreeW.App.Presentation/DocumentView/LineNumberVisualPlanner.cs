@@ -64,7 +64,7 @@ public static class LineNumberVisualPlanner
             }
 
             var number = nextNumber++;
-            var isIntervalLine = (number - firstNumber) % interval == 0;
+            var isIntervalLine = number % interval == 0;
             result.Add(new LineNumberVisualPlanItem(
                 line.PageIndex,
                 number,

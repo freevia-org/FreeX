@@ -78,10 +78,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg],
-            values => PriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6]));
+            values => PriceScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue PriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue PriceScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -89,10 +89,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return PriceScalar(settlement, maturity, rate, yieldValue, redemption, frequency, basis);
+        return PriceScalar(settlement, maturity, rate, yieldValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue PriceScalar(double settlement, double maturity, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis)
+    private static ScalarValue PriceScalar(double settlement, double maturity, double rate, ScalarValue yieldValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double yld = ToNumber(yieldValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(rate) ||
@@ -100,8 +100,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (rate < 0 || yld < 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double price = CalcBondPrice(sd, md, rate, yld, redemption, frequency, basis);
         return NumberResult(price);
@@ -112,10 +112,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg],
-            values => YieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6]));
+            values => YieldScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue YieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue YieldScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -123,10 +123,10 @@ public static partial class BuiltInFunctions
         double redemption = ToNumber(redemptionValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return YieldScalar(settlement, maturity, rate, priceValue, redemption, frequency, basis);
+        return YieldScalar(settlement, maturity, rate, priceValue, redemption, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue YieldScalar(double settlement, double maturity, double rate, ScalarValue priceValue, double redemption, int frequency, int basis)
+    private static ScalarValue YieldScalar(double settlement, double maturity, double rate, ScalarValue priceValue, double redemption, int frequency, int basis, bool uses1904DateSystem)
     {
         double pr = ToNumber(priceValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(rate) ||
@@ -134,8 +134,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (rate < 0 || pr <= 0 || redemption <= 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         // Newton-Raphson: find y such that Price(y) = pr
         double y = 0.1;
@@ -158,26 +158,26 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg],
-            values => PricediscScalar(values[0], values[1], values[2], values[3], values[4]));
+            values => PricediscScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue PricediscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue discountValue, ScalarValue redemptionValue, ScalarValue basisValue)
+    private static ScalarValue PricediscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue discountValue, ScalarValue redemptionValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double redemption = ToNumber(redemptionValue);
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return PricediscScalar(settlement, maturity, discountValue, redemption, basis);
+        return PricediscScalar(settlement, maturity, discountValue, redemption, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue PricediscScalar(double settlement, double maturity, ScalarValue discountValue, double redemption, int basis)
+    private static ScalarValue PricediscScalar(double settlement, double maturity, ScalarValue discountValue, double redemption, int basis, bool uses1904DateSystem)
     {
         double discount = ToNumber(discountValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(discount) || !double.IsFinite(redemption))
             return ErrorValue.Num;
         if (discount <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         return NumberResult(redemption * (1 - discount * dcf));
@@ -188,29 +188,29 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 5 ? args[5] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], basisArg],
-            values => PricematScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+            values => PricematScalar(values[0], values[1], values[2], values[3], values[4], values[5], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue PricematScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue basisValue)
+    private static ScalarValue PricematScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue rateValue, ScalarValue yieldValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double issue = ToNumber(issueValue);
         double rate = ToNumber(rateValue);
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return PricematScalar(settlement, maturity, issue, rate, yieldValue, basis);
+        return PricematScalar(settlement, maturity, issue, rate, yieldValue, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue PricematScalar(double settlement, double maturity, double issue, double rate, ScalarValue yieldValue, int basis)
+    private static ScalarValue PricematScalar(double settlement, double maturity, double issue, double rate, ScalarValue yieldValue, int basis, bool uses1904DateSystem)
     {
         double yld = ToNumber(yieldValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(issue) ||
             !double.IsFinite(rate) || !double.IsFinite(yld))
             return ErrorValue.Num;
         if (rate < 0 || yld < 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(issue, out DateTime id)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md) ||
+            !ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime id)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dim = DayCountFraction(id, md, basis);
         double dsm = DayCountFraction(sd, md, basis);
@@ -224,26 +224,26 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg],
-            values => YielddiscScalar(values[0], values[1], values[2], values[3], values[4]));
+            values => YielddiscScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue YielddiscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue basisValue)
+    private static ScalarValue YielddiscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double redemption = ToNumber(redemptionValue);
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return YielddiscScalar(settlement, maturity, priceValue, redemption, basis);
+        return YielddiscScalar(settlement, maturity, priceValue, redemption, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue YielddiscScalar(double settlement, double maturity, ScalarValue priceValue, double redemption, int basis)
+    private static ScalarValue YielddiscScalar(double settlement, double maturity, ScalarValue priceValue, double redemption, int basis, bool uses1904DateSystem)
     {
         double pr = ToNumber(priceValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(pr) || !double.IsFinite(redemption))
             return ErrorValue.Num;
         if (pr <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -255,29 +255,29 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 5 ? args[5] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], basisArg],
-            values => YieldmatScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+            values => YieldmatScalar(values[0], values[1], values[2], values[3], values[4], values[5], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue YieldmatScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue basisValue)
+    private static ScalarValue YieldmatScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue issueValue, ScalarValue rateValue, ScalarValue priceValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double issue = ToNumber(issueValue);
         double rate = ToNumber(rateValue);
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return YieldmatScalar(settlement, maturity, issue, rate, priceValue, basis);
+        return YieldmatScalar(settlement, maturity, issue, rate, priceValue, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue YieldmatScalar(double settlement, double maturity, double issue, double rate, ScalarValue priceValue, int basis)
+    private static ScalarValue YieldmatScalar(double settlement, double maturity, double issue, double rate, ScalarValue priceValue, int basis, bool uses1904DateSystem)
     {
         double pr = ToNumber(priceValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(issue) ||
             !double.IsFinite(rate) || !double.IsFinite(pr))
             return ErrorValue.Num;
         if (rate < 0 || pr <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md) ||
-            !TryGetFinancialDate(issue, out DateTime id)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md) ||
+            !ExcelDateSystem.TrySerialToDate(issue, uses1904DateSystem, out DateTime id)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dim = DayCountFraction(id, md, basis);
         double dsm = DayCountFraction(sd, md, basis);
@@ -292,20 +292,20 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 5 ? args[5] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], basisArg],
-            values => DurationScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+            values => DurationScalar(values[0], values[1], values[2], values[3], values[4], values[5], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue DurationScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue couponValue, ScalarValue yieldValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue DurationScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue couponValue, ScalarValue yieldValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double coupon = ToNumber(couponValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return DurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis);
+        return DurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue DurationScalar(double settlement, double maturity, double coupon, ScalarValue yieldValue, int frequency, int basis)
+    private static ScalarValue DurationScalar(double settlement, double maturity, double coupon, ScalarValue yieldValue, int frequency, int basis, bool uses1904DateSystem)
     {
         double yld = ToNumber(yieldValue);
         if (!double.IsFinite(settlement) || !double.IsFinite(maturity) || !double.IsFinite(coupon) ||
@@ -313,8 +313,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (coupon < 0 || yld < 0) return ErrorValue.Num;
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
+            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         // Build coupon schedule
         DateTime pcd = CouponDateBefore(sd, md, frequency);
@@ -358,22 +358,22 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 5 ? args[5] : BlankValue.Instance;
         return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], basisArg],
-            values => MdurationScalar(values[0], values[1], values[2], values[3], values[4], values[5]));
+            values => MdurationScalar(values[0], values[1], values[2], values[3], values[4], values[5], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue MdurationScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue couponValue, ScalarValue yieldValue, ScalarValue frequencyValue, ScalarValue basisValue)
+    private static ScalarValue MdurationScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue couponValue, ScalarValue yieldValue, ScalarValue frequencyValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
         double coupon = ToNumber(couponValue);
         int frequency = (int)Math.Truncate(ToNumber(frequencyValue));
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
-        return MdurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis);
+        return MdurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis, uses1904DateSystem);
     }
 
-    private static ScalarValue MdurationScalar(double settlement, double maturity, double coupon, ScalarValue yieldValue, int frequency, int basis)
+    private static ScalarValue MdurationScalar(double settlement, double maturity, double coupon, ScalarValue yieldValue, int frequency, int basis, bool uses1904DateSystem)
     {
-        var dur = DurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis);
+        var dur = DurationScalar(settlement, maturity, coupon, yieldValue, frequency, basis, uses1904DateSystem);
         if (dur is not NumberValue dv) return dur;
         double yld = ToNumber(yieldValue);
         if (frequency <= 0) return ErrorValue.Num;
