@@ -22739,6 +22739,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format(
             "MainLoc_SortedX",
             UiText.Format(
@@ -22798,11 +22799,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (selection is null)
             return;
 
-        var rangeReference = FormatRangeReference(range);
         var sortPlan = SortDialogPlanner.CreateCommandPlan(
             selection.Levels,
             selection.Options,
             selection.HasHeaders);
+        ApplyCustomSortPlan(sortPlan, range);
+    }
+
+    private void ApplyCustomSortPlan(SortDialogCommandPlan sortPlan, GridRange range)
+    {
+        var rangeReference = FormatRangeReference(range);
         var result = _session.SortSelectedRange(sortPlan, range);
         if (!result.Success)
         {
@@ -22810,6 +22816,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format("MainLoc_SortedX", rangeReference));
     }
 
