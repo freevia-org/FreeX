@@ -29,10 +29,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
     private List<(CellAddress Address, bool HadTarget, string? Target, bool HadMetadata, HyperlinkMetadata? Metadata)>? _hyperlinkSnapshot;
     private List<(CellAddress Address, bool HadRuns, IReadOnlyList<CellTextRun>? Runs)>? _richTextRunsSnapshot;
     private List<(CellAddress Address, bool HadPhoneticGuide, CellPhoneticGuide? PhoneticGuide)>? _phoneticGuideSnapshot;
-    // R142-comments-notes-1: mirrors AutofillCommand -- Ctrl+D/Ctrl+R/Fill Down/Right/Up/Left must
-    // carry a source cell's legacy note (Comments/CommentAuthors/ShownComments) and threaded
-    // comment to each fill target, and undo must restore exactly what was there before.
-    private List<(CellAddress Address, bool HadComment, string? Comment, bool HadCommentAuthor, string? CommentAuthor, bool HadShown, bool HadThreadedComment, ThreadedComment? ThreadedComment)>? _commentSnapshot;
 
     public string Label => _direction switch
     {
@@ -105,7 +101,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
         _hyperlinkSnapshot = [];
         _richTextRunsSnapshot = [];
         _phoneticGuideSnapshot = [];
-        _commentSnapshot = [];
         foreach (var target in targets)
         {
             _snapshot.Add((target, sheet.GetCell(target)?.Clone(), sheet.GetStyleOnly(target.Row, target.Col)));
@@ -123,7 +118,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 target,
                 sheet.CellPhoneticGuides.TryGetValue(target, out var oldPhoneticGuide),
                 oldPhoneticGuide));
-            SnapshotComments(sheet, target);
 
             var source = GetSourceAddress(target);
             var sourceCell = sheet.GetCell(source);
@@ -138,7 +132,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 sheet.HyperlinkMetadata.Remove(target);
                 sheet.RichTextRuns.Remove(target);
                 sheet.CellPhoneticGuides.Remove(target);
-                ClearComments(sheet, target);
                 continue;
             }
 
@@ -163,7 +156,7 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             else
                 sheet.CellPhoneticGuides.Remove(target);
 
-            CopyComments(sheet, source, target);
+            // Excel Fill Cells leaves the destination's notes and threaded comments in place.
         }
 
         // r237: complete because it walks EVERY snapshot this command keeps. That is not a
@@ -244,85 +237,7 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             }
         }
 
-        if (_commentSnapshot is null)
-            return;
 
-        foreach (var (address, hadComment, comment, hadCommentAuthor, commentAuthor, hadShown, hadThreadedComment, threadedComment) in _commentSnapshot)
-        {
-            if (hadComment && comment is not null)
-                sheet.Comments[address] = comment;
-            else
-                sheet.Comments.Remove(address);
-
-            if (hadCommentAuthor && commentAuthor is not null)
-                sheet.CommentAuthors[address] = commentAuthor;
-            else
-                sheet.CommentAuthors.Remove(address);
-
-            if (hadShown)
-                sheet.ShownComments.Add(address);
-            else
-                sheet.ShownComments.Remove(address);
-
-            if (hadThreadedComment && threadedComment is not null)
-                sheet.ThreadedComments[address] = ThreadedCommentCloner.Clone(threadedComment, ThreadedCommentIdPolicy.Preserve);
-            else
-                sheet.ThreadedComments.Remove(address);
-        }
-    }
-
-    /// <summary>Snapshots a fill target's legacy note (Comments/CommentAuthors/ShownComments) and threaded comment before overwriting it, for undo.</summary>
-    private void SnapshotComments(Sheet sheet, CellAddress addr)
-    {
-        _commentSnapshot!.Add((
-            addr,
-            sheet.Comments.TryGetValue(addr, out var oldComment),
-            oldComment,
-            sheet.CommentAuthors.TryGetValue(addr, out var oldCommentAuthor),
-            oldCommentAuthor,
-            sheet.ShownComments.Contains(addr),
-            sheet.ThreadedComments.TryGetValue(addr, out var oldThreadedComment),
-            oldThreadedComment is null ? null : ThreadedCommentCloner.Clone(oldThreadedComment, ThreadedCommentIdPolicy.Preserve)));
-    }
-
-    /// <summary>
-    /// Copies (or removes) a fill target's legacy note/threaded comment to match the source cell
-    /// (R142-comments-notes-1) -- Excel carries a cell's note/comment along with Ctrl+D/Ctrl+R/
-    /// Fill Down/Right/Up/Left exactly like it does the hyperlink/rich-text runs already handled
-    /// here. A fresh, independent threaded-comment thread is minted for the target (Id cleared) so
-    /// multiple fill targets sharing one source note don't collide on the same persisted thread id
-    /// on save (via ThreadedCommentCloner with reset identity).
-    /// </summary>
-    private static void CopyComments(Sheet sheet, CellAddress source, CellAddress target)
-    {
-        if (sheet.Comments.TryGetValue(source, out var sourceComment))
-            sheet.Comments[target] = sourceComment;
-        else
-            sheet.Comments.Remove(target);
-
-        if (sheet.CommentAuthors.TryGetValue(source, out var sourceCommentAuthor))
-            sheet.CommentAuthors[target] = sourceCommentAuthor;
-        else
-            sheet.CommentAuthors.Remove(target);
-
-        if (sheet.ShownComments.Contains(source))
-            sheet.ShownComments.Add(target);
-        else
-            sheet.ShownComments.Remove(target);
-
-        if (sheet.ThreadedComments.TryGetValue(source, out var sourceThreadedComment))
-            sheet.ThreadedComments[target] = ThreadedCommentCloner.Clone(sourceThreadedComment, ThreadedCommentIdPolicy.Reset);
-        else
-            sheet.ThreadedComments.Remove(target);
-    }
-
-    /// <summary>Drops a fill target's legacy note/threaded comment (used when the fill's source cell is empty).</summary>
-    private static void ClearComments(Sheet sheet, CellAddress addr)
-    {
-        sheet.Comments.Remove(addr);
-        sheet.CommentAuthors.Remove(addr);
-        sheet.ShownComments.Remove(addr);
-        sheet.ThreadedComments.Remove(addr);
     }
 
     private IEnumerable<CellAddress> GetTargetAddresses()
@@ -458,7 +373,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
         _hyperlinkSnapshot = [];
         _richTextRunsSnapshot = [];
         _phoneticGuideSnapshot = [];
-        _commentSnapshot = [];
         var writtenCells = new List<CellAddress>(targetAnchors.Count);
 
         foreach (var target in targetAnchors)
@@ -479,7 +393,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 target,
                 sheet.CellPhoneticGuides.TryGetValue(target, out var oldPhoneticGuide),
                 oldPhoneticGuide));
-            SnapshotComments(sheet, target);
 
             var sourceCell = sheet.GetCell(source);
             if (sourceCell is null)
@@ -493,7 +406,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 sheet.HyperlinkMetadata.Remove(target);
                 sheet.RichTextRuns.Remove(target);
                 sheet.CellPhoneticGuides.Remove(target);
-                ClearComments(sheet, target);
                 writtenCells.Add(target);
                 continue;
             }
@@ -518,8 +430,6 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
                 sheet.CellPhoneticGuides[target] = sourcePhoneticGuide;
             else
                 sheet.CellPhoneticGuides.Remove(target);
-
-            CopyComments(sheet, source, target);
 
             writtenCells.Add(target);
         }
@@ -564,5 +474,5 @@ public sealed class FillCellsCommand : IWorkbookCommand, IEstimatesMemory
             _hyperlinkSnapshot,
             _richTextRunsSnapshot,
             _phoneticGuideSnapshot,
-            _commentSnapshot);
+            comments: null);
 }
