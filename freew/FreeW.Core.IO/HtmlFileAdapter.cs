@@ -1327,6 +1327,8 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         {
             AltText = image.AltText,
             Wrapping = image.Wrapping,
+            WrapTextSide = image.WrapTextSide,
+            WrapPolygon = image.WrapPolygon,
             HorizontalOffsetPt = image.HorizontalOffsetPt,
             VerticalOffsetPt = image.VerticalOffsetPt,
             HorizontalAnchor = image.HorizontalAnchor,

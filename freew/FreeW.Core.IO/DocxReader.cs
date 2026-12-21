@@ -5678,6 +5678,7 @@ public static partial class DocxReader
     {
         placement.Wrapping = ReadWrapping(anchor);
         placement.WrapTextSide = ReadWrapTextSide(anchor);
+        placement.WrapPolygon = ReadWrapPolygon(anchor);
 
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
             && int.TryParse(relH, NumberStyles.Integer, CultureInfo.InvariantCulture, out var zOrder))
@@ -5696,6 +5697,7 @@ public static partial class DocxReader
     {
         image.Wrapping = ReadWrapping(anchor);
         image.WrapTextSide = ReadWrapTextSide(anchor);
+        image.WrapPolygon = ReadWrapPolygon(anchor);
 
         // Z-order: relativeHeight is an integer on wp:anchor; default 0 when absent or unparseable.
         if (anchor.Attribute("relativeHeight")?.Value is { } relH
@@ -6033,6 +6035,26 @@ public static partial class DocxReader
         // wp:wrapNone (or an unexpected/missing wrap) is a front/behind image, disambiguated by @behindDoc.
         var behindDoc = anchor.Attribute("behindDoc")?.Value;
         return OoxmlBooleanLexical.IsTrue(behindDoc) ? ImageWrapping.Behind : ImageWrapping.InFront;
+    }
+
+    private static FloatingWrapPolygon? ReadWrapPolygon(XElement anchor)
+    {
+        var polygon = anchor.Element(Wp + "wrapTight")?.Element(Wp + "wrapPolygon");
+        if (polygon?.Element(Wp + "start") is not { } start)
+            return null;
+
+        var points = new List<FloatingWrapPoint>();
+        foreach (var point in new[] { start }.Concat(polygon.Elements(Wp + "lineTo")))
+        {
+            if (!long.TryParse(point.Attribute("x")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var x)
+                || !long.TryParse(point.Attribute("y")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
+                return null;
+            points.Add(new FloatingWrapPoint(x, y));
+        }
+
+        return points.Count >= 3
+            ? new FloatingWrapPolygon(points, OoxmlBooleanLexical.IsTrue(polygon.Attribute("edited")?.Value))
+            : null;
     }
 
     private static FloatingWrapTextSide ReadWrapTextSide(XElement anchor)
