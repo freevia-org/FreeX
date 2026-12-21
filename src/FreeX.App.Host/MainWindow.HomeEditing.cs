@@ -65,7 +65,7 @@ public partial class MainWindow
         var plan = _session.PlanFillJustify();
         if (plan.Error is { } error)
         {
-            _messageService.ShowWarning(error, UiText.Get("FillJustify_Title"));
+            _messageService.ShowWarning(error.Resolve(UiText.Get, UiText.Format), UiText.Get("FillJustify_Title"));
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
