@@ -1001,6 +1001,29 @@ public sealed class MacOsAppReadinessPreflightTests
         result.NormalizedCombinedOutput.Should().Contain("src/FreeX.App.Avalonia/MainWindow.cs");
     }
 
+    [Theory]
+    [InlineData("void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)")]
+    [InlineData("resultsList.ItemsSource = matches;")]
+    [InlineData("SetFindResults(result.Matches);")]
+    [InlineData("void RefreshVisibleFindResults()")]
+    [InlineData("RefreshVisibleFindResults();")]
+    public void MacOsAppReadinessPreflight_FailsWhenFindResultsWiringIsDisconnected(string marker)
+    {
+        using var temp = new TestTemporaryDirectory();
+        CreateMinimalMacOsReadinessRepo(temp.Path);
+        var sourcePath = Path.Combine(temp.Path, "src", "FreeX.App.Avalonia", "MainWindow.cs");
+        var source = File.ReadAllText(sourcePath);
+        source.Should().Contain(marker);
+        File.WriteAllText(sourcePath, source.Replace(marker, "DisconnectedFindResultsWiring", StringComparison.Ordinal));
+
+        var scriptPath = WorkspaceFileLocator.Find("tools", "Test-MacOsAppReadiness.ps1");
+        var result = RunScriptFromTemporaryWorkingDirectory(scriptPath, $"-ProjectRoot \"{temp.Path}\"");
+
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain($"macOS source wiring is missing '{marker}'");
+        result.NormalizedCombinedOutput.Should().Contain("src/FreeX.App.Avalonia/MainWindow.cs");
+    }
+
     [Fact]
     public void MacOsAppReadinessPreflight_FailsForWindowsSpecificAvaloniaTargetFramework()
     {
@@ -2982,7 +3005,16 @@ public sealed class MacOsAppReadinessPreflightTests
                     FindLookIn.Comments
                     var result = _session.FindNext(searchText, options, matchCase, matchEntireCell);
                     var result = _session.FindAll(search.FindText, search.Options, search.MatchCase, search.MatchEntireCell);
-                    resultsList.ItemsSource = result.Matches;
+                    void SetFindResults(IReadOnlyList<WorkbookFindAllMatch> matches)
+                    {
+                        resultsList.ItemsSource = matches;
+                    }
+                    SetFindResults(result.Matches);
+                    void RefreshVisibleFindResults()
+                    {
+                        SetFindResults(result.Matches);
+                    }
+                    RefreshVisibleFindResults();
                     var result = _session.GoToCell(match.Address);
                     _session.ReplaceNextValue(
                     _session.ReplaceAllValues(
