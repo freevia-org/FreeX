@@ -1103,10 +1103,10 @@ public static class DocumentNoteRegionPlanner
                 if (_text[cursor] == '\n')
                     return (cursor, cursor + 1);
 
-                var whitespace = char.IsWhiteSpace(_text[cursor]);
+                var whitespace = IsBreakableSpace(_text[cursor]);
                 var end = cursor + 1;
                 while (end < _text.Length && _text[end] != '\n'
-                    && char.IsWhiteSpace(_text[end]) == whitespace)
+                    && IsBreakableSpace(_text[end]) == whitespace)
                     end++;
 
                 var tokenWidth = measure(_text[cursor..end]);
@@ -1142,6 +1142,9 @@ public static class DocumentNoteRegionPlanner
             }
             return (cursor, cursor);
         }
+
+        private static bool IsBreakableSpace(char value) =>
+            char.IsWhiteSpace(value) && value is not ('\u00A0' or '\u2007' or '\u202F');
     }
 
 }
