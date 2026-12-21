@@ -15,7 +15,10 @@ public sealed record SlideShowInkRenderStrokePlan(
     IReadOnlyList<LayoutPoint> Points,
     SrgbColor Color,
     double ThicknessDip,
-    byte Alpha);
+    byte Alpha)
+{
+    public int TraceIndex { get; init; }
+}
 
 public static class SlideShowInkRenderPlanner
 {
@@ -84,7 +87,9 @@ public static class SlideShowInkRenderPlanner
             StringComparison.OrdinalIgnoreCase);
 
         var result = new List<SlideShowInkRenderStrokePlan>();
-        foreach (var trace in root.Descendants().Where(element => element.Name.LocalName == "trace"))
+        foreach (var (trace, traceIndex) in root.Descendants()
+                     .Where(element => element.Name.LocalName == "trace")
+                     .Select((element, index) => (element, index)))
         {
             var points = ReadTracePoints(trace, channels);
             if (points.Count == 0)
@@ -105,13 +110,13 @@ public static class SlideShowInkRenderPlanner
                     .ToArray(),
                 brush.Color,
                 brush.ThicknessDip,
-                brush.Alpha));
+                brush.Alpha) { TraceIndex = traceIndex });
         }
 
         return result.Where(stroke => stroke.Points.Count > 0).ToArray();
     }
 
-    private static byte[]? FindInkPart(PreservedObjectInfo info)
+    internal static byte[]? FindInkPart(PreservedObjectInfo info)
     {
         foreach (var part in info.Parts)
         {

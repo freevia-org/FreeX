@@ -232,6 +232,7 @@ public sealed class CanvasGestureRouter
     private readonly ICanvasGestureEditingSession _editor;
     private readonly CanvasGestureSession _session = new();
     private bool _marqueeAdditive;
+    private (Slide Slide, uint ShapeId, int TraceIndex)? _selectedInk;
 
     public CanvasGestureRouter(ICanvasGestureEditingSession editor)
     {
@@ -250,8 +251,28 @@ public sealed class CanvasGestureRouter
 
     public bool HasPendingState => _session.HasPendingState;
 
+    public void ClearInkSelection() => _selectedInk = null;
+
+    public IReadOnlyList<CanvasGesturePoint> ProjectSelectedInk(SlideTransformCore transform)
+    {
+        if (_selectedInk is not { } selected || !ReferenceEquals(_editor.CurrentSlide, selected.Slide)
+            || _editor.SelectedShapeIds.Count != 1 || _editor.SelectedShapeIds[0] != selected.ShapeId
+            || _editor.Presentation is not { } presentation
+            || selected.Slide.Shapes.FirstOrDefault(s => s.Id == selected.ShapeId) is not { } shape)
+            return [];
+
+        var stroke = SlideShowInkRenderPlanner.Build(shape, presentation)
+            .FirstOrDefault(s => s.TraceIndex == selected.TraceIndex);
+        return stroke?.Points.Select(p =>
+        {
+            var screen = transform.SlideToScreen(p.X, p.Y);
+            return new CanvasGesturePoint(screen.X, screen.Y);
+        }).ToArray() ?? [];
+    }
+
     public CanvasGesturePressPlan HandlePointerPressed(CanvasGesturePressRequest request)
     {
+        ClearInkSelection();
         var slide = _editor.CurrentSlide;
         var presentation = _editor.Presentation;
         if (slide is null || presentation is null)
@@ -272,6 +293,16 @@ public sealed class CanvasGestureRouter
 
         if (request.ClickCount >= 2)
         {
+            var inkShape = HitShape(slide, presentation, request.SlidePoint);
+            if (inkShape is not null && slide.Shapes.Contains(inkShape)
+                && ImportedInkStrokeEditor.HitTest(inkShape, presentation, request.SlidePoint.X,
+                    request.SlidePoint.Y, 5) is { } inkStroke)
+            {
+                _editor.Select(inkShape.Id);
+                _selectedInk = (slide, inkShape.Id, inkStroke.TraceIndex);
+                return CanvasGesturePressPlan.HandledOnly;
+            }
+
             if (request.CanNotifyChartPointDoubleClick &&
                 ChartPointHitTester.TryHitTest(
                     slide,
@@ -584,6 +615,20 @@ public sealed class CanvasGestureRouter
         CanvasGestureKey key,
         FreeKeyModifiers modifiers)
     {
+        if (_selectedInk is { } ink)
+        {
+            bool stillSelected = ReferenceEquals(_editor.CurrentSlide, ink.Slide)
+                && _editor.SelectedShapeIds.Count == 1 && _editor.SelectedShapeIds[0] == ink.ShapeId;
+            ClearInkSelection();
+            if (stillSelected && key is CanvasGestureKey.Delete or CanvasGestureKey.Backspace)
+            {
+                _editor.TryEraseInkStroke(ink.ShapeId, ink.TraceIndex);
+                return new(true, CanvasGestureKeyboardActionKind.None);
+            }
+            if (stillSelected && key == CanvasGestureKey.Escape)
+                return new(true, CanvasGestureKeyboardActionKind.None);
+        }
+
         if (key == CanvasGestureKey.Escape)
         {
             switch (CanvasGesturePlanner.ResolveEscapeAction(
