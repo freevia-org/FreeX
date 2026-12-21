@@ -9993,16 +9993,17 @@ public sealed partial class DocumentView : Control
                             continue;
                         }
 
-                        // An overlong first word still needs a non-hyphenated line when the consecutive
-                        // limit rejects the next candidate. This mirrors the body wrapper's hard fallback.
+                        // Split an overlong word even when automatic hyphenation is disabled.
+                        // Keep Unicode text elements intact, including surrogate pairs and combining marks.
                         var hardBreakAt = segmentStart;
-                        if (automaticOffsets.Any(offset => offset > segmentStart))
+                        var elements = System.Globalization.StringInfo.ParseCombiningCharacters(core[segmentStart..]);
+                        for (var element = 0; element < elements.Length; element++)
                         {
-                            for (var offset = segmentStart + 1; offset <= core.Length; offset++)
-                            {
-                                if (MeasureRange(wordStart + segmentStart, offset - segmentStart) <= available)
-                                    hardBreakAt = offset;
-                            }
+                            var offset = segmentStart + (element + 1 < elements.Length
+                                ? elements[element + 1] : core.Length - segmentStart);
+                            if (element > 0 && MeasureRange(wordStart + segmentStart, offset - segmentStart) > available)
+                                break;
+                            hardBreakAt = offset;
                         }
                         if (hardBreakAt > segmentStart && hardBreakAt < core.Length)
                         {
