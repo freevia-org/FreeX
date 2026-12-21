@@ -4,6 +4,18 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    private static bool IsSupportedSettlementDayCount(double settlement, double maturity, int basis, bool uses1904DateSystem)
+    {
+        // Excel's DISC, INTRATE and RECEIVED reject dates beyond this serial in
+        // the 1904 system for calendar-based bases 0, 1 and 4. Bases 2 and 3
+        // use actual serial-day differences and continue to work above it.
+        // The date arguments are truncated before the boundary is checked.
+        const double lastCalendarDayCountSerial1904 = 2955541;
+        return !uses1904DateSystem || basis is 2 or 3 ||
+            (Math.Floor(settlement) <= lastCalendarDayCountSerial1904 &&
+             Math.Floor(maturity) <= lastCalendarDayCountSerial1904);
+    }
+
     // -- Settlement and discount helpers ----------------------------------
 
     private static ScalarValue Disc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -23,6 +35,7 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (pr <= 0 || redemption <= 0) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
         if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
             !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
@@ -48,6 +61,7 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || redemption <= 0) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
         if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
             !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
@@ -73,6 +87,7 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || discount <= 0) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
         if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
             !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
