@@ -6263,6 +6263,9 @@ public sealed partial class WorkbookSession : IDisposable
                 commands.AddRange(CreateFormatCellsMergeCommands(area, shouldMerge, mergeContentResolution));
         }
 
+        commands.AddRange(SelectionStyleCommandPlanner.CreateNumberFormatColumnWidenCommands(
+            Workbook, CurrentGroupedEditSheetIds(), areas, diff));
+
         if (diff.WrapText == true || diff.TextRotation is { } rotation && rotation != 0)
         {
             commands.AddRange(CreatePendingStyleRowGrowthCommands(
@@ -7671,11 +7674,14 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedActiveCell = ActiveCell;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
-            () => SelectionStyleCommandPlanner.CreateApplyStyleCommand(
-                CurrentGroupedEditSheetIds(),
-                GetSelectionSizingRanges(),
-                diff,
-                "Apply Style"));
+            () =>
+            {
+                var sheetIds = CurrentGroupedEditSheetIds();
+                var ranges = GetSelectionSizingRanges();
+                var apply = SelectionStyleCommandPlanner.CreateApplyStyleCommand(sheetIds, ranges, diff, "Apply Style");
+                var widen = SelectionStyleCommandPlanner.CreateNumberFormatColumnWidenCommands(Workbook, sheetIds, ranges, diff);
+                return widen.Count == 0 ? apply : new CompositeWorkbookCommand("Apply Style", [apply, .. widen]);
+            });
         if (!result.Success)
             return result;
 
