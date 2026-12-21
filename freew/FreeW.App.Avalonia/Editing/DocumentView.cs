@@ -6874,6 +6874,38 @@ public sealed partial class DocumentView : Control
         var currentHeight = 0.0;
         var textStartIndex = ops.Count;
 
+        foreach (var p in layout.Decorations)
+        {
+            double PdfY(double y) => pageHeightPt - (originY + y - pageTopDip) / PxPerPoint;
+            if (!string.IsNullOrWhiteSpace(p.ShadingHex))
+            {
+                var x = PdfPageX(originX + p.X);
+                var y = PdfY(p.Y + p.Height);
+                var width = p.Width / PxPerPoint;
+                var height = p.Height / PxPerPoint;
+                var color = ParseColor(p.ShadingHex);
+                if (DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe)
+                    ops.Add(new PdfFillRectPattern(x, y, width, height,
+                        new PdfPatternFill(PdfPatternKind.Dot, PdfColor.Black, color, 1 / PxPerPoint) { CustomRecipe = recipe }));
+                else
+                    ops.Add(new PdfFillRect(x, y, width, height, color));
+            }
+            foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+            {
+                var width = s.Width / PxPerPoint;
+                var dash = s.Style switch
+                {
+                    BorderLineStyle.Dashed => new PdfDashPattern([4 * width, 3 * width]),
+                    BorderLineStyle.Dotted => new PdfDashPattern([width, 2 * width]),
+                    _ => null
+                };
+                ops.Add(new PdfPath([new PdfPathContour(
+                    new PdfPathPoint(PdfPageX(originX + s.X1), PdfY(s.Y1)),
+                    [PdfPathSegment.LineTo(new PdfPathPoint(PdfPageX(originX + s.X2), PdfY(s.Y2)))], false)],
+                    null, ParseColor(s.ColorHex), width, dash));
+            }
+        }
+
         void Flush()
         {
             if (currentText.Length == 0 || currentFormatting is null)
@@ -13481,6 +13513,11 @@ public sealed partial class DocumentView : Control
         var fgBrush = new SolidColorBrush(fg);
         var bgBrush = new SolidColorBrush(bg);
         var recipe = DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
+        return BuildAvaloniaPatternBrush(recipe, fgBrush, bgBrush);
+    }
+
+    private static TileBrush BuildAvaloniaPatternBrush(DrawingMlPatternFillRecipe recipe, IBrush fgBrush, IBrush bgBrush)
+    {
         var tile = new global::Avalonia.Media.DrawingGroup();
 
         foreach (var primitive in recipe.Primitives)
@@ -15682,6 +15719,46 @@ public sealed partial class DocumentView : Control
             : 0;
     }
 
+    private void DrawShapeParagraphDecorations(
+        DrawingContext context, DrawingObjectTextLayoutPlan layout, Point origin,
+        ShapeTextDirection direction, Point center)
+    {
+        IDisposable? rotation = null;
+        if (direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
+        {
+            var angle = direction == ShapeTextDirection.Rotate90 ? Math.PI / 2 : -Math.PI / 2;
+            rotation = context.PushTransform(Matrix.CreateTranslation(-center.X, -center.Y)
+                * Matrix.CreateRotation(angle) * Matrix.CreateTranslation(center.X, center.Y));
+        }
+        try
+        {
+            foreach (var p in layout.Decorations)
+            {
+                if (!string.IsNullOrWhiteSpace(p.ShadingHex))
+                {
+                    var background = BrushFor(p.ShadingHex);
+                    IBrush fill = DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe
+                        ? BuildAvaloniaPatternBrush(recipe, Brushes.Black, background) : background;
+                    context.FillRectangle(fill, new Rect(origin.X + p.X, origin.Y + p.Y, p.Width, p.Height));
+                }
+                foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+                {
+                    var dash = s.Style switch
+                    {
+                        BorderLineStyle.Dashed => new DashStyle([4, 3], 0),
+                        BorderLineStyle.Dotted => new DashStyle([1, 2], 0),
+                        _ => null
+                    };
+                    var pen = dash is null ? new Pen(BrushFor(s.ColorHex), s.Width)
+                        : new Pen(BrushFor(s.ColorHex), s.Width, dash);
+                    context.DrawLine(pen, new Point(origin.X + s.X1, origin.Y + s.Y1),
+                        new Point(origin.X + s.X2, origin.Y + s.Y2));
+                }
+            }
+        }
+        finally { rotation?.Dispose(); }
+    }
+
     private void DrawShapeTextSelection(
         DrawingContext context,
         FloatingShapeData shapeData,
@@ -15851,6 +15928,7 @@ public sealed partial class DocumentView : Control
             {
                 var origin = ShapeTextLayoutOrigin(rect, textLayout);
                 using var clip = context.PushClip(rect);
+                DrawShapeParagraphDecorations(context, textLayout, origin, sd.TextDirection, new Point(cx, cy));
                 DrawShapeTextSelection(context, sd, rect, textLayout, origin, new Point(cx, cy));
                 IDisposable? rotation = null;
                 if (sd.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)

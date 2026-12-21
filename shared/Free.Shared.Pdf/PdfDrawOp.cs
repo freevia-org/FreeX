@@ -74,7 +74,8 @@ public sealed record PdfPatternFill(
     PdfColor Background,
     double UnitScale = 1)
 {
-    public DrawingMlPatternFillRecipe Recipe => DrawingMlPatternFillPlanner.RecipeFor(ToSharedFamily(Kind));
+    public DrawingMlPatternFillRecipe? CustomRecipe { get; init; }
+    public DrawingMlPatternFillRecipe Recipe => CustomRecipe ?? DrawingMlPatternFillPlanner.RecipeFor(ToSharedFamily(Kind));
     public double TileWidth => Recipe.TileWidth * UnitScale;
     public double TileHeight => Recipe.TileHeight * UnitScale;
     public double StrokeWidth => Recipe.Primitives.OfType<DrawingMlPatternFillLine>().FirstOrDefault()?.StrokeWidth * UnitScale ?? UnitScale;

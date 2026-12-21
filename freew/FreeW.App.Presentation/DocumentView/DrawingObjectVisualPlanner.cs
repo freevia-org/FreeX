@@ -144,7 +144,10 @@ public sealed record DrawingObjectTextLayoutPlan(
     double Width,
     double Height,
     IReadOnlyList<DrawingObjectTextGlyphPlan> Glyphs,
-    IReadOnlyList<DrawingObjectTextCaretStopPlan> CaretStops);
+    IReadOnlyList<DrawingObjectTextCaretStopPlan> CaretStops)
+{
+    public IReadOnlyList<DrawingObjectParagraphDecoration> Decorations { get; init; } = [];
+}
 
 /// <summary>
 /// Shared line breaking and glyph-position contract for floating shape text. Hosts supply only font
@@ -230,6 +233,7 @@ public static class DrawingObjectTextLayoutPlanner
         var paragraphIndent = 0d;
         var paragraphRtl = false;
         var paragraphFormat = ParagraphFormatting.Default;
+        var activeParagraph = 0;
         var lineContentWidth = contentWidth;
 
         void StartLine(TextAlignment alignment)
@@ -239,6 +243,7 @@ public static class DrawingObjectTextLayoutPlanner
                 paragraphFormat, paragraphIndent, paragraphRtl, firstLine: false);
             current.Rtl = paragraphRtl;
             current.Formatting = paragraphFormat;
+            current.ParagraphIndex = activeParagraph;
             lineContentWidth = Math.Max(1, contentWidth - current.Left - current.Right);
             lines.Add(current);
         }
@@ -251,6 +256,7 @@ public static class DrawingObjectTextLayoutPlanner
         for (var paragraphIndex = 0; paragraphIndex < plan.Paragraphs.Count; paragraphIndex++)
         {
             var paragraph = plan.Paragraphs[paragraphIndex];
+            activeParagraph = paragraphIndex;
             paragraphRtl = paragraph.Rtl;
             paragraphFormat = paragraph.Formatting;
             current.Alignment = paragraph.Rtl && !paragraph.AlignmentIsSet && paragraph.Alignment == TextAlignment.Left
@@ -267,6 +273,7 @@ public static class DrawingObjectTextLayoutPlanner
                 paragraphFormat, paragraphIndent, paragraphRtl, firstLine: true);
             current.Rtl = paragraph.Rtl;
             current.Formatting = paragraphFormat;
+            current.ParagraphIndex = paragraphIndex;
             current.GapBefore = DrawingObjectParagraphGeometry.GapBefore(
                 paragraphIndex > 0 ? plan.Paragraphs[paragraphIndex - 1] : null, paragraph);
             lineContentWidth = Math.Max(1, contentWidth - current.Left - current.Right);
@@ -373,6 +380,7 @@ public static class DrawingObjectTextLayoutPlanner
 
         var glyphs = new List<DrawingObjectTextGlyphPlan>();
         var carets = new List<DrawingObjectTextCaretStopPlan>();
+        var paragraphBounds = new Dictionary<int, (double Top, double Bottom)>();
         var y = 0d;
         for (var linePosition = 0; linePosition < lines.Count; linePosition++)
         {
@@ -383,6 +391,10 @@ public static class DrawingObjectTextLayoutPlanner
                 $"Floating shape text line indexes must be monotonic; expected {linePosition}, got {line.Index}.");
             var availableWidth = Math.Max(1, contentWidth - line.Left - line.Right);
             var effectiveHeight = DrawingObjectParagraphGeometry.LineHeight(line.Formatting, line.LineHeight);
+            if (TextInsetDip + y < heightDip)
+                paragraphBounds[line.ParagraphIndex] = paragraphBounds.TryGetValue(line.ParagraphIndex, out var bounds)
+                    ? (bounds.Top, Math.Min(heightDip, TextInsetDip + y + effectiveHeight))
+                    : (TextInsetDip + y, Math.Min(heightDip, TextInsetDip + y + effectiveHeight));
             var alignmentOffset = line.Alignment switch
             {
                 TextAlignment.Center => Math.Max(0, (availableWidth - line.Width) / 2),
@@ -441,12 +453,26 @@ public static class DrawingObjectTextLayoutPlanner
             y += effectiveHeight;
         }
 
-        return new DrawingObjectTextLayoutPlan(widthDip, heightDip, glyphs, carets);
+        var decorations = new List<DrawingObjectParagraphDecoration>();
+        foreach (var (index, bounds) in paragraphBounds)
+        {
+            var p = plan.Paragraphs[index];
+            var markerWidth = p.ListMarkerText is { Length: > 0 } marker
+                ? Math.Max(1, measure(marker, p.Runs.FirstOrDefault()?.Formatting ?? RunFormatting.Default)) : 0;
+            var indent = markerWidth > 0 ? DrawingObjectParagraphGeometry.ListIndent(p.Formatting, p.ListLevel, markerWidth) : 0;
+            var (left, right) = DrawingObjectParagraphGeometry.Insets(p.Formatting, indent, p.Rtl, firstLine: false);
+            if (DrawingObjectParagraphDecorations.ForParagraph(p.Formatting, contentWidth, left, right,
+                    bounds.Top, bounds.Bottom - bounds.Top) is { } decoration)
+                decorations.Add(decoration);
+        }
+        return new DrawingObjectTextLayoutPlan(widthDip, heightDip, glyphs, carets)
+        { Decorations = DrawingObjectParagraphDecorations.Merge(decorations) };
     }
 
     private sealed class TextLayoutLine(int index, double lineHeight, TextAlignment alignment)
     {
         public int Index { get; } = index;
+        public int ParagraphIndex { get; set; }
         public double Width { get; set; }
         public double Left { get; set; }
         public double Right { get; set; }
