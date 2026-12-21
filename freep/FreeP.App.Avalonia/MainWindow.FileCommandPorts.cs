@@ -134,6 +134,8 @@ public sealed partial class MainWindow
 
     private sealed class AvaloniaPresentationFileRenderPort : IPresentationFileRenderPort
     {
+        public IPresentationVideoTransitionRenderer CreateVideoTransitionRenderer(CancellationToken cancellationToken) =>
+            new AvaloniaVideoTransitionRenderer(cancellationToken);
         public PresentationSlideImageRenderer RenderSlideToPng => SlideRenderer.RenderToBytes;
         public PresentationSlideImageRendererWithPrintMarkup RenderSlideToPngWithPrintMarkup =>
             SlideRenderer.RenderToBytesWithPrintMarkup;

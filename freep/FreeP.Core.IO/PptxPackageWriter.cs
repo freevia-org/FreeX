@@ -2458,6 +2458,8 @@ public static class PptxPackageWriter
         {
             if (effectName is null || isMorph || isP14Kind) return null;
             var attrs = new List<object?>();
+            if (transition.Kind == TransitionKind.Fade && transition.FadeThroughBlack)
+                attrs.Add(new XAttribute("thruBlk", "1"));
             if (transition.Kind == TransitionKind.Split)
             {
                 var orientation = transition.SplitOrientation
