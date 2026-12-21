@@ -252,7 +252,7 @@ public static class PresentationVideoFramePackageExecutor
             int durationMs = Math.Max(1, (int)Math.Ceiling(animationWindows[i].TotalMilliseconds));
             var animation = PresentationVideoShapeAnimationPlanner.Plan(slide, durationMs,
                 presentation.SlideSizeCxEmu / 9525d, presentation.SlideSizeCyEmu / 9525d,
-                PresentationVideoShapeAnimationPlanner.MaxSamples);
+                PresentationVideoShapeAnimationPlanner.MaxSamples, presentation);
             if (!animation.CanRender)
             {
                 foreach (var diagnostic in animation.Diagnostics)
@@ -278,7 +278,7 @@ public static class PresentationVideoFramePackageExecutor
                 if (budget < animation.SampleOffsetsMs.Count)
                     animation = PresentationVideoShapeAnimationPlanner.Plan(presentation.Slides[segment.SlideIndex],
                         animation.DurationMs, presentation.SlideSizeCxEmu / 9525d,
-                        presentation.SlideSizeCyEmu / 9525d, budget);
+                        presentation.SlideSizeCyEmu / 9525d, budget, presentation);
                 if (!animation.CanRender)
                 {
                     diagnostics.Add($"Slide {segment.SlideNumber}: shape animation exceeds the package sample budget. Exporting the static slide.");
