@@ -11096,8 +11096,7 @@ public sealed partial class DocumentView : Control
             && Math.Abs(indentLeft) < 0.01
             && Math.Abs(indentFirst) < 0.01
             && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
-        var supportsThroughFragments = alignment == TextAlignment.Left
-            && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
+        var supportsThroughFragments = cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
 
         // AV-WRAP: ask the shared presentation planner for the current line's effective width.
         double PeekLineAvail(double estimatedH, double baseAlignWidth, double textLeftInset)
@@ -11322,6 +11321,67 @@ public sealed partial class DocumentView : Control
 
     private sealed record FragmentFit(int End, Dictionary<int, double> Starts);
 
+    private sealed record FragmentPlacement(double X, double WordGap, int LastVisible);
+
+    private static Dictionary<int, FragmentPlacement> AlignFloatingTextFragments(
+        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments,
+        FragmentFit fit, TextAlignment alignment, bool isLast, double columnCenter)
+    {
+        var starts = fit.Starts.Keys.OrderBy(index => index).ToList();
+        var positions = new Dictionary<int, FragmentPlacement>();
+        if (starts.Count == 0)
+            return positions;
+
+        // Short lines can occupy the interval nearest the requested alignment anchor.
+        if (alignment is TextAlignment.Center or TextAlignment.Right)
+        {
+            var width = 0.0;
+            for (var i = from; i < to; i++)
+                width += widths[i];
+            var candidates = fragments.Where(fragment => fragment.WidthDip >= width);
+            var selected = alignment == TextAlignment.Right
+                ? candidates.OrderByDescending(fragment => fragment.RightDip).FirstOrDefault()
+                : candidates.OrderBy(fragment => Math.Abs(fragment.CenterXDip - columnCenter)).FirstOrDefault();
+            if (selected is not null)
+            {
+                fit.Starts.Clear();
+                fit.Starts[from] = selected.LeftDip;
+                starts = [from];
+            }
+        }
+
+        for (var s = 0; s < starts.Count; s++)
+        {
+            var start = starts[s];
+            var end = s + 1 < starts.Count ? starts[s + 1] : to;
+            var left = fit.Starts[start];
+            var fragment = fragments.FirstOrDefault(f => Math.Abs(f.LeftDip - left) < 0.01);
+            if (fragment is null)
+                continue;
+
+            var width = 0.0;
+            var lastVisible = end - 1;
+            while (lastVisible >= start && cells[lastVisible].Ch == ' ')
+                lastVisible--;
+            for (var i = start; i <= lastVisible; i++)
+                width += widths[i];
+            var slack = Math.Max(0, fragment.WidthDip - width);
+            var offset = alignment switch
+            {
+                TextAlignment.Center => slack / 2,
+                TextAlignment.Right => slack,
+                _ => 0
+            };
+            var spaces = 0;
+            if (alignment == TextAlignment.Justify && (!isLast || s + 1 < starts.Count))
+                for (var i = start; i < lastVisible; i++)
+                    if (cells[i].Ch == ' ')
+                        spaces++;
+            positions[start] = new FragmentPlacement(left + offset, spaces > 0 ? slack / spaces : 0, lastVisible);
+        }
+        return positions;
+    }
+
     private static FragmentFit FitFloatingTextFragments(
         IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments)
     {
@@ -11521,9 +11581,14 @@ public sealed partial class DocumentView : Control
             if (cells[c].Ch == '\t') { lineHasTabs = true; break; }
 
         var splitLine = wrapLinePlan?.SplitLine;
-        var throughFragments = alignment == TextAlignment.Left && !lineHasTabs
+        var throughFragments = !lineHasTabs && Enumerable.Range(from, to - from).All(i => cells[i].EquationElement is null)
             && wrapLinePlan?.TextFragments is { Count: > 0 } fragments ? fragments : null;
+        if (throughFragments is not null)
+            wordGap = 0;
         var throughFit = throughFragments is null ? null : FitFloatingTextFragments(cells, measured, from, to, throughFragments);
+        var fragmentPlacements = throughFit is null ? null : AlignFloatingTextFragments(
+            cells, measured, from, to, throughFragments!, throughFit, alignment, isLast,
+            colLeft + leftInset + availableWidth / 2);
         var usesSplitFloatFragments = splitLine is not null
             && throughFragments is null
             && alignment == TextAlignment.Left
@@ -11554,7 +11619,7 @@ public sealed partial class DocumentView : Control
         // For lines without tabs, keep the existing simple path (no extra overhead).
         // For lines with tabs, alignment applies only to the pre-tab prefix segment; subsequent
         // segments are pinned absolutely to their stop positions.
-        var x = contentOriginX + (lineHasTabs ? 0.0 : alignOffset);
+        var x = contentOriginX + (lineHasTabs || throughFragments is not null ? 0.0 : alignOffset);
 
         if (!string.IsNullOrWhiteSpace(pf.ShadingColorHex) || pf.Border is not null)
         {
@@ -11636,10 +11701,16 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var firstPlaced = _placed.Count;
         var lineOrigin = x;
+        var fragmentGap = 0.0;
+        var fragmentLastVisible = -1;
         for (var c = from; c < to; c++)
         {
-            if (throughFit?.Starts.TryGetValue(c, out var fragmentX) == true)
-                x = fragmentX;
+            if (fragmentPlacements?.TryGetValue(c, out var fragmentPlacement) == true)
+            {
+                x = fragmentPlacement.X;
+                fragmentGap = fragmentPlacement.WordGap;
+                fragmentLastVisible = fragmentPlacement.LastVisible;
+            }
             if (usesSplitFloatFragments && c == splitAt)
                 x = splitSecondStartX;
 
@@ -11707,6 +11778,8 @@ public sealed partial class DocumentView : Control
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
                 x += wordGap;
+            if (fragmentGap > 0 && cells[c].Ch == ' ' && c < fragmentLastVisible)
+                x += fragmentGap;
         }
 
         if (bidiLine is not null)
