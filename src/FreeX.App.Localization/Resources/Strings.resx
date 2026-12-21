@@ -13419,6 +13419,15 @@ Send crash reports for this tester build?</value>
   <data name="MainWindow_Header_Series" xml:space="preserve">
     <value>Series...</value>
   </data>
+  <data name="FillJustify_Label" xml:space="preserve">
+    <value>Justify</value>
+  </data>
+  <data name="FillJustify_Title" xml:space="preserve">
+    <value>Fill Justify</value>
+  </data>
+  <data name="FillJustify_Overflow" xml:space="preserve">
+    <value>Text will extend below the selected range. Continue?</value>
+  </data>
   <data name="MainWindow_TooltipDescription_InsertA3DSurfaceChartUsingTheSameMatrixRenderer" xml:space="preserve">
     <value>Insert a 3D surface chart using the same matrix renderer.</value>
   </data>
