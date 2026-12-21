@@ -69,7 +69,8 @@ public partial class MainWindow
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
-            !_messageService.AskYesNo(UiText.Get("FillJustify_Overflow"), UiText.Get("FillJustify_Title")))
+            !_messageService.AskYesNo(UiText.Get(plan.OverwritesBelowSelection
+                ? "FillJustify_OverwritePrompt" : "FillJustify_Overflow"), UiText.Get("FillJustify_Title")))
             return;
         if (TryExecuteWorksheetLayout(() => _session.ExecuteCommandPreservingSelection(plan.Command), "Fill Justify"))
             UpdateViewport();
