@@ -13446,8 +13446,8 @@ Send crash reports for this tester build?</value>
   <data name="FillJustify_MergedCells" xml:space="preserve">
     <value>Fill Justify cannot be used with merged cells.</value>
   </data>
-  <data name="FillJustify_WouldOverwrite" xml:space="preserve">
-    <value>Fill Justify would overwrite data below the selected range.</value>
+  <data name="FillJustify_OverwritePrompt" xml:space="preserve">
+    <value>Text will extend below the selected range and replace existing data. Continue?</value>
   </data>
   <data name="FillJustify_MultipleSelections" xml:space="preserve">
     <value>Fill Justify cannot be used with multiple selections.</value>
