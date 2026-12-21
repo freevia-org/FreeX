@@ -1,6 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
+using Free.Shared.Shell.Avalonia;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia;
@@ -41,14 +41,13 @@ internal sealed class CitationOptionsDialog : FreeWDialogWindow
         panel.Children.Add(_author);
         panel.Children.Add(_year);
         panel.Children.Add(_title);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 12, 0, 0), Spacing = 8 };
         var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
         var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
+        AvaloniaCompactDialogChrome.ApplyButton(ok, AvaloniaCompactDialogChrome.WindowsStyle, minWidth: 84, isDefault: true);
+        AvaloniaCompactDialogChrome.ApplyButton(cancel, AvaloniaCompactDialogChrome.WindowsStyle, minWidth: 84);
         ok.Click += (_, _) => { Save(); Result = _options; Close(); };
         cancel.Click += (_, _) => Close();
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
+        var buttons = AvaloniaCompactDialogChrome.CreateActionRow([ok, cancel], new Thickness(0, 12, 0, 0));
         panel.Children.Add(buttons);
         Content = panel;
         LoadOption();
