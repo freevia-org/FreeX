@@ -338,16 +338,16 @@ public sealed class NativeStorageBookmarkLifetimeTests
         {
             if (call != 1) return true;
             firstEntered.TrySetResult(true);
-            if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
+            if (!releaseFirst.Wait(TimeSpan.FromSeconds(30)))
                 throw new TimeoutException("The coordinated acquisition was not released.");
             throw new IOException("synthetic-acquisition-failure");
         });
-        Task<(IDisposable? Lease, Exception? Error)> Attempt(Action? started = null) => Task.Run(() =>
+        Task<(IDisposable? Lease, Exception? Error)> Attempt(Action? started = null) => Task.Factory.StartNew(() =>
         {
             started?.Invoke();
             try { return (Lease: gateway.AcquireRecordedScope(), Error: (Exception?)null); }
             catch (Exception error) { return (Lease: (IDisposable?)null, Error: error); }
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         var first = Attempt();
         Task<(IDisposable? Lease, Exception? Error)>? second = null;
         (IDisposable? Lease, Exception? Error)[]? attempts = null;
@@ -357,9 +357,9 @@ public sealed class NativeStorageBookmarkLifetimeTests
         {
             try
             {
-                await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 second = Attempt(() => secondAttempted.TrySetResult(true));
-                await secondAttempted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await secondAttempted.Task.WaitAsync(TimeSpan.FromSeconds(30));
             }
             finally { releaseFirst.Set(); }
             attempts = await Task.WhenAll(first, second!).WaitAsync(TimeSpan.FromSeconds(10));

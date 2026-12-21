@@ -177,6 +177,8 @@ rsync -a --checksum --no-times --delete \
     --exclude='.git/' \
     --exclude='bin/' \
     --exclude='obj/' \
+    --exclude='*_wpftmp.csproj' \
+    --exclude='*_wpftmp.csproj.nuget.*' \
     --exclude='.worktrees/' \
     --exclude='artifacts/' \
     /repo-src/ /repo/
