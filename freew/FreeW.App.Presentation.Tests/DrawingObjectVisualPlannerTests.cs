@@ -194,6 +194,25 @@ public sealed class DrawingObjectVisualPlannerTests
     }
 
     [Fact]
+    public void TextLayout_KeepGraphemeClustersAndUtf16CaretOffsetsTogether()
+    {
+        const string accented = "e\u0301";
+        const string emoji = "\U0001F469\u200D\U0001F4BB";
+        var measured = new List<string>();
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            new DrawingObjectTextPlan(accented + emoji + "x", ShapeTextDirection.Horizontal),
+            widthDip: 28,
+            heightDip: 40,
+            (text, _) => { measured.Add(text); return 10; },
+            _ => 10);
+
+        layout.Glyphs.Select(glyph => glyph.Text).Should().Equal(accented, emoji, "x");
+        layout.Glyphs.Select(glyph => glyph.LineIndex).Should().Equal(0, 0, 1);
+        layout.CaretStops.Select(stop => stop.Offset).Distinct().Should().Equal(0, 2, 7, 8);
+        measured.Should().OnlyContain(text => text == accented || text == emoji || text == "x");
+    }
+
+    [Fact]
     public void TextLayout_TreatsCrLfAsOneHardBreak()
     {
         var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(

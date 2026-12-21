@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -727,6 +728,38 @@ public sealed class DocumentViewFloatingShapeTests
         caret.Value.Offset.Should().Be(5);
         editedText.Should().Be("Boldplain!");
         secondRunText.Should().Be("plain!");
+    }
+
+    [Fact]
+    public async Task Shape_text_navigation_and_backspace_keep_graphemes_intact()
+    {
+        const string accent = "e\u0301";
+        const string emoji = "\U0001F469\u200D\U0001F4BB";
+        string? result = null;
+        int leftOffset = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: accent + emoji);
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.ShapeTextCaretInfo!.Value.Offset.Should().Be(accent.Length + emoji.Length);
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            leftOffset = view.ShapeTextCaretInfo!.Value.Offset;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Back });
+            result = shape.PlainText;
+        });
+
+        if (!ran) return;
+        leftOffset.Should().Be(accent.Length);
+        result.Should().Be(accent);
     }
 
     [Fact]
