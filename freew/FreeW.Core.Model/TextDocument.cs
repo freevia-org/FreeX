@@ -3796,11 +3796,17 @@ public sealed class PageSettings
     public int LineNumberCountBy { get; set; } = 1;
 
     /// <summary>
-    /// The starting number for the first line number shown (w:lnNumType/@w:start). Defaults to 1
+    /// The starting number for the first counted line (w:lnNumType/@w:start). Defaults to 1
     /// (Word's default). Only meaningful when <see cref="LineNumberMode"/> is not
     /// <see cref="LineNumberMode.None"/>. Always at least 1.
     /// </summary>
     public int LineNumberStartAt { get; set; } = 1;
+
+    /// <summary>
+    /// Distance from the text margin to the edge of line numbers, in twips
+    /// (w:lnNumType/@w:distance). Null lets the renderer position them automatically.
+    /// </summary>
+    public int? LineNumberDistanceTwips { get; set; }
 
     /// <summary>
     /// Number style used by PAGE fields in this section (w:sectPr/w:pgNumType/@w:fmt). Defaults to
@@ -3937,6 +3943,7 @@ public sealed class PageSettings
         LineNumberMode = LineNumberMode,
         LineNumberCountBy = LineNumberCountBy,
         LineNumberStartAt = LineNumberStartAt,
+        LineNumberDistanceTwips = LineNumberDistanceTwips,
         PageNumberFormat = PageNumberFormat,
         PageNumberStartAt = PageNumberStartAt,
         PageNumberChapterStyleLevel = PageNumberChapterStyleLevel,

@@ -777,6 +777,28 @@ public class DocxRoundTripTests
 
         page.LineNumberMode.Should().Be(LineNumberMode.None);
         page.LineNumberCountBy.Should().Be(1);
+        page.LineNumberDistanceTwips.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(721)]
+    public void LineNumbers_ExplicitDistance_RoundTripsExactTwips(int distance)
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("numbered lines"));
+        doc.Page.LineNumberMode = LineNumberMode.Continuous;
+        doc.Page.LineNumberDistanceTwips = distance;
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+            reader.ReadToEnd().Should().Contain($"w:distance=\"{distance}\"");
+
+        stream.Position = 0;
+        DocxReader.Read(stream).Page.LineNumberDistanceTwips.Should().Be(distance);
     }
 
     [Fact]

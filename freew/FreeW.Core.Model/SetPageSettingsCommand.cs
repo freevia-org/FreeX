@@ -83,6 +83,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
         dst.LineNumberMode = src.LineNumberMode;
         dst.LineNumberCountBy = src.LineNumberCountBy;
         dst.LineNumberStartAt = src.LineNumberStartAt;
+        dst.LineNumberDistanceTwips = src.LineNumberDistanceTwips;
         dst.PageNumberFormat = src.PageNumberFormat;
         dst.PageNumberStartAt = src.PageNumberStartAt;
         dst.PageNumberChapterStyleLevel = src.PageNumberChapterStyleLevel;

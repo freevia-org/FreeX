@@ -3557,6 +3557,7 @@ public static class FreeWVisualEvidencePlanner
         target.LineNumberMode = copy.LineNumberMode;
         target.LineNumberCountBy = copy.LineNumberCountBy;
         target.LineNumberStartAt = copy.LineNumberStartAt;
+        target.LineNumberDistanceTwips = copy.LineNumberDistanceTwips;
         target.PageNumberFormat = copy.PageNumberFormat;
         target.PageNumberStartAt = copy.PageNumberStartAt;
         target.AutoHyphenation = copy.AutoHyphenation;

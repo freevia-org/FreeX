@@ -8885,7 +8885,10 @@ public static partial class DocxWriter
         return new XElement(W + "lnNumType",
             new XAttribute(W + "countBy", Math.Max(1, page.LineNumberCountBy)),
             new XAttribute(W + "restart", restart),
-            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)));
+            new XAttribute(W + "start", Math.Max(1, page.LineNumberStartAt)),
+            page.LineNumberDistanceTwips is >= 0
+                ? new XAttribute(W + "distance", page.LineNumberDistanceTwips.Value)
+                : null);
     }
 
     private static XElement? BuildPageNumbering(PageSettings page)
