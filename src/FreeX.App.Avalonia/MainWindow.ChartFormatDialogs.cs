@@ -354,7 +354,7 @@ public sealed partial class MainWindow
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(commandLabel, chart, ChartAxisPlanner.Plan(edited));
+        ApplyChartLayout(commandLabel, chart, ChartAxisPlanner.PlanEdit(current, edited));
     }
 
     private async Task<ChartAxisInput?> ShowChartAxisFormatDialogAsync(
