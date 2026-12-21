@@ -28,13 +28,15 @@ public sealed partial class DocumentView
 
             _footnoteMarkTextById = desired;
             if (_surfacePlan.PageStack is not null)
-                StabilizeMixedSectionLayout(textWidth, HasVisibleBodySectionPagesFields(), HasVisibleBodyNumPagesFields());
+                StabilizeMixedSectionLayout(textWidth, HasVisibleBodySectionPagesFields(),
+                    HasVisibleBodyNumPagesFields(), HasVisibleBodyPageFields());
             else
             {
                 ResetBodyLayoutArtifacts();
                 RunBodyLayoutBlocks(textWidth);
                 _bodyPageCount = CalculateBodyPageCount();
-                StabilizeBodySectionPageLayout(textWidth, HasVisibleBodySectionPagesFields(), HasVisibleBodyNumPagesFields());
+                StabilizeBodySectionPageLayout(textWidth, HasVisibleBodySectionPagesFields(),
+                    HasVisibleBodyNumPagesFields(), HasVisibleBodyPageFields());
             }
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
         }
