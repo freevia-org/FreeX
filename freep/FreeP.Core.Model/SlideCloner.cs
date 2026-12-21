@@ -802,6 +802,7 @@ public static class SlideCloner
         RawXml          = t.RawXml,
         MorphOption     = t.MorphOption,
         WheelSpokeCount = t.WheelSpokeCount,
+        FadeThroughBlack = t.FadeThroughBlack,
         Sound           = t.Sound is null ? null : new TransitionSound
         {
             AudioBytes  = t.Sound.AudioBytes is not null ? (byte[])t.Sound.AudioBytes.Clone() : null,

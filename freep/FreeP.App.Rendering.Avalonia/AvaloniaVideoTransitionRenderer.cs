@@ -1,0 +1,133 @@
+using System.IO;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using FreeP.App.Compositor;
+using FreeP.Core.Model;
+
+namespace FreeP.App.Rendering.Avalonia;
+
+public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellation) : IPresentationVideoTransitionRenderer
+{
+    private byte[]? _outgoingBytes;
+    private byte[]? _incomingBytes;
+    private Bitmap? _outgoingImage;
+    private Bitmap? _incomingImage;
+    private bool _disposed;
+
+    // Called on the same UI thread as SlideRenderer.RenderToBytes.
+    public byte[] Render(byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellation.ThrowIfCancellationRequested();
+        var progress = double.IsNaN(frame.Progress) ? 0 : Math.Clamp(frame.Progress, 0, 1);
+        if (progress <= 0) return outgoing;
+        if (progress >= 1) return incoming;
+        EnsureImages(outgoing, incoming);
+        var from = _outgoingImage!;
+        var to = _incomingImage!;
+        var bounds = new Rect(0, 0, to.PixelSize.Width, to.PixelSize.Height);
+        using var bitmap = new RenderTargetBitmap(to.PixelSize);
+        using (var context = bitmap.CreateDrawingContext())
+        {
+            switch (frame.Kind)
+            {
+                case TransitionKind.Fade:
+                    if (frame.FadeThroughBlack)
+                    {
+                        context.DrawRectangle(Brushes.Black, null, bounds);
+                        using (context.PushOpacity(progress < 0.5 ? 1 - 2 * progress : 2 * progress - 1))
+                            context.DrawImage(progress < 0.5 ? from : to, bounds);
+                        break;
+                    }
+                    context.DrawImage(from, bounds);
+                    using (context.PushOpacity(progress))
+                        context.DrawImage(to, bounds);
+                    break;
+                case TransitionKind.Wipe:
+                    var clip = SlideShowMaskGeometryPlanner.BuildRevealTransitionRect(
+                        bounds.Width, bounds.Height, progress,
+                        frame.Playback.IncomingOffsetX, frame.Playback.IncomingOffsetY);
+                    context.DrawImage(from, bounds);
+                    using (context.PushClip(new Rect(clip.X, clip.Y, clip.Width, clip.Height)))
+                        context.DrawImage(to, bounds);
+                    break;
+                case TransitionKind.Push:
+                case TransitionKind.Fly:
+                    var state = SlideShowPushFrameStatePlanner.Build(frame.Playback, progress, bounds.Width, bounds.Height);
+                    using (context.PushTransform(Matrix.CreateTranslation(state.OutgoingOffsetX, state.OutgoingOffsetY)))
+                        context.DrawImage(from, bounds);
+                    using (context.PushTransform(Matrix.CreateTranslation(state.IncomingOffsetX, state.IncomingOffsetY)))
+                        context.DrawImage(to, bounds);
+                    break;
+                case TransitionKind.PageCurlSingle:
+                case TransitionKind.PageCurlDouble:
+                    var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+                    foreach (var polygon in frame.SampleOutgoingPage(to.PixelSize.Width, to.PixelSize.Height))
+                    {
+                        if (polygon.Points.Count < 3) continue;
+                        var figure = new PathFigure
+                        {
+                            StartPoint = new Point(polygon.Points[0].X, polygon.Points[0].Y),
+                            IsClosed = true, IsFilled = true
+                        };
+                        figure.Segments ??= [];
+                        foreach (var point in polygon.Points.Skip(1))
+                            figure.Segments.Add(new LineSegment { Point = new Point(point.X, point.Y) });
+                        var path = new PathGeometry();
+                        path.Figures ??= [];
+                        path.Figures.Add(figure);
+                        geometry.Children.Add(path);
+                    }
+                    context.DrawImage(to, bounds);
+                    using (context.PushGeometryClip(geometry))
+                        context.DrawImage(from, bounds);
+                    break;
+                default:
+                    throw new NotSupportedException($"Unsupported video transition {frame.Kind}.");
+            }
+        }
+        using var output = new MemoryStream();
+        bitmap.Save(output);
+        cancellation.ThrowIfCancellationRequested();
+        return output.ToArray();
+    }
+
+    private void EnsureImages(byte[] outgoing, byte[] incoming)
+    {
+        if (ReferenceEquals(_outgoingBytes, outgoing) && ReferenceEquals(_incomingBytes, incoming))
+            return;
+
+        using var fromStream = new MemoryStream(outgoing);
+        using var toStream = new MemoryStream(incoming);
+        var from = new Bitmap(fromStream);
+        Bitmap to;
+        try { to = new Bitmap(toStream); }
+        catch
+        {
+            from.Dispose();
+            throw;
+        }
+
+        ReleaseImages();
+        _outgoingImage = from;
+        _incomingImage = to;
+        _outgoingBytes = outgoing;
+        _incomingBytes = incoming;
+    }
+
+    private void ReleaseImages()
+    {
+        _outgoingImage?.Dispose();
+        _incomingImage?.Dispose();
+        _outgoingImage = _incomingImage = null;
+        _outgoingBytes = _incomingBytes = null;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        ReleaseImages();
+    }
+}

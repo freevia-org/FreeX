@@ -7148,6 +7148,8 @@ public static class PptxPackageReader
         if (effectEl is not null)
         {
             t.Kind = PptxAnimationMap.ElementNameToTransitionKind(effectEl.Name.LocalName);
+            if (t.Kind == TransitionKind.Fade)
+                t.FadeThroughBlack = OoxmlBooleanLexical.IsTrue(effectEl.Attribute("thruBlk")?.Value);
 
             // Split carries two independent modifiers: orient=horz|vert and
             // dir=in|out. Preserve both; other transitions use dir (or the

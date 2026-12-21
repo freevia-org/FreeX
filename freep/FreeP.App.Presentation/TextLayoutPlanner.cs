@@ -792,21 +792,23 @@ public static class TextLayoutPlanner
         double startX,
         double startY,
         double maxWidthDip,
-        Func<ResolvedRun, string, bool, TextBaselineFragmentMeasure> measureText)
+        Func<ResolvedRun, string, bool, TextBaselineFragmentMeasure> measureText,
+        bool wrap = true)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(measureText);
 
         var lines = new List<TextBaselineLineBuilder> { new() };
+        ResolvedRun? lastBreakRun = null;
 
         void NewLine() => lines.Add(new TextBaselineLineBuilder());
 
         void AddMeasured(int runIndex, ResolvedRun run, string text)
         {
-            bool rightToLeft = ResolveRunRightToLeft(paragraph.RightToLeft, text);
+            bool rightToLeft = run.RightToLeft ?? ResolveRunRightToLeft(paragraph.RightToLeft, text);
             var measure = measureText(run, text, rightToLeft);
             var line = lines[^1];
-            if (line.Fragments.Count > 0 && line.WidthDip + measure.WidthDip > maxWidthDip)
+            if (wrap && line.Fragments.Count > 0 && line.WidthDip + measure.WidthDip > maxWidthDip)
             {
                 NewLine();
                 line = lines[^1];
@@ -830,6 +832,13 @@ public static class TextLayoutPlanner
                 char first = run.Text[index];
                 if (first is '\r' or '\n')
                 {
+                    lastBreakRun = run;
+                    if (lines[^1].Fragments.Count == 0)
+                    {
+                        var empty = measureText(run, " ", run.RightToLeft ?? paragraph.RightToLeft);
+                        lines[^1].HeightDip = empty.HeightDip;
+                        lines[^1].AscentDip = empty.AscentDip;
+                    }
                     if (first == '\r' && index + 1 < run.Text.Length && run.Text[index + 1] == '\n')
                         index++;
                     NewLine();
@@ -847,19 +856,20 @@ public static class TextLayoutPlanner
 
                 string token = run.Text[index..end];
                 var line = lines[^1];
-                bool rightToLeft = ResolveRunRightToLeft(paragraph.RightToLeft, token);
+                bool rightToLeft = run.RightToLeft ?? ResolveRunRightToLeft(paragraph.RightToLeft, token);
                 double tokenWidth = measureText(run, token, rightToLeft).WidthDip;
                 if (whitespace &&
-                    (line.Fragments.Count == 0 || line.WidthDip + tokenWidth > maxWidthDip))
+                    (line.Fragments.Count == 0 || (wrap && line.WidthDip + tokenWidth > maxWidthDip)))
                 {
                     index = end;
                     continue;
                 }
 
-                if (!whitespace && tokenWidth > maxWidthDip)
+                if (wrap && !whitespace && tokenWidth > maxWidthDip)
                 {
-                    foreach (char character in token)
-                        AddMeasured(runIndex, run, character.ToString());
+                    var elements = StringInfo.GetTextElementEnumerator(token);
+                    while (elements.MoveNext())
+                        AddMeasured(runIndex, run, elements.GetTextElement());
                 }
                 else
                 {
@@ -868,6 +878,14 @@ public static class TextLayoutPlanner
 
                 index = end;
             }
+        }
+
+        // A trailing break creates a real empty line with the break run's font metrics.
+        if (lastBreakRun is not null && lines[^1].Fragments.Count == 0)
+        {
+            var empty = measureText(lastBreakRun, " ", lastBreakRun.RightToLeft ?? paragraph.RightToLeft);
+            lines[^1].HeightDip = empty.HeightDip;
+            lines[^1].AscentDip = empty.AscentDip;
         }
 
         var plans = new List<TextBaselineLinePlan>(lines.Count);
@@ -886,11 +904,12 @@ public static class TextLayoutPlanner
                     Align = paragraph.Align,
                     RightToLeft = paragraph.RightToLeft
                 };
-                var placements = PlanRunPlacements(
+                var placements = PlanMeasuredRunPlacements(
                     lineParagraph,
                     startX,
                     maxWidthDip,
-                    (run, rightToLeft) => measureText(run, run.Text, rightToLeft).WidthDip);
+                    line.Fragments.Select(fragment => fragment.Measure.WidthDip).ToArray(),
+                    line.Fragments.Select(fragment => fragment.RightToLeft).ToArray());
                 foreach (var placement in placements)
                 {
                     var fragment = line.Fragments[placement.RunIndex];
