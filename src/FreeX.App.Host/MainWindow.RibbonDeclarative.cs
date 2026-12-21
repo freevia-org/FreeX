@@ -88,6 +88,7 @@ public partial class MainWindow
             // are not part of RibbonCommandState.
             var renderedByName = CollectControlsByName();
             _renderedRibbonControls = renderedByName;
+            AttachFillColorGallery(renderedByName);
             WireDeclarativeStateSync(originals, renderedByName);
             // The Insert Shapes gallery menu is built imperatively (InitializeInsertShapeGalleryContextMenu)
             // before the ribbon exists, so attach it to the now-rendered "Shapes" button here.
