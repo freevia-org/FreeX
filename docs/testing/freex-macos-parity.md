@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Create Names from Selection redefines existing workbook names using the shared command. Repeating the same definition is a no-op, and undo restores the prior definition. Focused Avalonia checks cover the collision. No WPF tests ran.
+
 - 2026-12-21: Evaluate Formula recalculates before displaying a result in manual mode. Focused Avalonia checks cover stale formulas and nonformula selection. No WPF tests ran.
 
 - 2026-12-21: Single-column stacked progress charts with repeated column mappings render source rows as segments of one bar. Focused checks cover both orientations, percent variants, axis bounds and ordinary charts. No WPF tests ran.
