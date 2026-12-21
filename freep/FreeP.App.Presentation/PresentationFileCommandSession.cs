@@ -1137,7 +1137,8 @@ public sealed class PresentationFileCommandSession
                 _render.RenderSlideToPng,
                 _video.Capabilities,
                 renderTransition: renderer is null ? null : renderer.Render,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                renderShapes: renderer as IPresentationVideoShapeAnimationRenderer);
 
         LastVideoFramePackage = artifact.Package;
         LastVideoFrameImageDiagnostics = artifact.ImageDiagnostics;
