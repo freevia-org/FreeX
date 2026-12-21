@@ -582,6 +582,7 @@ public static class SlideCloner
         var copy = new SmartArtShape
         {
             Data = source.Data is null ? null : CloneSmartArtData(source.Data),
+            PreferPreservedDrawing = source.PreferPreservedDrawing,
             QuickStyle = source.QuickStyle is null ? null : CloneSmartArtQuickStyle(source.QuickStyle),
             Colors = source.Colors is null ? null : CloneSmartArtColors(source.Colors),
             DrawingPartPath = source.DrawingPartPath,
@@ -619,6 +620,7 @@ public static class SlideCloner
     {
         var copy = CloneSmartArt(source);
         target.Data = copy.Data;
+        target.PreferPreservedDrawing = copy.PreferPreservedDrawing;
         target.QuickStyle = copy.QuickStyle;
         target.Colors = copy.Colors;
         target.DrawingPartPath = copy.DrawingPartPath;
