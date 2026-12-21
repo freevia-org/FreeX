@@ -49,6 +49,44 @@ public sealed class R31_ViewportSelectionLogicTests
     }
 
     [Fact]
+    public void ArrowAfterTabCycle_MovesFromTheActiveCellAndCollapsesSelection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = ViewportSelectionHarness.Create();
+            var sheetId = harness.SheetId;
+            var range = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 3));
+            harness.SelectRangeWithAnchor(range, range.Start);
+            harness.PressKey(Key.Tab);
+            harness.ActiveCellAddress.Should().Be(new CellAddress(sheetId, 1, 2));
+
+            harness.PressKey(Key.Right);
+
+            var expected = new CellAddress(sheetId, 1, 3);
+            harness.ActiveCellAddress.Should().Be(expected);
+            harness.SelectedRange.Should().Be(new GridRange(expected, expected));
+        });
+    }
+
+    [Fact]
+    public void ArrowFromReverseSelection_MovesFromTheActiveCorner()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = ViewportSelectionHarness.Create();
+            var sheetId = harness.SheetId;
+            var active = new CellAddress(sheetId, 3, 3);
+            harness.SelectRangeWithAnchor(new GridRange(new CellAddress(sheetId, 1, 1), active), active);
+
+            harness.PressKey(Key.Up);
+
+            var expected = new CellAddress(sheetId, 2, 3);
+            harness.ActiveCellAddress.Should().Be(expected);
+            harness.SelectedRange.Should().Be(new GridRange(expected, expected));
+        });
+    }
+
+    [Fact]
     public void ScrollActiveCellIntoView_RevealsActiveCellWithoutChangingSelection()
     {
         StaTestRunner.Run(() =>

@@ -1439,6 +1439,15 @@ public sealed partial class DocumentView
         }
     }
 
+    internal IReadOnlyList<(string Text, RunFormatting Format, double Y)> NoteRenderStyledItems
+    {
+        get
+        {
+            if (_laidOutWidth < 0) Relayout(FallbackWidth);
+            return _noteItems.Select(item => (item.Text, item.Fmt, item.Y)).ToList();
+        }
+    }
+
     /// <summary>
     /// Snapshot of the footnote-band / endnotes-heading separator rules: (X1, X2, PageSpaceY).
     /// </summary>
