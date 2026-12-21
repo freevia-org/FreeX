@@ -6974,6 +6974,9 @@ public sealed partial class DocumentView : Control
                 }
 
                 currentText.Append(glyph.Text);
+                if (glyph.Text == " "
+                    && glyph.Width > Build(" ", glyph.Formatting).WidthIncludingTrailingWhitespace + 0.5)
+                    Flush();
             }
         }
 
@@ -7002,7 +7005,8 @@ public sealed partial class DocumentView : Control
         {
             if (group is null || group[0].LineIndex != glyph.LineIndex
                 || group[0].Formatting != glyph.Formatting || group[0].RightToLeft != glyph.RightToLeft
-                || group[0].IsListMarker || glyph.IsListMarker)
+                || group[0].IsListMarker || glyph.IsListMarker
+                || group[^1].Text == " " || glyph.Text == " ")
             {
                 if (group is not null)
                     yield return group;
