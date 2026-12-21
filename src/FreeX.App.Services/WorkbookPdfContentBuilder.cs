@@ -2042,14 +2042,15 @@ public static partial class WorkbookPdfContentBuilder
             return false;
 
         var chartBounds = chartBlock.Bounds;
-        if (SurfaceChartPlanner.IsSurface(chart.Type) &&
+        if ((SurfaceChartPlanner.IsSurface(chart.Type) ||
+             Math.Abs(chartBounds.Height - chart.Height) > 0.00001) &&
             double.IsFinite(chart.Width) && chart.Width > 0 &&
             double.IsFinite(chart.Height) && chart.Height > 0 &&
             chartBounds.Width > 0 && chartBounds.Height > 0)
         {
-            // Preview lays out the authored chart, then scales the visual to the printed
-            // rectangle. Surface projection depends on its aspect ratio and label gutters,
-            // so relaying it out at the printed size changes the actual mesh geometry.
+            // Preview scales the authored chart as a unit when the page scales it.
+            // Preserve the label gutters and projection at the authored size. Surface
+            // charts also depend on the authored aspect ratio at normal print scale.
             var widthScale = chartBounds.Width / chart.Width;
             var heightScale = chartBounds.Height / chart.Height;
             chartBlock = chartBlock with { Bounds = new LayoutRect(
