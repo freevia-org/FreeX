@@ -8248,6 +8248,11 @@ public static partial class DocxReader
 
         if (int.TryParse(lnNumType.Attribute(W + "start")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var startAt) && startAt >= 1)
             page.LineNumberStartAt = startAt;
+
+        page.LineNumberDistanceTwips = int.TryParse(lnNumType.Attribute(W + "distance")?.Value,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var distance) && distance >= 0
+                ? distance
+                : null;
     }
 
     private static void ReadPageNumbering(XElement? pgNumType, PageSettings page)

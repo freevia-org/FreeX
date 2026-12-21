@@ -3366,6 +3366,7 @@ public static class MailMerge
         to.LineNumberMode = from.LineNumberMode;
         to.LineNumberCountBy = from.LineNumberCountBy;
         to.LineNumberStartAt = from.LineNumberStartAt;
+        to.LineNumberDistanceTwips = from.LineNumberDistanceTwips;
         to.PageNumberFormat = from.PageNumberFormat;
         to.PageNumberStartAt = from.PageNumberStartAt;
         to.PageNumberChapterStyleLevel = from.PageNumberChapterStyleLevel;
