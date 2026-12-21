@@ -5,6 +5,19 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed class ConditionalFormatEvaluationMathTests
 {
+    [Theory]
+    [InlineData(0, 10, 13, 0)]
+    [InlineData(0.25, 10, 13, 63)]
+    [InlineData(0.5, 11, 12, 127)]
+    [InlineData(0.75, 12, 11, 191)]
+    [InlineData(1, 13, 10, 255)]
+    public void InterpolateColor_TruncatesSignedChannelDeltasLikeExcel(
+        double position, byte red, byte green, byte blue)
+    {
+        ConditionalFormatEvaluationMath.InterpolateColor(new(10, 13, 0), new(13, 10, 255), position)
+            .Should().Be(new RgbColor(red, green, blue));
+    }
+
     [Fact]
     public void CalculateStatistics_IgnoresNonFiniteValuesAndUsesPopulationStandardDeviation()
     {

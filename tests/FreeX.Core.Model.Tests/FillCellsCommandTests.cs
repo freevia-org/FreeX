@@ -280,13 +280,9 @@ public sealed class FillCellsCommandTests
             .WhoseValue.Should().Be(sourceGuide);
     }
 
-    // R142-comments-notes-1: Ctrl+D/Fill Down (FillCellsCommand) must carry a source cell's
-    // legacy note (Comments/CommentAuthors/ShownComments) and threaded comment to every fill
-    // target, exactly like it already does for Hyperlinks, and undo must restore precisely what
-    // was at the target beforehand rather than leaving the fill's comment behind or wiping a
-    // pre-existing target comment outright.
+    // Excel Fill Down retains each destination's own notes and threads.
     [Fact]
-    public void FillDown_CopiesLegacyNoteAndThreadedCommentAndUndoRestoresTargetOriginals()
+    public void FillDown_PreservesDestinationNotesAndThreads()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -314,13 +310,11 @@ public sealed class FillCellsCommandTests
         command.Apply(context).Success.Should().BeTrue();
 
         sheet.GetCell(target)!.Value.Should().Be(new TextValue("Example"));
-        sheet.Comments[target].Should().Be("Source note");
-        sheet.CommentAuthors[target].Should().Be("Alice");
-        sheet.ShownComments.Should().Contain(target);
-        sheet.ThreadedComments[target].Text.Should().Be("Source thread");
-        // The copy must mint its own thread id rather than duplicating the source's persisted id
-        // (mirrors CopyRangeCommand.ClonedThreadedCommentForNewAddress).
-        sheet.ThreadedComments[target].Id.Should().BeNull();
+        sheet.Comments[target].Should().Be("Original target note");
+        sheet.CommentAuthors[target].Should().Be("Bob");
+        sheet.ShownComments.Should().NotContain(target);
+        sheet.ThreadedComments[target].Text.Should().Be("Original target thread");
+        sheet.ThreadedComments[target].Id.Should().Be("{DST-ID}");
 
         command.Revert(context);
 
@@ -329,6 +323,28 @@ public sealed class FillCellsCommandTests
         sheet.ShownComments.Should().NotContain(target);
         sheet.ThreadedComments[target].Text.Should().Be("Original target thread");
         sheet.ThreadedComments[target].Id.Should().Be("{DST-ID}");
+    }
+
+    [Fact]
+    public void FillDown_FromBlankSource_PreservesDestinationNotes()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var target = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(target, Cell.FromValue(new TextValue("old")));
+        sheet.Comments[target] = "keep";
+        sheet.ThreadedComments[target] = new ThreadedComment("keep thread") { Id = "{DST-ID}" };
+        var context = new TestCommandContext(workbook);
+        var command = new FillCellsCommand(sheet.Id, new GridRange(source, target), FillCellsDirection.Down);
+
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.GetValue(target).Should().Be(BlankValue.Instance);
+        sheet.Comments[target].Should().Be("keep");
+        sheet.ThreadedComments[target].Id.Should().Be("{DST-ID}");
+        command.Revert(context);
+        sheet.GetValue(target).Should().Be(new TextValue("old"));
+        sheet.Comments[target].Should().Be("keep");
     }
 
     // Sibling test: an unrelated cell outside the fill range keeps its own note completely
