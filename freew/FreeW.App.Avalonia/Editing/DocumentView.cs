@@ -6952,17 +6952,21 @@ public sealed partial class DocumentView : Control
                     var clusters = Free.Shared.Pdf.Skia.SkiaTextClusterShaper.ShapeDirectional(
                         text, typeface, fontSizePt, first.RightToLeft);
                     var glyphs = new List<PdfGlyphPlacement>();
+                    var trackingPt = first.NativeTrackingDip / PxPerPoint;
+                    var glyphCount = clusters.Sum(c => c.Glyphs.Count);
+                    var naturalWidth = Math.Max(0, width / PxPerPoint - trackingPt * glyphCount);
+                    var scale = clusters.Sum(c => c.Width) is var natural && natural > 0 ? naturalWidth / natural : 1;
                     var advance = 0d;
+                    var tracking = 0d;
                     foreach (var cluster in clusters)
                     {
                         foreach (var glyph in cluster.Glyphs)
-                            glyphs.Add(glyph with { X = advance / fontSizePt + glyph.X });
-                        advance += cluster.Width;
+                        {
+                            glyphs.Add(glyph with { X = (advance + tracking) / fontSizePt + glyph.X * scale });
+                            tracking += trackingPt;
+                        }
+                        advance += cluster.Width * scale;
                     }
-                    var scale = advance > 0 ? width / PxPerPoint / advance : 1;
-                    if (glyphs.Count > 0 && scale > 0 && double.IsFinite(scale))
-                        for (var i = 0; i < glyphs.Count; i++)
-                            glyphs[i] = glyphs[i] with { X = glyphs[i].X * scale };
                     var baseline = originY + first.Y + first.Height * 0.82
                         + RunBaselinePositionPlanner.ResolveOffsetDip(formatting, PxPerPoint);
                     ops.Add(new PdfText(PdfPageX(originX + x),
@@ -15947,7 +15951,7 @@ public sealed partial class DocumentView : Control
                 }
                 if (sd.NativeShapeText is { } nativeText)
                     foreach (var paragraph in nativeText)
-                        paragraph.Layout.Draw(context, new Point(origin.X + paragraph.X, origin.Y + paragraph.Y));
+                        paragraph.Draw(context, new Point(origin.X + paragraph.X, origin.Y + paragraph.Y));
                 foreach (var glyph in textLayout.Glyphs)
                 {
                     var point = new Point(origin.X + glyph.X, origin.Y + glyph.Y);

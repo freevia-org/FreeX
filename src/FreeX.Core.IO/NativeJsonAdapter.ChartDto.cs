@@ -151,7 +151,7 @@ public sealed partial class NativeJsonAdapter
         public ChartAxisTickLabelPosition XAxisTickLabelPosition { get; set; } = ChartAxisTickLabelPosition.NextTo;
         public CellColor? XAxisLabelTextColor { get; set; }
         public ThemeColorReferenceDto? XAxisLabelTextThemeColor { get; set; }
-        public double XAxisLabelFontSize { get; set; } = 11;
+        public double? XAxisLabelFontSize { get; set; }
         public double XAxisLabelAngle { get; set; }
         public int XAxisLabelSkip { get; set; }
         public int XAxisTickMarkSkip { get; set; }
@@ -189,7 +189,7 @@ public sealed partial class NativeJsonAdapter
         public ChartAxisTickLabelPosition YAxisTickLabelPosition { get; set; } = ChartAxisTickLabelPosition.NextTo;
         public CellColor? YAxisLabelTextColor { get; set; }
         public ThemeColorReferenceDto? YAxisLabelTextThemeColor { get; set; }
-        public double YAxisLabelFontSize { get; set; } = 11;
+        public double? YAxisLabelFontSize { get; set; }
         public double YAxisLabelAngle { get; set; }
         public CellColor? YAxisLineColor { get; set; }
         public double YAxisLineThickness { get; set; } = 1;
