@@ -5065,9 +5065,14 @@ public static partial class ChartRenderPlanner
         double categoryWidth = plot.Width / Math.Max(1, categoryCount);
         double barWidth = Math.Max(1, categoryWidth * StockVolumeBarWidthFraction);
         double bandHeight = Math.Max(1, plot.Height * StockVolumeBandHeightFraction);
-        var volumeAxis = chart.Series[volumeSeriesIndex].OnSecondaryAxis ? chart.SecondaryValueAxis : null;
-        double axisMin = volumeAxis?.Min ?? 0;
-        double axisMax = volumeAxis?.Max ?? maxVolume;
+        bool secondary = chart.Series[volumeSeriesIndex].OnSecondaryAxis && chart.SecondaryValueAxis is not null;
+        bool scaled = secondary || chart.AdditionalPlotGroups.Count > 0;
+        var volumeAxis = secondary ? chart.SecondaryValueAxis! : chart.ValueAxis;
+        var range = scaled
+            ? secondary ? ComputeSecondaryValueAxisRange(chart) : ComputePrimaryValueAxisRange(chart)
+            : (min: 0d, max: maxVolume, majorUnit: 1d);
+        double axisMin = scaled ? volumeAxis.Min ?? range.min : 0;
+        double axisMax = scaled ? volumeAxis.Max ?? range.max : maxVolume;
         var fill = new ChartFillPlan(
             ResolveSeriesColor(volumeSeriesIndex, seriesColors),
             RectSeriesFillAlpha);
@@ -5079,9 +5084,21 @@ public static partial class ChartRenderPlanner
             if (volume is null || !double.IsFinite(volume.Value) || volume.Value <= 0)
                 continue;
 
-            double height = volumeAxis is not null && axisMax > axisMin
-                ? Math.Clamp((volume.Value - axisMin) / (axisMax - axisMin), 0, 1) * plot.Height
-                : Math.Max(0.5, volume.Value / maxVolume * bandHeight);
+            double top, height;
+            if (scaled)
+            {
+                if (axisMax <= axisMin)
+                    continue;
+                double baseline = MapCartesianValueToY(Math.Clamp(0, axisMin, axisMax), axisMin, axisMax - axisMin, plot, volumeAxis.ReverseOrder);
+                double endpoint = MapCartesianValueToY(Math.Clamp(volume.Value, axisMin, axisMax), axisMin, axisMax - axisMin, plot, volumeAxis.ReverseOrder);
+                top = Math.Min(baseline, endpoint);
+                height = Math.Abs(baseline - endpoint);
+            }
+            else
+            {
+                height = Math.Max(0.5, volume.Value / maxVolume * bandHeight);
+                top = plot.Bottom - height;
+            }
             if (height <= 0)
                 continue;
             int renderCategoryIndex = ResolveCategoryRenderIndex(
@@ -5090,7 +5107,7 @@ public static partial class ChartRenderPlanner
             primitives.Add(new ChartRectPrimitive(
                 volumeSeriesIndex,
                 categoryIndex,
-                new ChartPlanRect(x, volumeAxis?.ReverseOrder == true ? plot.Y : plot.Bottom - height, barWidth, height),
+                new ChartPlanRect(x, top, barWidth, height),
                 fill,
                 Stroke: null));
         }
@@ -8393,8 +8410,9 @@ public static partial class ChartRenderPlanner
                 ? stock!.Volume : null;
             foreach (var series in chart.Series)
             {
-                // Volume has its own scale and must not flatten the price axis.
-                if (stockVolume is int volumeIndex && ReferenceEquals(series, chart.Series[volumeIndex]))
+                // Legacy unscaled volume is separate from the price axis; explicit
+                // shared-axis volume participates in the authored axis scale.
+                if (chart.AdditionalPlotGroups.Count == 0 && stockVolume is int volumeIndex && ReferenceEquals(series, chart.Series[volumeIndex]))
                     continue;
                 if (IsAxislessSeries(chart, series))
                     continue;

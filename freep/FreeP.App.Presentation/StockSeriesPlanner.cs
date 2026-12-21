@@ -30,6 +30,17 @@ public static class StockSeriesPlanner
             volume = primary[0];
             primary = primary[1..];
         }
+        else if (primary.Length == 4 && chart.Series[primary[0]].OverrideChartType == ChartType.ColumnClustered)
+        {
+            // An explicitly marked legacy volume series precedes HLC.
+            volume = primary[0];
+            primary = primary[1..];
+        }
+        else if (primary.Length == 4 && string.Equals(chart.Series[primary[0]].Name?.Trim(), "Volume", StringComparison.OrdinalIgnoreCase))
+        {
+            // Without plot ownership this could be either volume/HLC or OHLC.
+            return false;
+        }
 
         if (primary.Length is not (3 or 4))
             return false;

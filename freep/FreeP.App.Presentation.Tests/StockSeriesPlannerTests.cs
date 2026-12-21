@@ -179,4 +179,39 @@ public sealed class StockSeriesPlannerTests
         Assert.Equal(bar.Bounds.X + bar.Bounds.Width / 2, label.Bounds.X + label.Bounds.Width / 2, 8);
         Assert.Equal(bar.Bounds.Y + bar.Bounds.Height / 2, label.Bounds.Y + label.Bounds.Height / 2, 8);
     }
+
+    [Fact]
+    public void AmbiguousFourSeriesRequiresExplicitVolumeOwnership()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Stock };
+        foreach (string name in new[] { "Volume", "High", "Low", "Close" })
+            chart.Series.Add(new ChartSeries { Name = name });
+        Assert.False(StockSeriesPlanner.TryResolve(chart, out _));
+        chart.Series[0].OverrideChartType = ChartType.ColumnClustered;
+        Assert.True(StockSeriesPlanner.TryResolve(chart, out var dimensions));
+        Assert.Null(dimensions!.Open);
+        Assert.Equal(0, dimensions.Volume);
+        Assert.Equal(1, dimensions.High);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedAxisVolumeUsesAuthoredBoundsAndDirection(bool reverse)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Stock };
+        chart.ValueAxis.Min = 25;
+        chart.ValueAxis.Max = 100;
+        chart.ValueAxis.ReverseOrder = reverse;
+        foreach (double value in new[] { 70d, 40d, 60d, 75d })
+        {
+            var series = new ChartSeries { PlotGroupIndex = chart.Series.Count == 3 ? 1 : 0 };
+            series.Values.Add(value);
+            chart.Series.Add(series);
+        }
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered });
+        var bar = Assert.Single(ChartRenderPlanner.BuildStockVolumePrimitives(chart, new(0, 0, 200, 150)));
+        Assert.Equal(100, bar.Bounds.Height, 8);
+        Assert.Equal(reverse ? 0 : 50, bar.Bounds.Y, 8);
+    }
 }
