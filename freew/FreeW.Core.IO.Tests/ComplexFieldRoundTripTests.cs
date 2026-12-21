@@ -602,6 +602,20 @@ public class ComplexFieldRoundTripTests
     }
 
     [Fact]
+    public void CitationComplexField_PreservesLocatorsAndSuppressionOnRoundTrip()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        const string instruction = " CITATION Sm24 \\n \\p \"12-14\" ";
+        doc.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(instruction, "old") } });
+        var reopened = RoundTrip(doc);
+        var field = reopened.Blocks.OfType<Paragraph>().Single().Runs.Single().ComplexField!;
+        field.Instruction.Should().Be(instruction);
+        Citations.ResolveCitationField(reopened, field, "old").Should().Be("(2024, pp. 12-14)");
+    }
+
+    [Fact]
     public void ComplexField_PreservesRunFormatting()
     {
         var doc = TextDocument.CreateEmpty();
