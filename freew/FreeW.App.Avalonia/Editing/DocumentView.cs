@@ -4833,6 +4833,23 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        foreach (var nested in _nestedLinks)
+        {
+            var bounds = nested.Bounds;
+            var pageIndex = PageIndexFromPageSpaceY(bounds.Y);
+            if (pageIndex < 0) continue;
+            EnsurePage(pageIndex);
+            while (pageLinkOverlays.Count <= pageIndex)
+                pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
+            var link = nested.Link;
+            pageLinkOverlays[pageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                Math.Max(0, PdfPageX(bounds.X)),
+                Math.Max(0, (bounds.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint),
+                bounds.Width / PxPerPoint, bounds.Height / PxPerPoint,
+                link.IsExternal ? link.Url : null, link.Tooltip,
+                link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
+        }
+
         // List labels and nested-cell text are drawn from _markers rather than _placed.
         // Coalesce adjacent glyphs so the PDF retains useful text runs.
         for (var index = 0; index < _markers.Count;)
@@ -7248,6 +7265,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
@@ -8854,6 +8872,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
@@ -26906,6 +26925,14 @@ public sealed partial class DocumentView : Control
     private bool TryHitTestHyperlink(Point point, out LinkInfo link)
     {
         link = default;
+        foreach (var nested in _nestedLinks)
+        {
+            if (nested.Bounds.Contains(point))
+            {
+                link = nested.Link;
+                return true;
+            }
+        }
         foreach (var item in _headerFooterItems)
         {
             if (item.Link is not { HasTarget: true } storyLink || string.IsNullOrEmpty(item.Text))
