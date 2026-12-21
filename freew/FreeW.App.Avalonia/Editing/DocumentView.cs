@@ -384,6 +384,7 @@ public sealed partial class DocumentView : Control
     // AV-SHAPETEXTSEL: the fixed end of a drag selection inside the active text box. This is deliberately
     // separate from the body _selectionAnchor so a shape-text selection can never leak into document text.
     private (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? _shapeSelectionAnchor;
+    private double? _shapePreferredX;
     private (Point PointerDown, IPointer? Pointer)? _shapeTextSelectionDragState;
     // Multi-select set for object arrange and nested-group commands. Valid DrawingGroups are
     // groupable members just like the concrete floating object runs they contain.
@@ -13243,6 +13244,7 @@ public sealed partial class DocumentView : Control
                 origin.X + stop.X,
                 origin.Y + stop.Y,
                 stop.Height,
+                stop.LineIndex,
                 rotationRadians,
                 rotationCenter,
                 shapeData.ChildPath);
@@ -13261,11 +13263,12 @@ public sealed partial class DocumentView : Control
         double x,
         double y,
         double height,
+        int lineIndex,
         double rotationRadians,
         Point rotationCenter,
         IReadOnlyList<int>? childPath = null) =>
         _shapeTextCaretStops.Add(new ShapeTextCaretStop(
-            blockIndex, runIndex, paragraphIndex, textRunIndex, offset, x, y, height,
+            blockIndex, runIndex, paragraphIndex, textRunIndex, offset, x, y, height, lineIndex,
             rotationRadians, rotationCenter.X, rotationCenter.Y,
             childPath?.ToArray()));
 
@@ -17954,6 +17957,29 @@ public sealed partial class DocumentView : Control
     /// <summary>Insert a real paragraph break at the active text-box caret.</summary>
     public void InsertShapeTextParagraphBreak()
     {
+        if (CurrentShapeTextSelection is { } selection)
+        {
+            if (IsEditingLocked || _shapeCaret is not { } active
+                || !TryGetShapeTextTarget(active.BlockIndex, active.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                || !IsValidShapeTextSelection(shape, selection, active.BlockIndex, active.RunIndex)
+                || !CanEditShapeTextSelection(shape, selection))
+                return;
+            var ownsGroup = !_bus.IsUndoGroupOpen;
+            if (ownsGroup) _bus.BeginUndoGroup();
+            try
+            {
+                ReplaceShapeTextSelection(string.Empty);
+                if (CurrentShapeTextSelection is null)
+                    InsertShapeTextParagraphBreak();
+                if (ownsGroup) _bus.CommitUndoGroup("Insert paragraph");
+            }
+            catch
+            {
+                if (ownsGroup) _bus.AbortUndoGroup();
+                throw;
+            }
+            return;
+        }
         if (IsEditingLocked || _shapeCaret is not { } caret
             || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex,
                 caret.TextRunIndex, out _))
@@ -21141,31 +21167,50 @@ public sealed partial class DocumentView : Control
                     e.Handled = true;
                     return;
                 case Key.Left:
-                    MoveShapeTextCaret(-1);
+                    MoveShapeTextCaret(-1, shift, ctrl);
                     e.Handled = true;
                     return;
                 case Key.Right:
-                    MoveShapeTextCaret(+1);
+                    MoveShapeTextCaret(+1, shift, ctrl);
+                    e.Handled = true;
+                    return;
+                case Key.Up:
+                case Key.Down:
+                    MoveShapeTextVertical(e.Key == Key.Up ? -1 : 1, shift);
                     e.Handled = true;
                     return;
                 case Key.Home:
-                    SetShapeTextParagraphOffset(0);
+                    SetShapeTextEdge(toStart: true, extend: shift, wholeStory: ctrl);
                     e.Handled = true;
                     return;
                 case Key.End:
-                    SetShapeTextParagraphOffset(int.MaxValue);
+                    SetShapeTextEdge(toStart: false, extend: shift, wholeStory: ctrl);
                     e.Handled = true;
                     return;
                 case Key.Enter:
                     InsertShapeTextParagraphBreak();
                     e.Handled = true;
                     return;
+                case Key.Back when ctrl && CurrentShapeTextSelection is null:
+                    MoveShapeTextCaret(-1, true, true);
+                    Backspace();
+                    e.Handled = true;
+                    return;
                 case Key.Back:
                     Backspace();
                     e.Handled = true;
                     return;
+                case Key.Delete when ctrl && CurrentShapeTextSelection is null:
+                    MoveShapeTextCaret(1, true, true);
+                    DeleteForward();
+                    e.Handled = true;
+                    return;
                 case Key.Delete:
                     DeleteForward();
+                    e.Handled = true;
+                    return;
+                case Key.A when ctrl:
+                    SelectAllShapeText();
                     e.Handled = true;
                     return;
                 case Key.Z when ctrl:
@@ -21815,11 +21860,16 @@ public sealed partial class DocumentView : Control
         InvalidateLayoutAndVisual();
     }
 
-    private void MoveShapeTextCaret(int delta)
+    private void MoveShapeTextCaret(int delta, bool extend, bool word)
     {
         if (_shapeCaret is not { } caret
             || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
             return;
+        if (!extend && CurrentShapeTextSelection is { } selection)
+        {
+            SetShapeTextCaretPosition(delta < 0 ? selection.Start : selection.End, false);
+            return;
+        }
         var paragraph = caret.TextParagraphIndex;
         var text = shape.TextParagraphs[paragraph].PlainText;
         var offset = ShapeTextOffset(shape, caret);
@@ -21835,26 +21885,96 @@ public sealed partial class DocumentView : Control
         }
         else
         {
-            offset = delta < 0 ? DocumentTextElements.Previous(text, offset) : DocumentTextElements.Next(text, offset);
+            offset = word ? DocumentTextElements.WordBoundary(text, offset, delta > 0)
+                : delta < 0 ? DocumentTextElements.Previous(text, offset) : DocumentTextElements.Next(text, offset);
         }
-        SetShapeTextParagraphOffset(paragraph, offset);
+        SetShapeTextParagraphOffset(paragraph, offset, extend);
     }
 
-    private void SetShapeTextParagraphOffset(int offset)
-    {
-        if (_shapeCaret is { } caret)
-            SetShapeTextParagraphOffset(caret.TextParagraphIndex, offset);
-    }
-
-    private void SetShapeTextParagraphOffset(int paragraph, int offset)
+    private void SetShapeTextEdge(bool toStart, bool extend, bool wholeStory)
     {
         if (_shapeCaret is not { } caret
             || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
             return;
-        _shapeCaret = ShapeTextPositionAtOffset(shape, caret.BlockIndex, caret.RunIndex, paragraph, offset);
-        _shapeSelectionAnchor = _shapeCaret;
+        if (!wholeStory && TryGetActiveShapeCaretStop(out var active))
+        {
+            var line = ActiveShapeTextStops(caret).Where(stop => stop.LineIndex == active.LineIndex);
+            var edge = toStart ? line.MinBy(stop => stop.X) : line.MaxBy(stop => stop.X);
+            if (edge is not null)
+            {
+                SetShapeTextCaretPosition((edge.BlockIndex, edge.RunIndex, edge.TextParagraphIndex,
+                    edge.TextRunIndex, edge.Offset), extend);
+                return;
+            }
+        }
+        var paragraph = wholeStory ? toStart ? 0 : shape.TextParagraphs.Count - 1 : caret.TextParagraphIndex;
+        SetShapeTextParagraphOffset(paragraph, toStart ? 0 : int.MaxValue, extend);
+    }
+
+    private IEnumerable<ShapeTextCaretStop> ActiveShapeTextStops(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret) =>
+        _shapeTextCaretStops.Where(stop => stop.BlockIndex == caret.BlockIndex && stop.RunIndex == caret.RunIndex
+            && ShapeChildPathsEqual(stop.ChildPath, _activeShapeTextChildPath));
+
+    private void MoveShapeTextVertical(int delta, bool extend)
+    {
+        if (_shapeCaret is not { } caret || !TryGetActiveShapeCaretStop(out var active))
+            return;
+        var line = active.LineIndex + delta;
+        var x = _shapePreferredX ?? active.X;
+        var target = ActiveShapeTextStops(caret).Where(stop => stop.LineIndex == line)
+            .MinBy(stop => Math.Abs(stop.X - x));
+        if (target is null)
+            return;
+        SetShapeTextCaretPosition((target.BlockIndex, target.RunIndex, target.TextParagraphIndex,
+            target.TextRunIndex, target.Offset), extend);
+        _shapePreferredX = x;
+    }
+
+    private void SetShapeTextParagraphOffset(int paragraph, int offset, bool extend)
+    {
+        if (_shapeCaret is not { } caret
+            || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return;
+        SetShapeTextCaretPosition(ShapeTextPositionAtOffset(shape, caret.BlockIndex, caret.RunIndex, paragraph, offset), extend);
+    }
+
+    private void SetShapeTextCaretPosition(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) position, bool extend)
+    {
+        _shapePreferredX = null;
+        _shapeSelectionAnchor = extend ? _shapeSelectionAnchor ?? _shapeCaret : position;
+        _shapeCaret = position;
         InvalidateVisual();
         CaretMoved?.Invoke();
+    }
+
+    private void SelectAllShapeText()
+    {
+        if (_shapeCaret is not { } caret
+            || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+            || shape.TextParagraphs.Count == 0)
+            return;
+        _shapeSelectionAnchor = ShapeTextPositionAtOffset(shape, caret.BlockIndex, caret.RunIndex, 0, 0);
+        SetShapeTextCaretPosition(ShapeTextPositionAtOffset(
+            shape, caret.BlockIndex, caret.RunIndex, shape.TextParagraphs.Count - 1, int.MaxValue), true);
+    }
+
+    private string ShapeSelectedText()
+    {
+        if (CurrentShapeTextSelection is not { } selection || _shapeCaret is not { } caret
+            || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+            || !IsValidShapeTextSelection(shape, selection, caret.BlockIndex, caret.RunIndex))
+            return string.Empty;
+        var parts = new List<string>();
+        for (var p = selection.Start.TextParagraphIndex; p <= selection.End.TextParagraphIndex; p++)
+        {
+            var text = shape.TextParagraphs[p].PlainText;
+            var start = p == selection.Start.TextParagraphIndex ? ShapeTextOffset(shape, selection.Start) : 0;
+            var end = p == selection.End.TextParagraphIndex ? ShapeTextOffset(shape, selection.End) : text.Length;
+            parts.Add(text[start..end]);
+        }
+        return string.Join('\n', parts);
     }
 
     private void SetShapeTextCaretOffset(int offset)
@@ -21863,6 +21983,7 @@ public sealed partial class DocumentView : Control
             || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run))
             return;
 
+        _shapePreferredX = null;
         _shapeCaret = caret with { Offset = Math.Clamp(offset, 0, run.Text.Length) };
         _shapeSelectionAnchor = _shapeCaret;
         InvalidateVisual();
@@ -24730,6 +24851,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SelectAll()
     {
+        if (_shapeCaret is not null)
+        {
+            SelectAllShapeText();
+            return;
+        }
         if (_doc.Blocks.Count == 0)
             return;
         _selectionAnchor = new DocPosition(0, 0);
@@ -28369,6 +28495,8 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (_shapeCaret is not null)
+                return ShapeSelectedText();
             if (_nestedCaret is not null)
                 return NestedSelectedText();
             if (_hfCaret is not null)
@@ -28432,6 +28560,17 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return false;
 
+        if (_shapeCaret is { } shapeCaret)
+        {
+            if (CurrentShapeTextSelection is not { } selection
+                || !TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+                || !IsValidShapeTextSelection(shape, selection, shapeCaret.BlockIndex, shapeCaret.RunIndex)
+                || !CanEditShapeTextSelection(shape, selection))
+                return false;
+            ReplaceShapeTextSelection(string.Empty);
+            return true;
+        }
+
         if (SelectedCellRange is not null)
             return DeleteSelectedCellBlock();
 
@@ -28459,6 +28598,11 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        if (_shapeCaret is not null)
+        {
+            SelectAllShapeText();
+            return;
+        }
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } paragraph)
         {
             SelectAllNestedText(nested);
@@ -28493,6 +28637,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_shapeCaret is not null)
+            return PasteShapeTextDocument(source);
         if (_nestedCaret is not null)
             return PasteNestedDocument(source);
         if (SelectedCellRange is not null || _cellCaret is not null)
@@ -28546,6 +28692,50 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
         _selectionAnchor = _caret;
         _pendingRunFmt = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
+    private bool PasteShapeTextDocument(TextDocument source)
+    {
+        if (IsEditingLocked || source.Blocks.Count == 0 || source.Blocks.Any(block => block is not Paragraph)
+            || _shapeCaret is not { } caret
+            || !TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return false;
+        var selection = CurrentShapeTextSelection ?? (caret, caret);
+        if (!IsValidShapeTextSelection(shape, selection, caret.BlockIndex, caret.RunIndex)
+            || !CanEditShapeTextSelection(shape, selection)
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run)
+            || !IsShapeTextRunEditable(run))
+            return false;
+
+        var start = selection.Item1.TextParagraphIndex;
+        var end = selection.Item2.TextParagraphIndex;
+        var from = ShapeTextOffset(shape, selection.Item1);
+        var to = ShapeTextOffset(shape, selection.Item2);
+        var paragraphs = shape.TextParagraphs.Take(start)
+            .Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+        var first = (Paragraph)DocumentMerge.CloneBlock(shape.TextParagraphs[start]);
+        first.Runs.Clear();
+        AppendShapeParagraphRuns(first, DocumentModelCloner.CloneParagraphTextRange(
+            shape.TextParagraphs[start], 0, from, RevisionClonePolicy.Preserve));
+        var inserted = source.Blocks.Cast<Paragraph>().Select(p => (Paragraph)DocumentMerge.CloneBlock(p)).ToList();
+        AppendShapeParagraphRuns(first, inserted[0]);
+        paragraphs.Add(first);
+        paragraphs.AddRange(inserted.Skip(1));
+        var caretParagraph = paragraphs.Count - 1;
+        var caretOffset = inserted.Count == 1 ? from + inserted[0].PlainText.Length : inserted[^1].PlainText.Length;
+        AppendShapeParagraphRuns(paragraphs[^1], DocumentModelCloner.CloneParagraphTextRange(
+            shape.TextParagraphs[end], to, shape.TextParagraphs[end].PlainText.Length, RevisionClonePolicy.Preserve));
+        paragraphs.AddRange(shape.TextParagraphs.Skip(end + 1).Select(p => (Paragraph)DocumentMerge.CloneBlock(p)));
+        foreach (var paragraph in paragraphs) EnsureShapeParagraphRun(paragraph);
+        var rebuilt = new Shape();
+        rebuilt.TextParagraphs.AddRange(paragraphs);
+        var next = ShapeTextPositionAtOffset(rebuilt, caret.BlockIndex, caret.RunIndex, caretParagraph, caretOffset);
+        _bus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex, paragraphs, _activeShapeTextChildPath));
+        _shapeCaret = _shapeSelectionAnchor = next;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
         Focus();
@@ -30998,6 +31188,7 @@ public sealed partial class DocumentView : Control
         double X,
         double Y,
         double Height,
+        int LineIndex,
         double RotationRadians,
         double RotationCenterX,
         double RotationCenterY,
