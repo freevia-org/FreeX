@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Single-column stacked progress charts with repeated column mappings render source rows as segments of one bar. Focused checks cover both orientations, percent variants, axis bounds and ordinary charts. No WPF tests ran.
+
 - 2026-12-21: Remove Duplicates registers a repeatable command across the current sheet group. Focused session checks cover no-op, protected-sheet failure, retry and undo. No WPF tests ran.
 
 - 2026-12-21: Black-and-white printing converts chart ink to neutral tones in Avalonia preview and PDF while preserving the workbook’s authored colors. Focused checks cover both print modes. No WPF tests ran.
