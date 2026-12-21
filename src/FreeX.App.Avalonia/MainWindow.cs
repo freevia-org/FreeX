@@ -22604,7 +22604,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
-            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow()) != UserMessageResult.Yes)
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForFillJustifyOverflow(plan.OverwritesBelowSelection)) != UserMessageResult.Yes)
             return;
         var result = _session.ExecuteCommandPreservingSelection(plan.Command);
         if (!result.Success)
