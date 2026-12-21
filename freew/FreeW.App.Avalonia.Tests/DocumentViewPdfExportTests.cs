@@ -21,6 +21,30 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task BuildPdfContent_RendersPreservedDrawingPreviewWithoutReplacingTheDrawing() =>
+        Session.Dispatch(() =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            var drawing = new PreservedDrawing("<w:drawing />", []);
+            var run = Run.FromPreservedDrawing(drawing);
+            run.PreservedDrawingPreview = new InlineImage(png, 144, 72);
+            var paragraph = new Paragraph { Runs = { new Run("Before"), run, new Run("After") } };
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var image = ops.OfType<PdfImage>().Should().ContainSingle().Subject;
+            image.Width.Should().BeApproximately(144, 0.1);
+            image.Height.Should().BeApproximately(72, 0.1);
+            ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Before").And.Contain("After");
+            run.PreservedDrawing.Should().BeSameAs(drawing);
+            run.Image.Should().BeNull();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task NestedTableLinks_AreStyledHitTestedAndExported() =>
         Session.Dispatch(() =>
         {

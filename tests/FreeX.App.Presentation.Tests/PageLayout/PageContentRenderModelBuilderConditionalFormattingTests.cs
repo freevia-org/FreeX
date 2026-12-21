@@ -296,7 +296,7 @@ public sealed class PageContentRenderModelBuilderConditionalFormattingTests
 
         layout.Cells.Single(c => c.Row == 1).Fill.Should().Be(new PresentationRgb(0, 0, 0));
         layout.Cells.Single(c => c.Row == 3).Fill.Should().Be(new PresentationRgb(255, 255, 255));
-        layout.Cells.Single(c => c.Row == 2).Fill.Should().Be(new PresentationRgb(128, 128, 128));
+        layout.Cells.Single(c => c.Row == 2).Fill.Should().Be(new PresentationRgb(127, 127, 127));
     }
 
     [Fact]

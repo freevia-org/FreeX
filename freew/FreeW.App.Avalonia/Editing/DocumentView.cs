@@ -8443,6 +8443,7 @@ public sealed partial class DocumentView : Control
                 // paragraphs so that the anchor content-Y is tracked; their images are collected
                 // into _floatingImages by CollectFloatingObjects() called from within each layout method.
                 var hasInlineImage = false;
+                var hasInlineDrawingPreview = false;
                 var hasInlineShape = false;
                 var hasInlineChart = false;
                 var hasInlineWordArt = false;
@@ -8451,6 +8452,8 @@ public sealed partial class DocumentView : Control
                 var hasAnyImage = false;
                 foreach (var run in paragraph.Runs)
                 {
+                    hasInlineDrawingPreview |= run.PreservedDrawing is not null
+                        && run.PreservedDrawingPreview is { IsFloating: false };
                     if (run.Image is { } image)
                     {
                         hasAnyImage = true;
@@ -8463,7 +8466,7 @@ public sealed partial class DocumentView : Control
                     hasEmbeddedObject |= run.EmbeddedObject is not null;
                 }
                 if (hasAnyImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt && !hasInlineSmArt
-                    && !hasEmbeddedObject)
+                    && !hasEmbeddedObject && !hasInlineDrawingPreview)
                 {
                     // Always collect floating images from this paragraph (done inside each layout path).
                     if (hasInlineImage)
@@ -8481,7 +8484,8 @@ public sealed partial class DocumentView : Control
                 }
 
                 // FO4: route mixed inline drawing objects through the shared flow owner.
-                if (hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt || hasEmbeddedObject)
+                if (hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt || hasEmbeddedObject
+                    || hasInlineDrawingPreview)
                 {
                     // Non-list paragraph: reset all counters (list run ended).
                     listMarkerSequence.Reset();
@@ -9275,7 +9279,7 @@ public sealed partial class DocumentView : Control
                     segModelStart = modelOffset;
                     continue;
                 }
-                if (run.Image is { } image)
+                if (InlineDisplayImage(run) is { } image)
                 {
                     FlushText();
                     var width = Math.Max(1, PageLayout.PointsToDip(Math.Max(0, image.WidthPt)));
@@ -13239,6 +13243,10 @@ public sealed partial class DocumentView : Control
         _layoutContentY += 8;
     }
 
+    private static InlineImage? InlineDisplayImage(Run run) =>
+        run.Image ?? (run.PreservedDrawing is not null && run.PreservedDrawingPreview is { IsFloating: false } preview
+            ? preview : null);
+
     private void LayoutImageParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth)
     {
         const double gap = 6;
@@ -13352,7 +13360,7 @@ public sealed partial class DocumentView : Control
                 firstObjHeight = height;
                 break;
             }
-            if (run.Image is { IsFloating: false } firstImg)
+            if (InlineDisplayImage(run) is { IsFloating: false } firstImg)
             {
                 firstObjHeight = firstImg.HeightPt > 0 ? firstImg.HeightPt * PxPerPoint : 80;
                 break;
@@ -13379,7 +13387,7 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            if (run.Image is { IsFloating: false } image)
+            if (InlineDisplayImage(run) is { IsFloating: false } image)
             {
                 var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
                 var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;
