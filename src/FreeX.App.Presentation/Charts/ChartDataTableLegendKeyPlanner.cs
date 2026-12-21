@@ -35,6 +35,19 @@ public static class ChartDataTableLegendKeyPlanner
             rows.Count == 0 || request.Series.Count == 0)
             return keys;
 
+        if (ChartDataTableRowsPlanner.UsesSeriesRows(chart))
+        {
+            // Series-by-category table: the key sits in front of each series name in the first
+            // column, so keys are indexed by row.
+            for (var row = 1; row < rows.Count; row++)
+            {
+                if (rows[row].Count == 0 || !rows[row][0].StartsWith("* ", StringComparison.Ordinal))
+                    continue;
+                keys[row] = request.Series[Math.Min(row - 1, request.Series.Count - 1)].SeriesIndex;
+            }
+            return keys;
+        }
+
         for (var column = 1; column < rows[0].Count; column++)
         {
             if (!rows[0][column].StartsWith("* ", StringComparison.Ordinal))
@@ -46,6 +59,23 @@ public static class ChartDataTableLegendKeyPlanner
                 : request.Series[Math.Min(position, request.Series.Count - 1)].SeriesIndex;
         }
         return keys;
+    }
+
+    /// <summary>
+    /// Whether table cell (<paramref name="row"/>, <paramref name="column"/>) carries a legend
+    /// key: the series-name column of a series-by-category table, or the header row otherwise.
+    /// </summary>
+    public static bool TryGetKey(
+        bool seriesRows,
+        IReadOnlyDictionary<int, int> keys,
+        int row,
+        int column,
+        out int seriesIndex)
+    {
+        seriesIndex = 0;
+        return seriesRows
+            ? column == 0 && row > 0 && keys.TryGetValue(row, out seriesIndex)
+            : row == 0 && keys.TryGetValue(column, out seriesIndex);
     }
 
     public static string GetLabel(string text, bool hasKey) => hasKey && text.StartsWith("* ", StringComparison.Ordinal)

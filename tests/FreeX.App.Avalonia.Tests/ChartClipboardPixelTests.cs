@@ -526,15 +526,23 @@ public sealed class ChartClipboardPixelTests
             await CopyAsync(window, chart);
             using var withKeys = SKBitmap.Decode(clipboard.Current!.Image!.PngBytes);
 
-            // The table header can start above the bottom third of a compact chart.
-            static int LowerChartPixels(SKBitmap bitmap, SKColor color) =>
-                Enumerable.Range(bitmap.Height / 2, bitmap.Height - bitmap.Height / 2).Sum(y =>
+            // The keys sit in the table's series-name column, below the plot. Find the bars' lowest
+            // row without keys, then count series-colored pixels below it: only the keys are there.
+            static int LowestRow(SKBitmap bitmap, SKColor color) =>
+                Enumerable.Range(0, bitmap.Height).Where(y =>
+                    Enumerable.Range(0, bitmap.Width).Any(x => bitmap.GetPixel(x, y) == color)).DefaultIfEmpty(-1).Max();
+            static int PixelsBelow(SKBitmap bitmap, SKColor color, int row) =>
+                Enumerable.Range(row + 1, Math.Max(0, bitmap.Height - row - 1)).Sum(y =>
                     Enumerable.Range(0, bitmap.Width).Count(x => bitmap.GetPixel(x, y) == color));
 
-            LowerChartPixels(withKeys, new SKColor(17, 90, 150)).Should()
-                .BeGreaterThan(LowerChartPixels(withoutKeys, new SKColor(17, 90, 150)) + 15);
-            LowerChartPixels(withKeys, new SKColor(210, 40, 100)).Should()
-                .BeGreaterThan(LowerChartPixels(withoutKeys, new SKColor(210, 40, 100)) + 15);
+            foreach (var color in new[] { new SKColor(17, 90, 150), new SKColor(210, 40, 100) })
+            {
+                var barsBottom = LowestRow(withoutKeys, color);
+                barsBottom.Should().BeGreaterThan(0);
+                PixelsBelow(withoutKeys, color, barsBottom + 1).Should().Be(0);
+                PixelsBelow(withKeys, color, barsBottom + 1).Should().BeGreaterThan(15,
+                    "each series row of the table shows a key in the series' color");
+            }
         });
 
     [Theory]
@@ -569,7 +577,8 @@ public sealed class ChartClipboardPixelTests
                     bands++;
                 previous = horizontalLine;
             }
-            bands.Should().Be((outline ? 2 : 0) + (horizontal ? 3 : 0));
+            // One series: a category header row and one series row, so one inner horizontal border.
+            bands.Should().Be((outline ? 2 : 0) + (horizontal ? 1 : 0));
         });
 
     [Fact]
