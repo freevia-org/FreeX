@@ -175,6 +175,7 @@ public static class ChartLayoutEngine
             Type = layout.Type, PlotArea = layout.PlotArea, CategoryAxis = layout.CategoryAxis,
             ValueAxis = layout.ValueAxis, SecondaryValueAxis = layout.SecondaryValueAxis,
             Radar = layout.Radar, Series = layout.Series, Legend = layout.Legend,
+            DeviationBars = layout.DeviationBars, StackedSeriesLines = layout.StackedSeriesLines,
             FreeLabels = layout.FreeLabels, SurfaceBands = layout.SurfaceBands, DataLabels = labels
         };
     }
@@ -1057,6 +1058,7 @@ public static class ChartLayoutEngine
                 : BuildValueAxisLayout(chart, secondaryScale, secondarySide, secondaryLine, chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode, chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
             DeviationBars = LayoutDeviationBars(request, categoryScale, valueScale, categoryPositions),
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: false),
             Legend = legend,
             DataLabels = dataLabels,
         };
@@ -1780,6 +1782,7 @@ public static class ChartLayoutEngine
                     chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode,
                     chart.SecondaryAxisLabelAngle ?? chart.XAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
+            StackedSeriesLines = StackedSeriesLinePlanner.Build(chart, seriesLayouts, valueScale, horizontal: true),
             Legend = legend,
             DataLabels = dataLabels,
         };

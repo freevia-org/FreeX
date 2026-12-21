@@ -491,6 +491,9 @@ public sealed class ChartLayout
 
     /// <summary>Up/down connectors drawn above the clustered columns.</summary>
     public IReadOnlyList<ChartDeviationBar> DeviationBars { get; init; } = [];
+
+    /// <summary>Series-line segments joining successive available stacked bars in plot coordinates.</summary>
+    public IReadOnlyList<(LayoutPoint From, LayoutPoint To)> StackedSeriesLines { get; init; } = [];
     public LegendLayout Legend { get; init; } = LegendLayout.None;
     public IReadOnlyList<DataLabelBox> DataLabels { get; init; } = [];
 
