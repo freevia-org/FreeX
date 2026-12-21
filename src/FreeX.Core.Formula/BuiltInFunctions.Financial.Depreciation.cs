@@ -67,7 +67,7 @@ public static partial class BuiltInFunctions
         // and a small negative rate (i.e. a book-value increase) when salvage > cost.
         // Rate rounded to 3 decimal places. The exponent uses the RAW (untruncated) life --
         // only the period-count/loop bounds below use the truncated `ilife`.
-        double rate = Math.Round(1 - Math.Pow(salvage / cost, 1.0 / life), 3);
+        double rate = RoundWithExcelDigits(1 - Math.Pow(salvage / cost, 1.0 / life), 3);
         double accumulated = 0;
         double dep = 0;
         for (int p = 1; p <= iper; p++)
