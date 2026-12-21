@@ -294,6 +294,10 @@ public static class PasteCommandFactory
             ? null
             : workbook.GetSheet(sourceRange.Start.Sheet);
         var richContentSourceSheet = sourceSheetOverride ?? sourceSheet;
+        // The clipboard may supply a detached copy-time sheet even for the same workbook.
+        // Capture its merge geometry before any destination commands can change it.
+        var mergedSourceSnapshot = sourceSheetOverride?.MergedRegions.ToArray();
+        var mergedSourceRegions = mergedSourceSnapshot ?? sourceSheet?.MergedRegions;
         // A captured source can belong to another workbook, even when its SheetId collides
         // with a destination sheet. Validation commands must never resolve it there.
         IReadOnlyList<DataValidation>? validationSourceRules = sourceValidationsOverride ?? sourceSheetOverride?.DataValidations;
@@ -347,7 +351,7 @@ public static class PasteCommandFactory
                 mode,
                 options,
                 sourceAreas,
-                styleSourceWorkbook, validationSourceRules, validationSourceName);
+                styleSourceWorkbook, validationSourceRules, validationSourceName, mergedSourceSnapshot);
         }
 
         if (options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats)
@@ -412,8 +416,8 @@ public static class PasteCommandFactory
                 if (sourceSheet is not null)
                     extras.Add(new PasteConditionalFormatsCommand(targetSheetId, sourceRange, footprint, options.Transpose, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
                 if (options.Operation == PasteSpecialOperation.None &&
-                    sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
-                    extras.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose));
+                    mergedSourceRegions?.Any(region => region.Overlaps(sourceRange)) == true)
+                    extras.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose, mergedSourceSnapshot));
                 return extras.Count == 1 ? specialFormatsCommand : new CompositeWorkbookCommand("Paste Special", extras);
             }
 
@@ -567,8 +571,8 @@ public static class PasteCommandFactory
             };
 
             var specialExtraCommands = new List<IWorkbookCommand>();
-            if (specialCarriesFormatting && sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
-                specialExtraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose));
+            if (specialCarriesFormatting && mergedSourceRegions?.Any(region => region.Overlaps(sourceRange)) == true)
+                specialExtraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose, mergedSourceSnapshot));
             if (operationFormatEdits is { Count: > 0 })
                 specialExtraCommands.Add(new PasteFormatsCommand(targetSheetId, operationFormatEdits));
 
@@ -704,8 +708,8 @@ public static class PasteCommandFactory
                 extras.Add(new PasteConditionalFormatsCommand(targetSheetId, sourceRange,
                     PastePlacementPolicy.GetDestinationRange(sourceRange, destination, false), false, sourceAreas: sourceAreas));
             if (options.Operation == PasteSpecialOperation.None &&
-                sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
-                extras.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose));
+                mergedSourceRegions?.Any(region => region.Overlaps(sourceRange)) == true)
+                extras.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose, mergedSourceSnapshot));
             return extras.Count == 1 ? plainFormatsCommand : new CompositeWorkbookCommand("Paste", extras);
         }
 
@@ -775,8 +779,8 @@ public static class PasteCommandFactory
             destination,
             new CellAddress(targetSheetId, destination.Row + pasteRows - 1, destination.Col + pasteCols - 1));
         var extraCommands = new List<IWorkbookCommand>(2);
-        if (sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
-            extraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, transpose: false));
+        if (mergedSourceRegions?.Any(region => region.Overlaps(sourceRange)) == true)
+            extraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, transpose: false, sourceRegions: mergedSourceSnapshot));
         if (carriesFormatting && ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, pasteFootprint))
             extraCommands.AddRange(BuildCommentCarryCommands(targetSheetId, sourceRange, destination, pasteFootprint, transpose: false, sourceAreas, richContentSourceSheet));
         // R91-io-clipboard-image-formats-5-2: a plain Ctrl+V (mode All, no Paste Special options)
@@ -1006,7 +1010,8 @@ public static class PasteCommandFactory
         // sheet-scoped rich content. See the identical parameter on the non-tiled
         // CreateInternalPasteCommand for the full rationale.
         Workbook? styleSourceWorkbook = null,
-        IReadOnlyList<DataValidation>? validationSourceRules = null, string? validationSourceName = null)
+        IReadOnlyList<DataValidation>? validationSourceRules = null, string? validationSourceName = null,
+        IReadOnlyList<GridRange>? mergedSourceSnapshot = null)
     {
         var sourceLookup = sourceCells.ToDictionary(c => c.Source, c => c.Cell);
         var includedSourceRanges = options.SkipBlanks ? BuildNonBlankSourceRanges(sourceCells, sourceAreas) : null;
@@ -1015,8 +1020,8 @@ public static class PasteCommandFactory
         // matching the non-tiled path's identical Operation==None gate on merged-region carry-over
         // a few lines above (R26-paste-special-operation-deep-2).
         var mergedRegionCommands = options.Operation == PasteSpecialOperation.None &&
-            sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange))
-            ? BuildTiledMergedRegionCommands(targetSheetId, sourceRange, destination, targetRows, targetCols, options.Transpose)
+            (mergedSourceSnapshot ?? sourceSheet?.MergedRegions)?.Any(region => region.Overlaps(sourceRange)) == true
+            ? BuildTiledMergedRegionCommands(targetSheetId, sourceRange, destination, targetRows, targetCols, options.Transpose, mergedSourceSnapshot)
             : null;
 
         // Same Formats-always-ignores-Operation rule as the non-tiled branch above
@@ -1320,7 +1325,8 @@ public static class PasteCommandFactory
         CellAddress destination,
         uint targetRows,
         uint targetCols,
-        bool transpose)
+        bool transpose,
+        IReadOnlyList<GridRange>? sourceRegions)
     {
         var rowPeriod = transpose ? sourceRange.ColCount : sourceRange.RowCount;
         var colPeriod = transpose ? sourceRange.RowCount : sourceRange.ColCount;
@@ -1334,7 +1340,7 @@ public static class PasteCommandFactory
                     targetSheetId,
                     destination.Row + rowOffset,
                     destination.Col + colOffset);
-                commands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, tileDestination, transpose));
+                commands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, tileDestination, transpose, sourceRegions));
             }
         }
 
