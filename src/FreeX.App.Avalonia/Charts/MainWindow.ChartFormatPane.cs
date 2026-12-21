@@ -77,6 +77,8 @@ public sealed partial class MainWindow
     /// <summary>Opens (or retargets) the pane on <paramref name="element"/> of <paramref name="chart"/>.</summary>
     private void ShowChartFormatPane(ChartModel chart, ChartElementRef element)
     {
+        // Comments and chart formatting share the right-hand pane in the worksheet layout.
+        CloseCommentsPane(restoreGridFocus: false);
         _chartFormatPaneChartId = chart.Id;
         _chartFormatPaneElement = element;
         _chartFormatPaneHost.IsVisible = true;
