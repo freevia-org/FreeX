@@ -30,6 +30,34 @@ namespace FreeX.App.Services.Tests;
 public sealed class R128_PdfChartPlotAllKindsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_ChartColorsFollowBlackAndWhitePrintSetting(bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "ChartPrintColors.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            Title = "Red title", ChartTitleTextColor = new CellColor(255, 0, 0),
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: new CellColor(0, 0, 255))]
+        };
+        sheet.Charts.Add(chart);
+        var ops = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops).ToArray();
+        ops.OfType<PdfText>().Single(text => text.Text == "Red title").Color
+            .Should().Be(blackAndWhite ? new PdfColor(54, 54, 54) : new PdfColor(255, 0, 0));
+        var seriesColor = blackAndWhite ? new PdfColor(18, 18, 18) : new PdfColor(0, 0, 255);
+        ops.OfType<PdfFillRect>().Should().Contain(rect => rect.Color == seriesColor);
+        chart.ChartTitleTextColor.Should().Be(new CellColor(255, 0, 0));
+        chart.SeriesFormats[0].FillColor.Should().Be(new CellColor(0, 0, 255));
+    }
+
+    [Theory]
     [InlineData(ChartType.Histogram, false)]
     [InlineData(ChartType.Waterfall, false)]
     [InlineData(ChartType.Column, true)]

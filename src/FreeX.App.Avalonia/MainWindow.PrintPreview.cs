@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using FreeX.App.Avalonia.Charts;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.DrawingInteraction;
@@ -2090,6 +2091,8 @@ public sealed partial class MainWindow
                     workbook,
                     chart,
                     hostSheetId: chartSheet?.Id);
+                if (visual is not null)
+                    AvaloniaChartPrintColors.Apply(visual, chartSheet?.PrintBlackAndWhite == true);
             }
             catch (NotSupportedException)
             {
@@ -2122,7 +2125,7 @@ public sealed partial class MainWindow
                 {
                     Width = Math.Max(0, chartBounds.Width),
                     Height = Math.Max(0, chartBounds.Height),
-                    Fill = PreviewBrush(chartFillColor),
+                    Fill = PreviewBrush(ChartPrintColor(chartFillColor)),
                     IsHitTestVisible = false,
                 };
                 Canvas.SetLeft(chartFill, chartBounds.Left - offsetX);
@@ -2154,7 +2157,7 @@ public sealed partial class MainWindow
                     Width = Math.Max(0, chartBounds.Width),
                     Height = Math.Max(0, chartBounds.Height),
                     Fill = Brushes.Transparent,
-                    Stroke = PreviewBrush(chartBlock.Outline),
+                    Stroke = PreviewBrush(ChartPrintColor(chartBlock.Outline)),
                     StrokeThickness = chartBlock.OutlineThickness,
                     IsHitTestVisible = false,
                 };
@@ -2163,6 +2166,14 @@ public sealed partial class MainWindow
                 target.Children.Add(chartOutline);
             }
             return true;
+
+            PresentationRgb ChartPrintColor(PresentationRgb color)
+            {
+                if (chartSheet?.PrintBlackAndWhite != true)
+                    return color;
+                var gray = ChartPrintColorPolicy.Luminance(color.R, color.G, color.B);
+                return new PresentationRgb(gray, gray, gray);
+            }
         }
 
         return false;

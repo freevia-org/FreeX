@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Black-and-white printing converts chart ink to neutral tones in Avalonia preview and PDF while preserving the workbook’s authored colors. Focused checks cover both print modes. No WPF tests ran.
+
 - 2026-12-21: Quick Sort and Custom Sort recalculate the workbook after success, including in manual calculation mode. Rejected and cancelled sorts leave dirty formulas unchanged. Focused Avalonia checks cover both paths. No WPF tests ran.
 
 - 2026-12-21: In-place Advanced Filter recalculates visibility-dependent formulas such as SUBTOTAL. Copy-to-location retains the source rows and their totals. Focused Avalonia checks cover both paths. No WPF tests ran.
