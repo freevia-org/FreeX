@@ -25,7 +25,7 @@ public sealed class PdfChartAuthoredLayoutTests
             var workbook = new Workbook();
             var sheet = workbook.AddSheet("Sheet1");
             sheet.DefaultColumnWidth = columnWidth;
-            sheet.ScaleToFit = new WorksheetScaleToFit(null, 1, 1);
+            sheet.ScaleToFit = new WorksheetScaleToFit(50, null, null);
             sheet.PrintArea = GridRange.Parse("A1:AB20", sheet.Id);
             sheet.SetCell(new CellAddress(sheet.Id, 40, 1), new TextValue("Category"));
             sheet.SetCell(new CellAddress(sheet.Id, 40, 2), new TextValue("Sales"));
@@ -50,6 +50,7 @@ public sealed class PdfChartAuthoredLayoutTests
                 sheet.HeaderMargin, sheet.FooterMargin, sheet.RowPageBreaks, sheet.ColumnPageBreaks);
             var layout = PageContentRenderModelBuilder.Build(workbook, sheet, pagination, 0, measurer)!;
             var bounds = layout.Charts.Should().ContainSingle().Subject.Bounds;
+            bounds.Height.Should().BeApproximately(chart.Height * 0.5, 0.00001);
             var printPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(
                 workbook, new WorkbookExportPrintIntent(
                     WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, ActiveSheetIndex: 0));
