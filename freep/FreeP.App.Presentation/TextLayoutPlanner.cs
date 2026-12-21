@@ -799,6 +799,7 @@ public static class TextLayoutPlanner
         ArgumentNullException.ThrowIfNull(measureText);
 
         var lines = new List<TextBaselineLineBuilder> { new() };
+        ResolvedRun? lastBreakRun = null;
 
         void NewLine() => lines.Add(new TextBaselineLineBuilder());
 
@@ -831,6 +832,7 @@ public static class TextLayoutPlanner
                 char first = run.Text[index];
                 if (first is '\r' or '\n')
                 {
+                    lastBreakRun = run;
                     if (lines[^1].Fragments.Count == 0)
                     {
                         var empty = measureText(run, " ", run.RightToLeft ?? paragraph.RightToLeft);
@@ -876,6 +878,14 @@ public static class TextLayoutPlanner
 
                 index = end;
             }
+        }
+
+        // A trailing break creates a real empty line with the break run's font metrics.
+        if (lastBreakRun is not null && lines[^1].Fragments.Count == 0)
+        {
+            var empty = measureText(lastBreakRun, " ", lastBreakRun.RightToLeft ?? paragraph.RightToLeft);
+            lines[^1].HeightDip = empty.HeightDip;
+            lines[^1].AscentDip = empty.AscentDip;
         }
 
         var plans = new List<TextBaselineLinePlan>(lines.Count);
