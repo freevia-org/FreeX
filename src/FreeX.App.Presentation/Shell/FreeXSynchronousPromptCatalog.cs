@@ -122,11 +122,11 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageIcon.Warning,
             UserMessageResult.No);
 
-    public static FreeXSynchronousPromptDescriptor ForFillJustifyOverflow() =>
+    public static FreeXSynchronousPromptDescriptor ForFillJustifyOverflow(bool overwrites = false) =>
         new(
             FreeXSynchronousPromptKind.FillJustifyOverflow,
             LocalizedTextDescriptor.Resource("FillJustify_Title"),
-            LocalizedTextDescriptor.Resource("FillJustify_Overflow"),
+            LocalizedTextDescriptor.Resource(overwrites ? "FillJustify_OverwritePrompt" : "FillJustify_Overflow"),
             UserMessageButtons.YesNo,
             UserMessageIcon.Warning,
             UserMessageResult.No);

@@ -13,6 +13,7 @@ public sealed partial class WorkbookSession
 
         var commands = new List<IWorkbookCommand>();
         var extends = false;
+        var overwrites = false;
         foreach (var sheetId in CurrentGroupedEditSheetIds())
         {
             var sheet = Workbook.GetSheet(sheetId);
@@ -27,7 +28,9 @@ public sealed partial class WorkbookSession
             if (plan.Command is not null)
                 commands.Add(plan.Command);
             extends |= plan.ExtendsSelection;
+            overwrites |= plan.OverwritesBelowSelection;
         }
-        return new(commands.Count == 0 ? null : new CompositeWorkbookCommand("Fill Justify", commands), extends);
+        return new(commands.Count == 0 ? null : new CompositeWorkbookCommand("Fill Justify", commands), extends,
+            OverwritesBelowSelection: overwrites);
     }
 }
