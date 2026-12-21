@@ -1144,6 +1144,20 @@ public static class ComplexFieldEngine
             : cached;
     }
 
+    public static string ResolvePageRefDisplayForTarget(
+        TextDocument document,
+        string instruction,
+        string cached,
+        Func<BookmarkPageResolution.Target, string?> targetPageText)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(targetPageText);
+        var name = Argument(instruction ?? string.Empty);
+        return BookmarkPageResolution.Find(document, name) is { BlockIndex: >= 0 } target
+            ? targetPageText(target) ?? cached
+            : cached;
+    }
+
     // PAGEREF: the page number of the referenced bookmark's paragraph, via the shared canonical walk in
     // BookmarkPageResolution (row-aware for a table, and reaching headers/footers/footnotes/endnotes/text
     // boxes too); "1" when no page is known (the pure model has no pagination). A bookmark that resolves
