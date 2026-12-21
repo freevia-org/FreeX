@@ -169,8 +169,8 @@ internal static class DrawingObjectClipboardImageRenderer
         {
             // The chart canvas clips to its authored bounds. Print preview scales the whole
             // visual, including these labels, into the page-space chart rectangle.
-            Canvas.SetLeft(fieldButtons, 4);
-            Canvas.SetTop(fieldButtons, 4);
+            Canvas.SetLeft(fieldButtons, PivotChartFieldButtonPlanner.Inset);
+            Canvas.SetTop(fieldButtons, PivotChartFieldButtonPlanner.Inset);
             visual.Children.Add(fieldButtons);
         }
         return visual;

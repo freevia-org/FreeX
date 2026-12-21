@@ -1253,6 +1253,9 @@ public static partial class WorkbookPdfContentBuilder
                         if (!renderedWithChartLayout || !isLayoutText)
                             AddTextOverlay(chartOps, overlay, pageHeightPoints, scaleX, scaleY);
                     }
+                    if (chartModel is not null)
+                        AddPivotChartFieldButtonOps(chartModel, chart.Bounds, textMeasurer, chartOps,
+                            pageHeightPoints, scaleX, scaleY);
                     if (sheet.PrintBlackAndWhite)
                         chartOps = ChartPrintPdfColors.Apply(chartOps);
                     if (chart.BodyClip is { } chartClip)
@@ -2024,6 +2027,52 @@ public static partial class WorkbookPdfContentBuilder
             lines.Add(current);
         }
         return lines;
+    }
+
+    private static void AddPivotChartFieldButtonOps(
+        ChartModel chart,
+        LayoutRect bounds,
+        ITextMeasurer textMeasurer,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY)
+    {
+        if (!chart.IsPivotChart || !chart.ShowPivotChartFieldButtons ||
+            !double.IsFinite(chart.Width) || chart.Width <= 0 ||
+            !double.IsFinite(chart.Height) || chart.Height <= 0 ||
+            bounds.Width <= 0 || bounds.Height <= 0)
+            return;
+
+        var buttons = PivotChartFieldButtonPlanner.Build(chart, textMeasurer);
+        if (buttons.Count == 0)
+            return;
+
+        var sx = bounds.Width / chart.Width;
+        var sy = bounds.Height / chart.Height;
+        var buttonOps = new List<PdfDrawOp>();
+        foreach (var button in buttons)
+        {
+            var local = button.Bounds;
+            var rect = new LayoutRect(bounds.Left + local.Left * sx, bounds.Top + local.Top * sy,
+                local.Width * sx, local.Height * sy);
+            AddFillRect(buttonOps, rect, new PresentationRgb(242, 242, 242), pageHeightPoints, scaleX, scaleY);
+            AddStrokeRect(buttonOps, rect, new PresentationRgb(128, 128, 128),
+                PivotChartFieldButtonPlanner.BorderThickness * Math.Min(sx, sy), pageHeightPoints, scaleX, scaleY);
+            var textLeft = rect.Left + (PivotChartFieldButtonPlanner.HorizontalPadding +
+                PivotChartFieldButtonPlanner.BorderThickness) * sx;
+            var baseline = rect.Top + (PivotChartFieldButtonPlanner.VerticalPadding +
+                PivotChartFieldButtonPlanner.BorderThickness + PivotChartFieldButtonPlanner.FontSize) * sy;
+            buttonOps.Add(new PdfText(textLeft * scaleX, pageHeightPoints - baseline * scaleY,
+                PivotChartFieldButtonPlanner.FontSize * sy * scaleY, PdfFontFace.Regular,
+                new PdfColor(64, 64, 64), button.Text, PrintChartTextOverlayPlanner.FontFamily)
+            {
+                HorizontalScale = sx * scaleX / (sy * scaleY)
+            });
+        }
+        // The chart canvas clips field labels at its authored edges.
+        ops.Add(new PdfClipGroup(bounds.Left * scaleX, pageHeightPoints - bounds.Bottom * scaleY,
+            bounds.Width * scaleX, bounds.Height * scaleY, buttonOps));
     }
 
     private static bool AddChartPlotOps(
