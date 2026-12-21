@@ -7007,7 +7007,8 @@ public sealed partial class DocumentView : Control
                 }
 
                 currentText.Append(glyph.Text);
-                if (glyph.Text == " "
+                if (RunCharacterSpacingPlanner.ResolveAdvanceDip(glyph.Formatting) != 0
+                    || glyph.Text == " "
                     && glyph.Width > Build(" ", glyph.Formatting).WidthIncludingTrailingWhitespace + 0.5)
                     Flush();
             }

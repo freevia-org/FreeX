@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Ctrl+Enter during formula pointing commits to the original cell in both Avalonia editing surfaces. The referenced range remains unchanged, and ordinary multi-cell fills retain their selection. Focused headless checks cover both surfaces. No WPF tests ran.
+
 - 2026-12-21: Plain cell text in Avalonia print preview follows the effective reading order, including explicit overrides of the sheet direction. Focused checks cover both directions and their propagation to the preview controls. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-21: Cartesian chart data ink is clipped to the plot on Avalonia, including error bars and trendlines. Selection and highlight bounds follow the same plot limits. Skia pixel checks cover boundary crossings and markers; projected and non-Cartesian charts retain their existing extents. Native Windows comparison remains open. No WPF tests ran.

@@ -339,6 +339,35 @@ public sealed class FloatingObjectRenderTests
     }
 
     [StaFact]
+    public void FloatingShapeCharacters_RenderSmallCapsAndTracking()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 150, 80, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+        };
+        var text = new Paragraph();
+        text.Runs.Add(new Run("aB", RunFormatting.Default with
+        {
+            SmallCaps = true, FontSizePt = 10, CharacterSpacingPt = 2
+        }));
+        shape.TextParagraphs.Add(text);
+        var document = new TextDocument();
+        var anchor = new Paragraph();
+        anchor.Runs.Add(Run.FromShape(shape));
+        document.Blocks.Add(anchor);
+        var view = new DocumentView();
+        var canvas = new Canvas();
+        view.LoadModel(document);
+        view.SetFloatingCanvas(canvas);
+        var glyphs = LogicalDescendants<Canvas>(canvas.Children.OfType<Border>().Single()).Single()
+            .Children.OfType<TextBlock>().ToArray();
+        glyphs.Select(g => g.Text).Should().Equal("A", "B");
+        glyphs[0].FontSize.Should().BeApproximately(8 * 96.0 / 72, 0.01);
+        glyphs[1].FontSize.Should().BeApproximately(10 * 96.0 / 72, 0.01);
+        text.PlainText.Should().Be("aB");
+    }
+
+    [StaFact]
     public void FloatingShapeCharacters_RenderJoinedShadingAndBorder()
     {
         var shape = new Shape(ShapeKind.TextBox, 150, 80, "#FFFFFF")

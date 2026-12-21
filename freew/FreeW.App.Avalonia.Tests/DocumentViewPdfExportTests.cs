@@ -3009,6 +3009,59 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsNativeShapedTextBoxDisplayCapitals() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("\u05d0a", RunFormatting.Default with { AllCaps = true }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>();
+            letters.Should().Contain(p => p.Text.Contains("A"));
+            text.PlainText.Should().Be("\u05d0a");
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_ExportsTrackedTextBoxCapitalsAtSeparatePositions() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("ab", RunFormatting.Default with
+            {
+                AllCaps = true, CharacterSpacingPt = 2, FontSizePt = 10
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+            var letters = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>()
+                .Where(p => p.Text is "A" or "B").OrderBy(p => p.X).ToArray();
+            letters.Should().HaveCount(2);
+            letters[1].X.Should().BeGreaterThan(letters[0].X + 7);
+            text.PlainText.Should().Be("ab");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsTextBoxCharacterShadingAndJoinedBorder() =>
         Session.Dispatch(() =>
         {
