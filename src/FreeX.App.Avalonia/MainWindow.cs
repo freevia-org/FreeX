@@ -11120,6 +11120,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 RefreshShell(UiText.Get("MainLoc_Ready"));
                 FocusShellRegion(ShellFocusTarget.Worksheet);
             }
+            else
+                RestoreInlineCellEditorFocus(editor, address);
             args.Handled = true;
         }
         else if (args.Key == Key.Escape)
@@ -11204,8 +11206,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void CommitInlineCellEdit(CellAddress current, CellAddress adjustedTarget, Key key, bool shiftHeld)
     {
+        var editor = _inlineCellEditor;
         _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
-        ClearInlineCellEditorState();
         if (CommitFormulaBox())
         {
             MoveActiveCellAfterEditCommit(current, adjustedTarget, key, shiftHeld);
@@ -11216,6 +11218,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // and keeping the next physical F2/text packet on the worksheet rather than the shell
             // host after an Enter/Tab edit continuation.
             MoveFocusToActiveCellBorder();
+        }
+        else
+            RestoreInlineCellEditorFocus(editor, current);
+    }
+
+    private void RestoreInlineCellEditorFocus(TextBox? editor, CellAddress address)
+    {
+        if (editor is not null && ReferenceEquals(_inlineCellEditor, editor) &&
+            _session.FormulaEditAddress == address)
+        {
+            // A rejected edit remains available for correction. The validation prompt may have
+            // taken focus, so return it to the same editor without changing its selection.
+            editor.Focus();
         }
     }
 
@@ -22439,6 +22454,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ShouldDiscardFormulaEditOnDecline(declinedAlertStyle, decision))
             {
                 _session.CancelFormulaEdit();
+                ClearInlineCellEditorState();
                 _formulaBoxEditOriginalText = null;
                 ClearFormulaRangeEntryState();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
@@ -22723,6 +22739,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format(
             "MainLoc_SortedX",
             UiText.Format(
@@ -22753,6 +22770,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         _filterWorkflowSession.ResetAutoFilterState();
+        RecalculateAfterAutoFilterMutation();
         RefreshShell(wasEnabled ? UiText.Get("MainLoc_RemovedFilter") : UiText.Get("MainLoc_AddedFilter"));
     }
 
@@ -22781,11 +22799,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (selection is null)
             return;
 
-        var rangeReference = FormatRangeReference(range);
         var sortPlan = SortDialogPlanner.CreateCommandPlan(
             selection.Levels,
             selection.Options,
             selection.HasHeaders);
+        ApplyCustomSortPlan(sortPlan, range);
+    }
+
+    private void ApplyCustomSortPlan(SortDialogCommandPlan sortPlan, GridRange range)
+    {
+        var rangeReference = FormatRangeReference(range);
         var result = _session.SortSelectedRange(sortPlan, range);
         if (!result.Success)
         {
@@ -22793,6 +22816,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
+        _session.RecalculateWorkbook();
         RefreshShell(UiText.Format("MainLoc_SortedX", rangeReference));
     }
 
@@ -24404,6 +24428,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (plan is null)
             return;
 
+        ApplyAdvancedFilterPlan(plan);
+    }
+
+    private void ApplyAdvancedFilterPlan(AdvancedFilterPlan plan)
+    {
         var result = _session.ExecuteAdvancedFilterPlan(plan);
         if (!result.Success)
         {
@@ -24411,6 +24440,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_AdvancedFilterFailed"));
             return;
         }
+
+        // In-place filtering changes row visibility without reporting edited cells. Formulas
+        // such as SUBTOTAL depend on that visibility and need a workbook recalculation.
+        if (plan.OutputMode == AdvancedFilterOutputMode.FilterInPlace)
+            RecalculateAfterAutoFilterMutation();
 
         _filterWorkflowSession.RememberAdvancedFilter(
             plan.ListRange,

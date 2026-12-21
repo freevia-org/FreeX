@@ -1314,6 +1314,39 @@ public sealed class DocumentReferenceEditingCoordinatorTests
     }
 
     [Fact]
+    public void UpdateFields_RefreshesIndependentImportedBibliographiesWithoutDeletingProse()
+    {
+        var first = new ComplexField(@" BIBLIOGRAPHY \l 2057 ");
+        var second = new ComplexField(@" BIBLIOGRAPHY \l 1033 ");
+        var prose = new Paragraph("Between");
+        var document = new TextDocument
+        {
+            Blocks =
+            {
+                new Paragraph("References heading"),
+                new Paragraph("Old") { StyleId = "Bibliography", SpanningFieldStart = first,
+                    SpanningFieldOwner = first, EndsSpanningField = true },
+                prose,
+                new Paragraph("Old again") { StyleId = "Bibliography", SpanningFieldStart = second,
+                    SpanningFieldOwner = second, EndsSpanningField = true }
+            }
+        };
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Title = "Work", Year = "2024" });
+        var session = new DocumentEditingSession();
+        session.LoadDocument(document);
+
+        var result = session.References.UpdateFields();
+
+        result.RefreshedGeneratedRegionCount.Should().Be(2);
+        document.Blocks[2].Should().BeSameAs(prose);
+        ((Paragraph)document.Blocks[1]).SpanningFieldOwner.Should().BeSameAs(first);
+        ((Paragraph)document.Blocks[3]).SpanningFieldOwner.Should().BeSameAs(second);
+        ((Paragraph)document.Blocks[1]).PlainText.Should().Contain("Smith");
+        session.Commands.Undo().Should().BeTrue();
+        ((Paragraph)document.Blocks[3]).PlainText.Should().Be("Old again");
+    }
+
+    [Fact]
     public void BibliographyInsertAndRefreshOwnInsertionCaretAndAtomicUndo()
     {
         var lead = new Paragraph("Lead");

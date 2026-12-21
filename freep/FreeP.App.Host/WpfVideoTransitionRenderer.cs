@@ -9,8 +9,29 @@ using FreeP.Core.Model;
 
 namespace FreeP.App.Host;
 
-internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionRenderer
+internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionRenderer, IPresentationVideoShapeAnimationRenderer
 {
+    public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+        IReadOnlyList<PresentationVideoShapeAnimationState> states)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _cancellation.ThrowIfCancellationRequested();
+        var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _queue.Add(() =>
+        {
+            try
+            {
+                _cancellation.ThrowIfCancellationRequested();
+                result.SetResult(WpfPresentationSlideImageRenderer.RenderOnSta(
+                    presentation, slideIndex, width, height, false, states));
+            }
+            catch (Exception ex) { result.SetException(ex); }
+        });
+        var bytes = result.Task.GetAwaiter().GetResult();
+        _cancellation.ThrowIfCancellationRequested();
+        return bytes;
+    }
+
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Thread _thread;
     private readonly CancellationToken _cancellation;

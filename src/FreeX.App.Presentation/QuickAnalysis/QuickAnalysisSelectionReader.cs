@@ -66,6 +66,34 @@ public static class QuickAnalysisSelectionReader
         return HasHeaderRow(sheet, range, StructuredTableSelectionPlanner.Describe(sheet, range));
     }
 
+    /// <summary>Guesses a sort header from the first two rows, as Excel does.</summary>
+    public static bool HasSortHeaderRow(Sheet sheet, GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (StructuredTableSelectionPlanner.Describe(sheet, range) is { } table)
+            return table.IncludesHeader;
+        if (range.RowCount < 2)
+            return false;
+
+        var firstRow = range.Start.Row;
+        for (var col = range.Start.Col; col <= range.End.Col; col++)
+        {
+            var first = sheet.GetValue(firstRow, col);
+            var second = sheet.GetValue(firstRow + 1, col);
+            if (first is BlankValue || second is BlankValue)
+                continue;
+
+            // Dates are numeric values in Excel; their number format is compared below.
+            var firstKind = first is DateTimeValue ? typeof(NumberValue) : first.GetType();
+            var secondKind = second is DateTimeValue ? typeof(NumberValue) : second.GetType();
+            if (firstKind != secondKind ||
+                sheet.GetEffectiveStyleId(firstRow, col) != sheet.GetEffectiveStyleId(firstRow + 1, col))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Classifies a single column over the bounded content range. A numeric column with trailing blanks is
     /// still Numeric; a

@@ -839,6 +839,103 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task FootnoteParagraphFormatting_ControlsAlignmentIndentAndSpacing()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? plain = null;
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? formatted = null;
+        var ran = await OnUiThread(() =>
+        {
+            IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> Layout(bool applyFormatting)
+            {
+                var doc = DocWithFootnote(1, "");
+                var note = doc.Footnotes[1];
+                note.Content.Clear();
+                note.Content.Add(new Paragraph("Alpha")
+                {
+                    Formatting = applyFormatting ? new ParagraphFormatting
+                    {
+                        Alignment = TextAlignment.Right, AlignmentIsSet = true
+                    } : ParagraphFormatting.Default
+                });
+                note.Content.Add(new Paragraph("Beta")
+                {
+                    Formatting = applyFormatting ? new ParagraphFormatting
+                    {
+                        IndentLeftPt = 24, FirstLineIndentPt = 12,
+                        SpaceBeforePt = 18, SpaceBeforeIsSet = true
+                    } : ParagraphFormatting.Default
+                });
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 2000));
+                return view.NoteRenderItems.ToArray();
+            }
+            plain = Layout(false);
+            formatted = Layout(true);
+        });
+        if (!ran) return;
+        double X(IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> items, string text) =>
+            items.Single(item => item.Text == text).X;
+        double YGap(IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> items) =>
+            items.Single(item => item.Text == "Beta").Y - items.Single(item => item.Text == "Alpha").Y;
+        X(formatted!, "Alpha").Should().BeGreaterThan(X(plain!, "Alpha") + 100);
+        (X(formatted!, "Beta") - X(plain!, "Beta")).Should().BeApproximately(48, 0.1);
+        YGap(formatted!).Should().BeGreaterThan(YGap(plain!) + 20);
+    }
+
+    [Fact]
+    public async Task UnbrokenFootnote_WrapsAtUnicodeTextElementBoundaries()
+    {
+        var source = string.Concat(Enumerable.Repeat("a\u0301\U0001F642", 120));
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, source);
+            doc.Page.WidthPt = 240;
+            doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 30;
+            doc.Page.AutoHyphenation = false;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(400, 2000));
+            items = view.NoteRenderItems;
+        });
+        if (!ran) return;
+        var chunks = items!.Where(item => !item.IsNumberMarker && item.Text.Length > 0).ToArray();
+        chunks.Select(item => item.Y).Distinct().Count().Should().BeGreaterThan(1);
+        string.Concat(chunks.Select(item => item.Text)).Should().Be(source);
+        var boundaries = System.Globalization.StringInfo.ParseCombiningCharacters(source).ToHashSet();
+        var offset = 0;
+        foreach (var chunk in chunks)
+        {
+            boundaries.Should().Contain(offset, "line breaks must not split text elements");
+            offset += chunk.Text.Length;
+        }
+    }
+
+    [Fact]
+    public async Task LongFootnote_ContinuationRetainsParagraphAlignment()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var note = new Footnote(1);
+            note.Content.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("longword", 900))));
+            note.Content.Add(new Paragraph("Tail")
+            {
+                Formatting = new ParagraphFormatting { Alignment = TextAlignment.Right, AlignmentIsSet = true }
+            });
+            doc.Footnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            items = view.NoteRenderItems.ToArray();
+        });
+        if (!ran) return;
+        items!.Single(item => item.Text == "Tail").X.Should().BeGreaterThan(500);
+    }
+
+    [Fact]
     public async Task LongFootnote_ContinuationRetainsParagraphAndRunFormatting()
     {
         IReadOnlyList<(string Text, RunFormatting Format, double Y)>? items = null;
@@ -1178,6 +1275,43 @@ public sealed class DocumentViewNoteRenderTests
         doc.Footnotes[1] = new Footnote(1, "First footnote.");
         doc.Footnotes[2] = new Footnote(2, "Second footnote.");
         return doc;
+    }
+
+    [Fact]
+    public async Task EachPageRestart_BodyAndTableMarksMatchTheirPageBands()
+    {
+        string[]? marks = null;
+        string[]? bandMarks = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.FootnoteNumbering.NumberRestart = NoteNumberRestart.EachPage;
+            var first = new Paragraph { Runs = { new Run("A"), Run.FootnoteReference(10), Run.FootnoteReference(20) } };
+            var second = new Paragraph { Runs = { Run.PageBreak(), new Run("B"), Run.FootnoteReference(30), Run.FootnoteReference(40) } };
+            doc.Blocks.Add(first);
+            doc.Blocks.Add(second);
+            var table = Table.Create(1, 1);
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs[0].Runs.Add(Run.FootnoteReference(50));
+            var nested = Table.Create(1, 1);
+            nested.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FootnoteReference(60));
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(table);
+            foreach (var id in new[] { 10, 20, 30, 40, 50, 60 })
+                doc.Footnotes[id] = new Footnote(id, "note");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            marks = Enumerable.Range(0, 3).Select(block => new string(view.GetPlacedForBlock(block)
+                .Where(g => char.IsDigit(g.Ch)).Select(g => g.Ch).ToArray())).ToArray();
+            bandMarks = view.NoteRenderItems.Where(item => item.IsNumberMarker)
+                .OrderBy(item => item.Y).Select(item => item.Text.Trim()).ToArray();
+        });
+        ran.Should().BeTrue();
+        marks.Should().Equal("12", "12", "4");
+        bandMarks.Should().Equal("1", "2", "1", "2", "3", "4");
     }
 
     // ── Test 16: the in-body reference mark shows the computed display sequence, not the raw id ──────

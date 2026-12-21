@@ -348,6 +348,112 @@ public sealed class DocumentViewTableEditTests
     }
 
     [Fact]
+    public async Task PageRef_to_later_table_row_uses_the_row_page()
+    {
+        string? referenceText = null;
+        string? targetPage = null;
+        var reference = Run.ComplexFieldRun(" PAGEREF rowTarget ", "old");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Runs = { reference } });
+            var table = Table.Create(55, 1);
+            for (var row = 0; row < table.Rows.Count; row++)
+            {
+                var paragraph = table.Rows[row].Cells[0].Paragraphs[0];
+                paragraph.Runs.Clear();
+                paragraph.Runs.Add(new Run($"Row {row + 1} "));
+            }
+            var target = table.Rows[54].Cells[0].Paragraphs[0];
+            target.BookmarkNames.Add("rowTarget");
+            target.Runs.Clear();
+            target.Runs.Add(new Run("x") { FieldKind = RunFieldKind.PageNumber });
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            referenceText = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            targetPage = string.Concat(view.GetCellPlaced(1, row: 54, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        targetPage.Should().NotBe("1");
+        referenceText.Should().Be(targetPage);
+        reference.Text.Should().Be("old");
+    }
+
+    [Fact]
+    public async Task TablePageField_uses_the_physical_page_of_the_cell()
+    {
+        string? visible = null;
+        var field = new Run("stale") { FieldKind = RunFieldKind.PageNumber };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("First page")
+            {
+                SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage)
+            });
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            visible = string.Concat(view.GetCellPlaced(1, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2");
+        field.Text.Should().Be("stale");
+    }
+
+    [Fact]
+    public async Task MultiPageTable_UsesLiveNumPagesWithoutMutatingCache()
+    {
+        string? visible = null;
+        var field = Run.NumPagesField("stale");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            for (var row = 1; row < table.Rows.Count; row++)
+            {
+                table.Rows[row].Cells[0].Paragraphs.Clear();
+                table.Rows[row].Cells[0].Paragraphs.Add(new Paragraph($"Table row {row + 1}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            view.PageCount.Should().BeGreaterThan(1);
+            visible = string.Concat(view.GetCellPlaced(0, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+            visible.Should().Be(view.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().NotBeNullOrEmpty();
+        field.Text.Should().Be("stale");
+    }
+
+    [Fact]
     public async Task MultiPageTable_UsesLiveSectionAndSectionPagesFieldsWithoutMutatingCache()
     {
         string? visible = null;

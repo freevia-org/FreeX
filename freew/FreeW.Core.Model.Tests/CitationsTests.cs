@@ -2,6 +2,18 @@ namespace FreeW.Core.Model.Tests;
 
 public class CitationsTests
 {
+    [Theory]
+    [InlineData(@" BIBLIOGRAPHY \f Unknown ")]
+    [InlineData(@" BIBLIOGRAPHY \l ")]
+    public void UnsupportedBibliographySwitches_PreserveCachedResult(string instruction)
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Sources.Add(new Source { Author = "Smith", Title = "Work" });
+        Citations.ResolveBibliographyField(doc, new ComplexField(instruction), "original").Should().Be("original");
+        Citations.ResolveBibliographyField(doc, new ComplexField(" BIBLIOGRAPHY ").WithLock(true), "locked")
+            .Should().Be("locked");
+    }
+
     [Fact]
     public void FormatInText_AuthorAndYear_ProducesAuthorCommaYear()
     {

@@ -753,16 +753,8 @@ public sealed partial class MainWindow
                 return;
             }
 
-            // Built as one CompositeWorkbookCommand (rather than executed as N separate
-            // DefineNamedRangeCommand calls) so this dialog action pushes a single undo entry,
-            // matching the WPF host's CreateNamedRangesFromSelectionCommand and real Excel:
-            // Ctrl+Z after "Create from Selection" must remove every name it just created in one
-            // step, not walk back one name at a time.
-            var commands = definedNames.BuildCreateCommands(planned);
-            var command = commands.Count == 1
-                ? (IWorkbookCommand)commands[0]
-                : new CompositeWorkbookCommand("Create Names from Selection", commands);
-            var result = _session.ExecuteReviewCommand(command);
+            // The shared command handles existing names and captures one undo entry.
+            var result = ExecuteCreateNamesFromSelection(options);
             if (!result.Success)
             {
                 warningText.Text = result.ErrorMessage ?? UiText.Get("InsertLoc_CouldNotCreateNames");
@@ -770,7 +762,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            RefreshShell(UiText.Format("InsertLoc_CreatedNamesFromSelection", commands.Count));
+            RefreshShell(UiText.Format("InsertLoc_CreatedNamesFromSelection", planned.Count));
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -828,6 +820,14 @@ public sealed partial class MainWindow
 
         await dialog.ShowDialog(this);
     }
+
+    private WorkbookCellEditResult ExecuteCreateNamesFromSelection(CreateNamesFromSelectionOptions options) =>
+        _session.ExecuteReviewCommand(new CreateNamedRangesFromSelectionCommand(
+            _session.SelectedRange,
+            options.UseTopRow,
+            options.UseLeftColumn,
+            options.UseBottomRow,
+            options.UseRightColumn));
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

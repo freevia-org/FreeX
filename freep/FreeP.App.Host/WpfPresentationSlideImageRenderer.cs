@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FreeP.App.Rendering.Wpf;
+using FreeP.App.Compositor;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Host;
@@ -57,12 +58,13 @@ internal static class WpfPresentationSlideImageRenderer
         return result ?? Array.Empty<byte>();
     }
 
-    private static byte[] RenderOnSta(
+    internal static byte[] RenderOnSta(
         Presentation presentation,
         int slideIndex,
         int widthPx,
         int heightPx,
-        bool includeCommentsAndInkMarkup)
+        bool includeCommentsAndInkMarkup,
+        IReadOnlyList<PresentationVideoShapeAnimationState>? states = null)
     {
         var canvas = new SlideCanvas
         {
@@ -71,6 +73,7 @@ internal static class WpfPresentationSlideImageRenderer
             RenderPrintMarkup = includeCommentsAndInkMarkup,
             // Keep exported images free of editor-only gridline and guide aids.
             RenderViewAidsEnabled = false,
+            VideoShapeStates = states?.ToDictionary(state => state.ShapeId),
         };
 
         canvas.Measure(new Size(widthPx, heightPx));

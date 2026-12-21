@@ -53,6 +53,7 @@ public sealed partial class MainWindow
 
     // Keep the latest source and the other destinations in this workbook for Refresh All.
     private TextImportRefreshSource? _lastImportSource;
+    private bool _isGetDataBusy;
     internal TextImportAccessStore ImportAccessStore { get; set; } = new();
     private readonly List<TextImportRefreshSource> _otherImportSources = [];
 
@@ -96,7 +97,7 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task ShowGetDataDialogAsync()
     {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+        if (_isOpening || _isSaving || _isGetDataBusy || !TryCommitPendingFormulaEdit())
             return;
 
         if (!((IStorageProvider)StorageProvider).CanOpen)
@@ -354,8 +355,10 @@ public sealed partial class MainWindow
         ApplyGetDataButtonChrome(cancelButton, minWidth: 90);
         AutomationProperties.SetAutomationId(cancelButton, "GetDataCancelButton");
 
-        loadButton.Click += (_, _) =>
+        loadButton.Click += (_, _) => RunGuarded(async () =>
         {
+            if (_isGetDataBusy)
+                return;
             if (selectedPath is null || decodedText is null)
             {
                 warningText.Text = UiText.Get("GetData_NoFileSelected");
@@ -363,27 +366,49 @@ public sealed partial class MainWindow
                 return;
             }
 
+            var path = selectedPath;
+            var text = decodedText;
+            var bytes = xmlBytes;
+            var identity = selectedIdentity;
             var options = BuildOptions();
-            string? error;
-            var imported = xmlBytes is not null
-                ? TryImportFromXml(selectedPath, xmlBytes, options, out error)
-                : TryImportFromText(selectedPath, decodedText, options, out error);
-            if (!imported)
+            using var cancellation = new CancellationTokenSource();
+            void CancelOnClose(object? sender, EventArgs args) => cancellation.Cancel();
+            dialog.Closed += CancelOnClose;
+            _isGetDataBusy = true;
+            loadButton.IsEnabled = browseButton.IsEnabled = false;
+            delimiterBox.IsEnabled = customDelimiterBox.IsEnabled = encodingBox.IsEnabled = false;
+            treatConsecutiveBox.IsEnabled = currentSheetButton.IsEnabled = newSheetButton.IsEnabled = false;
+            try
             {
-                warningText.Text = error ?? UiText.Get("GetData_ImportFailed");
-                warningText.IsVisible = true;
-                return;
-            }
+                var (imported, error) = await ImportGetDataSnapshotAsync(path, bytes, text, options,
+                    () => !cancellation.IsCancellationRequested, cancellationToken: cancellation.Token);
+                if (cancellation.IsCancellationRequested)
+                    return;
+                if (!imported)
+                {
+                    warningText.Text = error ?? UiText.Get("GetData_ImportFailed");
+                    warningText.IsVisible = true;
+                    return;
+                }
 
-            if (_lastImportSource is { } source)
-            {
-                _lastImportSource = source with { AccessIdentity = selectedIdentity };
-                if (OperatingSystem.IsMacOS())
-                    if (source.Metadata?.LocalAccessId is { } accessId)
-                        ImportAccessStore.Remember(accessId, selectedIdentity);
+                if (_lastImportSource is { } source)
+                {
+                    _lastImportSource = source with { AccessIdentity = identity };
+                    if (OperatingSystem.IsMacOS())
+                        if (source.Metadata?.LocalAccessId is { } accessId)
+                            ImportAccessStore.Remember(accessId, identity);
+                }
+                dialog.Close();
             }
-            dialog.Close();
-        };
+            finally
+            {
+                dialog.Closed -= CancelOnClose;
+                _isGetDataBusy = false;
+                loadButton.IsEnabled = browseButton.IsEnabled = true;
+                delimiterBox.IsEnabled = customDelimiterBox.IsEnabled = encodingBox.IsEnabled = true;
+                treatConsecutiveBox.IsEnabled = currentSheetButton.IsEnabled = newSheetButton.IsEnabled = true;
+            }
+        });
         cancelButton.Click += (_, _) => dialog.Close();
 
         var optionsGrid = new AvaloniaGrid { Margin = new Thickness(0, 0, 0, 8) };
@@ -444,70 +469,74 @@ public sealed partial class MainWindow
         await dialog.ShowDialog(this);
     }
 
-    /// <summary>
-    /// Parses <paramref name="decodedText"/> into a workbook through the existing delimited-text reader
-    /// (which performs the value coercion), then applies its first sheet at the resolved destination via
-    /// <see cref="ImportSheetCommand"/>. Remembers the source and the exact workbook and cell it wrote
-    /// to so Refresh can re-run the import in place. Returns false with a user message on failure.
-    /// </summary>
+    // Parsing uses a detached workbook. Apply only on the UI thread after checking that the
+    // workbook, destination and source are still current.
+    internal async Task<(bool Applied, string? Error)> ImportGetDataSnapshotAsync(
+        string filePath, byte[]? xmlBytes, string? decodedText, ImportDataOptions options,
+        Func<bool> isCurrent, WorkbookImportRefreshSource? refreshTarget = null,
+        CancellationToken cancellationToken = default)
+    {
+        var session = _session;
+        var destination = session.SelectedRange.Start;
+        bool IsCurrent() => !cancellationToken.IsCancellationRequested && !_isOpening && !_isSaving &&
+            ReferenceEquals(_session, session) && isCurrent() &&
+            (refreshTarget is not null ? refreshTarget.CanRefresh(session.Workbook) : session.SelectedRange.Start == destination);
+
+        if (!IsCurrent())
+            return (false, null);
+
+        GetDataSnapshotParser.ParsedGetData parsed;
+        try
+        {
+            parsed = await GetDataSnapshotParser.ParseAsync(xmlBytes, decodedText, options, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return (false, null);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or System.Xml.XmlException)
+        {
+            return (false, UiText.Format("GetData_ImportFailed", ex.Message));
+        }
+
+        if (!IsCurrent() || !TryCommitPendingFormulaEdit() || !IsCurrent())
+            return (false, null);
+        var applied = ApplyImportedData(filePath, parsed.Workbook, parsed.Adapter, options, out var error, refreshTarget);
+        return (applied, error);
+    }
+
+    // Synchronous entry points also support callers that already own a synchronous import transaction.
     private bool TryImportFromText(
-        string filePath,
-        string decodedText,
-        ImportDataOptions options,
-        out string? error,
-        WorkbookImportRefreshSource? refreshTarget = null)
+        string filePath, string decodedText, ImportDataOptions options, out string? error,
+        WorkbookImportRefreshSource? refreshTarget = null) =>
+        TryImportSnapshot(filePath, null, decodedText, options, out error, refreshTarget);
+
+    private bool TryImportFromXml(
+        string filePath, byte[] bytes, ImportDataOptions options, out string? error,
+        WorkbookImportRefreshSource? refreshTarget = null) =>
+        TryImportSnapshot(filePath, bytes, null, options, out error, refreshTarget);
+
+    private bool TryImportSnapshot(
+        string filePath, byte[]? xmlBytes, string? decodedText, ImportDataOptions options,
+        out string? error, WorkbookImportRefreshSource? refreshTarget)
     {
         error = null;
-        var workbook = _session.Workbook;
-        if (refreshTarget is not null && !refreshTarget.CanRefresh(workbook))
+        if (refreshTarget is not null && !refreshTarget.CanRefresh(_session.Workbook))
         {
             error = UiText.Get("GetData_RefreshNoSource");
             return false;
         }
-
-        var delimiter = ImportDataPlanner.ResolveDelimiter(options, decodedText);
-        // Resolve Detect again for each read. The delimiter, encoding and separator-directive policy
-        // must still match the wizard when the source file changes.
-        var allowSeparatorDirective = options.Delimiter == ImportDelimiterKind.Detect;
-
-        DelimitedTextFileAdapter adapter;
-        Workbook imported;
+        GetDataSnapshotParser.ParsedGetData parsed;
         try
         {
-            adapter = new DelimitedTextFileAdapter(
-                ".csv", "Text", delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);
-            // Re-encode the decoded text as UTF-8 and hand it to the shared reader so the import shares the
-            // exact value-coercion (formulas, errors, dates, numbers) used by a plain CSV file open.
-            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            using var stream = new MemoryStream(utf8.GetBytes(decodedText));
-            imported = adapter.Load(stream);
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException)
-        {
-            error = UiText.Format("GetData_ImportFailed", ex.Message);
-            return false;
-        }
-
-        return ApplyImportedData(filePath, imported, adapter, options, out error, refreshTarget);
-    }
-
-    private bool TryImportFromXml(
-        string filePath, byte[] bytes, ImportDataOptions options, out string? error,
-        WorkbookImportRefreshSource? refreshTarget = null)
-    {
-        var adapter = new SpreadsheetXmlFileAdapter();
-        Workbook imported;
-        try
-        {
-            using var stream = new MemoryStream(bytes);
-            imported = adapter.Load(stream);
+            parsed = GetDataSnapshotParser.Parse(xmlBytes, decodedText, options);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or System.Xml.XmlException)
         {
             error = UiText.Format("GetData_ImportFailed", ex.Message);
             return false;
         }
-        return ApplyImportedData(filePath, imported, adapter, options, out error, refreshTarget);
+        return ApplyImportedData(filePath, parsed.Workbook, parsed.Adapter, options, out error, refreshTarget);
     }
 
     private bool ApplyImportedData(
@@ -674,8 +703,25 @@ public sealed partial class MainWindow
     private static bool IsSpreadsheetXmlSource(string path) =>
         string.Equals(Path.GetExtension(path), ".xml", StringComparison.OrdinalIgnoreCase);
 
+    private async Task RunGetDataExclusiveAsync(Func<Task> operation)
+    {
+        if (_isGetDataBusy)
+            return;
+        _isGetDataBusy = true;
+        try
+        {
+            await operation();
+        }
+        finally
+        {
+            _isGetDataBusy = false;
+        }
+    }
+
     /// <summary>Refreshes each file-backed import in the current workbook.</summary>
-    private async Task RefreshImportedDataAsync()
+    private Task RefreshImportedDataAsync() => RunGetDataExclusiveAsync(RefreshImportedDataCoreAsync);
+
+    private async Task RefreshImportedDataCoreAsync()
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -699,9 +745,14 @@ public sealed partial class MainWindow
         }
     }
 
-    internal async Task RefreshImportedDataFromPathAsync(
+    internal Task RefreshImportedDataFromPathAsync(
         Func<string, Task<FileByteReadResult>> readSourceAsync,
-        Func<string, Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?>>? reauthorize = null)
+        Func<string, Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?>>? reauthorize = null) =>
+        RunGetDataExclusiveAsync(() => RefreshImportedDataFromPathCoreAsync(readSourceAsync, reauthorize));
+
+    private async Task RefreshImportedDataFromPathCoreAsync(
+        Func<string, Task<FileByteReadResult>> readSourceAsync,
+        Func<string, Task<(FileByteReadResult Read, WorkbookFileAccessIdentity Identity)?>>? reauthorize)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -770,10 +821,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        string? error;
-        var imported = source.Target.Adapter is SpreadsheetXmlFileAdapter
-            ? TryImportFromXml(source.Target.FilePath, readResult.Bytes, source.Options, out error, source.Target)
-            : TryImportFromText(source.Target.FilePath, ImportDataPlanner.DecodeBytes(readResult.Bytes, source.Options.Encoding), source.Options, out error, source.Target);
+        var isXml = source.Target.Adapter is SpreadsheetXmlFileAdapter;
+        var decoded = isXml ? null : await Task.Run(() => ImportDataPlanner.DecodeBytes(readResult.Bytes, source.Options.Encoding));
+        if (!IsCurrent())
+            return;
+        var (imported, error) = await ImportGetDataSnapshotAsync(source.Target.FilePath,
+            isXml ? readResult.Bytes : null, decoded, source.Options, IsCurrent, source.Target);
+        if (!IsCurrent() && !imported)
+            return;
         if (!imported)
         {
             ShowEditIssue(error ?? UiText.Get("GetData_ImportFailed"));
