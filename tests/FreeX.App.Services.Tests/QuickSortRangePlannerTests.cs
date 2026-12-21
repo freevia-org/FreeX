@@ -6,6 +6,49 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class QuickSortRangePlannerTests
 {
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Create_ExcludesTextHeaderWhenFormattingDiffersFromData(bool firstBold, bool secondBold, bool thirdBold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("Name"));
+        sheet.SetCell(Address(sheet, 2, 1), new TextValue("Zoe"));
+        sheet.SetCell(Address(sheet, 3, 1), new TextValue("Amy"));
+        var bold = CellStyle.Default.Clone();
+        bold.Bold = true;
+        var boldId = workbook.RegisterStyle(bold);
+        if (firstBold) sheet.GetCell(1, 1)!.StyleId = boldId;
+        if (secondBold) sheet.GetCell(2, 1)!.StyleId = boldId;
+        if (thirdBold) sheet.GetCell(3, 1)!.StyleId = boldId;
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range
+            .Should().Be(new GridRange(Address(sheet, 2, 1), Address(sheet, 3, 1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Create_IncludesTextFirstRowWhenFormattingIsUniform(bool bold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = CellStyle.Default.Clone();
+        style.Bold = bold;
+        var styleId = workbook.RegisterStyle(style);
+        foreach (var (row, value) in new[] { (1u, "Name"), (2u, "Zoe"), (3u, "Amy") })
+        {
+            sheet.SetCell(Address(sheet, row, 1), new TextValue(value));
+            sheet.GetCell(row, 1)!.StyleId = styleId;
+        }
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range.Should().Be(range);
+    }
+
     [Fact]
     public void Create_ExpandsSingleCellCurrentRegionAndUsesActiveColumn()
     {
