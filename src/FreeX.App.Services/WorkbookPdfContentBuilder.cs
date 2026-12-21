@@ -445,7 +445,8 @@ public static partial class WorkbookPdfContentBuilder
         AddVectorDrawingOps(workbook, sheet, exportPlan, request, ops, pageW, pageH, measurer);
 
         var (pageNumber, totalPages) = ResolveHeaderFooterPagination(exportPlan, request, sheet);
-        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(sheet, pageNumber);
+        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(
+            sheet, ResolvePhysicalSheetPageNumber(exportPlan, request));
         var header = headerFooter.Header;
         var footer = headerFooter.Footer;
         // Draft Quality suppresses raster pictures in the header and footer as it does on the sheet.
@@ -4939,7 +4940,23 @@ public static partial class WorkbookPdfContentBuilder
                 sheet,
                 pagePlan,
                 pageIndex,
-                textMeasurer);
+                textMeasurer,
+                sheetPageNumber: ResolvePhysicalSheetPageNumber(exportPlan, request));
+    }
+
+    private static int ResolvePhysicalSheetPageNumber(
+        PortablePdfExportPlan exportPlan, PortablePdfExportPageRequest request)
+    {
+        if (request.OriginalSheetPagination is { } original)
+            return original.PageIndex + 1;
+
+        // A sheet can have multiple print areas, each with its own local grid numbering.
+        // Export requests remain in sheet order, so count back to the first physical sheet page.
+        var index = request.ExportPageNumber - 1;
+        var first = index;
+        while (first > 0 && exportPlan.PageRequests[first - 1].PrintRange.Start.Sheet == request.PrintRange.Start.Sheet)
+            first--;
+        return index - first + 1;
     }
 
     private static int ResolvePageIndex(PortablePdfExportPageRequest request, PagePaginationResult pagePlan)
