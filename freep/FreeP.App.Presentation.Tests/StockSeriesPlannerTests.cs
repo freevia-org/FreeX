@@ -138,4 +138,45 @@ public sealed class StockSeriesPlannerTests
             Assert.Equal(bar.Y + bar.Height / 2, label.Bounds.Y + label.Bounds.Height / 2, 8);
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VolumeGeometryAndLabelsUseTypedSeriesOwnershipNotNames(bool legacy)
+    {
+        var chart = new ChartShape { ChartType = ChartType.Stock };
+        chart.Categories.Add("A");
+        void Add(double value, string? name, int group = 0)
+        {
+            var series = new ChartSeries { Name = name, PlotGroupIndex = group };
+            series.Values.Add(value);
+            if (value == 1000)
+                series.DataLabels = new ChartDataLabels { ShowValue = true, Position = DataLabelPosition.Center };
+            chart.Series.Add(series);
+        }
+        if (legacy)
+        {
+            Add(1000, null);
+            Add(10, "Volume");
+            Add(14, "High");
+            Add(8, "Low");
+            Add(12, "Close");
+        }
+        else
+        {
+            chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered });
+            Add(10, "Volume");
+            Add(1000, null, 1);
+            Add(14, "High");
+            Add(8, "Low");
+            Add(12, "Close");
+        }
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+        var bar = Assert.Single(ChartRenderPlanner.BuildStockVolumePrimitives(chart, plot));
+        var label = Assert.Single(ChartRenderPlanner.BuildDataLabelPlans(chart, plot));
+        Assert.Equal(legacy ? 0 : 1, bar.SeriesIndex);
+        Assert.Equal(bar.SeriesIndex, label.SeriesIndex);
+        Assert.Equal(bar.Bounds.X + bar.Bounds.Width / 2, label.Bounds.X + label.Bounds.Width / 2, 8);
+        Assert.Equal(bar.Bounds.Y + bar.Bounds.Height / 2, label.Bounds.Y + label.Bounds.Height / 2, 8);
+    }
 }

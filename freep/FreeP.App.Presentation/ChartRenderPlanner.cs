@@ -5046,8 +5046,7 @@ public static partial class ChartRenderPlanner
         if (chart.ChartType != ChartType.Stock || !plot.HasPositiveArea)
             return Array.Empty<ChartRectPrimitive>();
 
-        int volumeSeriesIndex = TryResolveStockVolumeSeries(chart);
-        if (volumeSeriesIndex < 0)
+        if (!StockSeriesPlanner.TryResolve(chart, out var dimensions) || dimensions!.Volume is not int volumeSeriesIndex)
             return Array.Empty<ChartRectPrimitive>();
 
         int categoryCount = ResolveChartCategoryCount(chart);
@@ -6751,11 +6750,6 @@ public static partial class ChartRenderPlanner
         lowSeriesIndex = dimensions?.Low ?? -1;
         closeSeriesIndex = dimensions?.Close ?? -1;
         return resolved;
-    }
-
-    private static int TryResolveStockVolumeSeries(ChartShape chart)
-    {
-        return StockSeriesPlanner.TryResolve(chart, out var dimensions) ? dimensions!.Volume ?? -1 : -1;
     }
 
     private static int ResolveChartCategoryCount(ChartShape chart)
