@@ -78,6 +78,12 @@ public static class ClipboardRichContentSnapshot
         bool IntersectsCopiedArea(GridRange candidate) =>
             areas is { Count: > 0 } ? areas.Any(area => area.Overlaps(candidate)) : range.Overlaps(candidate);
 
+        foreach (var region in source.MergedRegions)
+        {
+            if (IntersectsCopiedArea(region))
+                snapshot.AddMergedRegion(region);
+        }
+
         foreach (var validation in source.DataValidations)
         {
             if (IntersectsCopiedArea(validation.AppliesTo) || validation.AdditionalRanges.Any(IntersectsCopiedArea))
