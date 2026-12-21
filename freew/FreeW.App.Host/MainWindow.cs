@@ -422,6 +422,7 @@ public sealed partial class MainWindow : Window
 
         var editor = new DocumentView(_platformClipboard) { Margin = new Thickness(40, 24, 40, 24) };
         _editor = editor;
+        editor.CitationEditRequested += OnCitationEditRequested;
         _lastFocusedDocumentEditor = editor;
         _editorChromeRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -3395,6 +3396,7 @@ public sealed partial class MainWindow : Window
         // Both panes deliberately attach to the same model instance. Synchronization below only
         // refreshes the peer projection, so neither pane loses its command history on every edit.
         splitEditor.LoadModel(_editor.Model);
+        splitEditor.CitationEditRequested += OnCitationEditRequested;
         splitEditor.SetViewMode(_editor.ViewMode);
         splitEditor.ZoomLevel = _editor.ZoomLevel;
         splitEditor.ApplyViewDepthLayout(_viewSession.CurrentDepth.Layout);
