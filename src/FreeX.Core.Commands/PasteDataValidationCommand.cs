@@ -54,6 +54,12 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
 
         var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
         var targetSheet = ctx.GetSheet(_sheetId);
+        // A formatting paste also queues validation transfer to replace destination rules.
+        // With no rules on either sheet there is nothing to transfer or clear, even when
+        // the destination is protected.
+        if (sourceSheet.DataValidations.Count == 0 && targetSheet.DataValidations.Count == 0)
+            return new CommandOutcome(true, IsNoOp: true);
+
         if (CommandGuards.RejectIfProtected(targetSheet) is { } protectedOutcome)
             return protectedOutcome;
 

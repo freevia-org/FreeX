@@ -70,6 +70,9 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
     public string Label => "Paste Special";
 
+    /// <summary>Full-format paste requires permission even when the styles happen to match.</summary>
+    internal bool RequiresFormatCellsPermission { get; init; }
+
     /// <summary>
     /// Source hyperlinks to carry with an arithmetic Operation paste of "All" (Excel replaces the
     /// destination hyperlink with the source's, or removes it when the source has none, for every
@@ -149,9 +152,27 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         var cells = BuildDestinationCells(ctx.Workbook, sheet).ToList();
         if (sheet.IsProtected)
         {
-            foreach (var (address, _, _) in cells)
+            if (cells.Count > 0 && RequiresFormatCellsPermission &&
+                CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } fullFormatRejection)
+            {
+                return fullFormatRejection;
+            }
+
+            foreach (var (address, cell, _) in cells)
+            {
                 if (!CommandGuards.CanEditCell(ctx.Workbook, sheet, address))
                     return CommandGuards.RejectSheetProtected();
+
+                // Value/formula-only pastes retain the destination style. Special pastes can
+                // also carry a source style or number format, including during an operation.
+                // Check the actual planned style before changing any cells on the sheet.
+                if (cell is not null &&
+                    cell.StyleId != sheet.GetEffectiveStyleId(address.Row, address.Col) &&
+                    CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } formatRejection)
+                {
+                    return formatRejection;
+                }
+            }
         }
 
         if (CommandGuards.RejectIfSplitsArray(sheet, cells.Select(c => c.Address), allowDynamicSpillMemberWrite: true) is { } splitsArrayRejection)
