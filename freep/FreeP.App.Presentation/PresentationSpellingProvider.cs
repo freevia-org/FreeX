@@ -17,8 +17,12 @@ public sealed class PresentationSpellingProvider : IPresentationSpellingProvider
 {
     public static PresentationSpellingProvider Default { get; } = new();
 
+    private const int SuggestionCacheCapacity = 256;
     private readonly Lazy<HashSet<string>> _us = new(() => Load("en_US"));
     private readonly Lazy<HashSet<string>> _gb = new(() => Load("en_GB-ise"));
+    private readonly object _cacheLock = new();
+    private readonly Dictionary<(HashSet<string> Dictionary, string Word), Lazy<IReadOnlyList<string>>> _suggestions = new();
+    private readonly Queue<(HashSet<string> Dictionary, string Word)> _insertionOrder = new();
 
     public bool? Check(string word, string? language) =>
         GetDictionary(language) is { } dictionary ? dictionary.Contains(Normalize(word)) : null;
@@ -30,6 +34,24 @@ public sealed class PresentationSpellingProvider : IPresentationSpellingProvider
         if (dictionary is null || value.Length is < 2 or > 32 || dictionary.Contains(value))
             return [];
 
+        Lazy<IReadOnlyList<string>> result;
+        lock (_cacheLock)
+        {
+            var key = (dictionary, value);
+            if (!_suggestions.TryGetValue(key, out result!))
+            {
+                if (_suggestions.Count == SuggestionCacheCapacity)
+                    _suggestions.Remove(_insertionOrder.Dequeue());
+                result = new Lazy<IReadOnlyList<string>>(() => BuildSuggestions(dictionary, value));
+                _suggestions.Add(key, result);
+                _insertionOrder.Enqueue(key);
+            }
+        }
+        return result.Value;
+    }
+
+    private static IReadOnlyList<string> BuildSuggestions(HashSet<string> dictionary, string value)
+    {
         var candidates = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string candidate, int cost)
         {

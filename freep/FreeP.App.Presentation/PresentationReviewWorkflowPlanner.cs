@@ -665,6 +665,7 @@ public sealed record PresentationProofingIssueMatch(
     string Message)
 {
     public string? SuggestedReplacement { get; init; }
+    internal Lazy<string>? DeferredSuggestion { get; init; }
 }
 
 public sealed record PresentationProofingIssueDescriptor(
@@ -674,7 +675,13 @@ public sealed record PresentationProofingIssueDescriptor(
     string Text,
     string Message)
 {
-    public string? SuggestedReplacement { get; init; }
+    private string? _suggestedReplacement;
+    internal Lazy<string>? DeferredSuggestion { get; init; }
+    public string? SuggestedReplacement
+    {
+        get => _suggestedReplacement ?? DeferredSuggestion?.Value;
+        init => _suggestedReplacement = value;
+    }
 }
 
 public sealed record PresentationProofingIgnoredIssueDescriptor(
@@ -2481,7 +2488,11 @@ public static class PresentationReviewWorkflowPlanner
                     Math.Clamp(match.Start, 0, scope.Text.Length),
                     Math.Clamp(match.Length, 0, Math.Max(0, scope.Text.Length - Math.Clamp(match.Start, 0, scope.Text.Length))),
                     match.Text,
-                    match.Message) { SuggestedReplacement = match.SuggestedReplacement });
+                    match.Message)
+                {
+                    SuggestedReplacement = match.SuggestedReplacement,
+                    DeferredSuggestion = match.DeferredSuggestion
+                });
             }
         }
 
@@ -2517,7 +2528,9 @@ public static class PresentationReviewWorkflowPlanner
         var rows = visibleIssues
             .Select((issue, index) =>
             {
-                var suggestion = issue.SuggestedReplacement ?? SuggestProofingReplacement(issue.Text);
+                var suggestion = issue.DeferredSuggestion is not null && normalizedSelection != index
+                    ? string.Empty
+                    : issue.SuggestedReplacement ?? SuggestProofingReplacement(issue.Text);
                 var canApply = normalizedSelection == index &&
                     suggestion.Length > 0 &&
                     !string.Equals(issue.Text, suggestion, StringComparison.Ordinal);
@@ -3004,37 +3017,31 @@ public static class PresentationReviewWorkflowPlanner
             var language = languages.FirstOrDefault();
             if (spellingProvider.Check(word.Text, language) != false)
                 continue;
-            var suggestion = spellingProvider.Suggest(word.Text, language).FirstOrDefault();
             yield return new PresentationProofingIssueMatch(word.Start, word.Length, word.Text,
                 ProofingPossibleMisspellingMessage)
             {
-                SuggestedReplacement = suggestion is null ? string.Empty : MatchReplacementCasing(word.Text, suggestion)
+                DeferredSuggestion = new Lazy<string>(() =>
+                {
+                    var suggestion = spellingProvider.Suggest(word.Text, language).FirstOrDefault();
+                    return suggestion is null ? string.Empty : MatchReplacementCasing(word.Text, suggestion);
+                })
             };
         }
 
-        foreach (var repeatedWord in ScanRepeatedWords(scope.Text))
-            yield return repeatedWord;
-
-        foreach (var repeatedTerminalPunctuation in ScanRepeatedTerminalPunctuation(scope.Text))
-            yield return repeatedTerminalPunctuation;
-
-        foreach (var punctuationSpacing in ScanPunctuationSpacing(scope.Text))
-            yield return punctuationSpacing;
-
-        foreach (var extraSpacing in ScanExtraInteriorSpaces(scope.Text))
-            yield return extraSpacing;
-
-        foreach (var sentenceStart in ScanSentenceStartCapitalization(scope.Text))
-            yield return sentenceStart;
-
-        foreach (var articleAgreement in ScanArticleAgreement(scope.Text))
-            yield return articleAgreement;
-
-        foreach (var subjectVerbAgreement in ScanSubjectVerbAgreement(scope.Text))
-            yield return subjectVerbAgreement;
-
-        foreach (var grammarConfusion in ScanGrammarConfusions(scope.Text))
-            yield return grammarConfusion;
+        var grammarIssues = ScanRepeatedWords(scope.Text)
+            .Concat(ScanRepeatedTerminalPunctuation(scope.Text))
+            .Concat(ScanPunctuationSpacing(scope.Text))
+            .Concat(ScanExtraInteriorSpaces(scope.Text))
+            .Concat(ScanSentenceStartCapitalization(scope.Text))
+            .Concat(ScanArticleAgreement(scope.Text))
+            .Concat(ScanSubjectVerbAgreement(scope.Text))
+            .Concat(ScanGrammarConfusions(scope.Text));
+        foreach (var issue in grammarIssues)
+        {
+            if (!scope.LanguageSpans.Any(span => span.NoProof &&
+                span.Start < issue.Start + issue.Length && issue.Start < span.Start + span.Length))
+                yield return issue;
+        }
     }
 
     private static string SuggestProofingReplacement(string text)
