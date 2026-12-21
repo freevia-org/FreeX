@@ -22002,7 +22002,6 @@ public sealed partial class DocumentView : RichTextBox
             // Page geometry used to (a) place numbers in the left margin and (b) approximate page resets.
             var (_, contentHeight) = PageLayout.ContentAreaDip(page);
             var (leftMarginDip, _, _, _) = PageLayout.MarginsDip(page);
-            var gutterRight = Math.Max(0, leftMarginDip - PageLayout.PointsToDip(6));
 
             var origin = FirstLineTop(doc);
             if (origin is not { } topY)
@@ -22072,7 +22071,12 @@ public sealed partial class DocumentView : RichTextBox
                     var rect = laidOutLines[index].Rect;
                     if (plan.IsVisible && !rect.IsEmpty
                         && rect.Bottom >= bounds.Top && rect.Top <= bounds.Bottom)
+                    {
+                        var section = sections[laidOutLines[index].Source.SectionIndex];
+                        var gutterRight = LineNumberGutterPlanner.RightEdgeDip(
+                            leftMarginDip, 0, section.Page.LineNumberDistanceTwips);
                         DrawNumber(drawingContext, plan.Number, rect, gutterRight, pixelsPerDip);
+                    }
                 }
             }
             finally
