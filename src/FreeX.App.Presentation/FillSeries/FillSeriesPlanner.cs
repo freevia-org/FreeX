@@ -643,9 +643,17 @@ public static class FillSeriesPlanner
                 };
                 if (lineSeed is not null)
                 {
+                    if (!TryToCalendarDate(lineSeed.Value, uses1904DateSystem, out var calendarSeed))
+                    {
+                        // A loaded date cell may contain an unrepresentable serial.
+                        // Leave this line untouched and allow later lines to reseed.
+                        hasValue = false;
+                        lineStopped = true;
+                        continue;
+                    }
                     writeAsNumber = lineSeedValue is NumberValue;
                     seed = lineSeed.Value;
-                    preserveEndOfMonth = IsLastDayOfMonth(ToCalendarDate(lineSeed.Value, uses1904DateSystem));
+                    preserveEndOfMonth = IsLastDayOfMonth(calendarSeed);
                     stepIndex = 1;
                     value = NextDateSerial(seed, seed, step, dateUnit, preserveEndOfMonth, stepIndex, uses1904DateSystem);
                     hasValue = true;
@@ -1132,6 +1140,23 @@ public static class FillSeriesPlanner
 
     private static DateTime ToCalendarDate(double serial, bool uses1904DateSystem) =>
         uses1904DateSystem ? new DateTime(1904, 1, 1).AddDays(serial) : new DateTimeValue(serial).ToDateTime();
+
+    private static bool TryToCalendarDate(double serial, bool uses1904DateSystem, out DateTime date)
+    {
+        date = default;
+        if (!double.IsFinite(serial))
+            return false;
+
+        try
+        {
+            date = ToCalendarDate(serial, uses1904DateSystem);
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or OverflowException)
+        {
+            return false;
+        }
+    }
 
     private static double FromCalendarDate(DateTime date, bool uses1904DateSystem) =>
         uses1904DateSystem ? (date - new DateTime(1904, 1, 1)).TotalDays : DateTimeValue.FromDateTime(date).Value;
