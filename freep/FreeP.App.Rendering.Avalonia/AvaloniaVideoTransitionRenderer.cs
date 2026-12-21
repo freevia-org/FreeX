@@ -60,6 +60,26 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushTransform(Matrix.CreateTranslation(state.IncomingOffsetX, state.IncomingOffsetY)))
                         context.DrawImage(to, bounds);
                     break;
+                case TransitionKind.Cover:
+                case TransitionKind.Uncover:
+                case TransitionKind.Split:
+                    var directional = (frame.CoverUncoverSplitPlan
+                        ?? throw new InvalidDataException("Missing Cover/Uncover/Split plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    if (frame.Kind == TransitionKind.Cover)
+                    {
+                        context.DrawImage(from, bounds);
+                        using (context.PushTransform(Matrix.CreateTranslation(directional.IncomingX, directional.IncomingY)))
+                            context.DrawImage(to, bounds);
+                        break;
+                    }
+                    var mask = new GeometryGroup();
+                    foreach (var rect in directional.Clips)
+                        mask.Children.Add(new RectangleGeometry(new Rect(rect.X, rect.Y, rect.Width, rect.Height)));
+                    context.DrawImage(directional.ClipOutgoing ? to : from, bounds);
+                    using (context.PushGeometryClip(mask))
+                        context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
+                    break;
                 case TransitionKind.PageCurlSingle:
                 case TransitionKind.PageCurlDouble:
                     var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
