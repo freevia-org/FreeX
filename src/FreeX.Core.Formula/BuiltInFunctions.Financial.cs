@@ -16,10 +16,10 @@ public static partial class BuiltInFunctions
     private static bool TryGetFinancialDate(double serial, out DateTime date, bool uses1904DateSystem = false)
     {
         date = default;
-        if (!double.IsFinite(serial) || serial < 0 || serial > 2958465.0)
+        if (!double.IsFinite(serial) || serial < 0)
             return false;
-        date = SerialToDate(serial, uses1904DateSystem);
-        return true;
+        // Financial date arguments are truncated to whole Excel serial days before validation.
+        return ExcelDateSystem.TrySerialToDate(Math.Floor(serial), uses1904DateSystem, out date);
     }
 
     private static double DateToSerial(DateTime d, bool uses1904DateSystem = false) =>
