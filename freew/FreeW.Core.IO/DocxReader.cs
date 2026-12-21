@@ -2461,6 +2461,10 @@ public static partial class DocxReader
                 sb.Append('\t');
             else if (child.Name == W + "br")
                 sb.Append('\n');
+            else if (child.Name == W + "softHyphen")
+                sb.Append(Hyphenator.SoftHyphen);
+            else if (child.Name == W + "noBreakHyphen")
+                sb.Append(Hyphenator.NoBreakHyphen);
         }
     }
 

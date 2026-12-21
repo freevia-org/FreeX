@@ -293,6 +293,33 @@ public static class Citations
         return parenthetical && result.Length > 0 ? "(" + result + ")" : result;
     }
 
+    /// <summary>Recomputes an inline bibliography result without adding a separate heading.</summary>
+    public static string ResolveBibliographyField(TextDocument document, ComplexField field, string cached)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.Keyword != "BIBLIOGRAPHY" || field.IsLocked || field.NestedFields is { Count: > 0 })
+            return cached;
+
+        var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
+        for (var index = 0; index < tokens.Count; index++)
+        {
+            var option = tokens[index];
+            if (option.Length != 2 || option[0] != '\\' || ++index >= tokens.Count)
+                return cached;
+            var value = tokens[index];
+            if (char.ToLowerInvariant(option[1]) == 'l' && int.TryParse(value, out _))
+                continue;
+            if (option[1] == '*' && (value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            return cached;
+        }
+
+        return string.Join("\n", BuildBibliography(document, document.BibliographyStyle)
+            .Skip(1).Select(paragraph => paragraph.PlainText));
+    }
+
     private sealed record CitationFieldEntry(
         string Tag, string Prefix = "", string Suffix = "", string Pages = "",
         bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false);

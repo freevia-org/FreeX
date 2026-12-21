@@ -55,7 +55,7 @@ public static class ComplexFieldEngine
     }
 
     private static bool CanRecomputeKeyword(string keyword) =>
-        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "STYLEREF" or "IF"
+        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "BIBLIOGRAPHY" or "STYLEREF" or "IF"
             or "DOCPROPERTY" or "DOCVARIABLE" or "CREATEDATE" or "SAVEDATE" or "LASTSAVEDBY"
             or "TEMPLATE" or "NUMWORDS" or "NUMCHARS" or "REVNUM" or "EDITTIME" or "PRINTDATE";
 
@@ -180,6 +180,7 @@ public static class ComplexFieldEngine
             "NOTEREF" => ResolveNoteRef(document, field, blockIndex, run, run.Text, sourcePosition),
             "SEQ" => ResolveSeq(document, field, run, nestedOwner),
             "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
+            "BIBLIOGRAPHY" => Citations.ResolveBibliographyField(document, field, run.Text),
             "STYLEREF" => ResolveStyleRef(document, field, blockIndex, run.Text),
             "IF" => ResolveIf(document, FieldForIfEvaluation(field), run.Text),
             "DOCPROPERTY" => ResolveDocProperty(document, field, run.Text),
