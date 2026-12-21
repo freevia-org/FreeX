@@ -8130,7 +8130,8 @@ public sealed partial class DocumentView : RichTextBox
             layoutWidth,
             layoutHeight,
             (value, formatting) => MeasureFloatingShapeText(value, formatting).Width,
-            formatting => MeasureFloatingShapeText("Ag", formatting).Height);
+            formatting => MeasureFloatingShapeText("Ag", formatting).Height,
+            defaultFontSizePt: 9);
 
         var canvas = new Canvas
         {

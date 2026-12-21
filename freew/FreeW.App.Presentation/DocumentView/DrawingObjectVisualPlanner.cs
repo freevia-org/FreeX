@@ -211,7 +211,8 @@ public static class DrawingObjectTextLayoutPlanner
         double widthDip,
         double heightDip,
         Func<string, RunFormatting, double> measure,
-        Func<RunFormatting, double> lineHeight)
+        Func<RunFormatting, double> lineHeight,
+        double defaultFontSizePt = 11)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(measure);
@@ -315,7 +316,10 @@ public static class DrawingObjectTextLayoutPlanner
                         var element = System.Globalization.StringInfo.GetNextTextElement(text, offset);
                         if (char.IsWhiteSpace(element[0]))
                             break;
-                        width += Math.Max(1, measure(element, paragraph.Runs[RunAt(offset, false)].Formatting));
+                        var f = paragraph.Runs[RunAt(offset, false)].Formatting;
+                        var display = DrawingObjectTextTypography.Resolve(element, f, defaultFontSizePt);
+                        width += Math.Max(1, measure(display.Text, display.Formatting)
+                            + DrawingObjectTextTypography.Advance(element, f));
                         offset += element.Length;
                     }
                     return width;
@@ -352,7 +356,9 @@ public static class DrawingObjectTextLayoutPlanner
                         }
                     }
 
-                    var glyphWidth = Math.Max(1, measure(element, run.Formatting));
+                    var display = DrawingObjectTextTypography.Resolve(element, run.Formatting, defaultFontSizePt);
+                    var glyphWidth = Math.Max(1, measure(display.Text, display.Formatting)
+                        + DrawingObjectTextTypography.Advance(element, run.Formatting));
                     if (current.Width > 0 && current.Width + glyphWidth > lineContentWidth)
                     {
                         FinishLine(justify: true);
@@ -360,11 +366,13 @@ public static class DrawingObjectTextLayoutPlanner
                         AddCaret(offset, false);
                     }
 
-                    var glyphHeight = Math.Max(1, lineHeight(run.Formatting));
-                    current.LineHeight = Math.Max(current.LineHeight, glyphHeight);
+                    var sourceHeight = Math.Max(1, lineHeight(run.Formatting));
+                    var glyphHeight = Math.Max(1, lineHeight(display.Formatting));
+                    current.LineHeight = Math.Max(current.LineHeight, sourceHeight);
                     current.Glyphs.Add(new TextLayoutGlyph(
-                        element, run.ParagraphIndex, run.RunIndex, offset - starts[RunAt(offset, false)],
-                        current.Width, glyphWidth, glyphHeight, run.Formatting));
+                        display.Text, run.ParagraphIndex, run.RunIndex, offset - starts[RunAt(offset, false)],
+                        current.Width, glyphWidth, glyphHeight, display.Formatting,
+                        display.IsSmallCapital ? Math.Max(0, sourceHeight - glyphHeight) : 0));
                     current.Width += glyphWidth;
                     offset += element.Length;
                     AddCaret(offset, true);
@@ -434,7 +442,7 @@ public static class DrawingObjectTextLayoutPlanner
                     line.Index,
                     TextInsetDip + line.Left + alignmentOffset + glyph.X + JustifyOffset(glyph.X),
                     TextInsetDip + y + Math.Max(0, (effectiveHeight - line.LineHeight) / 2)
-                        + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
+                        + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting) + glyph.BaselineShift,
                     glyph.Width + JustifyOffset(glyph.X + glyph.Width) - JustifyOffset(glyph.X),
                     glyph.Height,
                     glyph.Formatting) { Text = glyph.Text });
@@ -499,7 +507,8 @@ public static class DrawingObjectTextLayoutPlanner
         double X,
         double Width,
         double Height,
-        RunFormatting Formatting);
+        RunFormatting Formatting,
+        double BaselineShift);
 
     private sealed record TextLayoutCaret(
         int ParagraphIndex,
