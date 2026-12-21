@@ -57,11 +57,113 @@ public static class ChartDataTableLayoutPlanner
         return new ColumnLayout(fitted, preferred.Select(value => value * Math.Max(0, width) / total).ToArray());
     }
 
+    /// <summary>
+    /// Excel's series-by-category data table: the series-name column sits to the left of the plot
+    /// area (under the value axis labels) and the category columns divide the plot width into the
+    /// plot's category slots, so each value sits under its category. <see cref="SeriesRowLayout.Left"/>
+    /// is the table's left edge, <c>plotLeft - Widths[0]</c>.
+    /// </summary>
+    public sealed record SeriesRowLayout(double Left, double FontSize, IReadOnlyList<double> Widths);
+
+    /// <summary>Width the series-name column needs, keys included, at <paramref name="fontSize"/>.</summary>
+    public static double MeasureSeriesNameColumn(
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyDictionary<int, int> legendKeys,
+        double fontSize,
+        ITextMeasurer measurer,
+        string? fontFamily = null)
+    {
+        var width = 0.0;
+        for (var row = 1; row < rows.Count; row++)
+        {
+            if (rows[row].Count == 0)
+                continue;
+            var hasKey = legendKeys.ContainsKey(row);
+            var label = ChartDataTableLegendKeyPlanner.GetLabel(rows[row][0], hasKey);
+            width = Math.Max(width, measurer.Measure(label, fontFamily, fontSize, false, false).Width + (hasKey ? 12 : 0));
+        }
+
+        return Math.Max(28, width + 10);
+    }
+
+    public static SeriesRowLayout PlanSeriesRowColumns(
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyDictionary<int, int> legendKeys,
+        double plotLeft,
+        double plotWidth,
+        double fontSize,
+        ITextMeasurer measurer,
+        string? fontFamily = null)
+    {
+        var categoryCount = Math.Max(1, rows.Count == 0 ? 0 : rows.Max(row => row.Count) - 1);
+        var slot = Math.Max(0, plotWidth) / categoryCount;
+
+        // Shrink the font (down to 5 pt) until every category header and value fits its slot and
+        // the series names fit the room left of the plot.
+        bool Fits(double size)
+        {
+            if (MeasureSeriesNameColumn(rows, legendKeys, size, measurer, fontFamily) > Math.Max(0, plotLeft) + 0.5)
+                return false;
+            foreach (var row in rows)
+            {
+                for (var column = 1; column < row.Count; column++)
+                {
+                    if (measurer.Measure(row[column], fontFamily, size, false, false).Width + 8 > slot)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        var fitted = fontSize;
+        if (!Fits(fitted))
+        {
+            var low = Math.Min(5, fontSize);
+            var high = fontSize;
+            for (var iteration = 0; iteration < 16; iteration++)
+            {
+                var middle = (low + high) / 2;
+                if (Fits(middle))
+                    low = middle;
+                else
+                    high = middle;
+            }
+            fitted = low;
+        }
+
+        var nameWidth = Math.Min(Math.Max(0, plotLeft), MeasureSeriesNameColumn(rows, legendKeys, fitted, measurer, fontFamily));
+        var widths = new double[categoryCount + 1];
+        widths[0] = nameWidth;
+        for (var column = 1; column <= categoryCount; column++)
+            widths[column] = slot;
+        return new SeriesRowLayout(plotLeft - nameWidth, fitted, widths);
+    }
+
+    /// <summary>
+    /// For a series-by-category table under a horizontal category axis, the chart with its category
+    /// axis labels hidden: the table's header row shows the category names in their place, as in
+    /// Excel. Other charts are returned unchanged.
+    /// </summary>
+    public static ChartModel HideCategoryLabelsUnderTable(ChartModel chart)
+    {
+        if (chart.DataTable is null || !ChartDataTableRowsPlanner.AlignsToCategoryAxis(chart) || !chart.ShowXAxisLabels)
+            return chart;
+        var clone = chart.ShallowClone();
+        clone.ShowXAxisLabels = false;
+        return clone;
+    }
+
     public static double ResolveBottomAxisGutter(
         ChartModel chart,
         ChartLayout layout,
         ITextMeasurer textMeasurer)
     {
+        // Excel's series-by-category table sits right on the category axis line: its header row
+        // replaces the axis labels.
+        if (ChartDataTableRowsPlanner.AlignsToCategoryAxis(chart) && !chart.ShowXAxisLabels &&
+            layout.CategoryAxis?.Side == AxisSide.Bottom && string.IsNullOrWhiteSpace(layout.CategoryAxis.Title))
+            return 0;
+
         var bottomAxes = new[] { layout.CategoryAxis, layout.ValueAxis, layout.SecondaryValueAxis }
             .Where(axis => axis?.Side == AxisSide.Bottom)
             .ToArray();

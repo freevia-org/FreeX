@@ -439,6 +439,81 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Shape_paragraph_commands_target_the_text_selection_and_undo_without_touching_body()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 200, shapeHeightPt: 100, text: "ignored");
+            var body = (Paragraph)doc.Blocks[0];
+            var shape = body.Runs[1].Shape!;
+            var bodyFormat = body.Formatting;
+            shape.TextParagraphs.Clear();
+            foreach (var value in new[] { "first", "second", "third" })
+            {
+                var paragraph = new Paragraph();
+                paragraph.Runs.Add(new Run(value));
+                shape.TextParagraphs.Add(paragraph);
+            }
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectShapeTextRangeForTest(1, 0, 3).Should().BeTrue();
+            view.SetAlignment(TextAlignment.Center);
+            shape.TextParagraphs[1].Formatting.Alignment.Should().Be(TextAlignment.Center);
+            shape.TextParagraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Left);
+            body.Formatting.Should().Be(bodyFormat);
+            view.Undo();
+            shape.TextParagraphs[1].Formatting.Alignment.Should().Be(TextAlignment.Left);
+            view.Redo();
+            shape.TextParagraphs[1].Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SelectAll();
+            view.ToggleList(ListKind.Number);
+            shape.TextParagraphs.Should().OnlyContain(p => p.Formatting.ListKind == ListKind.Number);
+            body.Formatting.Should().Be(bodyFormat);
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+            shape.TextParagraphs.Should().OnlyContain(p => p.Formatting.ListLevel == 1);
+            view.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = KeyModifiers.Shift
+            });
+            shape.TextParagraphs.Should().OnlyContain(p => p.Formatting.ListLevel == 0);
+            view.ToggleList(ListKind.Number);
+            shape.TextParagraphs.Should().OnlyContain(p => p.Formatting.ListKind == ListKind.None);
+            body.Formatting.Should().Be(bodyFormat);
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
+    public async Task Empty_shape_list_item_exits_list_on_enter_without_creating_a_paragraph()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "item");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs[0].Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectAll();
+            view.InsertText(string.Empty);
+            view.InsertShapeTextParagraphBreak();
+            shape.TextParagraphs.Should().HaveCount(1);
+            shape.TextParagraphs[0].Formatting.ListKind.Should().Be(ListKind.None);
+            view.Undo();
+            shape.TextParagraphs[0].Formatting.ListKind.Should().Be(ListKind.Number);
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
     public async Task Complex_script_shape_list_keeps_marker_out_of_text_and_pdf_content()
     {
         var ran = await OnUiThread(() =>

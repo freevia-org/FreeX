@@ -595,6 +595,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     void ISlideShowDisplayRenderer.CancelVisualOperations()
     {
+        ClearCombTransition();
         foreach (var storyboard in _pendingStoryboards)
         {
             try { storyboard.Stop(); } catch { /* ignore */ }
@@ -663,6 +664,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     void ISlideShowTransitionPlaybackRenderer.ResetTransitionVisuals()
     {
+        ClearCombTransition();
         _transitionBackImage.Visibility = Visibility.Collapsed;
         _transitionBackImage.Clip = null;
         _transitionBackImage.RenderTransform = Transform.Identity;
@@ -1486,8 +1488,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Slide = slide;
         _slideCanvas.Opacity = 1;
         _slideCanvas.RenderTransform = Transform.Identity;
-        _slideCanvas.Clip = BuildStripsTransitionGeometry(
-            w, h, 0, plan.StripsSlopeDown);
+        var strips = SlideShowStripsTransitionPlan.FromPlayback(plan);
+        _slideCanvas.Clip = BuildStripsTransitionGeometry(w, h, 0, strips);
         _slideCanvas.Refresh();
 
         if (snapshot is not null)
@@ -1505,7 +1507,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             var progress = frame / (double)frameCount;
             animation.KeyFrames.Add(new DiscreteObjectKeyFrame(
-                BuildStripsTransitionGeometry(w, h, progress, plan.StripsSlopeDown),
+                BuildStripsTransitionGeometry(w, h, progress, strips),
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
@@ -1523,15 +1525,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     }
 
     private static Geometry BuildStripsTransitionGeometry(
-        double width, double height, double progress, bool slopeDown)
+        double width, double height, double progress, SlideShowStripsTransitionPlan plan)
     {
-        var stripPlan = SlideShowMaskGeometryPlanner.BuildStrips(
-            width, height, progress, SlideShowPlaybackPlanner.StripsBandCount, slopeDown);
+        var stripPlan = SlideShowStripsTransitionFrameStatePlanner.Build(plan, progress, width, height);
         if (stripPlan.IsFullyOpen)
             return new RectangleGeometry(new Rect(0, 0, width, height));
 
         var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
-        foreach (var polygon in stripPlan.Polygons)
+        foreach (var polygon in stripPlan.IncomingPolygons)
         {
             var figure = new PathFigure
             {

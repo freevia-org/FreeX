@@ -3234,6 +3234,8 @@ public sealed class InsertShapeTextParagraphBreakCommand(
             fullOffset,
             source.PlainText.Length,
             RevisionClonePolicy.Preserve);
+        if (suffix.Formatting.ListKind != ListKind.None)
+            suffix.Formatting = suffix.Formatting with { ListStartOverride = null };
         var result = paragraphs.ToList();
         result.RemoveAt(paragraphIndex);
         result.InsertRange(paragraphIndex, [prefix, suffix]);
