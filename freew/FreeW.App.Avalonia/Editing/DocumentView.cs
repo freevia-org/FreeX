@@ -170,6 +170,7 @@ public sealed partial class DocumentView : Control
     private DocumentFootnotePhysicalPagePlan _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
     private int[] _bodyBlockSectionAssignments = [];
     private int[] _bodySectionPageCounts = [];
+    private int _bodyFieldPageCount = 1;
     private int _bodyPageCount;
     // FO4: inline (non-floating) drawing objects rendered in the text flow.
     private readonly List<FloatingShapeData>    _inlineShapes    = new();
@@ -7281,6 +7282,7 @@ public sealed partial class DocumentView : Control
         _pageColumnPlans.Clear();
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
+        _bodyFieldPageCount = 1;
         _bodyPageCount = 0;
         _tabLeaderSpans.Clear(); // AV-TAB
         _automaticHyphenGlyphs.Clear();
@@ -7439,15 +7441,16 @@ public sealed partial class DocumentView : Control
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
 
             var hasSectionPageFields = HasVisibleBodySectionPagesFields();
-            if (_surfacePlan.PageStack is not null && (hasSectionPageFields || _doc.Footnotes.Count > 0))
+            var hasDocumentPageFields = HasVisibleBodyNumPagesFields();
+            if (_surfacePlan.PageStack is not null && (hasSectionPageFields || hasDocumentPageFields || _doc.Footnotes.Count > 0))
             {
-                StabilizeMixedSectionLayout(textWidth, hasSectionPageFields);
+                StabilizeMixedSectionLayout(textWidth, hasSectionPageFields, hasDocumentPageFields);
                 _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
                 _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             }
-            else if (hasSectionPageFields)
+            else if (hasSectionPageFields || hasDocumentPageFields)
             {
-                StabilizeBodySectionPageLayout(textWidth);
+                StabilizeBodySectionPageLayout(textWidth, hasSectionPageFields, hasDocumentPageFields);
             }
             // DB1: measure true footnote band heights (needs first-pass placed positions to resolve pages).
             else if (_doc.Footnotes.Count > 0)
@@ -8541,11 +8544,25 @@ public sealed partial class DocumentView : Control
             _ => false,
         });
 
+    private bool HasVisibleBodyNumPagesFields() =>
+        _doc.Blocks.Any(block => block switch
+        {
+            Paragraph paragraph => HasVisibleNumPagesField(paragraph),
+            Table table => table.Rows.SelectMany(row => row.Cells)
+                .SelectMany(cell => cell.Paragraphs).Any(HasVisibleNumPagesField),
+            _ => false,
+        });
+
+    private static bool HasVisibleNumPagesField(Paragraph paragraph) => paragraph.Runs.Any(run =>
+        run.ComplexField is { Keyword: "NUMPAGES", ShowCode: false, IsLocked: false }
+        || (run.ComplexField is null && run.FieldKind == RunFieldKind.NumPages
+            && !run.FieldCodeVisible && !run.FieldLocked));
+
     private static bool HasVisibleSectionPagesField(Paragraph paragraph) =>
         paragraph.Runs.Any(run =>
             run.ComplexField is { ShowCode: false, Keyword: "SECTIONPAGES" });
 
-    private void StabilizeBodySectionPageLayout(double textWidth)
+    private void StabilizeBodySectionPageLayout(double textWidth, bool includeSectionFields, bool includeDocumentFields)
     {
         const int MaxPasses = 8;
         var appliedCounts = (int[])_bodySectionPageCounts.Clone();
@@ -8559,12 +8576,15 @@ public sealed partial class DocumentView : Control
             RebuildFootnotePhysicalPagePlan();
             _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
 
-            var desiredCounts = ComputeBodySectionPageCounts();
+            var desiredCounts = includeSectionFields ? ComputeBodySectionPageCounts() : _bodySectionPageCounts;
             var desiredBands = new Dictionary<int, double>(_footnoteBandHeightByPage);
             var stable = appliedCounts.SequenceEqual(desiredCounts)
+                && (!includeDocumentFields || _bodyFieldPageCount == _pageCount)
                 && FootnoteBandsEqual(appliedBands, desiredBands);
 
             _bodySectionPageCounts = desiredCounts;
+            if (includeDocumentFields)
+                _bodyFieldPageCount = _pageCount;
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (stable)
                 return;
@@ -9770,7 +9790,7 @@ public sealed partial class DocumentView : Control
             return (id, page, _slotBodySections.GetValueOrDefault(page, -1));
         }).ToArray();
 
-    private void StabilizeMixedSectionLayout(double textWidth, bool includeSectionFields)
+    private void StabilizeMixedSectionLayout(double textWidth, bool includeSectionFields, bool includeDocumentFields)
     {
         var anchors = CaptureFootnoteAnchors();
         ComputeFootnoteContinuationPlans();
@@ -9778,6 +9798,8 @@ public sealed partial class DocumentView : Control
         _pageCount = Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount);
         if (includeSectionFields)
             _bodySectionPageCounts = ComputeBodySectionPageCounts();
+        if (includeDocumentFields)
+            _bodyFieldPageCount = _pageCount;
 
         // Reservations can move a reference or a section boundary. Replan against the
         // resulting logical pages before assigning physical continuation pages again.
@@ -9798,9 +9820,12 @@ public sealed partial class DocumentView : Control
             var counts = includeSectionFields ? ComputeBodySectionPageCounts() : _bodySectionPageCounts;
             var countsChanged = !_bodySectionPageCounts.SequenceEqual(counts);
             _bodySectionPageCounts = counts;
+            var documentCountChanged = includeDocumentFields && _bodyFieldPageCount != _pageCount;
+            if (includeDocumentFields)
+                _bodyFieldPageCount = _pageCount;
             var mappingChanged = !previousPlan.Pages.Select(page => page.LogicalBodyPageIndex)
                 .SequenceEqual(_footnotePhysicalPagePlan.Pages.Select(page => page.LogicalBodyPageIndex));
-            if (!anchorsChanged && !mappingChanged && !countsChanged)
+            if (!anchorsChanged && !mappingChanged && !countsChanged && !documentCountChanged)
                 return;
             anchors = currentAnchors;
         }
@@ -27930,7 +27955,9 @@ public sealed partial class DocumentView : Control
             ComplexFieldDisplayPlanner.ResolveLiveKind(field.Keyword),
             fallback,
             ResolvePageNumberFieldText(),
-            pageCount: 1);
+            pageCount: _bodyFieldPageCount);
+        if (field.Keyword == "NUMPAGES")
+            resolved = ComplexFieldEngine.FormatIntegerFieldValue(_bodyFieldPageCount, field.Instruction);
         return ComplexFieldDisplayPlanner.ApplyTemporalPicture(
             field,
             DateTime.Now,
@@ -27972,7 +27999,7 @@ public sealed partial class DocumentView : Control
     private string ResolveSimpleField(Run run) =>
         run.FieldLocked
             ? run.Text
-            : ResolveLiveField(run.FieldKind, run.Text, ResolvePageNumberFieldText(), pageCount: 1);
+            : ResolveLiveField(run.FieldKind, run.Text, ResolvePageNumberFieldText(), _bodyFieldPageCount);
 
     /// <summary>
     /// Resolves a body/table-cell <see cref="RunFieldKind"/> run's <em>displayed</em> text for
