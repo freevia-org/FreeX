@@ -78,7 +78,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowXAxisLabels = true;
         chart.XAxisLabelTextColor = null;
         chart.XAxisLabelTextThemeColor = null;
-        chart.XAxisLabelFontSize = 11;
+        chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
         chart.XAxisLabelSkip = 0;
         chart.XAxisTickMarkSkip = 0;
@@ -101,7 +101,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowYAxisLabels = true;
         chart.YAxisLabelTextColor = null;
         chart.YAxisLabelTextThemeColor = null;
-        chart.YAxisLabelFontSize = 11;
+        chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;
@@ -304,7 +304,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowXAxisLabels = snapshot.ShowXAxisLabels ?? true;
         chart.XAxisLabelTextColor = snapshot.XAxisLabelTextColor;
         chart.XAxisLabelTextThemeColor = snapshot.XAxisLabelTextThemeColor;
-        chart.XAxisLabelFontSize = snapshot.XAxisLabelFontSize ?? 11;
+        chart.XAxisLabelFontSizeOverride = snapshot.XAxisLabelFontSize;
         chart.XAxisLabelAngle = snapshot.XAxisLabelAngle ?? 0;
         chart.XAxisLabelSkip = snapshot.XAxisLabelSkip ?? 0;
         chart.XAxisTickMarkSkip = snapshot.XAxisTickMarkSkip ?? 0;
@@ -330,7 +330,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowYAxisLabels = snapshot.ShowYAxisLabels ?? true;
         chart.YAxisLabelTextColor = snapshot.YAxisLabelTextColor;
         chart.YAxisLabelTextThemeColor = snapshot.YAxisLabelTextThemeColor;
-        chart.YAxisLabelFontSize = snapshot.YAxisLabelFontSize ?? 11;
+        chart.YAxisLabelFontSizeOverride = snapshot.YAxisLabelFontSize;
         chart.YAxisLabelAngle = snapshot.YAxisLabelAngle ?? 0;
         chart.YAxisLineColor = snapshot.YAxisLineColor;
         chart.YAxisLineThickness = snapshot.YAxisLineThickness ?? 1;
