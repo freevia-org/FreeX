@@ -172,6 +172,40 @@ public sealed class DocumentViewWrapExclusionTests
         firstRight.Should().BeApproximately(firstFragmentRight, 8);
     }
 
+    [Theory]
+    [InlineData(TabStopAlignment.Left, 195, "A\tB", 'B', 380)]
+    [InlineData(TabStopAlignment.Left, 157.5, "A\tB", 'B', 369)]
+    [InlineData(TabStopAlignment.Decimal, 240, "A\t12.34", '.', 440)]
+    public async Task ThroughWrap_UsesMarginRelativeTabStopsAndSkipsExcludedInk(
+        TabStopAlignment alignment, double stop, string text, char marker, double expectedX)
+    {
+        double actualX = 0;
+        bool leadersAvoidInk = false;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText(text, image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with
+            {
+                TabStops = [new TabStop(stop, alignment, TabLeader.Dots)]
+            };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            actualX = view.GetPlacedForBlock(0).Single(p => p.Ch == marker).X;
+            var firstFragmentRight = view.WrapExclusionZones[0].Rect.Left
+                - FreeW.App.Presentation.DocumentView.DocumentViewLayoutPlanner.DefaultWrapGapDip;
+            leadersAvoidInk = view.TabLeaderSpans.Count > 0
+                && view.TabLeaderSpans.All(span => span.X2 <= firstFragmentRight + 0.01);
+        });
+        ran.Should().BeTrue();
+        actualX.Should().BeApproximately(expectedX, 2);
+        leadersAvoidInk.Should().BeTrue();
+    }
+
     [Fact]
     public async Task NoFloat_layout_is_unchanged()
     {
