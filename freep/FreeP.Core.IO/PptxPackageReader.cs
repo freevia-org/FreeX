@@ -2914,7 +2914,9 @@ public static class PptxPackageReader
             {
                 var dataXml = OpcXml.TryLoadXml(dataPart.Bytes);
                 var cacheXml = OpcXml.TryLoadXml(cachePart.Bytes);
-                smart.PreferPreservedDrawing = CanPreferPreservedSmartArtDrawing(smart, dataXml, cacheXml);
+                smart.PreferPreservedDrawing = cacheXml is not null &&
+                    SmartArtDrawingProvenance.IsMarked(cacheXml) &&
+                    CanPreferPreservedSmartArtDrawing(smart, dataXml, cacheXml);
             }
             if (smart.Data is { } data
                 && IsGroupedListLayout(data.LayoutUniqueId)

@@ -142,9 +142,24 @@ public sealed class PresentationSmartArtTextPaneSessionTests
     }
 
     [Fact]
+    public void SmartArtGeometry_RegenerationClearsOnlyFreePProvenance()
+    {
+        var drawing = System.Xml.Linq.XDocument.Parse(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            "<dsp:sp><dsp:spPr><a:extLst><a:ext uri=\"other\"/></a:extLst></dsp:spPr>" +
+            "<dsp:txBody/></dsp:sp></dsp:spTree></dsp:drawing>");
+        SmartArtDrawingProvenance.Mark(drawing).Should().BeTrue();
+        SmartArtDrawingProvenance.IsMarked(drawing).Should().BeTrue();
+        SmartArtDrawingProvenance.Clear(drawing);
+        SmartArtDrawingProvenance.IsMarked(drawing).Should().BeFalse();
+        drawing.ToString().Should().Contain("uri=\"other\"");
+    }
+
+    [Fact]
     public void SmartArtGeometry_RoundTripRestoresOnlyUnambiguousOwnership()
     {
-        foreach (var mode in new[] { "direct", "text", "presentation", "duplicate", "conflict" })
+        foreach (var mode in new[] { "direct", "text", "presentation", "duplicate", "conflict", "unmarked" })
         {
             var (editor, shape) = CreateEditor();
             var smart = shape.SmartArt!;
@@ -192,11 +207,14 @@ public sealed class PresentationSmartArtTextPaneSessionTests
             }
             var firstId = mode == "presentation" ? "p1" : mode == "conflict" ? "n2" : "n1";
             var secondId = mode == "presentation" ? "p2" : mode == "conflict" ? "n1" : "n2";
-            smart.Parts[smart.DrawingPartPath!].Bytes = Encoding.UTF8.GetBytes(
+            var drawingXml = System.Xml.Linq.XDocument.Parse(
                 "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
                 "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
                 Cached(firstId, "Plan", 100) + Cached(secondId, mode == "duplicate" ? "Plan" : "Build", 200) +
                 "</dsp:spTree></dsp:drawing>");
+            if (mode != "unmarked")
+                SmartArtDrawingProvenance.Mark(drawingXml).Should().BeTrue();
+            smart.Parts[smart.DrawingPartPath!].Bytes = Encoding.UTF8.GetBytes(drawingXml.ToString());
             using var stream = new MemoryStream();
             PptxPackageWriter.Write(editor.Presentation, stream);
             stream.Position = 0;

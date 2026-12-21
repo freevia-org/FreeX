@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using Free.Shared.Drawing;
 using Free.Shared.IO;
 using Free.Shared.Opc;
+using FreeP.Core.IO;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
@@ -616,8 +617,9 @@ public static class SmartArtEditingPlanner
             // A malformed source cache is replaced by the canonical generated form below.
         }
 
-        drawingPart.Bytes = SerializeXml(
-            BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument));
+        var regeneratedDrawing = BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument);
+        SmartArtDrawingProvenance.Clear(regeneratedDrawing);
+        drawingPart.Bytes = SerializeXml(regeneratedDrawing);
         smartArt.DrawingPartPath = drawingPart.PartPath;
         smartArt.PreferPreservedDrawing = false;
         smartArt.FallbackShapes.Clear();
@@ -847,6 +849,9 @@ public static class SmartArtEditingPlanner
             usedFallbacks.Add(matchingFallback[0]);
             fallbackUpdates.Add((matchingFallback[0], change.NewText));
         }
+
+        if (!SmartArtDrawingProvenance.Mark(document))
+            return NotAppliedDrawingCacheResult(smartArt, "The preserved SmartArt drawing has no markable text shape.");
 
         foreach (var update in bodyUpdates)
             ReplaceDrawingText(update.Body, update.Text);
