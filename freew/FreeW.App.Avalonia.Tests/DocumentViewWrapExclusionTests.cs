@@ -118,6 +118,60 @@ public sealed class DocumentViewWrapExclusionTests
         usedOpening.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(TextAlignment.Center)]
+    [InlineData(TextAlignment.Right)]
+    public async Task ThroughWrap_AlignsShortLineInAvailableInterval(TextAlignment alignment)
+    {
+        double left = 0, right = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText("one two", image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Alignment = alignment };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var placed = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch) && p.Ch != '\0').ToList();
+            left = placed.Min(p => p.X);
+            right = placed.Max(p => p.X + p.W);
+        });
+        ran.Should().BeTrue();
+        if (alignment == TextAlignment.Center)
+            ((left + right) / 2).Should().BeApproximately(120 + (140 + 90) * 4.0 / 3.0, 5);
+        else
+            right.Should().BeApproximately(744, 5);
+    }
+
+    [Fact]
+    public async Task ThroughWrap_JustifiesNonFinalFragmentsWithoutCrossingContour()
+    {
+        double firstRight = 0, firstFragmentRight = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(5400, 0), new(5400, 16200), new(16200, 16200),
+                 new(16200, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat("one two six ten", 60)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Justify };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var zoneLeft = view.WrapExclusionZones[0].Rect.Left;
+            firstFragmentRight = zoneLeft - DocumentViewLayoutPlanner.DefaultWrapGapDip;
+            var glyphs = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch) && p.Ch != '\0').ToList();
+            var firstY = glyphs.Min(p => p.Y);
+            firstRight = glyphs.Where(p => Math.Abs(p.Y - firstY) < 1 && p.X < zoneLeft)
+                .Max(p => p.X + p.W);
+        });
+        ran.Should().BeTrue();
+        firstRight.Should().BeApproximately(firstFragmentRight, 8);
+    }
+
     [Fact]
     public async Task NoFloat_layout_is_unchanged()
     {
