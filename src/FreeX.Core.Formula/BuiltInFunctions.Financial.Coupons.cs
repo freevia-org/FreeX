@@ -20,8 +20,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         return NumberResult(ExcelCouponDaysSincePrevious(pcd, sd, basis));
@@ -41,8 +41,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         return NumberResult(ExcelCoupdaysPeriodDays(pcd, frequency, basis));
@@ -62,8 +62,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime ncd = CouponDateAfter(sd, md, frequency);
         if (basis == 0)
@@ -90,8 +90,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime ncd = CouponDateAfter(sd, md, frequency);
         return NumberResult(DateToSerial(ncd, uses1904DateSystem));
@@ -111,8 +111,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         int months = 12 / frequency;
         // Offset each schedule candidate from the ORIGINAL maturity (md.AddMonths(-count*months)),
@@ -138,8 +138,8 @@ public static partial class BuiltInFunctions
         if (frequency != 1 && frequency != 2 && frequency != 4) return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out _)) return ErrorValue.Num;
         double settlement = ToNumber(settlementValue);
-        if (!ExcelDateSystem.TrySerialToDate(settlement, uses1904DateSystem, out DateTime sd) ||
-            !ExcelDateSystem.TrySerialToDate(maturity, uses1904DateSystem, out DateTime md)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         return NumberResult(DateToSerial(pcd, uses1904DateSystem));

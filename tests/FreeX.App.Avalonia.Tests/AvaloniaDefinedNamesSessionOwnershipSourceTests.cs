@@ -19,7 +19,7 @@ public sealed class AvaloniaDefinedNamesSessionOwnershipSourceTests
         source.Should().Contain("definedNames.ValidateName(name, scope, seed?.Identity)");
         source.Should().Contain("definedNames.PlanSave(draft, seed?.Identity)");
         source.Should().Contain("definedNames.BuildDeleteCommand(row)");
-        source.Should().Contain("definedNames.BuildCreateCommands(planned)");
+        source.Should().Contain("new CreateNamedRangesFromSelectionCommand(");
         source.Should().Contain("DefinedNameValidationMessages.Describe(error).Resolve(UiText.Get)");
         source.Should().Contain("RefersToValidationMessages.Describe(error).Resolve(UiText.Get)");
 

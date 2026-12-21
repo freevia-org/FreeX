@@ -242,8 +242,8 @@ public static partial class BuiltInFunctions
         else coeff = 2.5;
 
         double depRate = rate * coeff;
-        if (!ExcelDateSystem.TrySerialToDate(datePurchased, uses1904DateSystem, out DateTime dp) ||
-            !ExcelDateSystem.TrySerialToDate(firstPeriod, uses1904DateSystem, out DateTime fp)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(datePurchased, out DateTime dp, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstPeriod, out DateTime fp, uses1904DateSystem)) return ErrorValue.Num;
         double firstFrac = DayCountFraction(dp, fp, basis);
 
         // Excel's AMORDEGRC rounds each period's depreciation to a whole currency unit
@@ -312,8 +312,8 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(cost) || !double.IsFinite(salvage) || !double.IsFinite(rate) || !double.IsFinite(period))
             return ErrorValue.Num;
         if (cost <= 0 || salvage < 0 || rate <= 0 || period < 0) return ErrorValue.Num;
-        if (!ExcelDateSystem.TrySerialToDate(datePurchased, uses1904DateSystem, out DateTime dp) ||
-            !ExcelDateSystem.TrySerialToDate(firstPeriod, uses1904DateSystem, out DateTime fp)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(datePurchased, out DateTime dp, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstPeriod, out DateTime fp, uses1904DateSystem)) return ErrorValue.Num;
         double firstFrac = DayCountFraction(dp, fp, basis);
         double annualDep = cost * rate;
         double bookValue = cost;
