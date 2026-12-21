@@ -839,4 +839,5 @@
   <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Masquer l’auteur</value></data>
   <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Masquer l’année</value></data>
   <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Masquer le titre</value></data>
+  <data name="CitationOptions_MenuLabel" xml:space="preserve"><value>Modifier la citation...</value></data>
 </root>

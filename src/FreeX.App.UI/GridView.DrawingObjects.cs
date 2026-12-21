@@ -391,15 +391,15 @@ public partial class GridView
         // WordArt WITH an authored body fill still renders the box behind the styled text,
         // matching Excel which shows the filled box and the styled run text together.
         var bodyFill = metadata.Paint.HasFill ? CreateDrawingShapeFill(metadata) : null;
-        DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors);
-        DrawShapeAuthoredEffect(dc, metadata.Kind, rect, metadata.AuthoredEffect, colors);
-        DrawShapeGeometry(dc, metadata.Kind, rect, metadata.IsLineLike ? null : bodyFill, pen);
+        DrawShapeThemeEffect(dc, metadata.Kind, rect, shapeThemeEffect, colors, shape.AdjustValues);
+        DrawShapeAuthoredEffect(dc, metadata.Kind, rect, metadata.AuthoredEffect, colors, shape.AdjustValues);
+        DrawShapeGeometry(dc, metadata.Kind, rect, metadata.IsLineLike ? null : bodyFill, pen, shape.AdjustValues);
         if (metadata.IsLineLike)
             DrawShapeArrowheads(dc, shape, rect, flipHorizontal, flipVertical, colors.Outline, metadata.Outline.ThicknessDip);
-        DrawShapeAuthoredBevelEffect(dc, metadata.Kind, rect, metadata.AuthoredEffect);
-        DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect);
-        DrawShapeAuthoredInnerShadow(dc, metadata.Kind, rect, metadata.AuthoredEffect);
-        DrawShapeThemeInnerShadow(dc, metadata.Kind, rect, shapeThemeEffect);
+        DrawShapeAuthoredBevelEffect(dc, metadata.Kind, rect, metadata.AuthoredEffect, shape.AdjustValues);
+        DrawShapeThemeBevelEffect(dc, metadata.Kind, rect, shapeThemeEffect, shape.AdjustValues);
+        DrawShapeAuthoredInnerShadow(dc, metadata.Kind, rect, metadata.AuthoredEffect, shape.AdjustValues);
+        DrawShapeThemeInnerShadow(dc, metadata.Kind, rect, shapeThemeEffect, shape.AdjustValues);
         if (metadata.HasShapeText)
         {
             // Draw text with the flip's ScaleTransform popped (rotation, if any, stays active):
@@ -1148,8 +1148,9 @@ public partial class GridView
         DrawingShapeKind kind,
         Rect rect,
         Brush? brush,
-        Pen? pen) =>
-        dc.DrawGeometry(brush, pen, ShapeGeometryWpfAdapter.Create(kind, rect));
+        Pen? pen,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null) =>
+        dc.DrawGeometry(brush, pen, ShapeGeometryWpfAdapter.Create(kind, rect, adjustments));
 
     /// <summary>
     /// Draws filled arrowheads at the start (headEnd) and/or end (tailEnd) of a line/connector.
@@ -1227,24 +1228,25 @@ public partial class GridView
         DrawingShapeKind kind,
         Rect rect,
         DrawingShapeEffectPreset effectPreset,
-        DrawingObjectColors colors)
+        DrawingObjectColors colors,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         switch (effectPreset)
         {
             case DrawingShapeEffectPreset.Shadow:
-                DrawShapeShadowEffect(dc, kind, rect, offsetX: 3, offsetY: 3, alpha: 58);
+                DrawShapeShadowEffect(dc, kind, rect, offsetX: 3, offsetY: 3, alpha: 58, adjustments);
                 break;
             case DrawingShapeEffectPreset.Glow:
-                DrawShapeOutlineEffect(dc, kind, rect, alpha: 96, r: 91, g: 155, b: 213, thickness: 6, inflate: 3);
+                DrawShapeOutlineEffect(dc, kind, rect, alpha: 96, r: 91, g: 155, b: 213, thickness: 6, inflate: 3, adjustments);
                 break;
             case DrawingShapeEffectPreset.SoftEdges:
-                DrawShapeOutlineEffect(dc, kind, rect, alpha: 54, r: 128, g: 128, b: 128, thickness: 8, inflate: 2);
+                DrawShapeOutlineEffect(dc, kind, rect, alpha: 54, r: 128, g: 128, b: 128, thickness: 8, inflate: 2, adjustments);
                 break;
             case DrawingShapeEffectPreset.Reflection:
-                DrawShapeReflectionEffect(dc, kind, rect, colors);
+                DrawShapeReflectionEffect(dc, kind, rect, colors, adjustments);
                 break;
             case DrawingShapeEffectPreset.ThreeDRotation:
-                DrawShapeThreeDRotationEffect(dc, kind, rect, colors);
+                DrawShapeThreeDRotationEffect(dc, kind, rect, colors, adjustments);
                 break;
         }
     }
@@ -1253,7 +1255,8 @@ public partial class GridView
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
-        DrawingObjectColors colors)
+        DrawingObjectColors colors,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         var threeD = ShapeEffectGeometryPlanner.PlanThreeD(rect.Width, rect.Height);
         var rearRect = rect;
@@ -1267,7 +1270,7 @@ public partial class GridView
             DrawPerspectiveFace(dc, faceBrush, pen, rect.TopRight, rect.BottomRight, rearRect.BottomRight, rearRect.TopRight);
         }
 
-        DrawShapeGeometry(dc, kind, rearRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : faceBrush, pen);
+        DrawShapeGeometry(dc, kind, rearRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : faceBrush, pen, adjustments);
         dc.DrawLine(pen, rect.TopLeft, rearRect.TopLeft);
         dc.DrawLine(pen, rect.BottomRight, rearRect.BottomRight);
     }
@@ -1298,23 +1301,24 @@ public partial class GridView
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
-        DrawingShapeEffectPreset effectPreset)
+        DrawingShapeEffectPreset effectPreset,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         if (effectPreset != DrawingShapeEffectPreset.Bevel)
             return;
 
-        DrawShapeBevelEffect(dc, kind, rect);
+        DrawShapeBevelEffect(dc, kind, rect, adjustments);
     }
 
-    private void DrawShapeThemeBevelEffect(DrawingContext dc, DrawingShapeKind kind, Rect rect, WorkbookThemeEffectStyle effect)
+    private void DrawShapeThemeBevelEffect(DrawingContext dc, DrawingShapeKind kind, Rect rect, WorkbookThemeEffectStyle effect, IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         if (!effect.HasBevel)
             return;
 
-        DrawShapeBevelEffect(dc, kind, rect);
+        DrawShapeBevelEffect(dc, kind, rect, adjustments);
     }
 
-    private void DrawShapeBevelEffect(DrawingContext dc, DrawingShapeKind kind, Rect rect)
+    private void DrawShapeBevelEffect(DrawingContext dc, DrawingShapeKind kind, Rect rect, IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         var bevel = ShapeEffectGeometryPlanner.PlanBevel(rect.Width, rect.Height);
         var bevelRect = new Rect(
@@ -1329,15 +1333,16 @@ public partial class GridView
         var shadowRect = bevelRect;
         shadowRect.Offset(bevel.HighlightOffset, bevel.HighlightOffset);
 
-        DrawShapeGeometry(dc, kind, highlightRect, null, highlightPen);
-        DrawShapeGeometry(dc, kind, shadowRect, null, shadowPen);
+        DrawShapeGeometry(dc, kind, highlightRect, null, highlightPen, adjustments);
+        DrawShapeGeometry(dc, kind, shadowRect, null, shadowPen, adjustments);
     }
 
     private void DrawShapeAuthoredInnerShadow(
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
-        DrawingShapeEffectPreset effectPreset)
+        DrawingShapeEffectPreset effectPreset,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         if (effectPreset != DrawingShapeEffectPreset.InnerShadow)
             return;
@@ -1346,7 +1351,7 @@ public partial class GridView
         var shadowRect = GetInnerShadowRect(rect, thickness, offsetX: 1.5, offsetY: 1.5);
         var pen = GetDrawingObjectPen(alpha: 112, r: 0, g: 0, b: 0, thickness);
 
-        DrawShapeGeometry(dc, kind, shadowRect, null, pen);
+        DrawShapeGeometry(dc, kind, shadowRect, null, pen, adjustments);
     }
 
     private void DrawShapeShadowEffect(
@@ -1355,14 +1360,15 @@ public partial class GridView
         Rect rect,
         double offsetX,
         double offsetY,
-        byte alpha)
+        byte alpha,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         var shadowRect = rect;
         shadowRect.Offset(offsetX, offsetY);
         var shadowBrush = GetDrawingObjectBrush(alpha, 0, 0, 0);
         var shadowPen = GetDrawingObjectPen(alpha, 0, 0, 0, 2);
 
-        DrawShapeGeometry(dc, kind, shadowRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : shadowBrush, shadowPen);
+        DrawShapeGeometry(dc, kind, shadowRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : shadowBrush, shadowPen, adjustments);
     }
 
     private void DrawShapeOutlineEffect(
@@ -1374,21 +1380,23 @@ public partial class GridView
         byte g,
         byte b,
         double thickness,
-        double inflate)
+        double inflate,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         var effectRect = rect;
         effectRect.Inflate(inflate, inflate);
         var pen = GetDrawingObjectPen(alpha, r, g, b, thickness);
 
-        DrawShapeGeometry(dc, kind, effectRect, null, pen);
+        DrawShapeGeometry(dc, kind, effectRect, null, pen, adjustments);
     }
 
     internal void DrawShapeReflectionEffect(
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
-        DrawingObjectColors colors) =>
-        DrawShapeReflection(dc, kind, rect, ShapeEffectGeometryPlanner.PlanAuthoredReflection(rect.Top, rect.Height), colors);
+        DrawingObjectColors colors,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null) =>
+        DrawShapeReflection(dc, kind, rect, ShapeEffectGeometryPlanner.PlanAuthoredReflection(rect.Top, rect.Height), colors, adjustments);
 
     // Excel reflection: the shape mirrored about a line just below it, faded from the start alpha
     // at the mirror line to the end alpha at endPos of its height.
@@ -1397,7 +1405,8 @@ public partial class GridView
         DrawingShapeKind kind,
         Rect rect,
         ShapeReflectionGeometry reflection,
-        DrawingObjectColors colors)
+        DrawingObjectColors colors,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         if (reflection.VisibleHeight <= 0 || reflection.StartOpacity <= 0 || rect.Height <= 0)
             return;
@@ -1424,7 +1433,7 @@ public partial class GridView
         // shape's bottom and the reflection's top.
         var axis = (rect.Bottom + mirrorTop) / 2;
         dc.PushTransform(new MatrixTransform(1, 0, 0, -1, 0, 2 * axis));
-        DrawShapeGeometry(dc, kind, rect, fill, pen);
+        DrawShapeGeometry(dc, kind, rect, fill, pen, adjustments);
         dc.Pop();
         dc.Pop();
         dc.Pop();
@@ -1482,17 +1491,18 @@ public partial class GridView
         DrawingShapeKind kind,
         Rect rect,
         WorkbookThemeEffectStyle effect,
-        DrawingObjectColors colors)
+        DrawingObjectColors colors,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         if (!effect.HasShadow && !effect.HasGlow && !effect.HasSoftEdge && !effect.HasThreeDRotation && !effect.HasReflection)
             return;
 
         if (ShapeEffectGeometryPlanner.PlanThemeReflection(rect.Top, rect.Height, effect.Source) is { } reflection)
-            DrawShapeReflection(dc, kind, rect, reflection, colors);
+            DrawShapeReflection(dc, kind, rect, reflection, colors, adjustments);
 
         if (effect.HasThreeDRotation)
         {
-            DrawShapeThreeDRotationEffect(dc, kind, rect, colors);
+            DrawShapeThreeDRotationEffect(dc, kind, rect, colors, adjustments);
         }
 
         if (effect.HasShadow)
@@ -1502,7 +1512,7 @@ public partial class GridView
             var alpha = (byte)Math.Clamp(Math.Round(255 * effect.ShadowOpacity), 0, 255);
             var shadowBrush = GetDrawingObjectBrush(alpha, 0, 0, 0);
             var shadowPen = GetDrawingObjectPen(alpha, 0, 0, 0, 2);
-            DrawShapeGeometry(dc, kind, shadowRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : shadowBrush, shadowPen);
+            DrawShapeGeometry(dc, kind, shadowRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : shadowBrush, shadowPen, adjustments);
         }
 
         if (effect.HasGlow)
@@ -1519,7 +1529,7 @@ public partial class GridView
                 glowColor.G,
                 glowColor.B,
                 thickness,
-                effect.GlowRadius);
+                effect.GlowRadius, adjustments);
         }
 
         if (effect.HasSoftEdge)
@@ -1533,7 +1543,7 @@ public partial class GridView
                 g: 128,
                 b: 128,
                 thickness: GetSoftEdgeThickness(effect.SoftEdgeRadius),
-                inflate: GetSoftEdgeInflate(effect.SoftEdgeRadius));
+                inflate: GetSoftEdgeInflate(effect.SoftEdgeRadius), adjustments);
         }
     }
 
@@ -1541,7 +1551,8 @@ public partial class GridView
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
-        WorkbookThemeEffectStyle effect)
+        WorkbookThemeEffectStyle effect,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments)
     {
         if (!effect.HasInnerShadow)
             return;
@@ -1550,7 +1561,7 @@ public partial class GridView
         var thickness = GetInnerShadowThickness(effect.InnerShadowBlurRadius);
         var shadowRect = GetInnerShadowRect(rect, thickness, effect.InnerShadowOffsetX, effect.InnerShadowOffsetY);
         var pen = GetDrawingObjectPen(alpha, 0, 0, 0, thickness);
-        DrawShapeGeometry(dc, kind, shadowRect, null, pen);
+        DrawShapeGeometry(dc, kind, shadowRect, null, pen, adjustments);
     }
 
     private static byte GetInnerShadowAlpha(double opacity) =>

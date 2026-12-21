@@ -202,7 +202,8 @@ public sealed class DrawingObjectRenderPlannerTests
         var shape = new DrawingShapeModel
         {
             Anchor = new CellAddress(sheet.Id, 1, 1),
-            FlipHorizontal = true
+            FlipHorizontal = true,
+            AdjustValues = [new DrawingShapeAdjustValue("adj3", "val 5400000")]
         };
         var picture = new PictureModel
         {
@@ -226,6 +227,8 @@ public sealed class DrawingObjectRenderPlannerTests
 
         viewport.DrawingObjects.Single(bounds => bounds.Id == shape.Id).Should().Match<DrawingObjectBounds>(
             bounds => bounds.FlipHorizontal && !bounds.FlipVertical);
+        viewport.DrawingObjects.Single(bounds => bounds.Id == shape.Id).AdjustValues
+            .Should().Equal(shape.AdjustValues!);
         viewport.DrawingObjects.Single(bounds => bounds.Id == picture.Id).Should().Match<DrawingObjectBounds>(
             bounds => !bounds.FlipHorizontal && bounds.FlipVertical);
         viewport.DrawingObjects.Single(bounds => bounds.Id == textBox.Id).Should().Match<DrawingObjectBounds>(

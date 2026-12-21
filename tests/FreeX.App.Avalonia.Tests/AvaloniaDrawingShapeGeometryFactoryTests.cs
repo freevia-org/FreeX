@@ -1,12 +1,26 @@
 using Avalonia.Headless;
 using Free.Shared.Drawing.Avalonia;
 using FreeX.App.Avalonia;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
 
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaDrawingShapeGeometryFactoryTests
 {
+    [Fact]
+    public Task CreateGeometry_UsesAuthoredCircularArrowGuides() => RunOnUiThread(() =>
+    {
+        DrawingShapeAdjustValue[] guides = [new("adj3", "val 5400000"), new("adj4", "val 0")];
+        var expected = AvaloniaShapeGeometryAdapter.ToGeometry(ShapeGeometryBuilder.Build(
+            DrawingShapeKind.CircularArrow, new LayoutRect(0, 0, 120, 80),
+            new Dictionary<string, double> { ["adj3"] = 5400000, ["adj4"] = 0 }), global::Avalonia.Media.FillRule.NonZero);
+        var actual = AvaloniaDrawingShapeGeometryFactory.CreateGeometry(DrawingShapeKind.CircularArrow, 120, 80, guides);
+        actual!.Bounds.Should().Be(expected!.Bounds);
+        actual.Bounds.Should().NotBe(AvaloniaDrawingShapeGeometryFactory.CreateGeometry(
+            DrawingShapeKind.CircularArrow, 120, 80)!.Bounds);
+    });
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 

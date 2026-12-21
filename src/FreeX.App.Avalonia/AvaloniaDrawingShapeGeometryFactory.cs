@@ -1,6 +1,7 @@
 using Avalonia.Media;
 using Free.Shared.Drawing.Avalonia;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Presentation.Shapes;
 using FreeX.Core.Model;
 
@@ -16,7 +17,8 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 internal static class AvaloniaDrawingShapeGeometryFactory
 {
-    public static Geometry? CreateGeometry(DrawingShapeKind kind, double width, double height)
+    public static Geometry? CreateGeometry(DrawingShapeKind kind, double width, double height,
+        IReadOnlyList<DrawingShapeAdjustValue>? adjustments = null)
     {
         if (width <= 0 || height <= 0)
             return null;
@@ -33,7 +35,8 @@ internal static class AvaloniaDrawingShapeGeometryFactory
                 return null;
         }
 
-        var shape = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, width, height));
+        var shape = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, width, height),
+            PageShapeLayoutPlanner.ResolveAdjustments(adjustments));
         // WPF (ShapeGeometryWpfAdapter) forces Nonzero: preset callouts and compound shapes use
         // overlapping contours that DrawingML paints as a filled union, not an even-odd cutout.
         return AvaloniaShapeGeometryAdapter.ToGeometry(shape, FillRule.NonZero);

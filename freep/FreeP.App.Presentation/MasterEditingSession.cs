@@ -203,6 +203,7 @@ public sealed class MasterEditingSession : ICanvasGestureEditingSession
     public void SelectSlide(int index) { }
     public bool SetPictureCrop(uint shapeId, PictureCropValues values) => false;
     public void SetShapeGeometryAdjustment(uint shapeId, string name, double? value) { }
+    public void SetShapeGeometryHeadAdjustments(uint shapeId, double radius, double angle) { }
     public void SetCustomGeometryPoint(uint shapeId, int pathIndex, int segmentIndex, double x, double y,
         CustomGeometryPointSlot slot = CustomGeometryPointSlot.Endpoint) { }
     public void SetCustomGeometryArcPoint(uint shapeId, int pathIndex, int segmentIndex, double value,
