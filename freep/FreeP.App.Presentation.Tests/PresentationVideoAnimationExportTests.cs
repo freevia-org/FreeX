@@ -7,6 +7,35 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoAnimationExportTests
 {
     [Fact]
+    public void InheritedOperationsWithCollidingIdsDoNotReceiveSlideAnimation()
+    {
+        var deck = new Presentation();
+        var master = new SlideMaster { Id = "master" };
+        var layout = new SlideLayout { Id = "layout", MasterId = master.Id };
+        var slide = new Slide { LayoutId = layout.Id };
+        master.Placeholders.Add(new SlideShape { Id = 42 });
+        layout.Placeholders.Add(new SlideShape { Id = 42 });
+        slide.Shapes.Add(new SlideShape { Id = 42 });
+        deck.Masters.Add(master);
+        deck.Layouts.Add(layout);
+        deck.Slides.Add(slide);
+
+        var shapes = SlideCompositor.Compose(deck, slide).OfType<DrawOp.Shape>().ToArray();
+        Assert.Equal(3, shapes.Length);
+        Assert.All(shapes, shape => Assert.Equal(42u, shape.ShapeId));
+        var states = new Dictionary<uint, PresentationVideoShapeAnimationState>
+        {
+            [42] = new(42, 0.5, 10, 20, 1, 1)
+        };
+        Assert.False(PresentationVideoAnimationTimeline.TryGetTransform(shapes[0], states, out _, out _));
+        Assert.False(PresentationVideoAnimationTimeline.TryGetTransform(shapes[1], states, out _, out _));
+        Assert.True(PresentationVideoAnimationTimeline.TryGetTransform(shapes[2], states, out var state, out var transform));
+        Assert.Equal(0.5, state!.Opacity);
+        Assert.Equal(10, transform.OffsetX);
+        Assert.Equal(20, transform.OffsetY);
+    }
+
+    [Fact]
     public void TransitionsUseAnimatedInitialAndTerminalFramesWithoutAddingTime()
     {
         var deck = Presentation.CreateEmpty();

@@ -41,7 +41,8 @@ public static class PresentationVideoAnimationTimeline
     {
         state = null;
         transform = ShapeAffineTransform.Identity;
-        if (states is null || !CanvasTransformPreviewComposer.TryGetShapeId(op, out var id)
+        if (states is null || op is not (DrawOp.Shape or DrawOp.Picture or DrawOp.Table or DrawOp.Chart)
+            || op.SlideOwnedShapeId is not uint id || id == 0
             || !states.TryGetValue(id, out state))
             return false;
         LayoutRect bounds = op switch

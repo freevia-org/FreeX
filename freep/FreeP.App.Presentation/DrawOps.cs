@@ -561,6 +561,12 @@ public abstract class DrawOp
 {
     private DrawOp() { }
 
+    /// <summary>
+    /// The top-level slide shape that emitted this operation, or null for inherited
+    /// master/layout content. Raw shape IDs are only unique within their owning part.
+    /// </summary>
+    public uint? SlideOwnedShapeId { get; internal set; }
+
     // ── Shape draw op ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
