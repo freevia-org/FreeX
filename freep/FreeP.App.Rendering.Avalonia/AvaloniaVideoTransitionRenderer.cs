@@ -106,7 +106,7 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                         context.DrawImage(to, bounds);
                         break;
                     }
-                    var stripGeometry = new GeometryGroup();
+                    var stripGeometry = new GeometryGroup { FillRule = FillRule.NonZero };
                     foreach (var polygon in strips.IncomingPolygons)
                     {
                         if (polygon.Points.Count < 3) continue;

@@ -48,7 +48,8 @@ public enum SlideShowTransitionPlaybackActionKind
     Warp,
     Vortex,
     PageCurl,
-    Push
+    Push,
+    Comb
 }
 
 public sealed record SlideShowTransitionPlaybackPlan(
@@ -508,6 +509,7 @@ public static class SlideShowPlaybackPlanner
             SlideShowTransitionPlaybackKind.Push => SlideShowTransitionPlaybackActionKind.Push,
             SlideShowTransitionPlaybackKind.Split => SlideShowTransitionPlaybackActionKind.Split,
             SlideShowTransitionPlaybackKind.Blinds => SlideShowTransitionPlaybackActionKind.Blinds,
+            SlideShowTransitionPlaybackKind.Comb => SlideShowTransitionPlaybackActionKind.Comb,
             SlideShowTransitionPlaybackKind.RandomBars => SlideShowTransitionPlaybackActionKind.RandomBars,
             SlideShowTransitionPlaybackKind.Strips => SlideShowTransitionPlaybackActionKind.Strips,
             SlideShowTransitionPlaybackKind.Wheel => SlideShowTransitionPlaybackActionKind.Wheel,

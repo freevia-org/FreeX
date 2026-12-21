@@ -7,7 +7,9 @@ public sealed record SlideShowCombTransitionPlan(bool HorizontalAxis, bool Rever
     public static SlideShowCombTransitionPlan FromPlayback(SlideShowTransitionPlaybackPlan playback)
     {
         ArgumentNullException.ThrowIfNull(playback);
-        if (playback.ResolvedKind != TransitionKind.Comb || playback.EffectiveTransition.Kind != TransitionKind.Comb)
+        if (playback.ActionKind != SlideShowTransitionPlaybackActionKind.Comb
+            || playback.SourceKind != SlideShowTransitionPlaybackKind.Comb
+            || playback.ResolvedKind != TransitionKind.Comb || playback.EffectiveTransition.Kind != TransitionKind.Comb)
             throw new ArgumentException("Comb plan requires authored Comb playback.", nameof(playback));
         return SlideShowCombTransitionPlanner.Plan(playback.EffectiveTransition);
     }

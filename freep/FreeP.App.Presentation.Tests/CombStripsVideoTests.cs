@@ -14,8 +14,10 @@ public sealed class CombStripsVideoTests
     public void CombBandsAlternateAndReachEndpoints(TransitionDirection direction, bool horizontal, bool reverse)
     {
         var transition = new SlideTransition { Kind = TransitionKind.Comb, Direction = direction };
-        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var playback = SlideShowPlaybackPlanner.PlanTransition(transition);
+        var frame = PresentationVideoTransitionFrame.Create(transition, playback);
         var plan = Assert.IsType<SlideShowCombTransitionPlan>(frame.CombPlan);
+        Assert.Equal(plan, SlideShowCombTransitionPlan.FromPlayback(playback));
         Assert.Equal(horizontal, plan.HorizontalAxis);
         Assert.Equal(reverse, plan.Reverse);
         var start = SlideShowCombTransitionPlanner.BuildBands(96, 24, 0, plan);
@@ -43,8 +45,10 @@ public sealed class CombStripsVideoTests
     public void StripsUseCornerGeometry(TransitionDirection direction, bool slopeDown, bool leftward)
     {
         var transition = new SlideTransition { Kind = TransitionKind.Strips, Direction = direction };
-        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var playback = SlideShowPlaybackPlanner.PlanTransition(transition);
+        var frame = PresentationVideoTransitionFrame.Create(transition, playback);
         var plan = Assert.IsType<SlideShowStripsTransitionPlan>(frame.StripsPlan);
+        Assert.Equal(plan, SlideShowStripsTransitionPlan.FromPlayback(playback));
         Assert.Equal(slopeDown, plan.SlopeDown);
         Assert.Equal(leftward, plan.RevealsLeftward);
         var state = SlideShowStripsTransitionFrameStatePlanner.Build(plan, 0.25, 96, 24);

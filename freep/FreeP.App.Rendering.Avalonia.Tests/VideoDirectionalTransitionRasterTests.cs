@@ -75,6 +75,19 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task StripsOverlappingBandsRemainFilled()
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Strips, Direction = TransitionDirection.RightUp };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            var image = renderer.Render(Solid(Colors.Red, 96, 24), Solid(Colors.Blue, 96, 24), frame with { Progress = 0.7 });
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(image, 8, 12));
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Right)]
     [InlineData(TransitionKind.PageCurlSingle, TransitionDirection.Left)]
