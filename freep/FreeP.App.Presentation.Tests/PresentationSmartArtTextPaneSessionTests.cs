@@ -1,4 +1,5 @@
 using Free.Shared.Shell;
+using FreeP.Core.IO;
 using System.Text;
 
 namespace FreeP.App.Compositor.Tests;
@@ -71,6 +72,172 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         canvasCount.Should().Be(2);
         hostCount.Should().Be(2);
         renderCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("mixed-runs")]
+    [InlineData("duplicate-unidentified")]
+    public void LiveLayoutTextEdit_PreservesAuthoredDrawingOrRejectsAtomically(string scenario)
+    {
+        var (editor, shape) = CreateEditor();
+        var smartArt = shape.SmartArt!;
+        smartArt.Data!.Nodes[1].Text = scenario == "duplicate-unidentified" ? "Plan" : "Build";
+        var secondText = smartArt.Data.Nodes[1].Text;
+        var drawing = smartArt.Parts[smartArt.DrawingPartPath!];
+        string CachedShape(string id, string text, bool mixed, int x) =>
+            $"<dsp:sp{(scenario == "duplicate-unidentified" ? "" : $" modelId=\"{id}\"")}>" +
+            $"<dsp:spPr><a:xfrm><a:off x=\"{x}\" y=\"45\"/><a:ext cx=\"123\" cy=\"456\"/></a:xfrm></dsp:spPr>" +
+            "<dsp:txBody><a:p><a:r><a:rPr b=\"1\"/><a:t>" + (mixed ? "Pl" : text) + "</a:t></a:r>" +
+            (mixed ? "<a:r><a:rPr i=\"1\"/><a:t>an</a:t></a:r>" : "") + "</a:p></dsp:txBody></dsp:sp>";
+        drawing.Bytes = Encoding.UTF8.GetBytes(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            CachedShape("n1", "Plan", scenario == "mixed-runs", 952500) +
+            CachedShape("n2", secondText, false, 1905000) + "</dsp:spTree></dsp:drawing>");
+        smartArt.FallbackShapes.AddRange(new[] { "Plan", secondText }.Select((text, index) => new SlideShape
+        {
+            Id = (uint)(111 + index),
+            Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle,
+            OffsetXEmu = 952500 * (index + 1),
+            OffsetYEmu = 45,
+            ExtentCxEmu = 123,
+            ExtentCyEmu = 456,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = text } } } } },
+        }));
+        var originalDrawing = drawing.Bytes.ToArray();
+        var originalData = smartArt.Parts["ppt/diagrams/data1.xml"].Bytes.ToArray();
+        var session = CreateSession(editor);
+        var result = session.ApplyOutline([
+            new SmartArtTextPaneOutlineRow("Discover", 0, false, "n1"),
+            new SmartArtTextPaneOutlineRow(secondText, 0, false, "n2")
+        ]);
+
+        if (scenario != "valid")
+        {
+            result.Applied.Should().BeFalse();
+            shape.SmartArt.Should().BeSameAs(smartArt);
+            smartArt.Data.Nodes[0].Text.Should().Be("Plan");
+            drawing.Bytes.Should().Equal(originalDrawing);
+            smartArt.Parts["ppt/diagrams/data1.xml"].Bytes.Should().Equal(originalData);
+            return;
+        }
+
+        result.Applied.Should().BeTrue(result.Message);
+        var xml = Encoding.UTF8.GetString(shape.SmartArt!.Parts[smartArt.DrawingPartPath!].Bytes);
+        xml.Should().Contain("x=\"952500\"").And.Contain("x=\"1905000\"")
+            .And.Contain("b=\"1\"").And.Contain("Discover");
+        shape.SmartArt.FallbackShapes.Select(item => item.PlainText).Should().Equal("Discover", secondText);
+        shape.SmartArt.PreferPreservedDrawing.Should().BeTrue();
+        // WPF and Avalonia both consume these shared compositor operations.
+        var ops = SlideCompositor.Compose(editor.Presentation, editor.CurrentSlide!);
+        ops.OfType<DrawOp.Shape>().Single(op => op.ShapeId == 111).BoundsDip.X.Should().Be(196);
+        ops.OfType<DrawOp.Shape>().Single(op => op.ShapeId == 112).BoundsDip.X.Should().Be(296);
+        editor.Undo();
+        shape.SmartArt.Parts[smartArt.DrawingPartPath!].Bytes.Should().Equal(originalDrawing);
+        shape.SmartArt.PreferPreservedDrawing.Should().BeFalse();
+        editor.Redo();
+        shape.SmartArt.PreferPreservedDrawing.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SmartArtGeometry_RegenerationClearsOnlyFreePProvenance()
+    {
+        var drawing = System.Xml.Linq.XDocument.Parse(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            "<dsp:sp><dsp:spPr><a:extLst><a:ext uri=\"other\"/></a:extLst></dsp:spPr>" +
+            "<dsp:txBody/></dsp:sp></dsp:spTree></dsp:drawing>");
+        SmartArtDrawingProvenance.Mark(drawing).Should().BeTrue();
+        SmartArtDrawingProvenance.IsMarked(drawing).Should().BeTrue();
+        SmartArtDrawingProvenance.Clear(drawing);
+        SmartArtDrawingProvenance.IsMarked(drawing).Should().BeFalse();
+        drawing.ToString().Should().Contain("uri=\"other\"");
+    }
+
+    [Fact]
+    public void SmartArtGeometry_RoundTripRestoresOnlyUnambiguousOwnership()
+    {
+        foreach (var mode in new[] { "direct", "text", "presentation", "duplicate", "conflict", "unmarked" })
+        {
+            var (editor, shape) = CreateEditor();
+            var smart = shape.SmartArt!;
+            if (mode == "duplicate")
+                smart.Data!.Nodes[1].Text = "Plan";
+            SmartArtEditingPlanner.RewriteDataPart(smart).Applied.Should().BeTrue();
+            smart.DiagramRelIds["dm"] = "rIdDm1";
+            smart.DiagramRelIds["lo"] = "rIdLo1";
+            smart.Parts["ppt/diagrams/layout1.xml"] = new DiagramPart
+            {
+                PartPath = "ppt/diagrams/layout1.xml",
+                ContentType = "application/vnd.openxmlformats-officedocument.drawingml.diagramLayout+xml",
+                Bytes = Encoding.UTF8.GetBytes(
+                    "<dgm:layoutDef xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" " +
+                    "uniqueId=\"urn:microsoft.com/office/officeart/2005/8/layout/verticalBoxList\" />")
+            };
+            smart.PartRels["ppt/diagrams/data1.xml"] = Encoding.UTF8.GetBytes(
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rIdDrawing1\" Type=\"http://schemas.microsoft.com/office/2007/relationships/diagramDrawing\" Target=\"drawing1.xml\" /></Relationships>");
+            if (mode == "presentation")
+            {
+                var part = smart.Parts["ppt/diagrams/data1.xml"];
+                var doc = System.Xml.Linq.XDocument.Parse(Encoding.UTF8.GetString(part.Bytes));
+                System.Xml.Linq.XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+                var points = doc.Root!.Element(d + "ptLst")!;
+                var connections = doc.Root.Element(d + "cxnLst")!;
+                foreach (var (node, id) in new[] { ("n1", "p1"), ("n2", "p2") })
+                {
+                    points.Add(new System.Xml.Linq.XElement(d + "pt",
+                        new System.Xml.Linq.XAttribute("modelId", id), new System.Xml.Linq.XAttribute("type", "pres")));
+                    connections.Add(new System.Xml.Linq.XElement(d + "cxn",
+                        new System.Xml.Linq.XAttribute("modelId", "c" + id),
+                        new System.Xml.Linq.XAttribute("type", "presOf"),
+                        new System.Xml.Linq.XAttribute("srcId", node), new System.Xml.Linq.XAttribute("destId", id)));
+                }
+                part.Bytes = Encoding.UTF8.GetBytes(doc.ToString());
+            }
+            string Cached(string id, string text, int x)
+            {
+                var identity = mode is "text" or "duplicate" ? "" : $" modelId=\"{id}\"";
+                return $"<dsp:sp{identity}><dsp:nvSpPr><dsp:cNvPr id=\"{x}\" name=\"node\" /></dsp:nvSpPr>" +
+                    $"<dsp:spPr><a:xfrm><a:off x=\"{x * 9525}\" y=\"0\"/><a:ext cx=\"952500\" cy=\"476250\"/></a:xfrm>" +
+                    "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></dsp:spPr>" +
+                    $"<dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></dsp:txBody></dsp:sp>";
+            }
+            var firstId = mode == "presentation" ? "p1" : mode == "conflict" ? "n2" : "n1";
+            var secondId = mode == "presentation" ? "p2" : mode == "conflict" ? "n1" : "n2";
+            var drawingXml = System.Xml.Linq.XDocument.Parse(
+                "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+                "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+                Cached(firstId, "Plan", 100) + Cached(secondId, mode == "duplicate" ? "Plan" : "Build", 200) +
+                "</dsp:spTree></dsp:drawing>");
+            if (mode != "unmarked")
+                SmartArtDrawingProvenance.Mark(drawingXml).Should().BeTrue();
+            smart.Parts[smart.DrawingPartPath!].Bytes = Encoding.UTF8.GetBytes(drawingXml.ToString());
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(editor.Presentation, stream);
+            stream.Position = 0;
+            var reloaded = PptxPackageReader.Read(stream);
+            var restored = reloaded.Slides[0].Shapes.Single(item => item.Kind == SlideShapeKind.SmartArt).SmartArt!;
+            restored.PreferPreservedDrawing.Should().Be(mode is "direct" or "text" or "presentation", mode);
+            if (restored.PreferPreservedDrawing)
+            {
+                var ops = SlideCompositor.Compose(reloaded, reloaded.Slides[0]).OfType<DrawOp.Shape>();
+                ops.Single(op => op.ShapeId == 100).BoundsDip.X.Should().Be(196);
+            }
+        }
+    }
+
+    [Fact]
+    public void SmartArtGeometry_BothHostCanvasesConsumeSharedCompositor()
+    {
+        var root = FindWorkspaceRoot();
+        foreach (var renderer in new[] { "FreeP.App.Rendering.Wpf", "FreeP.App.Rendering.Avalonia" })
+        {
+            var canvas = File.ReadAllText(Path.Combine(root, "freep", renderer, "SlideCanvas.cs"));
+            canvas.Should().Contain("SlideCompositor.Compose(");
+        }
     }
 
     [Fact]
