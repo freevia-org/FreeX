@@ -1010,8 +1010,8 @@ public static class FillSeriesPlanner
     private static bool IsGrowthAscending(double seed, double step) => seed * step >= seed;
 
     /// <summary>
-    /// Computes the next date serial in a Fill ▸ Series ▸ Date sequence. Day and Weekday units have no
-    /// per-target clamping, so they safely chain off <paramref name="previousValue"/>. Month and Year units
+    /// Computes the next date serial in a Fill ▸ Series ▸ Date sequence. Day and Weekday units chain
+    /// off <paramref name="previousValue"/> and stop at the representable calendar boundary. Month and Year units
     /// clamp the day-of-month when the target month is shorter than the seed's day (e.g. 30-Jan + 1 month =
     /// 28-Feb), and Excel always measures that clamp against the ORIGINAL seed date, not the previous
     /// (already-clamped) result — otherwise a short month like February permanently truncates every later
@@ -1021,7 +1021,7 @@ public static class FillSeriesPlanner
     private static double NextDateSerial(double seedValue, double previousValue, double step, FillSeriesDateUnit dateUnit, bool preserveEndOfMonth, int stepIndex, bool uses1904DateSystem)
     {
         if (dateUnit == FillSeriesDateUnit.Day)
-            return previousValue + step;
+            return AddDaysToSerial(previousValue, step, uses1904DateSystem);
 
         // A weekday step cannot span more than the entire DateTime calendar.
         // Check before converting to int, including very large finite dialog values.
@@ -1046,8 +1046,16 @@ public static class FillSeriesPlanner
             FillSeriesDateUnit.Weekday => AddWeekdays(previousValue, wholeStep, uses1904DateSystem),
             FillSeriesDateUnit.Month => AddMonths(seedValue, offset, preserveEndOfMonth, uses1904DateSystem),
             FillSeriesDateUnit.Year => AddYears(seedValue, offset, preserveEndOfMonth, uses1904DateSystem),
-            _ => previousValue + step,
+            _ => AddDaysToSerial(previousValue, step, uses1904DateSystem),
         };
+    }
+
+    private static double AddDaysToSerial(double value, double days, bool uses1904DateSystem)
+    {
+        // Keep serial arithmetic, including fractional days and Excel's 1900 leap-day serial.
+        // A finite sum can still be outside the calendar that the date cell can represent.
+        var next = value + days;
+        return TryToCalendarDate(next, uses1904DateSystem, out _) ? next : double.NaN;
     }
 
     /// <summary>

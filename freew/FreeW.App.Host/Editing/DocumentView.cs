@@ -8140,6 +8140,33 @@ public sealed partial class DocumentView : RichTextBox
             VerticalAlignment = VerticalAlignment.Center,
             Clip = new RectangleGeometry(new Rect(0, 0, layout.Width, layout.Height))
         };
+        foreach (var p in layout.Decorations)
+        {
+            if (!string.IsNullOrWhiteSpace(p.ShadingHex) && TryParseColor(p.ShadingHex, out var shade))
+            {
+                var background = new SolidColorBrush(shade);
+                System.Windows.Media.Brush fill = DrawingObjectParagraphDecorations.ShadeRecipe(p.ShadingPattern) is { } recipe
+                    ? BuildPatternBrush(recipe, Brushes.Black, background) : background;
+                var rectangle = new System.Windows.Shapes.Rectangle { Width = p.Width, Height = p.Height, Fill = fill };
+                Canvas.SetLeft(rectangle, p.X);
+                Canvas.SetTop(rectangle, p.Y);
+                canvas.Children.Add(rectangle);
+            }
+            foreach (var s in DrawingObjectParagraphDecorations.Segments(p))
+            {
+                var stroke = TryParseColor(s.ColorHex, out var color) ? new SolidColorBrush(color) : Brushes.Black;
+                var line = new System.Windows.Shapes.Line
+                {
+                    X1 = s.X1, Y1 = s.Y1, X2 = s.X2, Y2 = s.Y2,
+                    Stroke = stroke, StrokeThickness = s.Width
+                };
+                if (s.Style == BorderLineStyle.Dashed)
+                    line.StrokeDashArray = new DoubleCollection { 4, 3 };
+                else if (s.Style == BorderLineStyle.Dotted)
+                    line.StrokeDashArray = new DoubleCollection { 1, 2 };
+                canvas.Children.Add(line);
+            }
+        }
         foreach (var glyph in layout.Glyphs)
         {
             var formatting = glyph.Formatting;
@@ -17145,6 +17172,12 @@ public sealed partial class DocumentView : RichTextBox
         var fgBrush = new SolidColorBrush(fg);
         var bgBrush = new SolidColorBrush(bg);
         var recipe = DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
+        return BuildPatternBrush(recipe, fgBrush, bgBrush);
+    }
+
+    private static System.Windows.Media.DrawingBrush BuildPatternBrush(
+        DrawingMlPatternFillRecipe recipe, System.Windows.Media.Brush fgBrush, System.Windows.Media.Brush bgBrush)
+    {
         var tile = new System.Windows.Media.DrawingGroup();
 
         foreach (var primitive in recipe.Primitives)
