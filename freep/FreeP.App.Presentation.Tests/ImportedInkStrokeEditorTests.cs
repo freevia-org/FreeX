@@ -9,6 +9,41 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class ImportedInkStrokeEditorTests
 {
     [Fact]
+    public void ModifierKeysDoNotTurnStrokeDeleteIntoShapeDelete()
+    {
+        var (presentation, shape, _) = CreateInk();
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        var router = new CanvasGestureRouter(editor);
+        router.HandlePointerPressed(new CanvasGesturePressRequest(
+            new(50, 20), new(50, 20), 2, Free.Shared.Shell.FreeKeyModifiers.None,
+            CanvasGestureHandleKind.None, null, false, false)).Handled.Should().BeTrue();
+
+        router.HandleKeyDown(CanvasGestureKey.None, Free.Shared.Shell.FreeKeyModifiers.Control).Handled.Should().BeFalse();
+        router.ProjectSelectedInk(SlideTransformCore.Identity).Should().HaveCount(2);
+        router.HandleKeyDown(CanvasGestureKey.Delete, Free.Shared.Shell.FreeKeyModifiers.None).Handled.Should().BeTrue();
+        presentation.Slides[0].Shapes.Should().Contain(shape);
+        SlideShowInkRenderPlanner.Build(shape, presentation).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void TransparentInkDoesNotInterceptVisibleLowerStroke()
+    {
+        var (presentation, lower, _) = CreateInk();
+        var upper = SlideCloner.CloneShape(lower);
+        upper.Id = lower.Id + 1;
+        var info = upper.PreservedObject!;
+        var path = info.PartContentTypes.Single(p => p.Value.Contains("inkml")).Key;
+        var xml = XDocument.Parse(Encoding.UTF8.GetString(info.Parts[path]));
+        foreach (var trace in xml.Descendants().Where(e => e.Name.LocalName == "trace"))
+            trace.SetAttributeValue(XName.Get("opacity", "https://freex.local/freep/ink/2026"), "0");
+        info.Parts[path] = Encoding.UTF8.GetBytes(xml.ToString());
+        presentation.Slides[0].Shapes.Add(upper);
+
+        ImportedInkStrokeEditor.HitTestSlide(presentation.Slides[0], presentation, 50, 20, 2)!
+            .Value.Shape.Should().BeSameAs(lower);
+    }
+
+    [Fact]
     public void FullSlideInkFramesOnlyOccludeWhereTheirStrokesAreVisible()
     {
         var (presentation, lower, _) = CreateInk();

@@ -60,6 +60,8 @@ public static class ImportedInkStrokeEditor
         for (var i = strokes.Count - 1; i >= 0; i--)
         {
             var stroke = strokes[i];
+            if (stroke.Alpha == 0)
+                continue;
             var distance = DistanceToPath(stroke.Points, x, y);
             if (distance <= toleranceDip + stroke.ThicknessDip / 2)
                 return stroke;

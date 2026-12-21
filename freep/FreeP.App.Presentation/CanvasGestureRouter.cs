@@ -617,6 +617,10 @@ public sealed class CanvasGestureRouter
         {
             bool stillSelected = ReferenceEquals(_editor.CurrentSlide, ink.Slide)
                 && _editor.SelectedShapeIds.Count == 1 && _editor.SelectedShapeIds[0] == ink.ShapeId;
+            // Native modifier and other unrecognized keys must not turn the next
+            // Delete into a whole-shape deletion.
+            if (stillSelected && key == CanvasGestureKey.None)
+                return CanvasGestureKeyboardPlan.Unhandled;
             ClearInkSelection();
             if (stillSelected && key is CanvasGestureKey.Delete or CanvasGestureKey.Backspace)
             {
