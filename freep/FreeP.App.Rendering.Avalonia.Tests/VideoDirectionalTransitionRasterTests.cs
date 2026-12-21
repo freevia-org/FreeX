@@ -78,6 +78,65 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(TransitionKind.Cover, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Cover, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Cover, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Cover, TransitionDirection.Up)]
+    [InlineData(TransitionKind.Uncover, TransitionDirection.Right)]
+    [InlineData(TransitionKind.Uncover, TransitionDirection.Left)]
+    [InlineData(TransitionKind.Uncover, TransitionDirection.Down)]
+    [InlineData(TransitionKind.Uncover, TransitionDirection.Up)]
+    public async Task CoverAndUncoverUseDirectionalPixels(TransitionKind kind, TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = kind, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red);
+            var incoming = Solid(Colors.Blue);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            var (x, y) = direction switch
+            {
+                TransitionDirection.Right => (1, 4),
+                TransitionDirection.Left => (6, 4),
+                TransitionDirection.Down => (4, 1),
+                _ => (4, 6)
+            };
+            if (kind == TransitionKind.Uncover) (x, y) = (7 - x, 7 - y);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, x, y));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, 7 - x, 7 - y));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(TransitionDirection.Horizontal, TransitionDirection.In)]
+    [InlineData(TransitionDirection.Horizontal, TransitionDirection.Out)]
+    [InlineData(TransitionDirection.Vertical, TransitionDirection.In)]
+    [InlineData(TransitionDirection.Vertical, TransitionDirection.Out)]
+    public async Task SplitUsesOrientationAndDirection(TransitionDirection orientation, TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Split, SplitOrientation = orientation, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red);
+            var incoming = Solid(Colors.Blue);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            bool horizontal = orientation == TransitionDirection.Horizontal;
+            var edge = horizontal ? Pixel(middle, 0, 4) : Pixel(middle, 4, 0);
+            var center = Pixel(middle, 3, 3);
+            Assert.Equal(direction == TransitionDirection.Out ? new byte[] { 0, 0, 255, 255 } : new byte[] { 255, 0, 0, 255 }, edge);
+            Assert.Equal(direction == TransitionDirection.Out ? new byte[] { 255, 0, 0, 255 } : new byte[] { 0, 0, 255, 255 }, center);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ThroughBlackReachesBlackAtMidpoint()
     {
