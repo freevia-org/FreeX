@@ -20,7 +20,7 @@ public sealed partial class DocumentView
         geometry = null!;
         // Simple Latin text retains the existing shared layout. Complex scripts need the
         // platform shaper to see the entire paragraph, including adjacent formatting runs.
-        if (!plan.Text.Any(NeedsContextualShape))
+        if (!plan.Text.Any(NeedsContextualShape) && !plan.Paragraphs.Any(p => p.Rtl))
             return false;
 
         var source = plan.Paragraphs.Count > 0
@@ -34,10 +34,14 @@ public sealed partial class DocumentView
         var contentWidth = Math.Max(1, width - inset * 2);
         var y = 0d;
         var lineIndex = 0;
-        foreach (var paragraph in source)
+        for (var paragraphIndex = 0; paragraphIndex < source.Count; paragraphIndex++)
         {
+            var paragraph = source[paragraphIndex];
             if (paragraph.Runs.Count == 0)
-                continue;
+                paragraph = paragraph with
+                {
+                    Runs = [new DrawingObjectTextRunPlan(string.Empty, RunFormatting.Default, paragraphIndex, 0)]
+                };
             var text = string.Concat(paragraph.Runs.Select(run => run.Text));
             var starts = new int[paragraph.Runs.Count];
             for (var i = 1; i < starts.Length; i++)
@@ -56,6 +60,11 @@ public sealed partial class DocumentView
                 f.Italic ? FontStyle.Italic : FontStyle.Normal,
                 f.Bold ? FontWeight.Bold : FontWeight.Normal);
             var format = paragraph.Runs[0].Formatting;
+            var marker = paragraph.ListMarkerText;
+            var markerWidth = marker is { Length: > 0 }
+                ? Math.Max(1, Build(marker, format).WidthIncludingTrailingWhitespace) : 0;
+            var indent = markerWidth > 0
+                ? DrawingObjectTextLayoutPlanner.ResolveListIndent(paragraph.ListLevel, markerWidth) : 0;
             var spans = new List<ValueSpan<TextRunProperties>>();
             for (var i = 1; i < paragraph.Runs.Count; i++)
             {
@@ -69,25 +78,41 @@ public sealed partial class DocumentView
             {
                 FreeW.Core.Model.TextAlignment.Center => global::Avalonia.Media.TextAlignment.Center,
                 FreeW.Core.Model.TextAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
+                FreeW.Core.Model.TextAlignment.Left when paragraph.Rtl && !paragraph.AlignmentIsSet
+                    => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left
             };
-            var rtl = text.FirstOrDefault(c => char.IsLetter(c)) is >= '\u0590' and <= '\u08ff'
+            var rtl = paragraph.Rtl || text.FirstOrDefault(c => char.IsLetter(c)) is >= '\u0590' and <= '\u08ff'
                 or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
             var layout = new TextLayout(text, Face(format), FontSizePx(format), BrushFor(format.ColorHex),
                 alignment, TextWrapping.Wrap, TextTrimming.None, null,
                 rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-                maxWidth: contentWidth, textStyleOverrides: spans);
-            layouts.Add(new NativeShapeParagraph(layout, inset, inset + y));
+                maxWidth: Math.Max(1, contentWidth - indent), textStyleOverrides: spans);
+            var textX = inset + (rtl ? 0 : indent);
+            layouts.Add(new NativeShapeParagraph(layout, textX, inset + y));
+            var firstLine = true;
             foreach (var line in layout.TextLines)
             {
                 var lineStart = line.FirstTextSourceIndex;
                 var lineEnd = Math.Min(text.Length, lineStart + line.Length);
                 var lineY = inset + y;
+                if (firstLine && markerWidth > 0 && y < height)
+                {
+                    var bounds = lineEnd > lineStart ? line.GetTextBounds(lineStart, lineEnd - lineStart) : [];
+                    var left = bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
+                    var right = bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
+                        : rtl ? Math.Max(1, contentWidth - indent) : 0;
+                    glyphs.Add(new(marker![0], paragraph.Runs[0].ParagraphIndex, -1, 0,
+                        lineIndex, rtl ? textX + right + 8 : textX + left - 8 - markerWidth,
+                        lineY, markerWidth, line.Height, format)
+                        { Text = marker, IsListMarker = true });
+                }
+                firstLine = false;
                 if (lineStart == lineEnd && y < height)
                 {
                     var run = paragraph.Runs[RunAt(lineStart, false)];
                     carets.Add(new(run.ParagraphIndex, run.RunIndex, lineStart - starts[RunAt(lineStart, false)],
-                        lineIndex, inset, lineY, line.Height));
+                        lineIndex, textX, lineY, line.Height));
                 }
                 for (var offset = lineStart; offset < lineEnd && y < height;)
                 {
@@ -103,14 +128,14 @@ public sealed partial class DocumentView
                         var index = RunAt(offset, false);
                         var run = paragraph.Runs[index];
                         glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
-                            lineIndex, inset + box.X, lineY, box.Width, line.Height, run.Formatting)
+                            lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
                             { Text = element, RightToLeft = rtlElement });
                         carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
-                            inset + (rtlElement ? box.Right : box.Left), lineY, line.Height));
+                            textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
                         var endIndex = RunAt(offset + length, true);
                         var endRun = paragraph.Runs[endIndex];
                         carets.Add(new(endRun.ParagraphIndex, endRun.RunIndex, offset + length - starts[endIndex],
-                            lineIndex, inset + (rtlElement ? box.Left : box.Right), lineY, line.Height));
+                            lineIndex, textX + (rtlElement ? box.Left : box.Right), lineY, line.Height));
                     }
                     offset += length;
                 }
