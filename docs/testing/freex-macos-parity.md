@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: Rejected inline validation keeps the editor focused for correction on Enter, Tab and Ctrl+Enter. Warning cancellation discards the edit. Focused Avalonia checks cover both outcomes. No WPF tests ran.
+
 - 2026-12-21: Removing an active AutoFilter through the Avalonia toggle immediately recalculates visibility-dependent formulas such as SUBTOTAL. A focused headless check verifies the restored rows and total. No WPF tests ran.
 
 - 2026-12-21: Stacked and 100% stacked column and bar charts render optional Series Lines in Avalonia and PDF output. Shared geometry follows the outer edges of the displayed segments and bridges missing categories like the Windows renderer. Focused layout, PDF and Skia pixel checks cover visibility, orientation, signs and styling. Native Windows comparison remains open. No WPF tests ran.
