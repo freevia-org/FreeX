@@ -30,8 +30,8 @@ public sealed class WorksheetContextMenuRendererTests
                 "_Insert",
                 "_Delete",
                 "Clear C_ontents",
-                "Format _Cells",
-                "Row _Height",
+                "Format _Cells...",
+                "Row _Height...",
                 "_Hide",
                 "Un_hide");
             menu.Items.OfType<MenuItem>().Select(item => item.Header as string)
