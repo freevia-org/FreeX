@@ -1269,12 +1269,14 @@ public static class PresentationReviewWorkflowPlanner
             }
         }
 
-        // A name alone cannot distinguish multiple authors with the same display name.
-        // Prefer the preserved identities rather than inventing another one.
+        // Without an ID, match the supplied name and initials against preserved identities.
+        // A name alone cannot distinguish authors sharing that display name.
         var currentName = NormalizeText(currentAuthor);
         var hasCurrentName = currentName is not null && candidates.Values.Any(candidate =>
             string.Equals(candidate.DisplayName,
-                PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(currentName), StringComparison.OrdinalIgnoreCase));
+                PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(currentName), StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(currentInitials) || string.Equals(candidate.Initials,
+                PresentationCommentMetadataPolicy.NormalizeInitialsBadge(currentInitials, currentName), StringComparison.OrdinalIgnoreCase)));
         if (!string.IsNullOrWhiteSpace(currentAuthorId) || !hasCurrentName)
             AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author",
                 currentAuthorId, currentUserId, currentProviderId);

@@ -9,6 +9,18 @@ public sealed class StructuredCommentMentionTests
     private const string SecondId = "{22222222-2222-2222-2222-222222222222}";
 
     [Fact]
+    public void Picker_CurrentAuthorWithDifferentInitialsRemainsDistinct()
+    {
+        var slide = new Slide();
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = FirstId });
+        var plan = PresentationReviewWorkflowPlanner.BuildCommentMentionPickerPlan(
+            [slide], currentAuthor: "Alex", currentInitials: "AX");
+        plan.Candidates.Select(c => c.Initials).Should().BeEquivalentTo("A", "AX");
+        plan.Candidates.Single(c => c.Initials == "A").AuthorId.Should().Be(FirstId);
+        plan.Candidates.Single(c => c.Initials == "AX").AuthorId.Should().NotBe(FirstId);
+    }
+
+    [Fact]
     public void Picker_CurrentAuthorDoesNotInventOrDuplicatePreservedIdentity()
     {
         var slide = new Slide();
