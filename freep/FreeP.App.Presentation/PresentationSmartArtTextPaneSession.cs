@@ -380,6 +380,13 @@ public sealed class PresentationSmartArtTextPaneSession
         if (LastDataPartRewriteResult is not { Applied: true })
             return false;
 
+        if (SmartArtEditingPlanner.HasPreservedDrawingForTextEdit(smartArt, previousData))
+        {
+            LastDrawingCacheRegenerationResult =
+                SmartArtEditingPlanner.SynchronizePreservedDrawingText(smartArt, previousData);
+            return LastDrawingCacheRegenerationResult is { Applied: true };
+        }
+
         var editor = _getEditor();
         LastDrawingCacheRegenerationResult = SmartArtEditingPlanner.RegenerateDrawingCache(
             smartArt,

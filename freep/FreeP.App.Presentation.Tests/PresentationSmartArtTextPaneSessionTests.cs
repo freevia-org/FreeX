@@ -73,6 +73,59 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         renderCount.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("mixed-runs")]
+    [InlineData("duplicate-unidentified")]
+    public void LiveLayoutTextEdit_PreservesAuthoredDrawingOrRejectsAtomically(string scenario)
+    {
+        var (editor, shape) = CreateEditor();
+        var smartArt = shape.SmartArt!;
+        smartArt.Data!.Nodes[1].Text = scenario == "duplicate-unidentified" ? "Plan" : "Build";
+        var secondText = smartArt.Data.Nodes[1].Text;
+        var drawing = smartArt.Parts[smartArt.DrawingPartPath!];
+        string CachedShape(string id, string text, bool mixed, int x) =>
+            $"<dsp:sp{(scenario == "duplicate-unidentified" ? "" : $" modelId=\"{id}\"")}>" +
+            $"<dsp:spPr><a:xfrm><a:off x=\"{x}\" y=\"45\"/><a:ext cx=\"123\" cy=\"456\"/></a:xfrm></dsp:spPr>" +
+            "<dsp:txBody><a:p><a:r><a:rPr b=\"1\"/><a:t>" + (mixed ? "Pl" : text) + "</a:t></a:r>" +
+            (mixed ? "<a:r><a:rPr i=\"1\"/><a:t>an</a:t></a:r>" : "") + "</a:p></dsp:txBody></dsp:sp>";
+        drawing.Bytes = Encoding.UTF8.GetBytes(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            CachedShape("n1", "Plan", scenario == "mixed-runs", 987) +
+            CachedShape("n2", secondText, false, 654) + "</dsp:spTree></dsp:drawing>");
+        smartArt.FallbackShapes.AddRange(new[] { "Plan", secondText }.Select(text => new SlideShape
+        {
+            Kind = SlideShapeKind.AutoShape,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = text } } } } },
+        }));
+        var originalDrawing = drawing.Bytes.ToArray();
+        var originalData = smartArt.Parts["ppt/diagrams/data1.xml"].Bytes.ToArray();
+        var session = CreateSession(editor);
+        var result = session.ApplyOutline([
+            new SmartArtTextPaneOutlineRow("Discover", 0, false, "n1"),
+            new SmartArtTextPaneOutlineRow(secondText, 0, false, "n2")
+        ]);
+
+        if (scenario != "valid")
+        {
+            result.Applied.Should().BeFalse();
+            shape.SmartArt.Should().BeSameAs(smartArt);
+            smartArt.Data.Nodes[0].Text.Should().Be("Plan");
+            drawing.Bytes.Should().Equal(originalDrawing);
+            smartArt.Parts["ppt/diagrams/data1.xml"].Bytes.Should().Equal(originalData);
+            return;
+        }
+
+        result.Applied.Should().BeTrue(result.Message);
+        var xml = Encoding.UTF8.GetString(shape.SmartArt!.Parts[smartArt.DrawingPartPath!].Bytes);
+        xml.Should().Contain("x=\"987\"").And.Contain("x=\"654\"")
+            .And.Contain("b=\"1\"").And.Contain("Discover");
+        shape.SmartArt.FallbackShapes.Select(item => item.PlainText).Should().Equal("Discover", secondText);
+        editor.Undo();
+        shape.SmartArt.Parts[smartArt.DrawingPartPath!].Bytes.Should().Equal(originalDrawing);
+    }
+
     [Fact]
     public void PictureAndAssistantMutations_UseSelectedModelAndRefreshThePane()
     {

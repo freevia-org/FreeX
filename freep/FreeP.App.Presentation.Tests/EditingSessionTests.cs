@@ -848,7 +848,7 @@ public sealed class EditingSessionTests
     }
 
     [Fact]
-    public void SynchronizePreservedDrawingText_UpdatesDuplicateSourceTextByVerifiedOrdinalMapping()
+    public void SynchronizePreservedDrawingText_RejectsUnidentifiedDuplicateSourceText()
     {
         var (_, smartArt) = MakeSmartArtSession();
         smartArt.Data!.IsLiveLayoutSupported = false;
@@ -881,13 +881,13 @@ public sealed class EditingSessionTests
             SmartArtNodeEditIntent.ChangeText("n2", "Construct")).Applied.Should().BeTrue();
         SmartArtEditingPlanner.RewriteDataPart(smartArt).Applied.Should().BeTrue();
 
+        var originalBytes = drawingPart.Bytes.ToArray();
         var synchronized = SmartArtEditingPlanner.SynchronizePreservedDrawingText(smartArt, previousData);
 
-        synchronized.Applied.Should().BeTrue(synchronized.Message);
+        synchronized.Applied.Should().BeFalse();
+        drawingPart.Bytes.Should().Equal(originalBytes);
         smartArt.FallbackShapes.Select(shape => shape.PlainText)
-            .Should().Equal("Discover", "Construct");
-        var raw = System.Text.Encoding.UTF8.GetString(drawingPart.Bytes);
-        raw.Should().Contain("Discover").And.Contain("Construct");
+            .Should().Equal("Plan", "Plan");
     }
 
     [Theory]

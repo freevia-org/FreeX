@@ -637,6 +637,33 @@ public static class SmartArtEditingPlanner
     /// Unsupported layout mutations must continue to fail rather than replacing an authored
     /// cache with a guessed live layout.
     /// </summary>
+    public static bool HasPreservedDrawingForTextEdit(SmartArtShape smartArt, SmartArtData? previousData)
+    {
+        if (previousData is null || smartArt.Data is not { } currentData)
+            return false;
+
+        var before = EnumerateNodes(previousData.Nodes).ToArray();
+        var after = EnumerateNodes(currentData.Nodes).ToArray();
+        if (before.Length != after.Length || !before.Zip(after).All(pair =>
+                pair.First.ModelId == pair.Second.ModelId && pair.First.Level == pair.Second.Level &&
+                pair.First.IsAssistant == pair.Second.IsAssistant) ||
+            !before.Zip(after).Any(pair => NormalizeText(pair.First.Text) != NormalizeText(pair.Second.Text)))
+            return false;
+
+        var drawing = FindDrawingPart(smartArt);
+        if (drawing is null || drawing.Bytes.Length == 0)
+            return false;
+        try
+        {
+            return ParseXml(drawing.Bytes).Descendants().Any(IsDrawingShapeElement);
+        }
+        catch (Exception ex) when (ex is FormatException or XmlException)
+        {
+            // A malformed authored cache must not be silently replaced by live geometry.
+            return true;
+        }
+    }
+
     public static SmartArtDrawingCacheRegenerationResult SynchronizePreservedDrawingText(
         SmartArtShape? smartArt,
         SmartArtData? previousData)
@@ -693,12 +720,6 @@ public static class SmartArtEditingPlanner
             .Where(shape => shape.TextBody is not null)
             .ToArray();
         var previousTexts = previousNodes.Select(node => NormalizeText(node.Text)).ToArray();
-        var canUseOrdinalMapping =
-            cachedBodies.Length == previousTexts.Length &&
-            cachedBodies.Select(ReadDrawingText).SequenceEqual(previousTexts, StringComparer.Ordinal) &&
-            cachedFallbacks.Length == previousTexts.Length &&
-            cachedFallbacks.Select(shape => NormalizeText(shape.PlainText))
-                .SequenceEqual(previousTexts, StringComparer.Ordinal);
 
         // The reader preserves flat drawing order. Pair only verified text sequences;
         // grouped drawings require a different mapping to the nested fallback tree.
@@ -762,8 +783,8 @@ public static class SmartArtEditingPlanner
         }
         bool canUseIdentityMapping = hasDrawingIds;
 
-        if (!canUseIdentityMapping && !canUseOrdinalMapping && changedNodes.GroupBy(change => change.OldText, StringComparer.Ordinal)
-            .Any(group => group.Count() > 1))
+        if (!canUseIdentityMapping && changedNodes.Any(change =>
+            previousTexts.Count(text => StringComparer.Ordinal.Equals(text, change.OldText)) != 1))
         {
             return NotAppliedDrawingCacheResult(
                 smartArt,
@@ -776,8 +797,6 @@ public static class SmartArtEditingPlanner
         {
             var matchingBody = canUseIdentityMapping
                 ? new[] { cachedBodies[resolvedIndexes[change.Index]] }
-                : canUseOrdinalMapping
-                ? new[] { cachedBodies[change.Index] }
                 : cachedBodies
                     .Where(body => !usedBodies.Contains(body) &&
                                    StringComparer.Ordinal.Equals(ReadDrawingText(body), change.OldText))
@@ -806,8 +825,6 @@ public static class SmartArtEditingPlanner
         {
             var matchingFallback = canUseIdentityMapping
                 ? new[] { cachedFallbacks[resolvedIndexes[change.Index]] }
-                : canUseOrdinalMapping
-                ? new[] { cachedFallbacks[change.Index] }
                 : cachedFallbacks
                     .Where(shape => !usedFallbacks.Contains(shape) &&
                                     StringComparer.Ordinal.Equals(NormalizeText(shape.PlainText), change.OldText))
