@@ -55,7 +55,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.XAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowXAxisDisplayUnitLabel,
-                axisTitleRotation: chart.XAxisTitleRotation);
+                axisTitleRotation: chart.XAxisTitleRotation,
+                forceLabelFontSize: chart.ChartDefaultFontSize != 11);
             yield return ToValueAxisXml(
                 chart.YAxisTitle,
                 chart.YAxisTitleLayout,
@@ -100,7 +101,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.YAxisTitleVerbatimXml),
                 showDisplayUnitLabel: chart.ShowYAxisDisplayUnitLabel,
-                axisTitleRotation: chart.YAxisTitleRotation);
+                axisTitleRotation: chart.YAxisTitleRotation,
+                forceLabelFontSize: chart.ChartDefaultFontSize != 11);
             var scatterSecondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
             if (chart.Type == ChartType.Scatter && scatterSecondaryIndexes.Count > 0)
             {
@@ -149,7 +151,8 @@ internal static partial class XlsxChartXmlWriter
                     chart.YAxisCustomDisplayUnit,
                     chartNs,
                     drawingNs,
-                    showDisplayUnitLabel: chart.ShowYAxisDisplayUnitLabel);
+                    showDisplayUnitLabel: chart.ShowYAxisDisplayUnitLabel,
+                    forceLabelFontSize: chart.ChartDefaultFontSize != 11);
             }
             yield break;
         }
@@ -259,7 +262,8 @@ internal static partial class XlsxChartXmlWriter
             useExcelNativeMajorGridlineStyle: ShouldUseExcelNativeValueAxisMajorGridlineStyle(chart, valueAxisOnX),
             verbatimTitle: TryParseVerbatimAxisTitleXml(valueTitleVerbatimXml),
             showDisplayUnitLabel: valueAxisShowDisplayUnitLabel,
-            axisTitleRotation: valueTitleRotation);
+            axisTitleRotation: valueTitleRotation,
+            forceLabelFontSize: chart.ChartDefaultFontSize != 11);
 
         var secondaryIndexes = GetSecondaryAxisSeriesIndexes(chart, ChartTypeSupport.GetDataSeriesCount(chart));
         if (secondaryIndexes.Count > 0)
@@ -344,7 +348,8 @@ internal static partial class XlsxChartXmlWriter
                 drawingNs,
                 verbatimTitle: TryParseVerbatimAxisTitleXml(chart.SecondaryAxisTitleVerbatimXml),
                 showDisplayUnitLabel: secondaryAxisShowDisplayUnitLabel,
-                axisTitleRotation: chart.SecondaryAxisTitleRotation);
+                axisTitleRotation: chart.SecondaryAxisTitleRotation,
+                forceLabelFontSize: chart.ChartDefaultFontSize != 11);
         }
 
         if (UsesSeriesAxis(chart.Type))
@@ -430,7 +435,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "minorTickMark", new XAttribute("val", ToXlsxTickMark(categoryAxisMinorTickStyle))),
             new XElement(chartNs + "tickLblPos", new XAttribute("val", ToXlsxTickLabelPosition(categoryAxisShowLabels, categoryAxisTickLabelPosition))),
             ToAxisLineShapeProperties(categoryAxisLineColor, categoryAxisLineThickness, chartNs, drawingNs),
-            ToAxisLabelTextProperties(chart.XAxisLabelTextThemeColor, chart.XAxisLabelTextColor, chart.XAxisLabelFontSize, chart.XAxisLabelAngle, chartNs, drawingNs),
+            ToAxisLabelTextProperties(chart.XAxisLabelTextThemeColor, chart.XAxisLabelTextColor, chart.XAxisLabelFontSize, chart.XAxisLabelAngle, chartNs, drawingNs, chart.ChartDefaultFontSize != 11),
             new XElement(chartNs + "crossAx", new XAttribute("val", ValueAxisId)),
             ToAxisCrossesXml(categoryAxisCrosses, categoryAxisCrossesAt, chartNs),
             isDateAxis ? null : ToAxisLabelAlignmentXml(chart.XAxisLabelAlignment, chartNs),
@@ -490,7 +495,8 @@ internal static partial class XlsxChartXmlWriter
         bool useExcelNativeMajorGridlineStyle = false,
         XElement? verbatimTitle = null,
         bool showDisplayUnitLabel = false,
-        double? axisTitleRotation = null) =>
+        double? axisTitleRotation = null,
+        bool forceLabelFontSize = false) =>
         new(chartNs + "valAx",
             new XElement(chartNs + "axId", new XAttribute("val", axisId)),
             new XElement(chartNs + "scaling",
@@ -510,7 +516,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "minorTickMark", new XAttribute("val", ToXlsxTickMark(minorTickStyle))),
             new XElement(chartNs + "tickLblPos", new XAttribute("val", ToXlsxTickLabelPosition(showLabels, tickLabelPosition))),
             ToAxisLineShapeProperties(lineColor, lineThickness, chartNs, drawingNs),
-            ToAxisLabelTextProperties(labelTextThemeColor, labelTextColor, labelFontSize, labelAngle, chartNs, drawingNs),
+            ToAxisLabelTextProperties(labelTextThemeColor, labelTextColor, labelFontSize, labelAngle, chartNs, drawingNs, forceLabelFontSize),
             new XElement(chartNs + "crossAx", new XAttribute("val", crossAxisId)),
             ToAxisCrossesXml(crosses, crossesAt, chartNs),
             ToAxisCrossBetweenXml(crossBetween, chartNs),
@@ -743,9 +749,10 @@ internal static partial class XlsxChartXmlWriter
         double fontSize,
         double angle,
         XNamespace chartNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        bool forceFontSize = false)
     {
-        if (textThemeColor is null && textColor is null && fontSize == 11 && angle == 0)
+        if (!forceFontSize && textThemeColor is null && textColor is null && fontSize == 11 && angle == 0)
             return null;
 
         return new XElement(chartNs + "txPr",
