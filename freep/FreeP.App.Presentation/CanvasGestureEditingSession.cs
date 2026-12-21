@@ -33,6 +33,7 @@ public interface ICanvasGestureEditingSession
     bool TryApplyFormatPainterToShape(uint targetShapeId);
     bool SetPictureCrop(uint shapeId, PictureCropValues values);
     void SetShapeGeometryAdjustment(uint shapeId, string name, double? value);
+    void SetShapeGeometryHeadAdjustments(uint shapeId, double radius, double angle);
     void SetCustomGeometryPoint(uint shapeId, int pathIndex, int segmentIndex, double x, double y,
         CustomGeometryPointSlot slot = CustomGeometryPointSlot.Endpoint);
     void SetCustomGeometryArcPoint(uint shapeId, int pathIndex, int segmentIndex, double value,

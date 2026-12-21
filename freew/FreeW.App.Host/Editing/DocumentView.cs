@@ -11116,7 +11116,7 @@ public sealed partial class DocumentView : RichTextBox
                     {
                         IsFloating: true,
                         VerticalAnchor: VerticalAnchor.Page,
-                        Wrapping: ImageWrapping.Square or ImageWrapping.Tight
+                        Wrapping: ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through
                     }))
                 continue;
 
@@ -11130,7 +11130,7 @@ public sealed partial class DocumentView : RichTextBox
             foreach (var snapshot in snapshots)
             {
                 if (snapshot.Kind != DocumentFloatingObjectKind.Image
-                    || snapshot.Wrapping is not (ImageWrapping.Square or ImageWrapping.Tight)
+                    || snapshot.Wrapping is not (ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through)
                     || snapshot.Rect.TopDip >= surface.MarginTopDip
                     || snapshot.RunIndex < 0
                     || snapshot.RunIndex >= paragraph.Runs.Count)

@@ -78,6 +78,20 @@ public sealed class RendererLocalizationExhaustionTests
     }
 
     [Fact]
+    public void CitationOptions_ResourcesResolve()
+    {
+        var available = UiText.GetNeutralResourceKeys();
+        string[] keys =
+        [
+            "CitationOptions_Title", "CitationOptions_Source_Label", "CitationOptions_Pages_Label",
+            "CitationOptions_Prefix_Label", "CitationOptions_Suffix_Label",
+            "CitationOptions_SuppressAuthor_Label", "CitationOptions_SuppressYear_Label",
+            "CitationOptions_SuppressTitle_Label", "Common_OkText", "Common_CancelText"
+        ];
+        keys.Should().OnlyContain(key => available.Contains(key));
+    }
+
+    [Fact]
     public void StatusAssignments_RecognizeOnlyExistingLegacyFormFieldResourceKeys()
     {
         const string source = "_status.Text = LegacyFormFieldOptionsModel.Text(\"NoFieldAtCaret\") + \"Untranslated message\";" +

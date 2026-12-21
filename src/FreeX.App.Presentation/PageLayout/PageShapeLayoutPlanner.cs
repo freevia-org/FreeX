@@ -264,7 +264,7 @@ public static class PageShapeLayoutPlanner
         };
     }
 
-    private static IReadOnlyDictionary<string, double>? ResolveAdjustments(IReadOnlyList<DrawingShapeAdjustValue>? values)
+    public static IReadOnlyDictionary<string, double>? ResolveAdjustments(IReadOnlyList<DrawingShapeAdjustValue>? values)
     {
         if (values is null || values.Count == 0) return null;
         var result = new Dictionary<string, double>(StringComparer.Ordinal);

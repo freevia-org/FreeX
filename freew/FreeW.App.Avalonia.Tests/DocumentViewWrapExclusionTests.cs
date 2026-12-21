@@ -89,6 +89,164 @@ public sealed class DocumentViewWrapExclusionTests
 
     // ── Test 1: No-float regression — layout unchanged ────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(24)]
+    public async Task ThroughWrap_PlacesTextInsideConcaveOpening(double indent)
+    {
+        var usedOpening = false;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(21600, 0), new(21600, 21600), new(16200, 21600),
+                 new(16200, 5400), new(5400, 5400), new(5400, 21600), new(0, 21600)], true);
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat("one two six ten", 60)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { IndentLeftPt = indent };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var placed = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch)).ToList();
+            var first = placed.Min(p => p.Y);
+            var left = view.WrapExclusionZones[0].Rect.Left - 140 * 4.0 / 3.0;
+            var openingLeft = left + (140 + 45) * 4.0 / 3.0;
+            var openingRight = left + (140 + 135) * 4.0 / 3.0;
+            usedOpening = placed.Any(p => p.Y > first + 40 && p.Y < first + 110
+                && p.X > openingLeft + 2 && p.X + p.W < openingRight - 2);
+        });
+        ran.Should().BeTrue();
+        usedOpening.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(TextAlignment.Center)]
+    [InlineData(TextAlignment.Right)]
+    public async Task ThroughWrap_AlignsShortLineInAvailableInterval(TextAlignment alignment)
+    {
+        double left = 0, right = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText("one two", image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Alignment = alignment };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var placed = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch) && p.Ch != '\0').ToList();
+            left = placed.Min(p => p.X);
+            right = placed.Max(p => p.X + p.W);
+        });
+        ran.Should().BeTrue();
+        if (alignment == TextAlignment.Center)
+            ((left + right) / 2).Should().BeApproximately(120 + (140 + 90) * 4.0 / 3.0, 5);
+        else
+            right.Should().BeApproximately(744, 5);
+    }
+
+    [Fact]
+    public async Task ThroughWrap_JustifiesNonFinalFragmentsWithoutCrossingContour()
+    {
+        double firstRight = 0, firstFragmentRight = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(5400, 0), new(5400, 16200), new(16200, 16200),
+                 new(16200, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat("one two six ten", 60)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Justify };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var zoneLeft = view.WrapExclusionZones[0].Rect.Left;
+            firstFragmentRight = zoneLeft - DocumentViewLayoutPlanner.DefaultWrapGapDip;
+            var glyphs = view.GetPlacedForBlock(0).Where(p => !char.IsWhiteSpace(p.Ch) && p.Ch != '\0').ToList();
+            var firstY = glyphs.Min(p => p.Y);
+            firstRight = glyphs.Where(p => Math.Abs(p.Y - firstY) < 1 && p.X < zoneLeft)
+                .Max(p => p.X + p.W);
+        });
+        ran.Should().BeTrue();
+        firstRight.Should().BeApproximately(firstFragmentRight, 8);
+    }
+
+    [Theory]
+    [InlineData(TabStopAlignment.Left, 195, "A\tB", 'B', 380)]
+    [InlineData(TabStopAlignment.Left, 157.5, "A\tB", 'B', 369)]
+    [InlineData(TabStopAlignment.Decimal, 240, "A\t12.34", '.', 440)]
+    public async Task ThroughWrap_UsesMarginRelativeTabStopsAndSkipsExcludedInk(
+        TabStopAlignment alignment, double stop, string text, char marker, double expectedX)
+    {
+        double actualX = 0;
+        bool leadersAvoidInk = false;
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var doc = DocWithText(text, image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with
+            {
+                TabStops = [new TabStop(stop, alignment, TabLeader.Dots)]
+            };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            actualX = view.GetPlacedForBlock(0).Single(p => p.Ch == marker).X;
+            var firstFragmentRight = view.WrapExclusionZones[0].Rect.Left
+                - FreeW.App.Presentation.DocumentView.DocumentViewLayoutPlanner.DefaultWrapGapDip;
+            leadersAvoidInk = view.TabLeaderSpans.Count > 0
+                && view.TabLeaderSpans.All(span => span.X2 <= firstFragmentRight + 0.01);
+        });
+        ran.Should().BeTrue();
+        actualX.Should().BeApproximately(expectedX, 2);
+        leadersAvoidInk.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ThroughWrap_ShapesBidiFragmentsWithoutPaintingTheContour(bool rtl, bool arabic)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var image = MakeFloat(ImageWrapping.Through, hOffsetPt: 140, widthPt: 180, heightPt: 100);
+            image.WrapPolygon = new FloatingWrapPolygon(
+                [new(0, 0), new(4800, 0), new(4800, 16200), new(16800, 16200),
+                 new(16800, 0), new(21600, 0), new(21600, 21600), new(0, 21600)], true);
+            var sample = arabic ? "\u0633\u0644\u0627\u0645 ABC" : "\u05d0\u05d1\u05d2 ABC";
+            var doc = DocWithText(string.Join(" ", Enumerable.Repeat(sample, 35)), image);
+            ((Paragraph)doc.Blocks[0]).Formatting = ParagraphFormatting.Default with { Rtl = rtl };
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var bidi = view.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            bidi[0].Rtl.Should().BeTrue();
+            bidi[0].X.Should().BeGreaterThan(bidi[1].X);
+            var zone = view.WrapExclusionZones[0].Rect;
+            var glyphs = view.GetPlacedForBlock(0).Where(p => p.W > 0 && !char.IsWhiteSpace(p.Ch)).ToArray();
+            var firstY = glyphs.Min(p => p.Y);
+            var left = zone.Left;
+            var openingLeft = left + 180 * 4.0 / 3.0 * 4800 / 21600;
+            var openingRight = left + 180 * 4.0 / 3.0 * 16800 / 21600;
+            var right = zone.Right;
+            var band = glyphs.Where(p => p.Y < firstY + 45).ToArray();
+            band.Should().NotBeEmpty();
+            band.Should().Contain(p => p.X >= openingLeft && p.X + p.W <= openingRight);
+            if (rtl)
+                bidi[0].X.Should().BeGreaterThan(right);
+            band.Should().OnlyContain(p => p.X + p.W <= left + 1
+                || (p.X >= openingLeft - 1 && p.X + p.W <= openingRight + 1)
+                || p.X >= right - 1);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task NoFloat_layout_is_unchanged()
     {
