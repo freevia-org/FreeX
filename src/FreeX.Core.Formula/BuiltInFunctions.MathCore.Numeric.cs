@@ -31,6 +31,24 @@ public static partial class BuiltInFunctions
         var n = ToNumber(value);
         if (!double.IsFinite(n) || !double.IsFinite(d)) return ErrorValue.Num;
         if (d == 0) return ErrorValue.DivByZero;
+        // Match the decimal precision correction used by QUOTIENT and the
+        // multiple-rounding functions. Binary division can put 0.3 / 0.1
+        // just below 3, making MOD return almost a whole divisor.
+        if (TryToExcelDecimal(n, out var decimalNumber) && decimalNumber != 0 &&
+            TryToExcelDecimal(d, out var decimalDivisor) && decimalDivisor != 0)
+        {
+            try
+            {
+                var remainder = decimalNumber % decimalDivisor;
+                if (remainder != 0 && (remainder < 0) != (decimalDivisor < 0))
+                    remainder += decimalDivisor;
+                return new NumberValue((double)remainder);
+            }
+            catch (OverflowException)
+            {
+                // Fall back for values outside the decimal arithmetic range.
+            }
+        }
         return NumberResult(n - d * Math.Floor(n / d));
     }
 
