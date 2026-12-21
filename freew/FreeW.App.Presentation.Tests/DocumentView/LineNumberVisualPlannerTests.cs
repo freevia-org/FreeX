@@ -17,13 +17,15 @@ public sealed class LineNumberVisualPlannerTests
                 new LineNumberVisualSourceLine(0, SuppressNumber: true),
                 new LineNumberVisualSourceLine(1, SuppressNumber: false),
                 new LineNumberVisualSourceLine(1, SuppressNumber: false),
+                new LineNumberVisualSourceLine(1, SuppressNumber: false),
             ]);
 
         items.Select(item => (item.PageIndex, item.Number, item.IsVisible)).Should().Equal(
-            (0, 3, true),
+            (0, 3, false),
             (0, 0, false),
-            (1, 4, false),
-            (1, 5, true));
+            (1, 4, true),
+            (1, 5, false),
+            (1, 6, true));
     }
 
     [Fact]
@@ -53,15 +55,19 @@ public sealed class LineNumberVisualPlannerTests
             [
                 new LineNumberVisualSourceLine(0, SuppressNumber: false),
                 new LineNumberVisualSourceLine(0, SuppressNumber: false),
+                new LineNumberVisualSourceLine(0, SuppressNumber: false),
+                new LineNumberVisualSourceLine(1, SuppressNumber: false),
                 new LineNumberVisualSourceLine(1, SuppressNumber: false),
                 new LineNumberVisualSourceLine(1, SuppressNumber: false),
             ]);
 
         items.Select(item => (item.PageIndex, item.Number, item.IsVisible)).Should().Equal(
-            (0, 7, true),
+            (0, 7, false),
             (0, 8, false),
-            (1, 7, true),
-            (1, 8, false));
+            (0, 9, true),
+            (1, 7, false),
+            (1, 8, false),
+            (1, 9, true));
     }
 
     [Fact]
