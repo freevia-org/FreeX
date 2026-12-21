@@ -1,0 +1,217 @@
+using FreeP.Core.Model;
+
+namespace FreeP.App.Compositor;
+
+/// <summary>One shape's state in slide coordinates (DIPs); scale is about the shape center.</summary>
+public sealed record PresentationVideoShapeAnimationState(
+    uint ShapeId, double Opacity, double TranslateXDip, double TranslateYDip, double ScaleX, double ScaleY);
+
+public sealed record PresentationVideoShapeAnimationDiagnostic(uint? ShapeId, string Reason);
+
+/// <summary>
+/// Bounded, renderer-neutral main-sequence plan. Times are relative to the start of the
+/// slide's animation window, not the preceding slide transition. Click steps advance
+/// automatically after all their entries finish. Interactive shape triggers are unsupported.
+/// Sample offsets are point evaluations; the caller owns clip durations and transition overlap.
+/// </summary>
+public sealed class PresentationVideoShapeAnimationPlan
+{
+    internal sealed record Track(SlideShowShapeAnimationPlaybackPlan Playback, long StartMs, long EndMs);
+    private readonly IReadOnlyList<Track> _tracks;
+    private readonly double _width;
+    private readonly double _height;
+
+    internal PresentationVideoShapeAnimationPlan(
+        int durationMs, double width, double height, IReadOnlyList<Track> tracks,
+        IReadOnlyList<int> offsets, IReadOnlyList<PresentationVideoShapeAnimationDiagnostic> diagnostics)
+    {
+        DurationMs = durationMs;
+        _width = width;
+        _height = height;
+        _tracks = tracks;
+        SampleOffsetsMs = offsets;
+        Diagnostics = diagnostics;
+    }
+
+    public int DurationMs { get; }
+    public IReadOnlyList<int> SampleOffsetsMs { get; }
+    public IReadOnlyList<PresentationVideoShapeAnimationDiagnostic> Diagnostics { get; }
+    public bool CanRender => Diagnostics.Count == 0;
+
+    /// <summary>Includes initial visibility for shapes whose entrance has not started yet.</summary>
+    public IReadOnlyList<PresentationVideoShapeAnimationState> SampleAt(int elapsedMs)
+    {
+        if (!CanRender)
+            throw new InvalidOperationException("The animation plan contains unsupported behavior.");
+        if (elapsedMs < 0 || elapsedMs > DurationMs)
+            throw new ArgumentOutOfRangeException(nameof(elapsedMs));
+
+        var result = new List<PresentationVideoShapeAnimationState>();
+        foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
+        {
+            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+                .OrderBy(track => track.StartMs).ToArray();
+            var motion = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Motion);
+            var visibleTrack = visibility.LastOrDefault(track => track.StartMs <= elapsedMs)
+                ?? visibility.FirstOrDefault();
+            var visual = visibleTrack is null ? null : Sample(visibleTrack, elapsedMs);
+            var transform = motion is not null && elapsedMs >= motion.StartMs ? Sample(motion, elapsedMs) : visual;
+            result.Add(new(group.Key, visual?.Opacity ?? 1,
+                transform?.TranslateXDip ?? 0, transform?.TranslateYDip ?? 0,
+                transform?.ScaleX ?? 1, transform?.ScaleY ?? 1));
+        }
+        return result;
+    }
+
+    private SlideShowShapeAnimationVisualFramePlan Sample(Track track, int elapsedMs)
+    {
+        // The slideshow evaluator takes an elapsed time relative to its click step.
+        // Shift the track to zero while retaining a distinct before-start state.
+        int local = elapsedMs < track.StartMs ? 0 : (int)Math.Min(int.MaxValue, elapsedMs - track.StartMs);
+        var playback = track.Playback with { DelayMs = elapsedMs < track.StartMs ? 1 : 0 };
+        return SlideShowPlaybackFramePlanner.PlanFrame(playback, local, _width, _height);
+    }
+}
+
+public static class PresentationVideoShapeAnimationPlanner
+{
+    public const int MaxSamples = 120;
+    private const int TargetIntervalMs = 125;
+
+    /// <summary>
+    /// Supports whole top-level shapes with entrance/exit Appear, Fade, FlyIn or Zoom,
+    /// and one motion path. A path may accompany an opacity-only entrance/exit.
+    /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
+    /// exporting a static or partially animated slide.
+    /// </summary>
+    public static PresentationVideoShapeAnimationPlan Plan(
+        Slide slide, int durationMs, double slideWidthDip, double slideHeightDip, int sampleBudget)
+    {
+        ArgumentNullException.ThrowIfNull(slide);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(durationMs);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleBudget);
+        if (!double.IsFinite(slideWidthDip) || slideWidthDip <= 0 ||
+            !double.IsFinite(slideHeightDip) || slideHeightDip <= 0)
+            throw new ArgumentOutOfRangeException(nameof(slideWidthDip), "Slide dimensions must be finite and positive.");
+
+        var diagnostics = new List<PresentationVideoShapeAnimationDiagnostic>();
+        var tracks = new List<PresentationVideoShapeAnimationPlan.Track>();
+        var shapes = slide.Shapes.GroupBy(shape => shape.Id).ToDictionary(group => group.Key, group => group.Count());
+        foreach (var animation in slide.Animations)
+        {
+            string? reason = animation.TriggerShapeId is not null ? "Interactive shape triggers require an input policy."
+                : animation.HasUnsupportedTextTarget || animation.ParagraphRangeStart.HasValue ||
+                  animation.ParagraphRangeEnd.HasValue ? "Text-range animation is not supported."
+                : animation.RawPresetClass is not null ? "Unmodeled authored preset."
+                : animation.PreservedIterationXml is not null ||
+                  (animation.BehaviorAutoReverse is { } flags &&
+                   flags.Any(flag => flag.Enabled) && flags.Any(flag => !flag.Enabled))
+                    ? "Text iteration or mixed behavior timing is not supported."
+                : !shapes.TryGetValue(animation.ShapeId, out var count) || count != 1
+                    ? "Target must be a unique top-level shape."
+                : animation.Kind == AnimationKind.Motion
+                    ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
+                : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
+                    ? "Only entrance, exit and motion are supported."
+                : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
+                    ? "Effect is not supported by video sampling." : null;
+            if (reason is not null)
+                diagnostics.Add(new(animation.ShapeId, reason));
+        }
+        if (diagnostics.Count != 0)
+            return Finish([]);
+
+        long stepStart = 0;
+        var steps = SlideShowController.BuildSteps(slide);
+        for (int i = 0; i < steps.Count; i++)
+        {
+            long stepEnd = stepStart;
+            bool indefinite = false;
+            foreach (var playback in SlideShowPlaybackPlanner.PlanAnimationStep(steps[i]))
+            {
+                if (playback.DelayMs == int.MaxValue)
+                {
+                    diagnostics.Add(new(playback.Animation.ShapeId, "Animation never auto-starts after an indefinite predecessor."));
+                    continue;
+                }
+                long start = stepStart + playback.DelayMs;
+                long end = playback.RepeatIndefinitely ? long.MaxValue :
+                    start + SlideShowRepeatTiming.DurationMs(playback.DurationMs, playback.RepeatCount);
+                tracks.Add(new(playback, start, end));
+                indefinite |= playback.RepeatIndefinitely;
+                stepEnd = Math.Max(stepEnd, end);
+            }
+            if (indefinite && i + 1 < steps.Count)
+            {
+                diagnostics.Add(new(null, "A click step after indefinite playback has no automatic start time."));
+                break;
+            }
+            stepStart = stepEnd;
+        }
+
+        foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
+        {
+            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+                .OrderBy(track => track.StartMs).ToArray();
+            var motions = group.Where(track => track.Playback.Animation.Kind == AnimationKind.Motion).ToArray();
+            if (motions.Length > 1 || visibility.Length > 2 ||
+                visibility.Count(track => track.Playback.Animation.Kind == AnimationKind.Entrance) > 1 ||
+                visibility.Count(track => track.Playback.Animation.Kind == AnimationKind.Exit) > 1 ||
+                (visibility.Length == 2 && (visibility[0].Playback.Animation.Kind != AnimationKind.Entrance ||
+                    visibility[0].EndMs > visibility[1].StartMs)) ||
+                (motions.Length > 0 && visibility.Any(track =>
+                    track.Playback.Animation.Preset is AnimationPreset.FlyIn or AnimationPreset.Zoom)))
+                diagnostics.Add(new(group.Key, "Conflicting shape tracks cannot be composed by the video sampler."));
+        }
+        if (diagnostics.Count != 0)
+            return Finish([]);
+
+        // Preserve each pass's start, midpoint and end before adding regular samples.
+        // This also prevents an even number of reversed passes aliasing to a still.
+        int last = durationMs - 1;
+        int limit = Math.Min(sampleBudget, MaxSamples);
+        var required = new SortedSet<int> { 0 };
+        long horizon = 0;
+        foreach (var track in tracks.Where(track => track.StartMs <= last))
+        {
+            long end = Math.Min(last, track.EndMs);
+            long start = track.StartMs;
+            while (start < end && required.Count <= limit)
+            {
+                long passEnd = Math.Min(end, start + track.Playback.DurationMs);
+                required.Add((int)start);
+                required.Add((int)passEnd);
+                if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Appear)
+                    required.Add((int)start + 1);
+                else
+                    required.Add((int)(start + (passEnd - start) / 2));
+                start = passEnd;
+            }
+            required.Add((int)track.StartMs);
+            required.Add((int)end);
+            horizon = Math.Max(horizon, end);
+            if (required.Count > limit)
+                break;
+        }
+        if (required.Count > limit)
+        {
+            diagnostics.Add(new(null, $"Animation requires at least {required.Count} samples; budget is {limit}."));
+            return Finish([]);
+        }
+        int desired = (int)Math.Min(limit, 1 + (horizon + TargetIntervalMs - 1) / TargetIntervalMs);
+        for (int i = 1; i < desired && required.Count < limit; i++)
+            required.Add((int)(horizon * i / desired));
+        return Finish(required.ToArray());
+
+        PresentationVideoShapeAnimationPlan Finish(IReadOnlyList<int> offsets) =>
+            new(durationMs, slideWidthDip, slideHeightDip, tracks, offsets, diagnostics);
+    }
+
+    private static bool IsValidPath(MotionPath? path) =>
+        path is not null && string.Equals(path.Origin, "parent", StringComparison.OrdinalIgnoreCase) &&
+        path.Segments.Count >= 2 && path.Segments[0].Kind == MotionPathSegmentKind.Move &&
+        path.Segments.Any(segment => segment.Kind is MotionPathSegmentKind.Line or MotionPathSegmentKind.Cubic) &&
+        path.Segments.All(segment => double.IsFinite(segment.X) && double.IsFinite(segment.Y) &&
+            double.IsFinite(segment.X1) && double.IsFinite(segment.Y1) &&
+            double.IsFinite(segment.X2) && double.IsFinite(segment.Y2));
+}
