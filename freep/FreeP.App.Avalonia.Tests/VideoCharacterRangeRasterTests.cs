@@ -13,6 +13,23 @@ namespace FreeP.App.Avalonia.Tests;
 public sealed class VideoCharacterRangeRasterTests
 {
     [Fact]
+    public async Task NativeMeasurementFailureIsReportedBeforeRendering()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var deck = Presentation.CreateEmpty();
+            var slide = deck.Slides[0];
+            var shape = new SlideShape { Id = 7, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525 };
+            shape.Text = "AB\tCD";
+            slide.Shapes.Add(shape);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Throws<PresentationVideoCharacterMeasurementException>(() => renderer.RenderSlide(deck, 0, 960, 540,
+                [new(7, 1, 0, 0, 1, 1) { CharacterRanges = [new(0, 1, 0)] }]));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task FadingTextPreservesShapeAndUnanimatedText()
     {
         var ran = await HeadlessUiThread.Run(() =>

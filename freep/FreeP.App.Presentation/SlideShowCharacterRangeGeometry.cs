@@ -48,6 +48,7 @@ public static class SlideShowCharacterRangeGeometry
     public static bool CanMeasure(DrawOp.Shape op, SlideShape shape) =>
         op.Text is { } text && text.ColumnCount == 1 && text.VerticalType == TextVerticalType.Horizontal
         && text.WarpPreset is null && op.RotationDeg == 0 && !op.FlipH && !op.FlipV
+        && ShapeTransformPlanner.PlanShapeTextRenderTransform(op).IsIdentity
         && !text.Paragraphs.Any(p => p.Runs.Count == 0 || p.BulletKind != BulletKind.None
             || p.TabStops.Count != 0 || p.Runs.Any(r => r.IsMathRun || r.BaselineOffset is not null || r.Text.Contains('\t')))
         && string.Join("\n", text.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))) == shape.PlainText;

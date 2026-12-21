@@ -99,8 +99,8 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
 
         using var overlap = new SlideShowCharacterRangeMeasure((_, _, _) => [new(10, 10, 10, 10)]);
         using var missing = new SlideShowCharacterRangeMeasure((_, _, _) => null);
-        Assert.Throws<InvalidOperationException>(() => PresentationVideoCharacterClips.Resolve(slide, state, overlap, 50, 30));
-        Assert.Throws<InvalidOperationException>(() => PresentationVideoCharacterClips.Resolve(slide, state, missing, 50, 30));
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() => PresentationVideoCharacterClips.Resolve(slide, state, overlap, 50, 30));
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() => PresentationVideoCharacterClips.Resolve(slide, state, missing, 50, 30));
     }
 
     [Fact]
@@ -119,6 +119,32 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
         Assert.False(plan.CanRender);
         Assert.Contains(plan.Diagnostics, d => d.Reason.Contains("layout"));
+    }
+
+    [Theory]
+    [InlineData("isometricTopUp", false)]
+    [InlineData("isometricRightUp", false)]
+    [InlineData("orthographicFront", true)]
+    public void CharacterTargetsRejectNonidentityTextProjection(string camera, bool supported)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape
+        {
+            Id = 777, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
+            Effects = new ShapeEffects { Scene3d = new Scene3dInfo { CameraPreset = camera } }
+        };
+        shape.Text = "ABCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 777, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
+        Assert.Equal(supported, plan.CanRender);
+        Assert.Equal(supported, PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120).CanRender);
+        if (!supported) Assert.Contains(plan.Diagnostics, d => d.Reason.Contains("layout"));
     }
 
     [Fact]

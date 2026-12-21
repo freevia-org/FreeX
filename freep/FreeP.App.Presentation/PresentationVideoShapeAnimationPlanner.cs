@@ -141,6 +141,7 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? "Target must be a unique top-level shape."
                 : animation.HasCharacterRange && (matches![0].Kind != SlideShapeKind.AutoShape ||
                     matches[0].IsHidden || matches[0].RotationDeg != 0 || matches[0].FlipH || matches[0].FlipV ||
+                    !Scene3dProjectionPlanner.Plan(new(0, 0, 1, 1), matches[0].Effects?.Scene3d?.CameraPreset).IsIdentity ||
                     matches[0].TextBody is not { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } ||
                     (textOps is not null && (!textOps.TryGetValue(animation.ShapeId, out var op) ||
                         !SlideShowCharacterRangeGeometry.CanMeasure(op, matches[0]))) ||

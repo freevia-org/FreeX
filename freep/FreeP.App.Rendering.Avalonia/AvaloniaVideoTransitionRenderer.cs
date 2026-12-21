@@ -14,6 +14,8 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellation.ThrowIfCancellationRequested();
+        PresentationVideoCharacterClips.Validate(presentation, slideIndex, states,
+            () => SlideCanvas.CreateCharacterRangeMeasure(presentation, presentation.Slides[slideIndex]));
         var bytes = SlideRenderer.RenderAnimatedToBytes(presentation, slideIndex, width, height, states);
         cancellation.ThrowIfCancellationRequested();
         return bytes;

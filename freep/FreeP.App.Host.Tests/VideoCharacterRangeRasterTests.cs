@@ -13,6 +13,19 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoCharacterRangeRasterTests
 {
     [StaFact]
+    public void NativeMeasurementFailureIsReportedBeforeRendering()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape { Id = 7, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525 };
+        shape.Text = "AB\tCD";
+        slide.Shapes.Add(shape);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() => renderer.RenderSlide(deck, 0, 960, 540,
+            [new(7, 1, 0, 0, 1, 1) { CharacterRanges = [new(0, 1, 0)] }]));
+    }
+
+    [StaFact]
     public void FadingTextPreservesShapeAndUnanimatedText()
     {
         var deck = Presentation.CreateEmpty();
