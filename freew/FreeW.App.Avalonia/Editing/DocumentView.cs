@@ -11078,15 +11078,13 @@ public sealed partial class DocumentView : Control
     /// there. Moves the whole paragraph to the next slot when the planner keeps none, and returns the line
     /// index before which the line loop must break to the next slot (-1 when no forced break applies).
     /// </summary>
-    private int PlanWidowOrphanBreak(IReadOnlyList<double> lineHeights)
+    private int PlanWidowOrphanBreak(IReadOnlyList<double> lineHeights, int startLine = 0)
     {
-        if (lineHeights.Count < 2 || _layoutTextAreaHeight <= 0)
+        var remaining = lineHeights.Count - startLine;
+        if (remaining < 2 || _layoutTextAreaHeight <= 0)
             return -1;
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
-        if (posInPage <= 0)
-            return -1;
-
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _layoutSlotsPerPage;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
@@ -11094,8 +11092,9 @@ public sealed partial class DocumentView : Control
 
         var linesThatFit = 0;
         var used = posInPage;
-        foreach (var lineHeight in lineHeights)
+        for (var index = startLine; index < lineHeights.Count; index++)
         {
+            var lineHeight = lineHeights[index];
             if (used + lineHeight > effectiveHeight)
                 break;
             used += lineHeight;
@@ -11103,27 +11102,19 @@ public sealed partial class DocumentView : Control
         }
 
         var keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
-            lineHeights.Count, linesThatFit, widowControl: true);
-        if (keep >= lineHeights.Count)
+            remaining, linesThatFit, widowControl: true);
+        if (keep == 0 && posInPage <= 0)
+            keep = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
+                remaining, linesThatFit, widowControl: true, atPageTop: true);
+        if (keep >= remaining)
             return -1;
         if (keep == 0)
         {
             _layoutContentY = NextColumnContentY(_layoutContentY);
-            return -1;
+            return PlanWidowOrphanBreak(lineHeights, startLine);
         }
 
-        return keep;
-    }
-
-    /// <summary>Moves layout to the top of the next page/column slot when the widow plan breaks here.</summary>
-    private void BreakForWidowOrphanPlan(int lineIndex, int widowBreakBeforeLine)
-    {
-        if (widowBreakBeforeLine <= 0 || lineIndex != widowBreakBeforeLine || _layoutTextAreaHeight <= 0)
-            return;
-
-        var posInPage = _layoutContentY % _layoutTextAreaHeight;
-        if (posInPage > 0)
-            _layoutContentY = NextColumnContentY(_layoutContentY);
+        return startLine + keep;
     }
 
     internal static bool ShouldUseAutomaticHyphenBreak(
@@ -11499,6 +11490,7 @@ public sealed partial class DocumentView : Control
         // the WPF host feeds into FlowDocument's MinOrphanLines/MinWidowLines.
         var keepParagraphTogether = DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(pf);
         var widowBreakBeforeLine = -1;
+        IReadOnlyList<double>? widowLineHeights = null;
         // R137 fix: WPF maps Paragraph.KeepWithNext straight onto FlowDocument's Paragraph.KeepWithNext,
         // so the framework's own pagination engine never lets a page break fall between this paragraph
         // and the next one (the classic "heading stays with its body text" rule). This custom paginator
@@ -11527,9 +11519,19 @@ public sealed partial class DocumentView : Control
         }
         else if (supportsCompleteParagraphPlanning && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf))
         {
-            widowBreakBeforeLine = PlanWidowOrphanBreak(MeasurePlainParagraphLineHeights(
+            widowLineHeights = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths));
+                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+            widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
+        }
+
+        void BreakForWidowOrphanPlan(int currentLine)
+        {
+            if (widowLineHeights is null || currentLine != widowBreakBeforeLine)
+                return;
+            if (_layoutContentY % _layoutTextAreaHeight > 0)
+                _layoutContentY = NextColumnContentY(_layoutContentY);
+            widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights, currentLine);
         }
 
         var lineIndex = 0;
@@ -11696,7 +11698,7 @@ public sealed partial class DocumentView : Control
                 // AV-WRAP: push past any TopAndBottom exclusion zones before emitting.
                 if (_wrapExclusions.Count > 0)
                     AdvancePastTopAndBottomExclusions(lineH2, lineAlignWidth);
-                BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                BreakForWidowOrphanPlan(lineIndex);
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakAt, alignment,
                     lineAlignWidth, paraLeftInset + lineExtraInset, pf,
                     naturalLineHeightScale: naturalLineHeightScale,
@@ -11758,7 +11760,7 @@ public sealed partial class DocumentView : Control
                     if (heights[c2] > lineH) lineH = heights[c2];
                 AdvancePastTopAndBottomExclusions(lineH, lineAlignWidth);
             }
-            BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+            BreakForWidowOrphanPlan(lineIndex);
             EmitLinePaged(blockIndex, cells, measured, heights, lineStart, cells.Count, alignment,
                 lineAlignWidth, paraLeftInset + lineExtraInset, pf, isLast: true,
                 naturalLineHeightScale: naturalLineHeightScale,
