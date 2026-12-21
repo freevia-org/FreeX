@@ -815,6 +815,30 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     sheet.SetCell(addr, cell);
             }
 
+            // ClosedXML does not expose extended Excel error codes as cell values. Restore
+            // these non-formula cells from the raw worksheet, including their cell style.
+            foreach (var ((row, col), error) in xmlLayout?.PlainExtendedErrors ?? [])
+            {
+                var existing = sheet.GetCell(row, col);
+                if (existing is not null)
+                {
+                    existing.Value = error;
+                    continue;
+                }
+
+                var xlCell = xlSheet.Cell((int)row, (int)col);
+                var errorCell = Cell.FromValue(error);
+                var styleId = GetRegisteredStyleId(
+                    xlCell, workbook, workbook.Theme, indexedColors, styleIdsByXlsxStyleValue,
+                    cellBorderStyles, cellGradientFills,
+                    populatedCellStyleIndexes is not null && populatedCellStyleIndexes.TryGetValue((row, col), out var errorStyleIndex)
+                        ? errorStyleIndex : null,
+                    styleIdsByNativeBorderStyleIndex, styleIdsByNativeGradientStyleIndex);
+                if (styleId is { } id)
+                    errorCell.StyleId = id;
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), errorCell);
+            }
+
             // ClosedXML's CellsUsed() silently skips SharedString cells whose SST entry is an
             // empty string (t="s" with <v> pointing to SST[n]="").  Those cells are data cells
             // that carry a formula-empty-string value ("") and must be loaded as TextValue("").

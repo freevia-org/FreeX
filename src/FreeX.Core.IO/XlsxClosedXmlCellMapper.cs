@@ -309,15 +309,8 @@ internal static class XlsxClosedXmlCellMapper
         // NoValueAvailable) — there is no XLError member that serializes as any of these, so
         // MapErrorValueInverse cannot represent them as a true error cell. Silently downgrading to
         // #N/A would swap in a different, wrong-but-valid error with no indication anything changed.
-        // Preserve the exact code as visible text instead: a saved cell reading literally "#SPILL!"
-        // or "#GETTING_DATA" is honest about what happened, unlike a cell that silently became "#N/A".
-        ErrorValue e when e.Code.Equals("#SPILL!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#CALC!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#FIELD!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#CONNECT!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#UNKNOWN!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#BLOCKED!", StringComparison.OrdinalIgnoreCase) ||
-                          e.Code.Equals("#GETTING_DATA", StringComparison.OrdinalIgnoreCase) => e.Code,
+        // Use text as the ClosedXML placeholder. The XLSX postprocessor writes the typed error.
+        ErrorValue e when XlsxExtendedErrorValues.IsSupported(e.Code) => e.Code,
         ErrorValue e => MapErrorValueInverse(e),
         _ => Blank.Value
     };
