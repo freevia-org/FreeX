@@ -56,10 +56,10 @@ public sealed class FillJustifyTests
         Set(sheet, 1, 1, "text");
         Set(sheet, 1, 2, "keep");
         session.SelectRange(GridRange.Parse("A1:B2", sheet.Id));
-        session.PlanFillJustify().Error.Should().NotBeNull();
+        session.PlanFillJustify().Error!.ResourceKey.Should().Be("FillJustify_TextOnly");
         Text(sheet, 1, 2).Should().Be("keep");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(42));
-        session.PlanFillJustify().Error.Should().NotBeNull();
+        session.PlanFillJustify().Error!.ResourceKey.Should().Be("FillJustify_TextOnly");
     }
 
     [Fact]
@@ -87,7 +87,10 @@ public sealed class FillJustifyTests
         Set(sheet, 2, 1, "keep");
         session.SelectRange(GridRange.Parse("A1:A1", sheet.Id));
 
-        session.PlanFillJustify().Error.Should().NotBeNull();
+        var error = session.PlanFillJustify().Error!;
+        error.ResourceKey.Should().Be("FillJustify_WouldOverwrite");
+        error.Resolve(key => $"translated:{key}", (_, _) => throw new InvalidOperationException())
+            .Should().Be("translated:FillJustify_WouldOverwrite");
         Text(sheet, 2, 1).Should().Be("keep");
     }
 
