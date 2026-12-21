@@ -90,6 +90,16 @@ public static class ClipboardRichContentSnapshot
                 snapshot.DataValidations.Add(validation.Clone());
         }
 
+        foreach (var rule in source.ConditionalFormats)
+        {
+            if (!rule.AllRanges.Any(IntersectsCopiedArea))
+                continue;
+
+            var clone = rule.Clone();
+            clone.AdditionalRanges = rule.AdditionalRanges?.ToArray();
+            snapshot.ConditionalFormats.Add(clone);
+        }
+
         foreach (var (address, comment) in source.Comments)
         {
             if (!InCopiedArea(address))

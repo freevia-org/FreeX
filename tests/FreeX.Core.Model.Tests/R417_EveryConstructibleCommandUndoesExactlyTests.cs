@@ -77,6 +77,8 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         if (type == typeof(string)) return "probe";
         if (type == typeof(Guid)) return Guid.NewGuid();
         if (type == typeof(CellColor)) return new CellColor(0x33, 0x66, 0x99);
+        if (type == typeof(ConditionalFormat))
+            return new ConditionalFormat { AppliesTo = GridRange.Parse("A1:A5", sheet.Id), RuleType = CfRuleType.Formula, FormulaText = "A1>0" };
         if (type == typeof(DataValidation))
             return new DataValidation { AppliesTo = GridRange.Parse("A1:A5", sheet.Id), Type = DvType.WholeNumber, Operator = DvOperator.Between };
         if (type == typeof(WorksheetTextImportSource))
