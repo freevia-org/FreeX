@@ -75,33 +75,33 @@ internal static class DrawingObjectClipboardImageRenderer
             pixelWidth > 16384 || pixelHeight > 16384)
             return null;
 
-        var left = Math.Clamp(picture.CropLeft, 0, 0.99);
-        var top = Math.Clamp(picture.CropTop, 0, 0.99);
-        var right = Math.Clamp(picture.CropRight, 0, 0.99);
-        var bottom = Math.Clamp(picture.CropBottom, 0, 0.99);
-        if (!double.IsFinite(left + top + right + bottom))
+        if (!double.IsFinite(picture.CropLeft) || !double.IsFinite(picture.CropTop) ||
+            !double.IsFinite(picture.CropRight) || !double.IsFinite(picture.CropBottom))
             return null;
 
-        var source = new SKRect(
-            (float)(left * bitmap.Width), (float)(top * bitmap.Height),
-            (float)(Math.Min(1, left + Math.Max(0.01, 1 - left - right)) * bitmap.Width),
-            (float)(Math.Min(1, top + Math.Max(0.01, 1 - top - bottom)) * bitmap.Height));
-        // Uncropped worksheet pictures use UniformToFill.
-        if (left == 0 && top == 0 && right == 0 && bottom == 0)
+        SKRect source;
+        var destination = new SKRect((float)(-width / 2), (float)(-height / 2), (float)(width / 2), (float)(height / 2));
+        if (picture.CropLeft < 0 || picture.CropTop < 0 || picture.CropRight < 0 || picture.CropBottom < 0)
         {
-            var aspect = width / height;
-            if (source.Width / source.Height > aspect)
-            {
-                var inset = (source.Width - source.Height * aspect) / 2;
-                source.Left += (float)inset;
-                source.Right -= (float)inset;
-            }
-            else
-            {
-                var inset = (source.Height - source.Width / aspect) / 2;
-                source.Top += (float)inset;
-                source.Bottom -= (float)inset;
-            }
+            var plan = Free.Shared.Drawing.SourceRectCropGeometry.Plan(
+                bitmap.Width, bitmap.Height, picture.CropLeft, picture.CropTop, picture.CropRight, picture.CropBottom);
+            source = new SKRect(plan.SourceX, plan.SourceY, plan.SourceX + plan.SourceWidth, plan.SourceY + plan.SourceHeight);
+            destination = new SKRect(
+                (float)(-width / 2 + width * plan.DestinationInsetLeft),
+                (float)(-height / 2 + height * plan.DestinationInsetTop),
+                (float)(width / 2 - width * plan.DestinationInsetRight),
+                (float)(height / 2 - height * plan.DestinationInsetBottom));
+        }
+        else
+        {
+            var left = Math.Clamp(picture.CropLeft, 0, 0.99);
+            var top = Math.Clamp(picture.CropTop, 0, 0.99);
+            var right = Math.Clamp(picture.CropRight, 0, 0.99);
+            var bottom = Math.Clamp(picture.CropBottom, 0, 0.99);
+            source = new SKRect(
+                (float)(left * bitmap.Width), (float)(top * bitmap.Height),
+                (float)(Math.Min(1, left + Math.Max(0.01, 1 - left - right)) * bitmap.Width),
+                (float)(Math.Min(1, top + Math.Max(0.01, 1 - top - bottom)) * bitmap.Height));
         }
 
         using var surface = SKSurface.Create(new SKImageInfo((int)pixelWidth, (int)pixelHeight));
@@ -113,8 +113,7 @@ internal static class DrawingObjectClipboardImageRenderer
         canvas.RotateDegrees((float)(picture.RotationDegrees % 360));
         canvas.Scale(picture.FlipHorizontal ? -1 : 1, picture.FlipVertical ? -1 : 1);
         using var paint = new SKPaint { IsAntialias = true };
-        canvas.DrawBitmap(bitmap, source, new SKRect(
-            (float)(-width / 2), (float)(-height / 2), (float)(width / 2), (float)(height / 2)), SKSamplingOptions.Default, paint);
+        canvas.DrawBitmap(bitmap, source, destination, SKSamplingOptions.Default, paint);
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data is null ? null : new PlatformClipboardImage(data.ToArray(), (int)pixelWidth, (int)pixelHeight);
