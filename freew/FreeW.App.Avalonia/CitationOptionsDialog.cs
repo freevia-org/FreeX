@@ -10,9 +10,9 @@ internal sealed class CitationOptionsDialog : FreeWDialogWindow
     private readonly CitationFieldOptions[] _options;
     private readonly ComboBox _source = new();
     private readonly TextBox _pages = new(), _prefix = new(), _suffix = new();
-    private readonly CheckBox _author = new() { Content = "Suppress author" };
-    private readonly CheckBox _year = new() { Content = "Suppress year" };
-    private readonly CheckBox _title = new() { Content = "Suppress title" };
+    private readonly CheckBox _author = new() { Content = UiText.Get("Citation_SuppressAuthor_Label") };
+    private readonly CheckBox _year = new() { Content = UiText.Get("Citation_SuppressYear_Label") };
+    private readonly CheckBox _title = new() { Content = UiText.Get("Citation_SuppressTitle_Label") };
     private int _index;
 
     public IReadOnlyList<CitationFieldOptions>? Result { get; private set; }
@@ -20,7 +20,7 @@ internal sealed class CitationOptionsDialog : FreeWDialogWindow
     public CitationOptionsDialog(IReadOnlyList<CitationFieldOptions> options)
     {
         _options = options.ToArray();
-        Title = "Edit Citation";
+        Title = UiText.Get("Citation_Edit_Title");
         Width = 380;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -34,15 +34,15 @@ internal sealed class CitationOptionsDialog : FreeWDialogWindow
         }
         _source.ItemsSource = _options.Select(option => option.Tag).ToArray();
         _source.SelectedIndex = 0;
-        Add("Source", _source);
-        Add("Pages", _pages);
-        Add("Prefix", _prefix);
-        Add("Suffix", _suffix);
+        Add(UiText.Get("Citation_Source_Label"), _source);
+        Add(UiText.Get("Citation_Pages_Label"), _pages);
+        Add(UiText.Get("Citation_Prefix_Label"), _prefix);
+        Add(UiText.Get("Citation_Suffix_Label"), _suffix);
         panel.Children.Add(_author);
         panel.Children.Add(_year);
         panel.Children.Add(_title);
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        var cancel = new Button { Content = "Cancel", Width = 80, IsCancel = true };
+        var ok = new Button { Content = UiText.Get("Common_OkText"), Width = 80, IsDefault = true };
+        var cancel = new Button { Content = UiText.Get("Common_CancelText"), Width = 80, IsCancel = true };
         AvaloniaCompactDialogChrome.ApplyButton(ok, AvaloniaCompactDialogChrome.WindowsStyle, minWidth: 84, isDefault: true);
         AvaloniaCompactDialogChrome.ApplyButton(cancel, AvaloniaCompactDialogChrome.WindowsStyle, minWidth: 84);
         ok.Click += (_, _) => { Save(); Result = _options; Close(); };

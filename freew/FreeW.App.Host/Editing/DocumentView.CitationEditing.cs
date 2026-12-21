@@ -23,7 +23,7 @@ public sealed partial class DocumentView
 
         e.Handled = true;
         var menu = new ContextMenu { PlacementTarget = this };
-        var edit = new MenuItem { Header = "Edit Citation..." };
+        var edit = new MenuItem { Header = UiText.Get("Citation_Edit_MenuLabel") };
         edit.Click += (_, _) => CitationEditRequested?.Invoke(this, field);
         menu.Items.Add(edit);
         menu.Items.Add(new Separator());
