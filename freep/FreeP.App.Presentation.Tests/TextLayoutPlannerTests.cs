@@ -1009,7 +1009,7 @@ public sealed class TextLayoutPlannerTests
     }
 
     [Fact]
-    public void PlanBaselineLines_SplitsOversizedTokensAndAdvancesEmptyLinesOneDip()
+    public void PlanBaselineLines_SplitsOversizedTokensAndAdvancesEmptyLinesByFontHeight()
     {
         var paragraph = new ResolvedParagraph
         {
@@ -1026,11 +1026,35 @@ public sealed class TextLayoutPlannerTests
         lines.Should().HaveCount(3);
         lines[0].Fragments.Should().BeEmpty();
         lines[0].TopY.Should().Be(10);
-        lines[1].TopY.Should().Be(11);
+        lines[0].HeightDip.Should().Be(4);
+        lines[0].BaselineY.Should().Be(13);
+        lines[1].TopY.Should().Be(14);
         lines.Skip(1)
             .Select(line => string.Concat(line.Fragments.Select(fragment => fragment.Text)))
             .Should().Equal("ab", "cd");
-        lines[1].Fragments[0].Y.Should().Be(7);
+        lines[1].Fragments[0].Y.Should().Be(10);
+    }
+
+    [Fact]
+    public void PlanBaselineLines_UsesBreakFontMetricsForConsecutiveAndTrailingEmptyLines()
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            Runs = new[]
+            {
+                new ResolvedRun { Text = "\r\n", FontSizePt = 12 },
+                new ResolvedRun { Text = "\n", FontSizePt = 20 }
+            }
+        };
+
+        var lines = TextLayoutPlanner.PlanBaselineLines(
+            paragraph, 0, 10, 100,
+            (run, text, _) => new TextBaselineFragmentMeasure(text.Length, run.FontSizePt / 2, run.FontSizePt));
+
+        lines.Select(line => line.TopY).Should().Equal(10, 22, 42);
+        lines.Select(line => line.HeightDip).Should().Equal(12, 20, 20);
+        lines.Select(line => line.BaselineY).Should().Equal(16, 32, 52);
+        lines.Should().OnlyContain(line => line.Fragments.Count == 0);
     }
 
     [Fact]

@@ -3814,6 +3814,8 @@ public sealed class GroupFloatingObjectsCommand : IDocumentCommand
             return (img, img.WidthPt, img.HeightPt, new FloatingPlacement
             {
                 Wrapping = img.Wrapping,
+                WrapTextSide = img.WrapTextSide,
+                WrapPolygon = img.WrapPolygon,
                 HorizontalOffsetPt = img.HorizontalOffsetPt,
                 VerticalOffsetPt = img.VerticalOffsetPt,
                 HorizontalAnchor = img.HorizontalAnchor,
@@ -3915,6 +3917,7 @@ public sealed class UngroupFloatingObjectsCommand(int paragraphIndex, int runInd
     private static Run RestoreImagePlacement(InlineImage img, FloatingPlacement gp, double h, double v, int z)
     {
         img.Wrapping = gp.Wrapping; img.HorizontalOffsetPt = h; img.VerticalOffsetPt = v;
+        img.WrapTextSide = gp.WrapTextSide; img.WrapPolygon = gp.WrapPolygon;
         img.HorizontalAnchor = gp.HorizontalAnchor; img.VerticalAnchor = gp.VerticalAnchor; img.ZOrderIndex = z;
         return Run.FromImage(img);
     }
@@ -5925,6 +5928,8 @@ internal static class SmartArtCommandCopy
             : new FloatingPlacement
             {
                 Wrapping = source.Placement.Wrapping,
+                WrapTextSide = source.Placement.WrapTextSide,
+                WrapPolygon = source.Placement.WrapPolygon,
                 HorizontalOffsetPt = source.Placement.HorizontalOffsetPt,
                 VerticalOffsetPt = source.Placement.VerticalOffsetPt,
                 HorizontalAnchor = source.Placement.HorizontalAnchor,

@@ -4887,7 +4887,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(image.Wrapping, image.WrapTextSide),
+                BuildWrap(image.Wrapping, image.WrapTextSide, image.WrapPolygon),
                 BuildDocPr(part),
                 BuildPicGraphic(part, cx, cy)));
     }
@@ -4927,7 +4927,7 @@ public static partial class DocxWriter
                 new XElement(Wp + "effectExtent",
                     new XAttribute("l", 0), new XAttribute("t", 0),
                     new XAttribute("r", 0), new XAttribute("b", 0)),
-                BuildWrap(placement.Wrapping, placement.WrapTextSide),
+                BuildWrap(placement.Wrapping, placement.WrapTextSide, placement.WrapPolygon),
                 docPr,
                 graphic));
     }
@@ -4952,13 +4952,13 @@ public static partial class DocxWriter
     /// The single wrap element for a floating wrapping mode: wp:wrapSquare (square), wp:wrapTight (tight
     /// with a rectangular wrap polygon), wp:wrapTopAndBottom, or wp:wrapNone for the front/behind modes.
     /// </summary>
-    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide) => wrapping switch
+    private static XElement BuildWrap(ImageWrapping wrapping, FloatingWrapTextSide wrapTextSide, FloatingWrapPolygon? polygon) => wrapping switch
     {
         ImageWrapping.Square => new XElement(Wp + "wrapSquare", new XAttribute("wrapText", WrapTextSideToken(wrapTextSide))),
         ImageWrapping.Tight => new XElement(
             Wp + "wrapTight",
             new XAttribute("wrapText", WrapTextSideToken(wrapTextSide)),
-            BuildRectangularWrapPolygon()),
+            polygon is { Points.Count: >= 3 } ? BuildWrapPolygon(polygon) : BuildRectangularWrapPolygon()),
         ImageWrapping.TopAndBottom => new XElement(Wp + "wrapTopAndBottom"),
         _ => new XElement(Wp + "wrapNone"), // Behind / InFront both wrap none (distinguished by @behindDoc).
     };
@@ -4970,6 +4970,14 @@ public static partial class DocxWriter
         FloatingWrapTextSide.Largest => "largest",
         _ => "bothSides"
     };
+
+    private static XElement BuildWrapPolygon(FloatingWrapPolygon polygon) =>
+        new(Wp + "wrapPolygon",
+            new XAttribute("edited", polygon.Edited ? "1" : "0"),
+            polygon.Points.Select((point, index) => new XElement(
+                Wp + (index == 0 ? "start" : "lineTo"),
+                new XAttribute("x", point.X),
+                new XAttribute("y", point.Y))));
 
     private static XElement BuildRectangularWrapPolygon() =>
         new(

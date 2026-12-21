@@ -2035,6 +2035,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var source = _slideCanvas.Slide;
         var w = _slideCanvas.ActualWidth > 0 ? _slideCanvas.ActualWidth : 960;
         var h = _slideCanvas.ActualHeight > 0 ? _slideCanvas.ActualHeight : 540;
+        using var morphMeasure = CreateMorphMeasure(source, slide);
         var rendererPlan = SlideShowMorphPlanner.BuildRendererPlan(
             transition,
             source,
@@ -2042,7 +2043,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             w,
             h,
             _slideDipW,
-            _slideDipH);
+            _slideDipH,
+            morphMeasure.Measure);
         if (!rendererPlan.CanRender)
         {
             PlayFadeTransition(slide, plan.DurationMs);
@@ -2051,13 +2053,17 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         var snapshot = CaptureCurrentSlide();
         var prepared = new List<(Image Image, ScaleTransform Scale, TranslateTransform Translate, uint ShapeId)>();
+        bool rasterFailed = false;
 
         void AddMorphOverlay(
             BitmapSource? bitmap,
             SlideShowMorphOverlayRendererPlan overlay)
         {
             if (bitmap is null)
+            {
+                rasterFailed = true;
                 return;
+            }
 
             var scale = new ScaleTransform(
                 overlay.InitialScaleX,
@@ -2077,6 +2083,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 IsHitTestVisible = false,
                 RenderTransform = new TransformGroup { Children = { scale, translate } }
             };
+            ClipMorphToken(image, overlay);
             Canvas.SetLeft(image, 0);
             Canvas.SetTop(image, 0);
             _animOverlay.Children.Add(image);
@@ -2084,15 +2091,30 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             prepared.Add((image, scale, translate, overlay.ShapeId));
         }
 
+        SlideShape? cachedTokenShape = null;
+        BitmapSource? cachedTokenBitmap = null;
         foreach (var overlay in rendererPlan.Overlays)
         {
-            AddMorphOverlay(
-                RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h),
-                overlay);
+            if (overlay.Kind == SlideShowMorphOverlayKind.TextToken)
+            {
+                if (!ReferenceEquals(cachedTokenShape, overlay.RenderShape))
+                {
+                    cachedTokenShape = overlay.RenderShape;
+                    cachedTokenBitmap = RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h);
+                }
+                AddMorphOverlay(cachedTokenBitmap, overlay);
+            }
+            else
+                AddMorphOverlay(RenderShapeToOverlayBitmap(slide, overlay.RenderShape, w, h), overlay);
         }
 
-        if (prepared.Count == 0)
+        if (rasterFailed || prepared.Count == 0)
         {
+            foreach (var item in prepared)
+            {
+                _animOverlay.Children.Remove(item.Image);
+                _slideCanvas.SuppressedShapeIds.Remove(item.ShapeId);
+            }
             PlayFadeTransition(slide, plan.DurationMs);
             return;
         }
@@ -2401,14 +2423,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     {
         try
         {
-            // Build a temporary single-shape slide.
-            var tempSlide = new Slide { Background = null };
-            tempSlide.Shapes.Add(shape);
+            var tempSlide = MorphTextGeometry.CreateRasterSlide(slide, shape);
 
             var tempCanvas = new SlideCanvas
             {
                 Presentation = _presentation,
                 Slide        = tempSlide,
+                RenderSlideBackground = false,
+                RenderSlideShapesOnly = true,
             };
             tempCanvas.Measure(new Size(w, h));
             tempCanvas.Arrange(new Rect(0, 0, w, h));

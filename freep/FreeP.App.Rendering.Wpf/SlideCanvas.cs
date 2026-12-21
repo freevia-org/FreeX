@@ -29,6 +29,8 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
+    public bool RenderSlideShapesOnly { get; set; }
     private const double ImportedAptosWpfRasterScale = 0.95;
     private const double ImportedIncreasingCircleWpfRasterScaleX = 1.0;
     private const double ImportedIncreasingCircleWpfRasterScaleY = 0.94;
@@ -1582,35 +1584,33 @@ public sealed partial class SlideCanvas : FrameworkElement
     {
         if (paragraph.IndentDip > 0 && formatted.MaxTextWidth > 0)
             formatted.MaxTextWidth = placement.MaxWidthDip;
-        bool useImportedAptosDisplayRasterScale = UsesImportedAptosDisplayFont(paragraph);
-        if (useImportedAptosBodyRasterScale)
+        var policy = GetPlainRasterPolicy(paragraph, useImportedAptosRasterScale,
+            useImportedAptosBodyRasterScale, useImportedIncreasingCircleText);
+        if (policy.Light)
             formatted.SetFontWeight(FontWeights.Light, 0, formatted.Text.Length);
         if (useImportedAptosRasterScale)
         {
-            double scaleX = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleX
-                : useImportedAptosBodyRasterScale
-                ? ImportedAptosBodyWpfLightRasterScale
-                : ImportedAptosWpfRasterScale;
             double centerX = paragraph.Align == TextAlign.Center
                 ? bounds.X + bounds.Width * 0.5
                 : placement.X;
-            double scaleY = useImportedIncreasingCircleText
-                ? ImportedIncreasingCircleWpfRasterScaleY
-                : useImportedAptosDisplayRasterScale
-                    ? ImportedAptosDisplayWpfRasterScaleY
-                    : 1.0;
-            double pivotY = useImportedIncreasingCircleText
-                ? placement.Y
-                : useImportedAptosDisplayRasterScale
-                ? placement.Y + formatted.Height
-                : placement.Y;
-            dc.PushTransform(new ScaleTransform(scaleX, scaleY, centerX, pivotY));
+            double pivotY = placement.Y + (policy.BottomPivot ? formatted.Height : 0);
+            dc.PushTransform(new ScaleTransform(policy.ScaleX, policy.ScaleY, centerX, pivotY));
         }
 
         dc.DrawText(formatted, new Point(placement.X, placement.Y));
         if (useImportedAptosRasterScale)
             dc.Pop();
+    }
+
+    private static (bool Light, double ScaleX, double ScaleY, bool BottomPivot) GetPlainRasterPolicy(
+        ResolvedParagraph paragraph, bool aptos, bool body, bool increasingCircle)
+    {
+        bool display = UsesImportedAptosDisplayFont(paragraph);
+        return (body, !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleX
+            : body ? ImportedAptosBodyWpfLightRasterScale : ImportedAptosWpfRasterScale,
+            !aptos ? 1 : increasingCircle ? ImportedIncreasingCircleWpfRasterScaleY
+            : display ? ImportedAptosDisplayWpfRasterScaleY : 1,
+            aptos && !increasingCircle && display);
     }
 
     private static bool UsesImportedAptosFont(ResolvedTextLayout text) =>
@@ -2807,6 +2807,8 @@ public sealed partial class SlideCanvas : FrameworkElement
         _slideWidthDip = presentation.SlideSizeCxEmu / 9525.0;
         _slideHeightDip = presentation.SlideSizeCyEmu / 9525.0;
         int slideIndex = presentation.Slides.IndexOf(slide);
+        if (slideIndex < 0 && RenderSlideShapesOnly)
+            slideIndex = presentation.Slides.FindIndex(s => s.Id == slide.Id);
         try
         {
             _cachedOps = MasterEditTarget is { } target
@@ -2822,7 +2824,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                     presentation,
                     slide,
                     slideIndex < 0 ? 0 : slideIndex,
-                    RenderSlideBackground);
+                    RenderSlideBackground,
+                    includeTemplateShapes: !RenderSlideShapesOnly);
         }
         catch (Exception)
         {

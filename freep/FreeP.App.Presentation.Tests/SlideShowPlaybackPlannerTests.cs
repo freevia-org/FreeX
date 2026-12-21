@@ -1,4 +1,5 @@
 using FreeP.App.Compositor;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor.Tests;
 
@@ -916,7 +917,8 @@ public sealed class SlideShowPlaybackPlannerTests
             960,
             540,
             960,
-            540);
+            540,
+            (_, start, _) => start == 0 ? new LayoutRect(6, 0, 88, 50) : new LayoutRect(6, 50, 88, 50));
 
         plan.Overlays.Select(overlay => overlay.Kind).Should().Equal(
             SlideShowMorphOverlayKind.TextBackground,
@@ -924,7 +926,7 @@ public sealed class SlideShowPlaybackPlannerTests
             SlideShowMorphOverlayKind.TextToken);
         plan.Overlays[0].RenderShape.TextBody.Should().BeNull();
         plan.Overlays.Skip(1).Select(overlay => overlay.RenderShape.PlainText)
-            .Should().Equal("One", "Two");
+            .Should().Equal("One\nTwo", "One\nTwo");
         plan.Overlays[1].SourceBounds.Should().Be(new SlideShowMorphRect(6, 0, 88, 50));
         plan.Overlays[2].SourceBounds.Should().Be(new SlideShowMorphRect(6, 50, 88, 50));
     }
