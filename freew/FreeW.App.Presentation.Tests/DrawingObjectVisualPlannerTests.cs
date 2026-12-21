@@ -161,6 +161,97 @@ public sealed class DrawingObjectVisualPlannerTests
     }
 
     [Fact]
+    public void ShapeParagraphGeometry_AppliesIndentsSpacingAndLineRules()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 120);
+        var first = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 9, IndentRightPt = 6, FirstLineIndentPt = 6,
+                SpaceBeforePt = 3, SpaceBeforeIsSet = true,
+                SpaceAfterPt = 9, SpaceAfterIsSet = true,
+                LineRule = LineSpacingRule.Exact, LineHeightPt = 15, LineSpacingIsSet = true
+            }
+        };
+        first.Runs.Add(new Run("AAAA AAAA AAAA"));
+        var second = new Paragraph();
+        second.Runs.Add(new Run("B"));
+        shape.TextParagraphs.Add(first);
+        shape.TextParagraphs.Add(second);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 90, 200, (s, _) => s.Length * 8, _ => 12);
+        var a = layout.Glyphs.Where(g => g.ParagraphIndex == 0).ToArray();
+        a[0].X.Should().BeApproximately(24, 0.01);
+        a[0].Y.Should().BeApproximately(12, 0.01);
+        a.First(g => g.LineIndex > 0).X.Should().BeApproximately(16, 0.01);
+        var lastLine = a.Max(g => g.LineIndex);
+        var b = layout.Glyphs.Single(g => g.ParagraphIndex == 1);
+        b.Y.Should().BeApproximately(4 + 4 + (lastLine + 1) * 20 + 12, 0.01);
+    }
+
+    [Fact]
+    public void ImportedListHangingIndent_PositionsMarkerWithoutMovingFirstLineText()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 160, 100);
+        var paragraph = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.Number, ListLevelIndentLeftPt = 36,
+                ListLevelFirstLineIndentPt = -18, FirstLineIndentPt = -18, FirstLineIndentIsSet = true
+            }
+        };
+        paragraph.Runs.Add(new Run("text"));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 160, 100, (s, _) => s.Length * 8, _ => 12);
+        layout.Glyphs.Single(g => g.IsListMarker).X.Should().BeApproximately(28, 0.01);
+        layout.Glyphs.First(g => !g.IsListMarker).X.Should().BeApproximately(52, 0.01);
+        layout.CaretStops.First().X.Should().BeApproximately(52, 0.01);
+    }
+
+    [Fact]
+    public void ShapeContextualSpacing_SuppressesOnlyAdjacentMatchingStyles()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 120);
+        foreach (var style in new[] { "A", "A", "B" })
+        {
+            var paragraph = new Paragraph
+            {
+                StyleId = style,
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ContextualSpacing = true, SpaceBeforePt = 6, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 9, SpaceAfterIsSet = true
+                }
+            };
+            paragraph.Runs.Add(new Run(style));
+            shape.TextParagraphs.Add(paragraph);
+        }
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 120, 120, (s, _) => s.Length * 8, _ => 12);
+        var glyphs = layout.Glyphs.Where(g => !g.IsListMarker).ToArray();
+        glyphs[1].Y.Should().BeApproximately(glyphs[0].Y + 12, 0.01);
+        glyphs[2].Y.Should().BeApproximately(glyphs[1].Y + 12 + 12, 0.01);
+    }
+
+    [Fact]
+    public void ShapeJustification_ExpandsWrappedSpacesAndCaretPositionsButNotFinalLine()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 100, 100);
+        var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Justify } };
+        paragraph.Runs.Add(new Run("aa bb cc dd"));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 75, 100, (s, _) => s.Length * 8, _ => 12);
+        var space = layout.Glyphs.First(g => g.Text == " ");
+        space.Width.Should().BeGreaterThan(8);
+        layout.CaretStops.Should().Contain(c => c.Offset == 3 && Math.Abs(c.X - (space.X + space.Width)) < 0.01);
+        layout.Glyphs.Last().Width.Should().Be(8);
+    }
+
+    [Fact]
     public void ShapeLists_RenderMarkersAndHangingIndentsWithoutEditableOffsets()
     {
         var shape = new Shape(ShapeKind.TextBox, 120, 100);

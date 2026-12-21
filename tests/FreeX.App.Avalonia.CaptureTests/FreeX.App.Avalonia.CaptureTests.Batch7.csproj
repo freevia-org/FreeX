@@ -26,6 +26,7 @@
   <ItemGroup>
     <Compile Include="Batch6HeadlessTestApp.cs" />
     <Compile Include="AdvancedChartFamilyPixelTests.cs" />
+    <Compile Include="ChartPlotClippingPixelTests.cs" />
     <PackageReference Include="Avalonia.Skia" />
   </ItemGroup>
 </Project>

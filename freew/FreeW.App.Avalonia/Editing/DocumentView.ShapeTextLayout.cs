@@ -64,83 +64,108 @@ public sealed partial class DocumentView
             var markerWidth = marker is { Length: > 0 }
                 ? Math.Max(1, Build(marker, format).WidthIncludingTrailingWhitespace) : 0;
             var indent = markerWidth > 0
-                ? DrawingObjectTextLayoutPlanner.ResolveListIndent(paragraph.ListLevel, markerWidth) : 0;
-            var spans = new List<ValueSpan<TextRunProperties>>();
-            for (var i = 1; i < paragraph.Runs.Count; i++)
-            {
-                var f = paragraph.Runs[i].Formatting;
-                var length = paragraph.Runs[i].Text.Length;
-                if (length > 0 && f != format)
-                    spans.Add(new ValueSpan<TextRunProperties>(starts[i], length,
-                        new GenericTextRunProperties(Face(f), FontSizePx(f), foregroundBrush: BrushFor(f.ColorHex))));
-            }
+                ? DrawingObjectParagraphGeometry.ListIndent(paragraph.Formatting, paragraph.ListLevel, markerWidth) : 0;
+            var rtl = paragraph.Rtl || text.FirstOrDefault(c => char.IsLetter(c)) is >= '\u0590' and <= '\u08ff'
+                or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
+            var (left, rightInset) = DrawingObjectParagraphGeometry.Insets(
+                paragraph.Formatting, indent, rtl, firstLine: false);
+            var gap = DrawingObjectParagraphGeometry.GapBefore(
+                paragraphIndex > 0 ? source[paragraphIndex - 1] : null, paragraph);
+            y += gap;
             var alignment = paragraph.Alignment switch
             {
                 FreeW.Core.Model.TextAlignment.Center => global::Avalonia.Media.TextAlignment.Center,
                 FreeW.Core.Model.TextAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
+                FreeW.Core.Model.TextAlignment.Justify => global::Avalonia.Media.TextAlignment.Justify,
                 FreeW.Core.Model.TextAlignment.Left when paragraph.Rtl && !paragraph.AlignmentIsSet
                     => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left
             };
-            var rtl = paragraph.Rtl || text.FirstOrDefault(c => char.IsLetter(c)) is >= '\u0590' and <= '\u08ff'
-                or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufeff';
-            var layout = new TextLayout(text, Face(format), FontSizePx(format), BrushFor(format.ColorHex),
-                alignment, TextWrapping.Wrap, TextTrimming.None, null,
-                rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-                maxWidth: Math.Max(1, contentWidth - indent), textStyleOverrides: spans);
-            var textX = inset + (rtl ? 0 : indent);
-            layouts.Add(new NativeShapeParagraph(layout, textX, inset + y));
+            var flow = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            var naturalHeight = paragraph.Runs.Max(r => Build("Ag", r.Formatting).Height);
+            var lineHeight = paragraph.Formatting.LineSpacingIsSet
+                || paragraph.Formatting.LineRule != LineSpacingRule.Multiple
+                || paragraph.Formatting.LineSpacing != 1.15
+                ? DrawingObjectParagraphGeometry.LineHeight(paragraph.Formatting, naturalHeight) : double.NaN;
             var firstLine = true;
-            foreach (var line in layout.TextLines)
+            for (var segmentStart = 0; ;)
             {
-                var lineStart = line.FirstTextSourceIndex;
-                var lineEnd = Math.Min(text.Length, lineStart + line.Length);
-                var lineY = inset + y;
-                if (firstLine && markerWidth > 0 && y < height)
+                var (segmentLeft, segmentRight) = segmentStart == 0
+                    ? DrawingObjectParagraphGeometry.Insets(paragraph.Formatting, indent, rtl, firstLine: true)
+                    : (left, rightInset);
+                var segmentWidth = Math.Max(1, contentWidth - segmentLeft - segmentRight);
+                var splitFirst = segmentStart == 0 && (segmentLeft != left || segmentRight != rightInset);
+                var spans = new List<ValueSpan<TextRunProperties>>();
+                for (var i = 0; i < paragraph.Runs.Count; i++)
                 {
-                    var bounds = lineEnd > lineStart ? line.GetTextBounds(lineStart, lineEnd - lineStart) : [];
-                    var left = bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
-                    var right = bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
-                        : rtl ? Math.Max(1, contentWidth - indent) : 0;
-                    glyphs.Add(new(marker![0], paragraph.Runs[0].ParagraphIndex, -1, 0,
-                        lineIndex, rtl ? textX + right + 8 : textX + left - 8 - markerWidth,
-                        lineY, markerWidth, line.Height, format)
-                        { Text = marker, IsListMarker = true });
+                    var f = paragraph.Runs[i].Formatting;
+                    var start = Math.Max(segmentStart, starts[i]);
+                    var end = starts[i] + paragraph.Runs[i].Text.Length;
+                    if (end > start && f != format)
+                        spans.Add(new ValueSpan<TextRunProperties>(start - segmentStart, end - start,
+                            new GenericTextRunProperties(Face(f), FontSizePx(f), foregroundBrush: BrushFor(f.ColorHex))));
                 }
-                firstLine = false;
-                if (lineStart == lineEnd && y < height)
+                var layout = new TextLayout(text[segmentStart..], Face(format), FontSizePx(format), BrushFor(format.ColorHex),
+                    alignment, TextWrapping.Wrap, TextTrimming.None, null, flow,
+                    maxWidth: segmentWidth, lineHeight: lineHeight, maxLines: splitFirst ? 1 : 0, textStyleOverrides: spans);
+                var textX = inset + segmentLeft;
+                layouts.Add(new NativeShapeParagraph(layout, textX, inset + y));
+                foreach (var line in layout.TextLines)
                 {
-                    var run = paragraph.Runs[RunAt(lineStart, false)];
-                    carets.Add(new(run.ParagraphIndex, run.RunIndex, lineStart - starts[RunAt(lineStart, false)],
-                        lineIndex, textX, lineY, line.Height));
-                }
-                for (var offset = lineStart; offset < lineEnd && y < height;)
-                {
-                    var element = StringInfo.GetNextTextElement(text, offset);
-                    var length = Math.Min(element.Length, lineEnd - offset);
-                    var bounds = line.GetTextBounds(offset, length);
-                    if (bounds.Count > 0 && element[0] is not ('\r' or '\n'))
+                    var lineStart = segmentStart + line.FirstTextSourceIndex;
+                    var lineEnd = Math.Min(text.Length, lineStart + line.Length);
+                    var lineY = inset + y;
+                    if (firstLine && markerWidth > 0 && y < height)
                     {
-                        var box = bounds[0].Rectangle;
-                        for (var b = 1; b < bounds.Count; b++)
-                            box = box.Union(bounds[b].Rectangle);
-                        var rtlElement = bounds[0].FlowDirection == FlowDirection.RightToLeft;
-                        var index = RunAt(offset, false);
-                        var run = paragraph.Runs[index];
-                        glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
-                            lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
-                            { Text = element, RightToLeft = rtlElement });
-                        carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
-                            textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
-                        var endIndex = RunAt(offset + length, true);
-                        var endRun = paragraph.Runs[endIndex];
-                        carets.Add(new(endRun.ParagraphIndex, endRun.RunIndex, offset + length - starts[endIndex],
-                            lineIndex, textX + (rtlElement ? box.Left : box.Right), lineY, line.Height));
+                        var bounds = lineEnd > lineStart ? line.GetTextBounds(lineStart - segmentStart, lineEnd - lineStart) : [];
+                        var markerLeft = bounds.Count > 0 ? bounds.Min(b => b.Rectangle.Left) : 0;
+                        var right = bounds.Count > 0 ? bounds.Max(b => b.Rectangle.Right)
+                            : rtl ? segmentWidth : 0;
+                        glyphs.Add(new(marker![0], paragraph.Runs[0].ParagraphIndex, -1, 0,
+                                lineIndex, (rtl ? textX + right : textX + markerLeft)
+                                    + DrawingObjectParagraphGeometry.MarkerOffset(paragraph.Formatting, markerWidth, rtl),
+                            lineY, markerWidth, line.Height, format)
+                            { Text = marker, IsListMarker = true });
                     }
-                    offset += length;
+                    firstLine = false;
+                    if (lineStart == lineEnd && y < height)
+                    {
+                        var run = paragraph.Runs[RunAt(lineStart, false)];
+                        carets.Add(new(run.ParagraphIndex, run.RunIndex, lineStart - starts[RunAt(lineStart, false)],
+                            lineIndex, textX, lineY, line.Height));
+                    }
+                    for (var offset = lineStart; offset < lineEnd && y < height;)
+                    {
+                        var element = StringInfo.GetNextTextElement(text, offset);
+                        var length = Math.Min(element.Length, lineEnd - offset);
+                        var bounds = line.GetTextBounds(offset - segmentStart, length);
+                        if (bounds.Count > 0 && element[0] is not ('\r' or '\n'))
+                        {
+                            var box = bounds[0].Rectangle;
+                            for (var b = 1; b < bounds.Count; b++)
+                                box = box.Union(bounds[b].Rectangle);
+                            var rtlElement = bounds[0].FlowDirection == FlowDirection.RightToLeft;
+                            var index = RunAt(offset, false);
+                            var run = paragraph.Runs[index];
+                            glyphs.Add(new(element[0], run.ParagraphIndex, run.RunIndex, offset - starts[index],
+                                lineIndex, textX + box.X, lineY, box.Width, line.Height, run.Formatting)
+                                { Text = element, RightToLeft = rtlElement });
+                            carets.Add(new(run.ParagraphIndex, run.RunIndex, offset - starts[index], lineIndex,
+                                textX + (rtlElement ? box.Right : box.Left), lineY, line.Height));
+                            var endIndex = RunAt(offset + length, true);
+                            var endRun = paragraph.Runs[endIndex];
+                            carets.Add(new(endRun.ParagraphIndex, endRun.RunIndex, offset + length - starts[endIndex],
+                                lineIndex, textX + (rtlElement ? box.Left : box.Right), lineY, line.Height));
+                        }
+                        offset += length;
+                    }
+                    y += line.Height;
+                    lineIndex++;
                 }
-                y += line.Height;
-                lineIndex++;
+                var consumed = layout.TextLines.Sum(line => line.Length);
+                if (!splitFirst || consumed <= 0 || segmentStart + consumed >= text.Length)
+                    break;
+                segmentStart += consumed;
             }
         }
         paragraphs = layouts;

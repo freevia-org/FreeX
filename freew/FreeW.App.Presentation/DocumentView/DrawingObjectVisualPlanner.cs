@@ -99,6 +99,8 @@ public sealed record DrawingObjectTextParagraphPlan(
     public string? ListMarkerText { get; init; }
     public bool Rtl { get; init; }
     public bool AlignmentIsSet { get; init; }
+    public ParagraphFormatting Formatting { get; init; } = ParagraphFormatting.Default;
+    public string? StyleId { get; init; }
 }
 
 public sealed record DrawingObjectTextPlan(
@@ -176,7 +178,9 @@ public static class DrawingObjectTextLayoutPlanner
                 ListMarkerText = paragraph.Formatting.ListKind == ListKind.None
                     ? null : markers.Advance(paragraph).MarkerText,
                 Rtl = paragraph.Formatting.Rtl,
-                AlignmentIsSet = paragraph.Formatting.AlignmentIsSet
+                AlignmentIsSet = paragraph.Formatting.AlignmentIsSet,
+                Formatting = paragraph.Formatting,
+                StyleId = paragraph.StyleId
             })
             .ToArray();
         var isCompactPlainText = paragraphs is [{ Runs: [{ } run] }]
@@ -225,25 +229,30 @@ public static class DrawingObjectTextLayoutPlanner
         var lineIndex = 1;
         var paragraphIndent = 0d;
         var paragraphRtl = false;
+        var paragraphFormat = ParagraphFormatting.Default;
         var lineContentWidth = contentWidth;
 
         void StartLine(TextAlignment alignment)
         {
             current = new TextLayoutLine(lineIndex++, lineHeight(RunFormatting.Default), alignment);
-            current.Inset = paragraphIndent;
+            (current.Left, current.Right) = DrawingObjectParagraphGeometry.Insets(
+                paragraphFormat, paragraphIndent, paragraphRtl, firstLine: false);
             current.Rtl = paragraphRtl;
+            current.Formatting = paragraphFormat;
+            lineContentWidth = Math.Max(1, contentWidth - current.Left - current.Right);
             lines.Add(current);
         }
 
-        void FinishLine()
+        void FinishLine(bool justify = false)
         {
-            // The current line remains in the list; StartLine replaces it after a hard break.
+            current.Justify = justify && current.Alignment == TextAlignment.Justify;
         }
 
         for (var paragraphIndex = 0; paragraphIndex < plan.Paragraphs.Count; paragraphIndex++)
         {
             var paragraph = plan.Paragraphs[paragraphIndex];
             paragraphRtl = paragraph.Rtl;
+            paragraphFormat = paragraph.Formatting;
             current.Alignment = paragraph.Rtl && !paragraph.AlignmentIsSet && paragraph.Alignment == TextAlignment.Left
                 ? TextAlignment.Right : paragraph.Alignment;
             paragraphIndent = 0;
@@ -251,12 +260,16 @@ public static class DrawingObjectTextLayoutPlanner
             {
                 var formatting = paragraph.Runs.FirstOrDefault()?.Formatting ?? RunFormatting.Default;
                 var markerWidth = Math.Max(1, measure(marker, formatting));
-                paragraphIndent = ResolveListIndent(paragraph.ListLevel, markerWidth);
+                paragraphIndent = DrawingObjectParagraphGeometry.ListIndent(paragraphFormat, paragraph.ListLevel, markerWidth);
                 current.Marker = new TextLayoutMarker(marker, paragraphIndex, markerWidth, formatting);
             }
-            current.Inset = paragraphIndent;
+            (current.Left, current.Right) = DrawingObjectParagraphGeometry.Insets(
+                paragraphFormat, paragraphIndent, paragraphRtl, firstLine: true);
             current.Rtl = paragraph.Rtl;
-            lineContentWidth = Math.Max(1, contentWidth - paragraphIndent);
+            current.Formatting = paragraphFormat;
+            current.GapBefore = DrawingObjectParagraphGeometry.GapBefore(
+                paragraphIndex > 0 ? plan.Paragraphs[paragraphIndex - 1] : null, paragraph);
+            lineContentWidth = Math.Max(1, contentWidth - current.Left - current.Right);
             if (paragraph.Runs.Count == 0)
             {
                 current.CaretStops.Add(new TextLayoutCaret(paragraphIndex, 0, 0, current.Width, RunFormatting.Default));
@@ -324,7 +337,7 @@ public static class DrawingObjectTextLayoutPlanner
                             && wordWidth <= lineContentWidth
                             && current.Width + wordWidth > lineContentWidth)
                         {
-                            FinishLine();
+                            FinishLine(justify: true);
                             StartLine(current.Alignment);
                             AddCaret(offset, false);
                         }
@@ -333,7 +346,7 @@ public static class DrawingObjectTextLayoutPlanner
                     var glyphWidth = Math.Max(1, measure(element, run.Formatting));
                     if (current.Width > 0 && current.Width + glyphWidth > lineContentWidth)
                     {
-                        FinishLine();
+                        FinishLine(justify: true);
                         StartLine(current.Alignment);
                         AddCaret(offset, false);
                     }
@@ -364,22 +377,36 @@ public static class DrawingObjectTextLayoutPlanner
         for (var linePosition = 0; linePosition < lines.Count; linePosition++)
         {
             var line = lines[linePosition];
+            y += line.GapBefore;
             System.Diagnostics.Debug.Assert(
                 line.Index == linePosition,
                 $"Floating shape text line indexes must be monotonic; expected {linePosition}, got {line.Index}.");
-            var availableWidth = Math.Max(1, contentWidth - line.Inset);
+            var availableWidth = Math.Max(1, contentWidth - line.Left - line.Right);
+            var effectiveHeight = DrawingObjectParagraphGeometry.LineHeight(line.Formatting, line.LineHeight);
             var alignmentOffset = line.Alignment switch
             {
                 TextAlignment.Center => Math.Max(0, (availableWidth - line.Width) / 2),
                 TextAlignment.Right => Math.Max(0, availableWidth - line.Width),
                 _ => 0
             };
+            var lastInk = line.Glyphs.FindLastIndex(g => !string.IsNullOrWhiteSpace(g.Text));
+            var spaces = line.Justify
+                ? line.Glyphs.Take(Math.Max(0, lastInk)).Where(g => g.Text == " ").Select(g => g.X + g.Width).ToArray()
+                : [];
+            var extra = spaces.Length > 0 ? Math.Max(0, availableWidth - line.Width) / spaces.Length : 0;
+            double JustifyOffset(double x)
+            {
+                var index = Array.BinarySearch(spaces, x + 0.0001);
+                return (index >= 0 ? index + 1 : ~index) * extra;
+            }
             if (line.Marker is { } marker && y < heightDip)
                 glyphs.Add(new DrawingObjectTextGlyphPlan(marker.Text[0], marker.ParagraphIndex, -1, 0,
                     line.Index, line.Rtl
-                        ? TextInsetDip + alignmentOffset + line.Width + 8
-                        : TextInsetDip + line.Inset + alignmentOffset - 8 - marker.Width,
-                    TextInsetDip + y, marker.Width, line.LineHeight, marker.Formatting)
+                        ? TextInsetDip + line.Left + alignmentOffset + line.Width + JustifyOffset(line.Width)
+                            + DrawingObjectParagraphGeometry.MarkerOffset(line.Formatting, marker.Width, true)
+                        : TextInsetDip + line.Left + alignmentOffset
+                            + DrawingObjectParagraphGeometry.MarkerOffset(line.Formatting, marker.Width, false),
+                    TextInsetDip + y, marker.Width, effectiveHeight, marker.Formatting)
                     { Text = marker.Text, IsListMarker = true });
             foreach (var glyph in line.Glyphs)
             {
@@ -391,9 +418,10 @@ public static class DrawingObjectTextLayoutPlanner
                     glyph.RunIndex,
                     glyph.Offset,
                     line.Index,
-                    TextInsetDip + (line.Rtl ? 0 : line.Inset) + alignmentOffset + glyph.X,
-                    TextInsetDip + y + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
-                    glyph.Width,
+                    TextInsetDip + line.Left + alignmentOffset + glyph.X + JustifyOffset(glyph.X),
+                    TextInsetDip + y + Math.Max(0, (effectiveHeight - line.LineHeight) / 2)
+                        + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
+                    glyph.Width + JustifyOffset(glyph.X + glyph.Width) - JustifyOffset(glyph.X),
                     glyph.Height,
                     glyph.Formatting) { Text = glyph.Text });
             }
@@ -406,11 +434,11 @@ public static class DrawingObjectTextLayoutPlanner
                     caret.RunIndex,
                     caret.Offset,
                     line.Index,
-                    TextInsetDip + (line.Rtl ? 0 : line.Inset) + alignmentOffset + caret.X,
+                    TextInsetDip + line.Left + alignmentOffset + caret.X + JustifyOffset(caret.X),
                     TextInsetDip + y + RunBaselinePositionPlanner.ResolveOffsetDip(caret.Formatting),
-                    line.LineHeight));
+                    effectiveHeight));
             }
-            y += line.LineHeight;
+            y += effectiveHeight;
         }
 
         return new DrawingObjectTextLayoutPlan(widthDip, heightDip, glyphs, carets);
@@ -420,7 +448,11 @@ public static class DrawingObjectTextLayoutPlanner
     {
         public int Index { get; } = index;
         public double Width { get; set; }
-        public double Inset { get; set; }
+        public double Left { get; set; }
+        public double Right { get; set; }
+        public double GapBefore { get; set; }
+        public bool Justify { get; set; }
+        public ParagraphFormatting Formatting { get; set; } = ParagraphFormatting.Default;
         public bool Rtl { get; set; }
         public TextLayoutMarker? Marker { get; set; }
         public double LineHeight { get; set; } = Math.Max(1, lineHeight);

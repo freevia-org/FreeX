@@ -439,6 +439,68 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Rtl_shape_first_line_indent_is_on_the_right_of_wrapped_text()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 110, shapeHeightPt: 180, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var paragraph = shape.TextParagraphs[0];
+            paragraph.Formatting = ParagraphFormatting.Default with { Rtl = true, FirstLineIndentPt = 12 };
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1\u05d2 \u05d3\u05d4\u05d5 \u05d6\u05d7\u05d8 \u05d9\u05db\u05dc \u05de\u05e0\u05e1 \u05e2\u05e4\u05e6"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var lines = view.FloatingShapeTextGlyphsForTest.GroupBy(g => g.Y).OrderBy(g => g.Key).ToArray();
+            lines.Length.Should().BeGreaterThan(1);
+            lines[1].Max(g => g.X + g.Width).Should().BeGreaterThan(lines[0].Max(g => g.X + g.Width) + 10);
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
+    public async Task Complex_shape_paragraphs_respect_indents_and_spacing()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 110, shapeHeightPt: 180, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Clear();
+            var first = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    IndentLeftPt = 9, IndentRightPt = 6, FirstLineIndentPt = 12,
+                    SpaceBeforePt = 6, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 9, SpaceAfterIsSet = true,
+                    LineRule = LineSpacingRule.Exact, LineHeightPt = 18, LineSpacingIsSet = true
+                }
+            };
+            first.Runs.Add(new Run("A \u05d0\u05d1\u05d2 long words long words long words"));
+            var second = new Paragraph();
+            second.Runs.Add(new Run("Z"));
+            shape.TextParagraphs.Add(first);
+            shape.TextParagraphs.Add(second);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var glyphs = view.FloatingShapeTextGlyphsForTest;
+            var a = glyphs.Single(g => g.Character == 'A');
+            var nextLine = glyphs.First(g => g.ParagraphIndex == 0 && g.Y > a.Y + 1);
+            a.X.Should().BeGreaterThan(nextLine.X);
+            nextLine.Y.Should().BeApproximately(a.Y + 24, 1);
+            var z = glyphs.Single(g => g.Character == 'Z');
+            z.Y.Should().BeGreaterThan(nextLine.Y + 24);
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
     public async Task Shape_paragraph_commands_target_the_text_selection_and_undo_without_touching_body()
     {
         var ran = await OnUiThread(() =>

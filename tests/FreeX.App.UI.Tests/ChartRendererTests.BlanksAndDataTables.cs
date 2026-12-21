@@ -181,11 +181,53 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Annotations
-            .OfType<TextAnnotation>()
-            .Select(annotation => annotation.Text)
-            .Should()
-            .Contain(["North | South", "Q1 | 10 | 20", "Q2 | 30 | 40"]);
+        // Excel's series-by-category table: one row per series, one column per category, and the
+        // header row of category names replaces the category axis labels.
+        var table = model.Annotations.OfType<ChartDataTableAnnotation>().Should().ContainSingle().Subject;
+        table.Rows.Should().BeEquivalentTo(
+            new[]
+            {
+                new[] { "", "Q1", "Q2" },
+                new[] { "North", "10", "30" },
+                new[] { "South", "20", "40" }
+            },
+            options => options.WithStrictOrdering());
+        table.LegendKeys.Should().BeEmpty();
+        table.ShowOutline.Should().BeTrue();
+        table.ShowHorizontalBorder.Should().BeTrue();
+        table.ShowVerticalBorder.Should().BeTrue();
+        model.Axes.Single(axis => axis.Position == AxisPosition.Bottom).TextColor.Should().Be(OxyColors.Transparent);
+        model.PlotMargins.Bottom.Should().BeGreaterThanOrEqualTo(table.TableHeight);
+    }
+
+    [Fact]
+    public void BarRenderer_KeepsValueAxisLabelsAndPutsDataTableBelowThem()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Bar,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 2)),
+            DataTable = new ChartDataTableModel()
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "North"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "10"),
+                Cell(3, 1, "Q2"),
+                Cell(3, 2, "30")
+            ],
+            [],
+            []));
+
+        var table = model.Annotations.OfType<ChartDataTableAnnotation>().Should().ContainSingle().Subject;
+        table.Rows[1].Should().Equal("North", "10", "30");
+        table.TopOffset.Should().BeGreaterThan(0, "the bottom value axis keeps its labels above the table");
+        model.Axes.Where(axis => axis.Position == AxisPosition.Bottom)
+            .Should().OnlyContain(axis => axis.TextColor != OxyColors.Transparent);
     }
 
     [Fact]
@@ -232,17 +274,12 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var dataTableAnnotations = model.Annotations
-            .OfType<TextAnnotation>()
-            .Where(annotation => annotation.Text?.Contains("North", StringComparison.Ordinal) == true ||
-                                 annotation.Text?.Contains("Q1", StringComparison.Ordinal) == true)
-            .ToList();
-        dataTableAnnotations.Should().HaveCount(2);
-        dataTableAnnotations.Should().OnlyContain(annotation => annotation.Background == OxyColor.FromRgb(255, 242, 204));
-        dataTableAnnotations.Should().OnlyContain(annotation => annotation.Stroke == OxyColor.FromRgb(191, 144, 0));
-        dataTableAnnotations.Should().OnlyContain(annotation => annotation.StrokeThickness == 2.5);
-        dataTableAnnotations.Should().OnlyContain(annotation => annotation.TextColor == OxyColor.FromRgb(112, 48, 160));
-        dataTableAnnotations.Should().OnlyContain(annotation => annotation.FontSize == 11.5);
+        var table = model.Annotations.OfType<ChartDataTableAnnotation>().Should().ContainSingle().Subject;
+        table.Fill.Should().Be(OxyColor.FromRgb(255, 242, 204));
+        table.Stroke.Should().Be(OxyColor.FromRgb(191, 144, 0));
+        table.StrokeThickness.Should().Be(2.5);
+        table.TextColor.Should().Be(OxyColor.FromRgb(112, 48, 160));
+        table.FontSize.Should().Be(11.5);
     }
 
     [Fact]
@@ -271,10 +308,9 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Annotations
-            .OfType<TextAnnotation>()
-            .Select(annotation => annotation.Text)
-            .Should()
-            .Contain("* North | * South");
+        // The legend key sits in front of each series name, in the table's first column.
+        var table = model.Annotations.OfType<ChartDataTableAnnotation>().Should().ContainSingle().Subject;
+        table.Rows.Select(row => row[0]).Should().Equal("", "* North", "* South");
+        table.LegendKeys.Should().BeEquivalentTo(new Dictionary<int, int> { [1] = 0, [2] = 1 });
     }
 }
