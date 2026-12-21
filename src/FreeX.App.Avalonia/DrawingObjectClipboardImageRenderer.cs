@@ -164,7 +164,16 @@ internal static class DrawingObjectClipboardImageRenderer
 
         request = FreeX.App.Services.ChartErrorBarRangeResolver.Apply(workbook, request, hostSheetId);
         request = FreeX.App.Services.ChartRangeDataLabelResolver.Apply(workbook, request, hostSheetId);
-        return AvaloniaChartVisualFactory.Render(chart, request, workbook.Theme, width, height).Canvas;
+        var visual = AvaloniaChartVisualFactory.Render(chart, request, workbook.Theme, width, height).Canvas;
+        if (AvaloniaPivotChartFieldButtonVisual.Create(chart) is { } fieldButtons)
+        {
+            // The chart canvas clips to its authored bounds. Print preview scales the whole
+            // visual, including these labels, into the page-space chart rectangle.
+            Canvas.SetLeft(fieldButtons, 4);
+            Canvas.SetTop(fieldButtons, 4);
+            visual.Children.Add(fieldButtons);
+        }
+        return visual;
     }
 
     private static PlatformClipboardImage? RenderShape(Sheet sheet, WorkbookTheme theme, Guid objectId)
