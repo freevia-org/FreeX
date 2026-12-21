@@ -18,7 +18,9 @@ public sealed class HomeFontCommandSourceTests
         source.Should().Contain("ApplyFontSizeAndFitRows(FontSizePlanner.Increase(style.FontSize))");
         source.Should().Contain("ApplyFontSizeAndFitRows(FontSizePlanner.Decrease(style.FontSize))");
         source.Should().Contain("private void FontColorBtn_Click(object sender, RoutedEventArgs e) => FontColorPickerBtn_Click(sender, e);");
-        source.Should().Contain("private void FillColorBtn_Click(object sender, RoutedEventArgs e) => FillColorPickerBtn_Click(sender, e);");
+        var fillGallery = DialogSourceTestSupport.ReadHostSources("MainWindow.FillColorGallery.cs");
+        fillGallery.Should().Contain("private void FillColorBtn_Click(object sender, RoutedEventArgs e)");
+        fillGallery.Should().Contain("OpenRibbonContextMenu(button, menu)");
         SourceMethodExtractor.ExtractMethodSource(source, "private void FontColorPickerBtn_Click(")
             .Should().Contain("e.Handled = true;");
         SourceMethodExtractor.ExtractMethodSource(source, "private void FillColorPickerBtn_Click(")
