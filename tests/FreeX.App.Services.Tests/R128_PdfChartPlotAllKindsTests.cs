@@ -30,6 +30,39 @@ namespace FreeX.App.Services.Tests;
 public sealed class R128_PdfChartPlotAllKindsTests
 {
     [Theory]
+    [InlineData(ChartType.Histogram, false)]
+    [InlineData(ChartType.Waterfall, false)]
+    [InlineData(ChartType.Column, true)]
+    public void BuildWithPageSetup_ChartExPlotHasNoDefaultBorder(ChartType type, bool defaultBorder)
+    {
+        int CountBorders(CellColor? color, bool noLine, PdfColor expected)
+        {
+            var workbook = new Workbook { Name = "PlotBorder.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            PopulateChartSource(sheet);
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+                FirstRowIsHeader = true, FirstColIsCategories = type != ChartType.Histogram,
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                PlotAreaBorderColor = color, PlotAreaNoLine = noLine ? true : null
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfStrokeRect>()
+                .Count(rect => rect.Color == expected && rect.Width > 100 && rect.Height > 50);
+        }
+
+        // The chart's outer border can share the default plot color.
+        var gray = new PdfColor(0xD9, 0xD9, 0xD9);
+        var explicitColor = new PdfColor(12, 34, 56);
+        CountBorders(null, false, gray).Should().Be(CountBorders(null, true, gray) + (defaultBorder ? 1 : 0));
+        CountBorders(new CellColor(12, 34, 56), false, explicitColor).Should().Be(1);
+        CountBorders(new CellColor(12, 34, 56), true, explicitColor).Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(ChartType.Line, false)]
     [InlineData(ChartType.ThreeDLine, true)]
     public void BuildWithPageSetup_ThreeDLineEmitsShadedRibbon(ChartType type, bool hasRibbon)
