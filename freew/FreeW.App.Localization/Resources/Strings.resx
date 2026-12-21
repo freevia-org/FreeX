@@ -1442,4 +1442,12 @@
   <data name="PrintLayout_Title" xml:space="preserve"><value>Print layout</value></data>
   <data name="PrintLayout_MirrorFallbackWarning_Format" xml:space="preserve"><value>{0} Printing and export will use ordinary flow without page-specific mirrored edges. The document has not been changed.</value></data>
   <data name="PrintLayout_MirrorOverlapWarning" xml:space="preserve"><value>Some mirrored indents extend beyond the available column gaps or page margins. Print and export will continue, but the affected column edges may differ from Word.</value></data>
+  <data name="CitationOptions_Title" xml:space="preserve"><value>Edit Citation</value></data>
+  <data name="CitationOptions_Source_Label" xml:space="preserve"><value>Source</value></data>
+  <data name="CitationOptions_Pages_Label" xml:space="preserve"><value>Pages</value></data>
+  <data name="CitationOptions_Prefix_Label" xml:space="preserve"><value>Prefix</value></data>
+  <data name="CitationOptions_Suffix_Label" xml:space="preserve"><value>Suffix</value></data>
+  <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Suppress author</value></data>
+  <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Suppress year</value></data>
+  <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Suppress title</value></data>
 </root>
