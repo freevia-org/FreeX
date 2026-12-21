@@ -1,0 +1,122 @@
+using FreeP.Core.Model;
+
+namespace FreeP.App.Compositor;
+
+public sealed record PresentationVideoTimelineSample(
+    TimeSpan Offset,
+    TimeSpan Duration,
+    double? TransitionProgress);
+
+public sealed record PresentationVideoTransitionFrame(
+    TransitionKind Kind, double Progress, SlideShowTransitionPlaybackPlan Playback)
+{
+    public bool FadeThroughBlack { get; init; }
+    public SlideShowPageCurlSingleVideoTransitionPlan? PageCurlSinglePlan { get; init; }
+    public SlideShowPageCurlDoubleVideoTransitionPlan? PageCurlDoublePlan { get; init; }
+
+    public static PresentationVideoTransitionFrame Create(SlideTransition transition, SlideShowTransitionPlaybackPlan playback) =>
+        new(transition.Kind, 0, playback)
+        {
+            FadeThroughBlack = transition.FadeThroughBlack,
+            PageCurlSinglePlan = transition.Kind == TransitionKind.PageCurlSingle
+                ? SlideShowPageCurlSingleVideoTransitionPlan.FromPlayback(playback) : null,
+            PageCurlDoublePlan = transition.Kind == TransitionKind.PageCurlDouble
+                ? SlideShowPageCurlDoubleVideoTransitionPlan.FromPlayback(playback) : null
+        };
+
+    public IReadOnlyList<SlideShowMaskPolygon> SampleOutgoingPage(double width, double height) => Kind switch
+    {
+        TransitionKind.PageCurlSingle => (PageCurlSinglePlan ?? throw new InvalidDataException("Missing PageCurlSingle plan."))
+            .Sample(Progress, width, height),
+        TransitionKind.PageCurlDouble => (PageCurlDoublePlan ?? throw new InvalidDataException("Missing PageCurlDouble plan."))
+            .Sample(Progress, width, height),
+        _ => throw new NotSupportedException($"Not a Page Curl transition: {Kind}.")
+    };
+}
+
+public delegate byte[] PresentationVideoTransitionComposer(
+    byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame);
+
+public interface IPresentationVideoTransitionRenderer : IDisposable
+{
+    byte[] Render(byte[] outgoing, byte[] incoming, PresentationVideoTransitionFrame frame);
+}
+
+/// <summary>
+/// Plans bounded still-image clips within a storyboard segment. The transition
+/// occupies the beginning of the incoming segment, not additional video time.
+/// </summary>
+public static class PresentationVideoFrameTimeline
+{
+    public const int SamplesPerSecond = 8;
+    public const int MaxTransitionSamplesPerSegment = 12;
+    public const int MaxExtraSamplesPerPackage = 120;
+
+    public static IReadOnlyList<PresentationVideoTimelineSample> Plan(
+        SlideTransition? transition, TimeSpan duration, int extraSampleBudget)
+    {
+        if (duration <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(duration));
+
+        var transitionTicks = Supports(transition?.Kind)
+            ? Math.Min(duration.Ticks, Math.Max(0, (long)transition!.DurationMs) * TimeSpan.TicksPerMillisecond)
+            : 0;
+        if (transitionTicks <= 0 || extraSampleBudget < 1)
+            return [new(TimeSpan.Zero, duration, null)];
+
+        var count = (int)Math.Min(MaxTransitionSamplesPerSegment,
+            Math.Ceiling(transitionTicks / (double)TimeSpan.TicksPerSecond * SamplesPerSecond));
+        // A transition sample plus the final still is required; each sample
+        // consumes one extra clip relative to the original static segment.
+        count = Math.Min(count, extraSampleBudget);
+        var fillsSegment = transitionTicks == duration.Ticks;
+        if (fillsSegment)
+        {
+            // Reserve a final incoming still even when the transition fills the segment.
+            count = (int)Math.Min(count, duration.Ticks - 1);
+            if (count < 1)
+                return [new(TimeSpan.Zero, duration, null)];
+        }
+        var sampledTicks = fillsSegment
+            ? duration.Ticks - Math.Max(1, duration.Ticks / (count + 1))
+            : transitionTicks;
+        var samples = new List<PresentationVideoTimelineSample>(count + 1);
+        for (var i = 0; i < count; i++)
+        {
+            var start = sampledTicks / count * i + sampledTicks % count * i / count;
+            var end = sampledTicks / count * (i + 1) + sampledTicks % count * (i + 1) / count;
+            var progress = transition!.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
+                ? i / (double)(count - 1) : (i + 0.5) / count;
+            samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), progress));
+        }
+
+        if (sampledTicks < duration.Ticks)
+            samples.Add(new(TimeSpan.FromTicks(sampledTicks), TimeSpan.FromTicks(duration.Ticks - sampledTicks), null));
+        return samples;
+    }
+
+    public static bool Supports(TransitionKind? kind) =>
+        kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
+            or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
+
+    /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>
+    public static int[] AllocateBudget(IReadOnlyList<int> requested, int budget)
+    {
+        ArgumentNullException.ThrowIfNull(requested);
+        ArgumentOutOfRangeException.ThrowIfNegative(budget);
+        var allocated = new int[requested.Count];
+        while (budget > 0)
+        {
+            var changed = false;
+            for (var i = 0; i < requested.Count && budget > 0; i++)
+            {
+                if (allocated[i] >= requested[i]) continue;
+                allocated[i]++;
+                budget--;
+                changed = true;
+            }
+            if (!changed) break;
+        }
+        return allocated;
+    }
+}
