@@ -4833,6 +4833,23 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        foreach (var nested in _nestedLinks)
+        {
+            var bounds = nested.Bounds;
+            var pageIndex = PageIndexFromPageSpaceY(bounds.Y);
+            if (pageIndex < 0) continue;
+            EnsurePage(pageIndex);
+            while (pageLinkOverlays.Count <= pageIndex)
+                pageLinkOverlays.Add(new List<Free.Shared.Pdf.PdfLinkOverlay>());
+            var link = nested.Link;
+            pageLinkOverlays[pageIndex].Add(new Free.Shared.Pdf.PdfLinkOverlay(
+                Math.Max(0, PdfPageX(bounds.X)),
+                Math.Max(0, (bounds.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint),
+                bounds.Width / PxPerPoint, bounds.Height / PxPerPoint,
+                link.IsExternal ? link.Url : null, link.Tooltip,
+                link.IsInternal ? link.Anchor?.TrimStart('#').Trim() : null));
+        }
+
         // List labels and nested-cell text are drawn from _markers rather than _placed.
         // Coalesce adjacent glyphs so the PDF retains useful text runs.
         for (var index = 0; index < _markers.Count;)
@@ -7248,6 +7265,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
@@ -8579,7 +8597,7 @@ public sealed partial class DocumentView : Control
         var sections = HeaderFooterPagePlanner.MapPagesToSections(_doc, assignments, Math.Max(1, _pageCount));
         var labels = PageNumberFormatDialogPlanner.BuildDisplayPlans(sections, _doc, assignments);
         var values = new Dictionary<Run, string>(ReferenceEqualityComparer.Instance);
-        var fieldPlacements = new Dictionary<Run, int>(ReferenceEqualityComparer.Instance);
+        var fieldPlacements = new Dictionary<Run, Point>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < _placed.Count; index++)
         {
             var placed = _placed[index];
@@ -8587,7 +8605,7 @@ public sealed partial class DocumentView : Control
                 continue;
             if (IsLivePageReference(run))
             {
-                fieldPlacements.TryAdd(run, index);
+                fieldPlacements.TryAdd(run, new Point(placed.X, placed.Y));
                 continue;
             }
             if (values.ContainsKey(run))
@@ -8604,30 +8622,61 @@ public sealed partial class DocumentView : Control
             values.Add(run, label);
         }
 
-        foreach (var story in DocumentFieldStories.Enumerate(_doc))
+        var stories = DocumentFieldStories.Enumerate(_doc)
+            .Where(story => story.StoryKind == DocumentFieldStoryKind.MainDocument).ToArray();
+        var paragraphOrder = new Dictionary<Paragraph, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < stories.Length; index++)
+            paragraphOrder.TryAdd(stories[index].Paragraph, index);
+
+        foreach (var paragraph in _nestedCaretStops.Select(stop => stop.Paragraph).Distinct())
         {
-            if (story.StoryKind != DocumentFieldStoryKind.MainDocument)
-                continue;
+            var offset = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                if ((IsLivePageField(run) || IsLivePageReference(run))
+                    && TryGetNestedParagraphPoint(paragraph, offset, out var point))
+                {
+                    fieldPlacements.TryAdd(run, point);
+                    if (IsLivePageField(run))
+                    {
+                        var page = Math.Clamp(PhysicalPageAt(point), 0, labels.Count - 1);
+                        values[run] = run.ComplexField is { } field && HasNumericPagePicture(field.Instruction)
+                            ? ComplexFieldEngine.FormatIntegerFieldValue(labels[page].LogicalPageNumber, field.Instruction)
+                            : labels[page].Text;
+                    }
+                }
+                offset += run.Text.Length;
+            }
+        }
+
+        foreach (var story in stories)
+        {
             foreach (var run in story.Paragraph.Runs.Where(IsLivePageReference))
             {
                 var field = run.ComplexField!;
                 values[run] = ComplexFieldEngine.ResolvePageRefDisplayForTarget(
                     _doc, field.Instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPlacement(target, ComplexFieldEngine.Argument(field.Instruction), out var targetIndex))
+                        if (!TryResolveBookmarkPoint(target, ComplexFieldEngine.Argument(field.Instruction), out var targetPoint))
                             return null;
-                        var physicalPage = PhysicalPageAt(_placed[targetIndex]);
+                        var physicalPage = PhysicalPageAt(targetPoint);
                         var plan = labels[Math.Clamp(physicalPage, 0, labels.Count - 1)];
                         var label = HasNumericPagePicture(field.Instruction)
                             ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
                             : plan.Text;
                         if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
                             return label;
-                        if (!fieldPlacements.TryGetValue(run, out var sourceIndex))
+                        if (!fieldPlacements.TryGetValue(run, out var sourcePoint))
                             return null;
-                        return PhysicalPageAt(_placed[sourceIndex]) == physicalPage
-                            ? targetIndex < sourceIndex ? "above" : "below"
-                            : $"on page {label}";
+                        if (PhysicalPageAt(sourcePoint) != physicalPage)
+                            return $"on page {label}";
+                        var targetOrder = paragraphOrder.GetValueOrDefault(target.Paragraph, -1);
+                        var sourceOrder = paragraphOrder[story.Paragraph];
+                        var above = targetOrder != sourceOrder
+                            ? targetOrder < sourceOrder
+                            : BookmarkRunIndex(target.Paragraph, ComplexFieldEngine.Argument(field.Instruction))
+                                <= story.Paragraph.Runs.IndexOf(run);
+                        return above ? "above" : "below";
                     });
             }
         }
@@ -8638,10 +8687,40 @@ public sealed partial class DocumentView : Control
     }
 
     private int PhysicalPageAt(PlacedChar placed)
+        => PhysicalPageAt(new Point(placed.X, placed.Y));
+
+    private int PhysicalPageAt(Point point)
     {
-        var page = RenderedPageIndexForPoint(placed.X, placed.Y);
+        var page = RenderedPageIndexForPoint(point.X, point.Y);
         return _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
             ? PhysicalPageForBodyPage(page) : page;
+    }
+
+    private static int BookmarkRunIndex(Paragraph paragraph, string name) =>
+        Math.Clamp(paragraph.BookmarkBoundaries.FirstOrDefault(b =>
+            b.Kind == BookmarkBoundaryKind.Start && b.Name == name)?.RunIndex ?? 0, 0, paragraph.Runs.Count);
+
+    private bool TryGetNestedParagraphPoint(Paragraph paragraph, int offset, out Point point)
+    {
+        var stop = _nestedCaretStops.FirstOrDefault(s =>
+            ReferenceEquals(s.Paragraph, paragraph) && s.Offset >= offset);
+        point = stop is null ? default : new Point(stop.Caret.X, stop.Caret.Y);
+        return stop is not null;
+    }
+
+    private bool TryResolveBookmarkPoint(BookmarkPageResolution.Target target, string name, out Point point)
+    {
+        point = default;
+        if (target.StoryKind != DocumentFieldStoryKind.MainDocument)
+            return false;
+        var runIndex = BookmarkRunIndex(target.Paragraph, name);
+        var offset = target.Paragraph.Runs.Take(runIndex).Sum(run => run.Text.Length);
+        if (TryGetNestedParagraphPoint(target.Paragraph, offset, out point))
+            return true;
+        if (!TryResolveBookmarkPlacement(target, name, out var index))
+            return false;
+        point = new Point(_placed[index].X, _placed[index].Y);
+        return true;
     }
 
     private bool TryResolveBookmarkPlacement(BookmarkPageResolution.Target target, string name, out int index)
@@ -8650,9 +8729,7 @@ public sealed partial class DocumentView : Control
         if (target.StoryKind != DocumentFieldStoryKind.MainDocument)
             return false;
 
-        var boundary = target.Paragraph.BookmarkBoundaries.FirstOrDefault(b =>
-            b.Kind == BookmarkBoundaryKind.Start && b.Name == name);
-        var runIndex = Math.Clamp(boundary?.RunIndex ?? 0, 0, target.Paragraph.Runs.Count);
+        var runIndex = BookmarkRunIndex(target.Paragraph, name);
         var targetRuns = new HashSet<Run>(target.Paragraph.Runs.Skip(runIndex), ReferenceEqualityComparer.Instance);
         var cellColumn = -1;
         var paragraphIndex = -1;
@@ -8795,6 +8872,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
@@ -9039,10 +9117,10 @@ public sealed partial class DocumentView : Control
     {
         var name = ComplexFieldEngine.Argument(field.Instruction);
         if (BookmarkPageResolution.Find(_doc, name) is not { } target
-            || !TryResolveBookmarkPlacement(target, name, out var index))
+            || !TryResolveBookmarkPoint(target, name, out var point))
             return null;
 
-        var targetPage = PhysicalPageAt(_placed[index]);
+        var targetPage = PhysicalPageAt(point);
         var plan = labels[Math.Clamp(targetPage, 0, labels.Count - 1)];
         var label = ComplexFieldEngine.HasIntegerFieldPicture(field.Instruction)
             ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
@@ -26847,6 +26925,14 @@ public sealed partial class DocumentView : Control
     private bool TryHitTestHyperlink(Point point, out LinkInfo link)
     {
         link = default;
+        foreach (var nested in _nestedLinks)
+        {
+            if (nested.Bounds.Contains(point))
+            {
+                link = nested.Link;
+                return true;
+            }
+        }
         foreach (var item in _headerFooterItems)
         {
             if (item.Link is not { HasTarget: true } storyLink || string.IsNullOrEmpty(item.Text))

@@ -21,6 +21,43 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Fact]
+    public Task NestedTableLinks_AreStyledHitTestedAndExported() =>
+        Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var inner = Table.Create(1, 1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("A") { HyperlinkUrl = "https://example.test/", HyperlinkTooltip = "Visit" });
+            paragraph.Runs.Add(new Run("B") { HyperlinkAnchor = "Details" });
+            paragraph.Runs.Add(new Run("C"));
+            inner.Rows[0].Cells[0].Paragraphs.Clear();
+            inner.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var links = view.BuildPdfContent().Pages.SelectMany(page => page.LinkOverlays ?? []).ToArray();
+            links.Should().ContainSingle(link => link.Uri == "https://example.test/" && link.Tooltip == "Visit");
+            links.Should().ContainSingle(link => link.DestinationName == "Details");
+            links.Should().HaveCount(2);
+            var marker = view.LayoutMarkersForTest.Single(item => item.Text == "A");
+            marker.Fmt.Underline.Should().BeTrue();
+            marker.Fmt.ColorHex.Should().Be("#0563C1");
+            var hitTest = typeof(DocumentView).GetMethod("TryHitTestHyperlink",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            object?[] hit = [new Point(marker.X + 1, marker.Y + 1), null];
+            ((bool)hitTest.Invoke(view, hit)!).Should().BeTrue();
+            var url = hit[1]!.GetType().GetProperty("Url")!.GetValue(hit[1]);
+            url.Should().Be("https://example.test/");
+            var plain = view.LayoutMarkersForTest.Single(item => item.Text == "C");
+            hit = [new Point(plain.X + 1, plain.Y + 1), null];
+            ((bool)hitTest.Invoke(view, hit)!).Should().BeFalse();
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExactRowClipsGeneratedHyphensAndLinkOverlays() =>
         Session.Dispatch(() =>
         {
