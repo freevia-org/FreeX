@@ -376,7 +376,7 @@ public sealed class PresentationSmartArtTextPaneSession
         if (smartArt.Data is null)
             return allowCachedPackageEdit;
 
-        LastDataPartRewriteResult = SmartArtEditingPlanner.RewriteDataPart(smartArt);
+        LastDataPartRewriteResult = SmartArtEditingPlanner.RewriteDataPart(smartArt, previousData);
         if (LastDataPartRewriteResult is not { Applied: true })
             return false;
 

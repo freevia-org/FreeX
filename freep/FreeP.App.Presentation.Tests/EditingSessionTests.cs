@@ -944,6 +944,74 @@ public sealed class EditingSessionTests
             .Should().OnlyContain(value => value == "1");
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("conflicting")]
+    [InlineData("drawing-runs")]
+    [InlineData("data-runs")]
+    public void ImportedSmartArtText_ResolvesPresentationOwnersWithoutFlatteningRuns(string scenario)
+    {
+        var (_, smartArt) = MakeSmartArtSession();
+        smartArt.Data!.IsLiveLayoutSupported = false;
+        smartArt.Data.Nodes[1].Text = "Plan";
+        var previousData = SlideCloner.CloneSmartArt(smartArt).Data!;
+        var dataPart = smartArt.Parts["ppt/diagrams/data1.xml"];
+        var drawingPart = smartArt.Parts[smartArt.DrawingPartPath!];
+        string Text(string prefix, bool mixed) =>
+            $"<{prefix}:t><a:p><a:r><a:rPr b=\"1\"/><a:t>{(mixed ? "Pl" : "Plan")}</a:t></a:r>" +
+            (mixed ? "<a:r><a:rPr i=\"1\"/><a:t>an</a:t></a:r>" : "") + $"</a:p></{prefix}:t>";
+        dataPart.Bytes = System.Text.Encoding.UTF8.GetBytes(
+            "<dgm:dataModel xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dgm:ptLst>" +
+            $"<dgm:pt modelId=\"n1\" type=\"node\">{Text("dgm", scenario == "data-runs")}</dgm:pt>" +
+            $"<dgm:pt modelId=\"n2\" type=\"node\">{Text("dgm", false)}</dgm:pt>" +
+            "<dgm:pt modelId=\"p1\" type=\"pres\"/><dgm:pt modelId=\"p2\" type=\"pres\"/>" +
+            "</dgm:ptLst><dgm:cxnLst>" +
+            "<dgm:cxn type=\"presOf\" srcId=\"n1\" destId=\"p1\"/>" +
+            "<dgm:cxn type=\"presOf\" srcId=\"n2\" destId=\"p2\"/>" +
+            (scenario == "conflicting" ? "<dgm:cxn type=\"presOf\" srcId=\"n2\" destId=\"p1\"/>" : "") +
+            "</dgm:cxnLst></dgm:dataModel>");
+        string DrawingShape(string id, bool mixed) =>
+            $"<dsp:sp modelId=\"{id}\"><dsp:txBody><a:p><a:r><a:rPr b=\"1\"/><a:t>{(mixed ? "Pl" : "Plan")}</a:t></a:r>" +
+            (mixed ? "<a:r><a:rPr i=\"1\"/><a:t>an</a:t></a:r>" : "") + "</a:p></dsp:txBody></dsp:sp>";
+        drawingPart.Bytes = System.Text.Encoding.UTF8.GetBytes(
+            "<dsp:drawing xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dsp:spTree>" +
+            DrawingShape("p2", false) + DrawingShape("p1", scenario == "drawing-runs") +
+            "</dsp:spTree></dsp:drawing>");
+        smartArt.FallbackShapes.AddRange(Enumerable.Range(0, 2).Select(_ => new SlideShape
+        {
+            Kind = SlideShapeKind.AutoShape,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Plan" } } } } },
+        }));
+        var originalDrawing = drawingPart.Bytes.ToArray();
+        SmartArtEditingPlanner.Apply(smartArt.Data,
+            SmartArtNodeEditIntent.ChangeText("n1", "Discover")).Applied.Should().BeTrue();
+        var rewrite = SmartArtEditingPlanner.RewriteDataPart(smartArt, previousData);
+        if (scenario == "data-runs")
+        {
+            rewrite.Applied.Should().BeFalse();
+            return;
+        }
+        rewrite.Applied.Should().BeTrue(rewrite.Message);
+        System.Text.Encoding.UTF8.GetString(dataPart.Bytes).Should().Contain("presOf").And.Contain("p1");
+        var result = SmartArtEditingPlanner.SynchronizePreservedDrawingText(smartArt, previousData);
+        if (scenario != "valid")
+        {
+            result.Applied.Should().BeFalse();
+            drawingPart.Bytes.Should().Equal(originalDrawing);
+            smartArt.FallbackShapes.Select(shape => shape.PlainText).Should().Equal("Plan", "Plan");
+            return;
+        }
+        result.Applied.Should().BeTrue(result.Message);
+        smartArt.FallbackShapes.Select(shape => shape.PlainText).Should().Equal("Plan", "Discover");
+        var drawing = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(drawingPart.Bytes));
+        System.Xml.Linq.XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        System.Xml.Linq.XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        drawing.Descendants(dsp + "sp").Select(shape => (string?)shape.Descendants(a + "t").Single())
+            .Should().Equal("Plan", "Discover");
+    }
+
     [Fact]
     public void SynchronizePreservedDrawingText_RejectsParagraphShapeChangesAtomically()
     {

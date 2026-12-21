@@ -419,7 +419,8 @@ public static class SmartArtEditingPlanner
             BuildOutline(data));
     }
 
-    public static SmartArtDataPartRewriteResult RewriteDataPart(SmartArtShape? smartArt)
+    public static SmartArtDataPartRewriteResult RewriteDataPart(
+        SmartArtShape? smartArt, SmartArtData? previousData = null)
     {
         if (smartArt?.Data is null)
         {
@@ -454,6 +455,41 @@ public static class SmartArtEditingPlanner
         catch (Exception ex) when (ex is FormatException or XmlException)
         {
             // A malformed source part is replaced by the canonical generated form below.
+        }
+
+        if (previousData is not null && sourceDocument?.Root?.Element(Dgm + "ptLst") is not null)
+        {
+            var before = EnumerateNodes(previousData.Nodes).ToArray();
+            var after = EnumerateNodes(smartArt.Data.Nodes).ToArray();
+            bool sameTopology = before.Length == after.Length && before.Zip(after).All(pair =>
+                pair.First.ModelId == pair.Second.ModelId && pair.First.Level == pair.Second.Level &&
+                pair.First.IsAssistant == pair.Second.IsAssistant);
+            if (sameTopology)
+            {
+                var points = sourceDocument.Root.Element(Dgm + "ptLst")!.Elements(Dgm + "pt")
+                    .GroupBy(point => (string?)point.Attribute("modelId") ?? string.Empty, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                var updates = new List<(XElement Text, string Value)>();
+                foreach (var (oldNode, newNode) in before.Zip(after))
+                {
+                    if (NormalizeText(oldNode.Text) == NormalizeText(newNode.Text))
+                        continue;
+                    if (!points.TryGetValue(oldNode.ModelId, out var matches) || matches.Length != 1 ||
+                        matches[0].Element(Dgm + "t") is not { } text ||
+                        NormalizeText(ReadAuthoredText(text)) != NormalizeText(oldNode.Text) ||
+                        !CanReplaceDrawingText(text, NormalizeText(newNode.Text)))
+                    {
+                        return new(false, "SmartArt text has ambiguous identity or mixed formatting.",
+                            dataPart.PartPath, 0, 0);
+                    }
+                    updates.Add((text, NormalizeText(newNode.Text)));
+                }
+                foreach (var update in updates)
+                    ReplaceDrawingText(update.Text, update.Value);
+                dataPart.Bytes = SerializeXml(sourceDocument);
+                return new(true, "SmartArt text updated without replacing presentation relationships.",
+                    dataPart.PartPath, before.Length, 0);
+            }
         }
 
         var document = BuildDataPartDocument(
@@ -671,33 +707,60 @@ public static class SmartArtEditingPlanner
             cachedBodies.Length == cachedFallbacks.Length &&
             cachedBodies.Select(ReadDrawingText).SequenceEqual(
                 cachedFallbacks.Select(shape => NormalizeText(shape.PlainText)), StringComparer.Ordinal);
-        var bodiesByModelId = canPairCachedShapes
-            ? cachedBodies.Select((body, index) => (Body: body, Index: index,
-                    Id: ((string?)body.Parent?.Attribute("modelId"))?.Trim()))
-                .Where(entry => !string.IsNullOrWhiteSpace(entry.Id))
-                .GroupBy(entry => entry.Id!, StringComparer.Ordinal)
-                .Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal)
-            : null;
-        var duplicateDrawingIds = cachedBodies
-            .Select(body => ((string?)body.Parent?.Attribute("modelId"))?.Trim())
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .GroupBy(id => id!, StringComparer.Ordinal)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.Ordinal);
-        if (changedNodes.Any(change => duplicateDrawingIds.Contains(previousNodes[change.Index].ModelId)))
+        var drawingIds = cachedBodies.Select(body =>
+            ((string?)body.Parent?.Attribute("modelId"))?.Trim()).ToArray();
+        bool hasDrawingIds = drawingIds.Any(id => !string.IsNullOrWhiteSpace(id));
+        var presentationOwners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        if (hasDrawingIds && FindDataPart(smartArt) is { } dataPart)
         {
-            return NotAppliedDrawingCacheResult(
-                smartArt, "A changed SmartArt node has multiple cached text owners.");
+            try
+            {
+                var dataDocument = ParseXml(dataPart.Bytes);
+                foreach (var connection in dataDocument.Root?.Element(Dgm + "cxnLst")?.Elements(Dgm + "cxn") ?? [])
+                {
+                    if ((string?)connection.Attribute("type") != "presOf")
+                        continue;
+                    var source = ((string?)connection.Attribute("srcId"))?.Trim();
+                    var destination = ((string?)connection.Attribute("destId"))?.Trim();
+                    if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(destination))
+                        continue;
+                    if (!presentationOwners.TryGetValue(destination, out var owners))
+                        presentationOwners[destination] = owners = new HashSet<string>(StringComparer.Ordinal);
+                    owners.Add(source);
+                }
+            }
+            catch (Exception ex) when (ex is FormatException or XmlException)
+            {
+                return NotAppliedDrawingCacheResult(smartArt, "The SmartArt presentation relationships are malformed.");
+            }
         }
 
-        var canUseIdentityMapping = bodiesByModelId is not null &&
-            changedNodes.All(change =>
-                bodiesByModelId.TryGetValue(previousNodes[change.Index].ModelId, out var entry) &&
-                StringComparer.Ordinal.Equals(ReadDrawingText(entry.Body), change.OldText)) &&
-            changedNodes.Select(change => previousNodes[change.Index].ModelId)
-                .Distinct(StringComparer.Ordinal).Count() == changedNodes.Length;
+        var resolvedIndexes = new Dictionary<int, int>();
+        if (hasDrawingIds)
+        {
+            if (!canPairCachedShapes)
+                return NotAppliedDrawingCacheResult(smartArt, "Cached SmartArt shapes cannot be paired safely.");
+            foreach (var change in changedNodes)
+            {
+                var nodeId = previousNodes[change.Index].ModelId;
+                var candidates = Enumerable.Range(0, drawingIds.Length).Where(index =>
+                {
+                    var id = drawingIds[index];
+                    return !string.IsNullOrWhiteSpace(id) &&
+                        (id == nodeId || presentationOwners.TryGetValue(id, out var owners) && owners.Contains(nodeId));
+                }).ToArray();
+                if (candidates.Length != 1 ||
+                    presentationOwners.TryGetValue(drawingIds[candidates[0]]!, out var owners) &&
+                        (owners.Count != 1 || !owners.Contains(nodeId)) ||
+                    !StringComparer.Ordinal.Equals(ReadDrawingText(cachedBodies[candidates[0]]), change.OldText) ||
+                    resolvedIndexes.ContainsValue(candidates[0]))
+                {
+                    return NotAppliedDrawingCacheResult(smartArt, "A changed SmartArt node has no unique consistent cached text owner.");
+                }
+                resolvedIndexes.Add(change.Index, candidates[0]);
+            }
+        }
+        bool canUseIdentityMapping = hasDrawingIds;
 
         if (!canUseIdentityMapping && !canUseOrdinalMapping && changedNodes.GroupBy(change => change.OldText, StringComparer.Ordinal)
             .Any(group => group.Count() > 1))
@@ -712,7 +775,7 @@ public static class SmartArtEditingPlanner
         foreach (var change in changedNodes)
         {
             var matchingBody = canUseIdentityMapping
-                ? new[] { bodiesByModelId![previousNodes[change.Index].ModelId].Body }
+                ? new[] { cachedBodies[resolvedIndexes[change.Index]] }
                 : canUseOrdinalMapping
                 ? new[] { cachedBodies[change.Index] }
                 : cachedBodies
@@ -742,7 +805,7 @@ public static class SmartArtEditingPlanner
         foreach (var change in changedNodes)
         {
             var matchingFallback = canUseIdentityMapping
-                ? new[] { cachedFallbacks[bodiesByModelId![previousNodes[change.Index].ModelId].Index] }
+                ? new[] { cachedFallbacks[resolvedIndexes[change.Index]] }
                 : canUseOrdinalMapping
                 ? new[] { cachedFallbacks[change.Index] }
                 : cachedFallbacks
@@ -1631,7 +1694,8 @@ public static class SmartArtEditingPlanner
         var paragraphs = body.Elements(A + "p").ToArray();
         var lines = text.Split('\n');
         return paragraphs.Length == lines.Length &&
-               paragraphs.All(paragraph => paragraph.Descendants(A + "t").Any());
+               paragraphs.All(paragraph => paragraph.Descendants(A + "t").Count() == 1 &&
+                   !paragraph.Descendants(A + "br").Any() && !paragraph.Descendants(A + "fld").Any());
     }
 
     private static bool ReplaceShapeText(SlideShape shape, string text)
@@ -1659,7 +1723,8 @@ public static class SmartArtEditingPlanner
     }
 
     private static bool CanReplaceShapeText(SlideShape shape, string text) =>
-        shape.TextBody is { } body && body.Paragraphs.Count == text.Split('\n').Length;
+        shape.TextBody is { } body && body.Paragraphs.Count == text.Split('\n').Length &&
+        body.Paragraphs.All(paragraph => paragraph.Runs.Count == 1);
 
     private static SmartArtDrawingCacheRegenerationResult NotAppliedDrawingCacheResult(
         SmartArtShape? smartArt,
