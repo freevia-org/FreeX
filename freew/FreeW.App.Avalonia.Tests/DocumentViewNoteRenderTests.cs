@@ -839,6 +839,51 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task FootnoteParagraphFormatting_ControlsAlignmentIndentAndSpacing()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? plain = null;
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? formatted = null;
+        var ran = await OnUiThread(() =>
+        {
+            IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> Layout(bool applyFormatting)
+            {
+                var doc = DocWithFootnote(1, "");
+                var note = doc.Footnotes[1];
+                note.Content.Clear();
+                note.Content.Add(new Paragraph("Alpha")
+                {
+                    Formatting = applyFormatting ? new ParagraphFormatting
+                    {
+                        Alignment = TextAlignment.Right, AlignmentIsSet = true
+                    } : ParagraphFormatting.Default
+                });
+                note.Content.Add(new Paragraph("Beta")
+                {
+                    Formatting = applyFormatting ? new ParagraphFormatting
+                    {
+                        IndentLeftPt = 24, FirstLineIndentPt = 12,
+                        SpaceBeforePt = 18, SpaceBeforeIsSet = true
+                    } : ParagraphFormatting.Default
+                });
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 2000));
+                return view.NoteRenderItems.ToArray();
+            }
+            plain = Layout(false);
+            formatted = Layout(true);
+        });
+        if (!ran) return;
+        double X(IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> items, string text) =>
+            items.Single(item => item.Text == text).X;
+        double YGap(IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)> items) =>
+            items.Single(item => item.Text == "Beta").Y - items.Single(item => item.Text == "Alpha").Y;
+        X(formatted!, "Alpha").Should().BeGreaterThan(X(plain!, "Alpha") + 100);
+        (X(formatted!, "Beta") - X(plain!, "Beta")).Should().BeApproximately(48, 0.1);
+        YGap(formatted!).Should().BeGreaterThan(YGap(plain!) + 20);
+    }
+
+    [Fact]
     public async Task UnbrokenFootnote_WrapsAtUnicodeTextElementBoundaries()
     {
         var source = string.Concat(Enumerable.Repeat("a\u0301\U0001F642", 120));
@@ -865,6 +910,29 @@ public sealed class DocumentViewNoteRenderTests
             boundaries.Should().Contain(offset, "line breaks must not split text elements");
             offset += chunk.Text.Length;
         }
+    }
+
+    [Fact]
+    public async Task LongFootnote_ContinuationRetainsParagraphAlignment()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var note = new Footnote(1);
+            note.Content.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("longword", 900))));
+            note.Content.Add(new Paragraph("Tail")
+            {
+                Formatting = new ParagraphFormatting { Alignment = TextAlignment.Right, AlignmentIsSet = true }
+            });
+            doc.Footnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 8000));
+            items = view.NoteRenderItems.ToArray();
+        });
+        if (!ran) return;
+        items!.Single(item => item.Text == "Tail").X.Should().BeGreaterThan(500);
     }
 
     [Fact]
