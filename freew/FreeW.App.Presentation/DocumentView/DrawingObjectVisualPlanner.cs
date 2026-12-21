@@ -129,6 +129,7 @@ public sealed record DrawingObjectTextGlyphPlan(
     public string Text { get; init; } = Character.ToString();
     public bool RightToLeft { get; init; }
     public bool IsListMarker { get; init; }
+    public double NativeTrackingDip { get; init; }
 }
 
 public sealed record DrawingObjectTextCaretStopPlan(
