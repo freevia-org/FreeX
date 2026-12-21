@@ -348,6 +348,41 @@ public sealed class DocumentViewTableEditTests
     }
 
     [Fact]
+    public async Task MultiPageTable_UsesLiveNumPagesWithoutMutatingCache()
+    {
+        string? visible = null;
+        var field = Run.NumPagesField("stale");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(55, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(field);
+            for (var row = 1; row < table.Rows.Count; row++)
+            {
+                table.Rows[row].Cells[0].Paragraphs.Clear();
+                table.Rows[row].Cells[0].Paragraphs.Add(new Paragraph($"Table row {row + 1}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 6000));
+            view.PageCount.Should().BeGreaterThan(1);
+            visible = string.Concat(view.GetCellPlaced(0, row: 0, col: 0, paraIdx: 0)
+                .Where(item => !item.Sentinel).Select(item => item.Ch));
+            visible.Should().Be(view.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().NotBeNullOrEmpty();
+        field.Text.Should().Be("stale");
+    }
+
+    [Fact]
     public async Task MultiPageTable_UsesLiveSectionAndSectionPagesFieldsWithoutMutatingCache()
     {
         string? visible = null;

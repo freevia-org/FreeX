@@ -153,6 +153,44 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task NumPages_fields_use_physical_pages_without_mutating_locked_or_cached_results()
+    {
+        string? visible = null;
+        var simple = Run.NumPagesField("stale-simple");
+        var complex = Run.ComplexFieldRun(" NUMPAGES \\* ROMAN ", "stale-complex");
+        var locked = Run.NumPagesField("locked");
+        locked.FieldLocked = true;
+        var code = Run.NumPagesField("stale-code");
+        code.FieldCodeVisible = true;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph
+            {
+                Runs = { simple, new Run("/"), complex, new Run("/"), locked, new Run("/"), code }
+            });
+            doc.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.PageCount.Should().Be(2);
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2/II/locked/{ NUMPAGES }");
+        simple.Text.Should().Be("stale-simple");
+        complex.Text.Should().Be("stale-complex");
+        locked.Text.Should().Be("locked");
+    }
+
+    [Fact]
     public async Task SectionPages_field_in_body_converges_to_live_page_count()
     {
         string? first = null;
@@ -280,12 +318,14 @@ public sealed class DocumentViewHeadlessTests
         secondDocument.Should().Be("1");
     }
 
-    [Fact]
-    public async Task SectionPages_includes_inserted_long_footnote_continuation_pages()
+    [Theory]
+    [InlineData("SECTIONPAGES")]
+    [InlineData("NUMPAGES")]
+    public async Task PageCount_fields_include_inserted_long_footnote_continuation_pages(string keyword)
     {
         string? visible = null;
         var pageCount = 0;
-        var field = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+        var field = Run.ComplexFieldRun($" {keyword} ", "stale");
         var ran = await OnUiThread(() =>
         {
             var doc = TextDocument.CreateEmpty();
