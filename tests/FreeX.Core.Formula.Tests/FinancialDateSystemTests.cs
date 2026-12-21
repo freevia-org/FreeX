@@ -7,6 +7,17 @@ namespace FreeX.Core.Formula.Tests;
 public sealed class FinancialDateSystemTests
 {
     [Theory]
+    [InlineData("=ODDFPRICE(DATE(2100,3,15),DATE(2102,7,31),DATE(2099,12,15),DATE(2100,7,31),0.05,0.06,100,2,1)")]
+    [InlineData("=ODDFYIELD(DATE(2100,3,15),DATE(2102,7,31),DATE(2099,12,15),DATE(2100,7,31),0.05,95,100,2,1)")]
+    [InlineData("=ODDLPRICE(DATE(2100,3,15),DATE(2100,7,31),DATE(2099,12,15),0.05,0.06,100,2,1)")]
+    [InlineData("=ODDLYIELD(DATE(2100,3,15),DATE(2100,7,31),DATE(2099,12,15),0.05,95,100,2,1)")]
+    [InlineData("=ODDFPRICE(DATE(1904,3,15),DATE(1906,7,31),DATE(1904,1,15),DATE(1904,7,31),0.05,0.06,100,2,1)")]
+    [InlineData("=ODDFYIELD(DATE(1904,3,15),DATE(1906,7,31),DATE(1904,1,15),DATE(1904,7,31),0.05,95,100,2,1)")]
+    [InlineData("=ODDLPRICE(DATE(1904,3,15),DATE(1904,7,31),DATE(1904,1,15),0.05,0.06,100,2,1)")]
+    [InlineData("=ODDLYIELD(DATE(1904,3,15),DATE(1904,7,31),DATE(1904,1,15),0.05,95,100,2,1)")]
+    public void OddCoupons_UseWorkbookDateSystem(string formula) => AssertSameAcrossDateSystems(formula);
+
+    [Theory]
     [InlineData("=TBILLPRICE(DATE(2023,3,1),DATE(2024,3,1),0.05)")]
     [InlineData("=TBILLYIELD(DATE(2023,3,1),DATE(2024,3,1),95)")]
     [InlineData("=TBILLEQ(DATE(2023,3,1),DATE(2024,3,1),0.05)")]
