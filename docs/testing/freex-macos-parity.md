@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-21: The Avalonia Comments pane refreshes when the active sheet changes and after undo or redo. Its filter survives sheet switches, and stale rows cannot navigate to or modify another sheet. Focused headless checks cover populated and empty sheets, filtering, navigation, and history. Native Windows comparison remains open. No WPF tests ran.
+
 - 2026-12-20: Date-axis tick labels honor the authored number format in automatic and explicit intervals, including 1904 workbooks. Repeated formatted labels retain their tick marks. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-20: Date-category chart axes honor authored major day, month and year intervals using calendar boundaries. Focused layout checks cover leap-year months and multi-month and yearly intervals. Native Windows comparison remains open. No WPF tests ran.
