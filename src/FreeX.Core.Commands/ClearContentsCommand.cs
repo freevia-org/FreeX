@@ -155,7 +155,14 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
                 cleared.StyleId = oldCell.StyleId;
             else if (oldStyleOnly.HasValue)
                 cleared.StyleId = oldStyleOnly.Value;
-            sheet.SetCell(address, cleared);
+            // A formatted spill member has no stored content to clear. Creating a blank
+            // cell here would mask the owning formula's spill value even after recalculation.
+            // Keep its style-only entry and clear any content companions below as usual.
+            var isSpillMember = oldCell is null &&
+                sheet.TryGetArrayExtent(address, out var spillAnchor, out _, out _) &&
+                !address.Equals(spillAnchor);
+            if (!isSpillMember)
+                sheet.SetCell(address, cleared);
             // Excel (verified via COM and the saved <hyperlinks> part): Clear Contents / the Delete key
             // removes the cell's hyperlink together with its value, but the Hyperlink cell style it
             // applied stays on the now-blank cell (only Clear All also resets the style).
