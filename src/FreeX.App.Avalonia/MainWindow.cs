@@ -22753,6 +22753,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         _filterWorkflowSession.ResetAutoFilterState();
+        RecalculateAfterAutoFilterMutation();
         RefreshShell(wasEnabled ? UiText.Get("MainLoc_RemovedFilter") : UiText.Get("MainLoc_AddedFilter"));
     }
 
