@@ -7138,7 +7138,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             frame.Child = new Image
             {
                 Source = bitmap,
-                Stretch = Stretch.UniformToFill,
+                // Picture bounds describe the authored size. Stretch the complete source
+                // into that rectangle, including when its aspect ratio has changed.
+                Stretch = Stretch.Fill,
             };
             return frame;
         }
