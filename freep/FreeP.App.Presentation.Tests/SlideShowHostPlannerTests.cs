@@ -207,7 +207,7 @@ public sealed class SlideShowHostPlannerTests
     [InlineData(TransitionKind.Flash, SlideShowTransitionPlaybackKind.Flash)]
     [InlineData(TransitionKind.Split, SlideShowTransitionPlaybackKind.Split)]
     [InlineData(TransitionKind.Blinds, SlideShowTransitionPlaybackKind.Blinds)]
-    [InlineData(TransitionKind.Comb, SlideShowTransitionPlaybackKind.Blinds)]
+    [InlineData(TransitionKind.Comb, SlideShowTransitionPlaybackKind.Comb)]
     [InlineData(TransitionKind.RandomBar, SlideShowTransitionPlaybackKind.RandomBars)]
     [InlineData(TransitionKind.Wheel, SlideShowTransitionPlaybackKind.Wheel)]
     [InlineData(TransitionKind.WheelReverse, SlideShowTransitionPlaybackKind.Wheel)]
@@ -464,20 +464,34 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Theory]
-    [InlineData(TransitionDirection.Horizontal, true)]
-    [InlineData(TransitionDirection.Vertical, false)]
-    public void PlanTransition_ResolvesCombAsDirectionalBarWipe(
+    [InlineData(TransitionDirection.Horizontal, true, false)]
+    [InlineData(TransitionDirection.Vertical, false, false)]
+    [InlineData(TransitionDirection.Left, true, false)]
+    [InlineData(TransitionDirection.Right, true, true)]
+    [InlineData(TransitionDirection.Up, false, false)]
+    [InlineData(TransitionDirection.Down, false, true)]
+    public void PlanTransition_ResolvesCombWithDirectionalAlternatingBands(
         TransitionDirection direction,
-        bool expectedHorizontal)
+        bool expectedHorizontal,
+        bool expectedReverse)
     {
-        var plan = SlideShowTransitionPlanner.Plan(new SlideTransition
+        var transition = new SlideTransition
         {
             Kind = TransitionKind.Comb,
             Direction = direction
-        });
+        };
+        var plan = SlideShowTransitionPlanner.Plan(transition);
 
-        plan.PlaybackKind.Should().Be(SlideShowTransitionPlaybackKind.Blinds);
-        plan.BlindsHorizontal.Should().Be(expectedHorizontal);
+        plan.PlaybackKind.Should().Be(SlideShowTransitionPlaybackKind.Comb);
+        var comb = SlideShowCombTransitionPlan.FromPlayback(SlideShowPlaybackPlanner.PlanTransition(transition));
+        comb.HorizontalAxis.Should().Be(expectedHorizontal);
+        comb.Reverse.Should().Be(expectedReverse);
+        var bands = SlideShowCombTransitionPlanner.BuildBands(96, 24, 0.5, comb);
+        bands.Should().HaveCount(SlideShowCombTransitionPlanner.DefaultToothCount);
+        var first = expectedHorizontal ? bands[0].IncomingX : bands[0].IncomingY;
+        var second = expectedHorizontal ? bands[1].IncomingX : bands[1].IncomingY;
+        Math.Sign(first).Should().Be(expectedReverse ? -1 : 1);
+        Math.Sign(second).Should().Be(-Math.Sign(first));
     }
 
     [Theory]
