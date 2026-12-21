@@ -13,6 +13,57 @@ public sealed class IndependentWorkbookClipboardTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task CopyBetweenIndependentWindowsPreservesConditionalFormattingAtCopyTimeAndUndo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var source = new MainWindow([]);
+            var destination = new MainWindow([]);
+            try
+            {
+                var sourceSheet = source.Session.ActiveSheet;
+                var sourceCell = source.Session.ActiveCell;
+                Assert.True(source.Session.CommitCellText("1").Success);
+                var rule = new ConditionalFormat
+                {
+                    AppliesTo = new GridRange(sourceCell, sourceCell),
+                    RuleType = CfRuleType.Formula,
+                    FormulaText = "A1>0",
+                };
+                sourceSheet.ConditionalFormats.Add(rule);
+                var copy = source.Session.TryCopySelectedRangeText();
+                Assert.True(copy.Success);
+                rule.FormulaText = "A1<0";
+
+                var targetSheet = destination.Session.ActiveSheet;
+                var target = new CellAddress(targetSheet.Id, 2, 2);
+                targetSheet.ConditionalFormats.Add(new ConditionalFormat
+                {
+                    AppliesTo = new GridRange(target, target),
+                    RuleType = CfRuleType.Formula,
+                    FormulaText = "B2=0",
+                });
+                destination.Session.SelectCell(target);
+                var paste = destination.Session.PasteClipboardTextAtActiveCell(copy.Text, clipboardMarker: copy.ClipboardMarker);
+                Assert.True(paste.Success, paste.ErrorMessage);
+                var pasted = Assert.Single(targetSheet.ConditionalFormats);
+                Assert.Equal(new GridRange(target, target), pasted.AppliesTo);
+                Assert.Equal("B2>0", pasted.FormulaText);
+                Assert.True(destination.Session.UndoLastEdit().Success);
+                Assert.Equal("B2=0", Assert.Single(targetSheet.ConditionalFormats).FormulaText);
+            }
+            finally
+            {
+                source.Session.DiscardCellClipboard();
+                source.AllowCloseWithoutDirtyPromptForParityCapture();
+                destination.AllowCloseWithoutDirtyPromptForParityCapture();
+                source.Close();
+                destination.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CopyBetweenIndependentWindowsPreservesMergedCellsAtCopyTimeAndUndo()
     {
         await Session.Dispatch(() =>

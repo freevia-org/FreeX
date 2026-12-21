@@ -8145,7 +8145,7 @@ public sealed partial class DocumentView : RichTextBox
             var formatting = glyph.Formatting;
             var glyphText = new TextBlock
             {
-                Text = glyph.Character.ToString(),
+                Text = glyph.Text,
                 FontFamily = formatting.FontFamily is { Length: > 0 } family
                     ? new FontFamily(family)
                     : new FontFamily("Segoe UI"),

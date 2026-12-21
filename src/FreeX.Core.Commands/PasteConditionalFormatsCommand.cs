@@ -11,6 +11,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     private readonly bool _transpose;
     private readonly bool _merge;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private readonly IReadOnlyList<ConditionalFormat>? _sourceRules;
     private IReadOnlyList<GridRange>? _includedSourceRanges;
     private readonly GridRange? _destinationRange;
     private List<ConditionalFormat>? _previousRules;
@@ -38,7 +39,8 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
     // `sourceRange` remains only the BOUNDING BOX of those areas, so without this, a conditional
     // format rule that only overlaps the gap between disjoint areas (never part of the selection)
     // would still be treated as "copied" and cloned onto the destination.
-    public PasteConditionalFormatsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteConditionalFormatsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null,
+        IReadOnlyList<ConditionalFormat>? sourceRules = null)
     {
         _sheetId = sheetId;
         _sourceRange = sourceRange;
@@ -46,12 +48,13 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         _transpose = transpose;
         _merge = merge;
         _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
+        _sourceRules = sourceRules;
     }
 
     public PasteConditionalFormatsCommand(SheetId sheetId, GridRange sourceRange, GridRange destination,
         bool transpose, bool merge = false, IReadOnlyList<GridRange>? sourceAreas = null,
-        IReadOnlyList<GridRange>? includedSourceRanges = null)
-        : this(sheetId, sourceRange, destination.Start, transpose, merge, sourceAreas)
+        IReadOnlyList<GridRange>? includedSourceRanges = null, IReadOnlyList<ConditionalFormat>? sourceRules = null)
+        : this(sheetId, sourceRange, destination.Start, transpose, merge, sourceAreas, sourceRules)
     {
         _includedSourceRanges = includedSourceRanges;
         _destinationRange = destination;
@@ -63,7 +66,6 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
             _destinationRange is { } destinationRange && destinationRange.End.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste conditional formats source range or destination is invalid.");
 
-        var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
         var targetSheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(targetSheet, SheetProtectionPermission.FormatCells) is { } protectedOutcome)
             return protectedOutcome;
@@ -82,7 +84,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         // _sourceRange bounding box, so a rule that only touches the gap between disjoint areas
         // is correctly excluded. Mirrors PasteDataValidationCommand.IntersectWithSource.
         var pastedRules = new List<ConditionalFormat>();
-        var sourceRules = sourceSheet.ConditionalFormats
+        var sourceRules = (_sourceRules ?? ctx.GetSheet(_sourceRange.Start.Sheet).ConditionalFormats)
             .Select(rule => (Rule: rule, Ranges: rule.AllRanges.SelectMany(IntersectWithSource).ToArray()))
             .Where(item => item.Ranges.Length > 0).ToArray();
         if (sourceRules.Length > 0)
@@ -197,20 +199,26 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         RewriteOperation pasteOp = _transpose
             ? new PasteTransposeOp(clipped.Start.Row, clipped.Start.Col, start.Row, start.Col)
             : new PasteOffsetOp(rowDelta, colDelta);
+        // A clipped fragment may start after the rule's original anchor, including
+        // when it comes from AdditionalRanges. Rebase to the fragment first so the
+        // subsequent paste or transpose preserves the formula at that cell.
+        var toFragment = new PasteOffsetOp(
+            (int)clipped.Start.Row - (int)source.AppliesTo.Start.Row,
+            (int)clipped.Start.Col - (int)source.AppliesTo.Start.Col);
+        string? Rewrite(string? text) => RewriteFormulaText(
+            RewriteFormulaText(text, hostSheetName, toFragment), hostSheetName, pasteOp);
+        string? RewriteThreshold(CfThresholdType type, string? value) => type == CfThresholdType.Formula
+            ? Rewrite(value)
+            : value;
         var clone = source.Clone(Guid.NewGuid());
         clone.AppliesTo = new GridRange(start, end);
         clone.AdditionalRanges = null;
-        clone.MinThresholdValue = RewriteThresholdValue(
-            source.MinThresholdType, source.MinThresholdValue, hostSheetName, pasteOp);
-        clone.MidThresholdValue = RewriteThresholdValue(
-            source.MidThresholdType, source.MidThresholdValue, hostSheetName, pasteOp);
-        clone.MaxThresholdValue = RewriteThresholdValue(
-            source.MaxThresholdType, source.MaxThresholdValue, hostSheetName, pasteOp);
-        clone.DataBarMinThresholdValue = RewriteThresholdValue(
-            source.DataBarMinThresholdType, source.DataBarMinThresholdValue, hostSheetName, pasteOp);
-        clone.DataBarMaxThresholdValue = RewriteThresholdValue(
-            source.DataBarMaxThresholdType, source.DataBarMaxThresholdValue, hostSheetName, pasteOp);
-        clone.FormulaText = RewriteFormulaText(source.FormulaText, hostSheetName, pasteOp);
+        clone.MinThresholdValue = RewriteThreshold(source.MinThresholdType, source.MinThresholdValue);
+        clone.MidThresholdValue = RewriteThreshold(source.MidThresholdType, source.MidThresholdValue);
+        clone.MaxThresholdValue = RewriteThreshold(source.MaxThresholdType, source.MaxThresholdValue);
+        clone.DataBarMinThresholdValue = RewriteThreshold(source.DataBarMinThresholdType, source.DataBarMinThresholdValue);
+        clone.DataBarMaxThresholdValue = RewriteThreshold(source.DataBarMaxThresholdType, source.DataBarMaxThresholdValue);
+        clone.FormulaText = Rewrite(source.FormulaText);
         // Mirrors RowColumnShiftHelpers.Rules.cs's iconSet-threshold loop: a Formula-type iconSet
         // cfvo threshold holds a relative cell reference just like the colorScale/dataBar thresholds
         // above and must be shifted by the same paste offset. Number/Percent/Percentile thresholds
@@ -222,7 +230,7 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
             {
                 clone.IconSetThresholds[index] = threshold with
                 {
-                    Value = RewriteThresholdValue(threshold.Type, threshold.Value, hostSheetName, pasteOp)
+                    Value = Rewrite(threshold.Value)
                 };
             }
         }
