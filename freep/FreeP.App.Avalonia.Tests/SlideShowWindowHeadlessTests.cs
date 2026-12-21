@@ -26,6 +26,42 @@ namespace FreeP.App.Avalonia.Tests;
 /// </summary>
 public sealed class SlideShowWindowHeadlessTests
 {
+    [Fact]
+    public async Task InitiallyHiddenCharacterClipBakesOpaquePixels()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var presentation = Presentation.CreateEmpty();
+            var window = new SlideShowWindow(presentation, startIndex: 0);
+            try
+            {
+                using var source = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(8, 8));
+                using (var context = source.CreateDrawingContext())
+                    context.FillRectangle(global::Avalonia.Media.Brushes.White, new Rect(0, 0, 8, 8));
+                var plan = new SlideShowAnimationOverlayElementPlan(7, null, 0)
+                {
+                    ClipRects = [new(0, 0, presentation.SlideSizeCxEmu / 9525d / 2, presentation.SlideSizeCyEmu / 9525d)]
+                };
+                var method = typeof(SlideShowWindow).GetMethod("CreateAnimationOverlayElement", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var image = (Image)method.Invoke(window, [source, 8d, 8d, plan])!;
+                image.Opacity.Should().Be(0);
+                image.Opacity = 1;
+                var pixels = new byte[8 * 8 * 4];
+                var handle = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+                try
+                {
+                    ((global::Avalonia.Media.Imaging.Bitmap)image.Source!).CopyPixels(
+                        new PixelRect(0, 0, 8, 8), handle.AddrOfPinnedObject(), pixels.Length, 8 * 4);
+                }
+                finally { handle.Free(); }
+                pixels[(2 * 8 + 1) * 4 + 3].Should().BeGreaterThan(0);
+                pixels[(2 * 8 + 6) * 4 + 3].Should().Be(0);
+            }
+            finally { window.Close(); }
+        });
+        ran.Should().BeTrue();
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreePHeadlessApp).Assembly);
 

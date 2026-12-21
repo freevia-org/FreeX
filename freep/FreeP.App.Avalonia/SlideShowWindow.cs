@@ -2513,12 +2513,14 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                     r.Width * width / sw, r.Height * height / sh)));
             image.Clip = geometry;
             // Bake the range into the source so effect clips cannot replace the range clip.
+            image.Opacity = 1;
             image.Measure(new Size(width, height));
             image.Arrange(new Rect(0, 0, width, height));
             var clipped = new RenderTargetBitmap(new PixelSize((int)width, (int)height));
             clipped.Render(image);
             image.Source = clipped;
             image.Clip = null;
+            image.Opacity = plan.InitialOpacity;
         }
         return image;
     }
