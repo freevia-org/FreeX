@@ -8431,6 +8431,13 @@ public sealed partial class DocumentView : Control
                 textWidth = ColumnWidthFor(PeekFirstLineContentY());
             if (block is Paragraph paragraph)
             {
+                if (DocumentParagraphPaginationPlanner.IsFullyDeletedParagraphCollapsedInFinalView(
+                        paragraph, CurrentReviewDisplayPolicy.IsRevisionTextVisible(RevisionKind.Deleted))
+                    || DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_doc, paragraph))
+                {
+                    FinishParagraph(paragraph);
+                    continue;
+                }
                 if (paragraph.Formatting.PageBreakBefore)
                 {
                     AdvanceToNextPageBoundary(forceAdvance: false);
@@ -8500,7 +8507,7 @@ public sealed partial class DocumentView : Control
                 if (kind != ListKind.None)
                 {
                     var markerPlan = listMarkerSequence.Advance(paragraph);
-                    inset = ListIndentStep * (markerPlan.Level + 1);
+                    inset = ListInset(paragraph, markerPlan.Level);
                     marker = markerPlan.MarkerText;
                 }
                 else if (preservedNumberingMarkers.TryGetValue(blockIndex, out var preservedMarker))
@@ -8511,7 +8518,7 @@ public sealed partial class DocumentView : Control
                     // paragraph, it does not interrupt a native list's numbering -- Word continues the
                     // numbering across intervening non-list content unless a later Number/MultiLevel
                     // paragraph carries an explicit restart override (handled above).
-                    inset = ListIndentStep * (preservedMarker.Level + 1);
+                    inset = ListInset(paragraph, preservedMarker.Level);
                     marker = preservedMarker.Text;
                 }
                 else
@@ -8522,7 +8529,11 @@ public sealed partial class DocumentView : Control
                     // The shared sequence is intentionally left untouched here.
                 }
 
-                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker);
+                var suppressBefore = SpacingNeighbor(blockIndex, -1) is { } previous
+                    && SuppressParagraphSpacing(previous, paragraph);
+                var suppressAfter = SpacingNeighbor(blockIndex, 1) is { } next
+                    && SuppressParagraphSpacing(paragraph, next);
+                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker, suppressBefore, suppressAfter);
 
                 FinishParagraph(paragraph);
             }
@@ -11413,7 +11424,47 @@ public sealed partial class DocumentView : Control
             _layoutContentY = plan.PlannedContentYDip;
     }
 
-    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0, string? marker = null)
+    private Paragraph? SpacingNeighbor(int blockIndex, int direction)
+    {
+        for (var index = blockIndex + direction; index >= 0 && index < _doc.Blocks.Count; index += direction)
+        {
+            if (_doc.Blocks[index] is not Paragraph paragraph) return null;
+            if (DocumentParagraphPaginationPlanner.IsFullyDeletedParagraphCollapsedInFinalView(
+                    paragraph, CurrentReviewDisplayPolicy.IsRevisionTextVisible(RevisionKind.Deleted))
+                || DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_doc, paragraph))
+                continue;
+            if (paragraph.Runs.Any(run => run.Image is { IsFloating: false }
+                    || run.Shape is { IsFloating: false } || run.Chart is { IsFloating: false }
+                    || run.WordArt is { IsFloating: false } || run.SmartArt is { IsFloating: false }
+                    || run.EmbeddedObject is not null
+                    || (run.PreservedDrawing is not null && run.PreservedDrawingPreview is { IsFloating: false })))
+                return null;
+            return paragraph;
+        }
+        return null;
+    }
+
+    private bool SuppressParagraphSpacing(Paragraph previous, Paragraph current)
+    {
+        if (previous.SectionBreak is not null || current.Formatting.PageBreakBefore) return false;
+        var prior = ResolveParagraphFmt(previous);
+        var next = ResolveParagraphFmt(current);
+        return (string.Equals(previous.StyleId, current.StyleId, StringComparison.OrdinalIgnoreCase)
+                && next.ContextualSpacing == true)
+            || (prior.ListKind != ListKind.None && next.ListKind != ListKind.None
+                && prior.AfterAutoSpacing && next.BeforeAutoSpacing);
+    }
+
+    private double ListInset(Paragraph paragraph, int level)
+    {
+        var direct = paragraph.Formatting;
+        var resolved = ResolveParagraphFmt(paragraph);
+        return direct.IndentLeftIsSet || direct.ListLevelIndentLeftPt is not null || resolved.IndentLeftPt != 0
+            ? 0 : ListIndentStep * (level + 1);
+    }
+
+    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
+        string? marker = null, bool suppressBefore = false, bool suppressAfter = false)
     {
         var rawCells = IsEditable(paragraph)
             ? ParaCells(paragraph, includeFlowBreaks: true)
@@ -11436,7 +11487,7 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
-        var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
+        var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
             ? ImportedWordApplicationLineHeightScale
@@ -11445,7 +11496,8 @@ public sealed partial class DocumentView : Control
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
         var indentLeft  = pf.IndentLeftPt  * PxPerPoint;
         var indentRight = pf.IndentRightPt * PxPerPoint;
-        var indentFirst = pf.FirstLineIndentPt * PxPerPoint; // positive = first-line, negative = hanging
+        var hangingMarker = marker is not null && pf.FirstLineIndentPt < 0;
+        var indentFirst = hangingMarker ? 0 : pf.FirstLineIndentPt * PxPerPoint;
 
         // Total left offset = list inset (already in leftInset) + paragraph indent.
         var paraLeftInset = leftInset + indentLeft;
@@ -11454,7 +11506,8 @@ public sealed partial class DocumentView : Control
             (_columnPlan.WidthsDip is null ? textWidth : ColumnWidthFor(y)) - leftInset - indentLeft - indentRight);
         var availableWidth = AvailableWidthAt(_layoutContentY);
 
-        _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
+        if (!suppressBefore)
+            _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
         // Collect floating images AND shapes AFTER the SpaceBeforePt advance, using the post-break
         // first-line content Y so that VerticalAnchor.Paragraph floats are anchored to where the
@@ -11543,17 +11596,32 @@ public sealed partial class DocumentView : Control
                 ? dropCapPlan.BodyTextLeftInsetDip
                 : 0.0;
 
+        var firstMarkerTextInset = 0.0;
         if (marker is not null)
         {
-            var markerFmt = paragraph.Runs.Count > 0 ? paragraph.Runs[0].Formatting : RunFormatting.Default;
+            var markerFmt = paragraph.Runs.Count > 0
+                ? ResolveRunFmt(paragraph.Runs[0], paragraph) : ResolveRunFmt(new Run(string.Empty), paragraph);
+            if (SymbolMarkerFontPlanner.ResolveMarkerFont(_doc, marker) is { } font)
+                markerFmt = markerFmt with { FontFamily = font };
+            if (SymbolMarkerFontPlanner.ResolveMarkerFontSizePt(_doc, marker) is { } size)
+                markerFmt = markerFmt with { FontSizePt = size };
             var markerWidth = Build(marker, markerFmt).WidthIncludingTrailingWhitespace;
             // Place the marker at the current content-space Y converted to page-space.
-            var markerY = ContentYToPageSpaceY(_layoutContentY);
+            var markerY = ContentYToPageSpaceY(anchorContentY);
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
-            var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
+            var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(anchorContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = FlowColumn(markerSlot);
             var markerColLeft  = _columnPlan.LeftDip(_contentLeft, markerColIndex);
-            _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
+            var markerX = anchorLeftInset - markerWidth - 6;
+            if (hangingMarker)
+            {
+                markerX = anchorLeftInset + pf.FirstLineIndentPt * PxPerPoint;
+                var pen = markerX + markerWidth;
+                var stop = ParagraphTabStopLayoutPlanner.ResolveNextStop(pen,
+                    pf.TabStops.Append(new TabStop(pf.IndentLeftPt)), _doc.Page.DefaultTabStopPt, PxPerPoint);
+                firstMarkerTextInset = Math.Max(0, stop.StopPositionDip - anchorLeftInset);
+            }
+            _markers.Add((markerColLeft + markerX, markerY, marker, markerFmt));
         }
 
         // Break the cell stream into wrapped lines.
@@ -11659,7 +11727,7 @@ public sealed partial class DocumentView : Control
         // also require room for the space-after gap and at least the first line of the next paragraph;
         // if that combined block does not fit, the whole heading paragraph moves to the next page.
         var keepWithNext = pf.KeepWithNext;
-        var supportsCompleteParagraphPlanning = indentFirst == 0
+        var supportsCompleteParagraphPlanning = indentFirst == 0 && firstMarkerTextInset == 0
             && dropCapPlan is null
             && _wrapExclusions.Count == 0
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
@@ -11741,7 +11809,8 @@ public sealed partial class DocumentView : Control
             {
                 if (i > lineStart)
                 {
-                    var breakLineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+                    var breakLineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                              (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                               (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
                     breakLineExtraInset += DropCapLineInset(lineIndex);
                     var breakLineAlignWidth = Math.Max(20, availableWidth - breakLineExtraInset);
@@ -11799,7 +11868,8 @@ public sealed partial class DocumentView : Control
             //   • everything else                      → 0
             // BP1 fix: moved BEFORE the tab check so the full margin-relative pen offset
             // (lineWidth + paraLeftInset + lineExtraInset) is available for ComputeTabMeasuredWidth.
-            var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+            var lineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                 (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
 
@@ -11877,7 +11947,8 @@ public sealed partial class DocumentView : Control
                 // AV-TAB: recompute tab widths in the partial accumulation so they use the
                 // new line's pen position (tabs reset to a fresh pen at the new lineStart).
                 // BP1 fix: the new lineIndex may change lineExtraInset — recompute it now.
-                var newLineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+                var newLineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                       (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                        (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
                 newLineExtraInset += DropCapLineInset(lineIndex);
                 for (var k = lineStart; k < i; k++)
@@ -11907,7 +11978,8 @@ public sealed partial class DocumentView : Control
                     natural = Math.Max(natural, heights[c]);
                 availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
             }
-            var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+            var lineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                 (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
             var lineAlignWidth = Math.Max(20, availableWidth - lineExtraInset);
