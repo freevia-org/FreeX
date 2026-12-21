@@ -2238,6 +2238,7 @@ public sealed class FreeWRibbonParityTests
                 ("freew.image-wrap-inline", "In Line with Text"),
                 ("freew.image-wrap-square", "Square"),
                 ("freew.image-wrap-tight", "Tight"),
+                ("freew.image-wrap-through", "Through"),
                 ("freew.image-wrap-top-bottom", "Top and Bottom"),
                 ("freew.image-wrap-behind", "Behind Text"),
                 ("freew.image-wrap-front", "In Front of Text"));
