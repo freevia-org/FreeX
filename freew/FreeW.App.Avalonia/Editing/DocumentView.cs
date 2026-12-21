@@ -6912,7 +6912,7 @@ public sealed partial class DocumentView : Control
                 currentHeight = glyph.Height;
             }
 
-            currentText.Append(glyph.Character);
+            currentText.Append(glyph.Text);
         }
 
         Flush();
@@ -15771,7 +15771,7 @@ public sealed partial class DocumentView : Control
                 foreach (var glyph in textLayout.Glyphs)
                 {
                     var point = new Point(origin.X + glyph.X, origin.Y + glyph.Y);
-                    context.DrawText(Build(glyph.Character.ToString(), glyph.Formatting), point);
+                    context.DrawText(Build(glyph.Text, glyph.Formatting), point);
                     var decorationPen = new Pen(BrushFor(glyph.Formatting.ColorHex),
                         Math.Max(1, glyph.Height / 14));
                     if (glyph.Formatting.Underline)
@@ -21802,8 +21802,12 @@ public sealed partial class DocumentView : Control
 
     private void MoveShapeTextCaret(int delta)
     {
-        if (_shapeCaret is not { } caret) return;
-        SetShapeTextCaretOffset(caret.Offset + delta);
+        if (_shapeCaret is not { } caret
+            || !TryGetShapeTextRun(caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, caret.TextRunIndex, out var run))
+            return;
+        SetShapeTextCaretOffset(delta < 0
+            ? DocumentTextElements.Previous(run.Text, caret.Offset)
+            : DocumentTextElements.Next(run.Text, caret.Offset));
     }
 
     private void SetShapeTextCaretOffset(int offset)
@@ -21859,17 +21863,20 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        var deleteAt = backward ? offset - 1 : offset;
-        if (deleteAt < 0 || deleteAt >= run.Text.Length) return;
+        if (backward ? offset == 0 : offset == run.Text.Length) return;
+        var deleteAt = backward
+            ? DocumentTextElements.Previous(run.Text, offset)
+            : DocumentTextElements.Floor(run.Text, offset);
+        var deleteEnd = DocumentTextElements.Next(run.Text, deleteAt);
 
         _bus.Execute(new SetShapeTextRunCommand(
             caret.BlockIndex,
             caret.RunIndex,
             caret.TextParagraphIndex,
             caret.TextRunIndex,
-            run.Text.Remove(deleteAt, 1),
+            run.Text.Remove(deleteAt, deleteEnd - deleteAt),
             _activeShapeTextChildPath));
-        SetShapeTextCaretOffset(backward ? deleteAt : offset);
+        SetShapeTextCaretOffset(deleteAt);
         _shapeSelectionAnchor = _shapeCaret;
         InvalidateLayoutAndVisual();
     }
