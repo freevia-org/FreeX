@@ -32,7 +32,7 @@ license text and package-provided license text found in the restored packages.
 
 ## Commercial-Use Note
 
-FluentAssertions 8.11.0 is a test/development dependency only; it is not part of
+FluentAssertions 8.12.1 is a test/development dependency only; it is not part of
 the application runtime publish output. Versions 8 and later require a paid
 license for commercial use. Before using the test suite in a commercial
 organization or distributing it for commercial use, replace this dependency,
@@ -43,7 +43,7 @@ obtained.
 
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
-| AngleSharp | 1.11.1 | MIT | https://anglesharp.github.io/ |
+| AngleSharp | 1.11.2 | MIT | https://anglesharp.github.io/ |
 | Avalonia | 12.0.5-freex.grid.8 | MIT | https://avaloniaui.net/ |
 | Avalonia.Angle.Windows.Natives | 2.1.27548.20260419 | BSD-style package license file | https://avaloniaui.net/ |
 | Avalonia.BuildServices | 11.3.2 | MIT | https://avaloniaui.net/ |
@@ -136,7 +136,7 @@ obtained.
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
 | coverlet.collector | 10.1.1 | MIT | https://github.com/coverlet-coverage/coverlet |
-| FluentAssertions | 8.11.0 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
+| FluentAssertions | 8.12.1 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
 | Microsoft.CodeCoverage | 17.14.1 | MIT | https://github.com/microsoft/vstest |
 | Microsoft.NET.ILLink.Tasks | 10.0.8 | MIT | https://dot.net/ |
 | Microsoft.NET.Test.Sdk | 17.14.1 | MIT | https://github.com/microsoft/vstest |
