@@ -27,6 +27,7 @@ internal static partial class FreeWCanonicalRibbonTabs
                                 menu.Item("freew.image-wrap-inline", "In Line with Text", "I");
                                 menu.Item("freew.image-wrap-square", "Square", "S");
                                 menu.Item("freew.image-wrap-tight", "Tight", "T");
+                                menu.Item("freew.image-wrap-through", "Through", "U");
                                 menu.Item("freew.image-wrap-top-bottom", "Top and Bottom", "B");
                                 menu.Item("freew.image-wrap-behind", "Behind Text", "H");
                                 menu.Item("freew.image-wrap-front", "In Front of Text", "F");
@@ -364,6 +365,7 @@ internal static partial class FreeWCanonicalRibbonTabs
                                 menu.Item("freew.shape-wrap-inline", "In Line with Text", "I");
                                 menu.Item("freew.shape-wrap-square", "Square", "S");
                                 menu.Item("freew.shape-wrap-tight", "Tight", "T");
+                                menu.Item("freew.shape-wrap-through", "Through", "U");
                                 menu.Item("freew.shape-wrap-top-bottom", "Top and Bottom", "B");
                                 menu.Item("freew.shape-wrap-behind", "Behind Text", "H");
                                 menu.Item("freew.shape-wrap-front", "In Front of Text", "F");
@@ -1015,6 +1017,7 @@ internal static partial class FreeWCanonicalRibbonTabs
             new("In Line with Text", new RibbonCommandId($"freew.{prefix}-wrap-inline")),
             new("Square", new RibbonCommandId($"freew.{prefix}-wrap-square")),
             new("Tight", new RibbonCommandId($"freew.{prefix}-wrap-tight")),
+            new("Through", new RibbonCommandId($"freew.{prefix}-wrap-through")),
             new("Top and Bottom", new RibbonCommandId($"freew.{prefix}-wrap-top-bottom")),
             new("Behind Text", new RibbonCommandId($"freew.{prefix}-wrap-behind")),
             new("In Front of Text", new RibbonCommandId($"freew.{prefix}-wrap-front")),

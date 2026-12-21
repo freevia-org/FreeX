@@ -20,7 +20,8 @@ public enum ImageWrapping
     Tight,
     TopAndBottom,
     Behind,
-    InFront
+    InFront,
+    Through
 }
 
 /// <summary>

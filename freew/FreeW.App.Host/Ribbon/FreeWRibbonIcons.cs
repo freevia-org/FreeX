@@ -32,6 +32,7 @@ internal static class FreeWRibbonIcons
             ["freew.image-wrap-inline"] = RibbonCommandIconKind.Wrap,
             ["freew.image-wrap-square"] = RibbonCommandIconKind.Wrap,
             ["freew.image-wrap-tight"] = RibbonCommandIconKind.Wrap,
+            ["freew.image-wrap-through"] = RibbonCommandIconKind.Wrap,
             ["freew.image-wrap-top-bottom"] = RibbonCommandIconKind.Wrap,
             ["freew.image-wrap-behind"] = RibbonCommandIconKind.Wrap,
             ["freew.image-wrap-front"] = RibbonCommandIconKind.Wrap,
