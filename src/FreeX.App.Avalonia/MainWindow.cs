@@ -15864,9 +15864,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         replaceTabPanel.Children.Add(replaceFindRow);
         replaceTabPanel.Children.Add(replaceWithRow);
 
-        var findTabItem = new TabItem { Header = Fr(FindReplaceDialogText.Find), Content = findTabGrid };
+        var findTabHeader = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Find, UiText.Get);
+        var replaceTabHeader = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Replace, UiText.Get);
+        var findTabItem = new TabItem { Header = StripDisplayMnemonic(findTabHeader), Content = findTabGrid };
         AutomationProperties.SetAutomationId(findTabItem, "FindReplaceFindTab");
-        var replaceTabItem = new TabItem { Header = Fr(FindReplaceDialogText.Replace), Content = replaceTabPanel };
+        var replaceTabItem = new TabItem { Header = StripDisplayMnemonic(replaceTabHeader), Content = replaceTabPanel };
         AutomationProperties.SetAutomationId(replaceTabItem, "FindReplaceReplaceTab");
 
         // The compact WPF host auto-sizes its tab host (no fixed per-tab height any more).
@@ -16130,6 +16132,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (dialog.IsVisible)
                 Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
         };
+        // Avalonia renders these headers as plain strings, so route the English tab keys explicitly.
+        dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.Alt)
+                return;
+
+            var index = e.Key == Key.D && findTabHeader == "Fin_d" ? 0
+                : e.Key == Key.P && replaceTabHeader == "Re_place" ? 1
+                : -1;
+            if (index < 0)
+                return;
+
+            tabs.SelectedIndex = index;
+            Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         UpdateButtonVisibility();
 
         var options = optionsControls;

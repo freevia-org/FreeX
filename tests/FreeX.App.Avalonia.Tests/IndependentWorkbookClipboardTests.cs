@@ -13,6 +13,48 @@ public sealed class IndependentWorkbookClipboardTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task CopyBetweenIndependentWindowsPreservesMergedCellsAtCopyTimeAndUndo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var source = new MainWindow([]);
+            var destination = new MainWindow([]);
+            try
+            {
+                var sheet = source.Session.ActiveSheet;
+                var a1 = new CellAddress(sheet.Id, 1, 1);
+                var b1 = new CellAddress(sheet.Id, 1, 2);
+                var region = new GridRange(a1, b1);
+                source.Session.SelectCell(a1);
+                Assert.True(source.Session.CommitCellText("merged").Success);
+                sheet.AddMergedRegion(region);
+                source.Session.SelectRange(region);
+                var copy = source.Session.TryCopySelectedRangeText();
+                Assert.True(copy.Success);
+                sheet.RemoveMergedRegion(region);
+
+                var targetSheet = destination.Session.ActiveSheet;
+                var b2 = new CellAddress(targetSheet.Id, 2, 2);
+                var c2 = new CellAddress(targetSheet.Id, 2, 3);
+                destination.Session.SelectCell(b2);
+                var paste = destination.Session.PasteClipboardTextAtActiveCell(copy.Text, clipboardMarker: copy.ClipboardMarker);
+                Assert.True(paste.Success, paste.ErrorMessage);
+                Assert.Contains(new GridRange(b2, c2), targetSheet.MergedRegions);
+                Assert.True(destination.Session.UndoLastEdit().Success);
+                Assert.Empty(targetSheet.MergedRegions);
+            }
+            finally
+            {
+                source.Session.DiscardCellClipboard();
+                source.AllowCloseWithoutDirtyPromptForParityCapture();
+                destination.AllowCloseWithoutDirtyPromptForParityCapture();
+                source.Close();
+                destination.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CopyBetweenIndependentWindowsPreservesValidationAtCopyTimeAndUndo()
     {
         await Session.Dispatch(() =>

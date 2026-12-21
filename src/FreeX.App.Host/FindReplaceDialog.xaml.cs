@@ -511,8 +511,8 @@ public sealed partial class FindReplaceDialog : Window
     private void ApplySharedDialogSchema()
     {
         Title = DialogText(FindReplaceDialogText.Title);
-        FindTab.Header = DialogText(FindReplaceDialogText.Find);
-        ReplaceTab.Header = DialogText(FindReplaceDialogText.Replace);
+        FindTab.Header = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Find, UiText.Get);
+        ReplaceTab.Header = FindReplaceDialogSchema.ResolveTabHeader(FindReplaceDialogText.Replace, UiText.Get);
         FindWhatLabel.Content = DialogText(FindReplaceDialogText.FindWhat);
         ReplaceFindWhatLabel.Content = DialogText(FindReplaceDialogText.FindWhat);
         ReplaceWithLabel.Content = DialogText(FindReplaceDialogText.ReplaceWith);
