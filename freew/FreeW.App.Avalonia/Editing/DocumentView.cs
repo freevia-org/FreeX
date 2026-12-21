@@ -6948,6 +6948,18 @@ public sealed partial class DocumentView : Control
         {
             foreach (var glyph in layout.Glyphs.OrderBy(glyph => glyph.LineIndex).ThenBy(glyph => glyph.X))
             {
+                if (glyph.IsListMarker)
+                {
+                    Flush();
+                    currentLine = glyph.LineIndex;
+                    currentFormatting = glyph.Formatting;
+                    currentX = originX + glyph.X;
+                    currentY = originY + glyph.Y;
+                    currentHeight = glyph.Height;
+                    currentText.Append(glyph.Text);
+                    Flush();
+                    continue;
+                }
                 var startsNewRun = currentFormatting is null
                     || currentLine != glyph.LineIndex
                     || currentFormatting != glyph.Formatting;
@@ -6989,7 +7001,8 @@ public sealed partial class DocumentView : Control
         foreach (var glyph in glyphs)
         {
             if (group is null || group[0].LineIndex != glyph.LineIndex
-                || group[0].Formatting != glyph.Formatting || group[0].RightToLeft != glyph.RightToLeft)
+                || group[0].Formatting != glyph.Formatting || group[0].RightToLeft != glyph.RightToLeft
+                || group[0].IsListMarker || glyph.IsListMarker)
             {
                 if (group is not null)
                     yield return group;
@@ -15697,6 +15710,8 @@ public sealed partial class DocumentView : Control
         {
             foreach (var glyph in layout.Glyphs)
             {
+                if (glyph.IsListMarker)
+                    continue;
                 var position = (shapeData.BlockIndex, shapeData.RunIndex, glyph.ParagraphIndex,
                     glyph.RunIndex, glyph.Offset);
                 if (CompareShapeTextPositions(position, selection.Start) < 0
@@ -15851,7 +15866,7 @@ public sealed partial class DocumentView : Control
                 foreach (var glyph in textLayout.Glyphs)
                 {
                     var point = new Point(origin.X + glyph.X, origin.Y + glyph.Y);
-                    if (sd.NativeShapeText is null)
+                    if (sd.NativeShapeText is null || glyph.IsListMarker)
                         context.DrawText(Build(glyph.Text, glyph.Formatting), point);
                     var decorationPen = new Pen(BrushFor(glyph.Formatting.ColorHex),
                         Math.Max(1, glyph.Height / 14));
