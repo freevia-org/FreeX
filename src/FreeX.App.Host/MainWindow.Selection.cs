@@ -936,7 +936,7 @@ public partial class MainWindow
         // Enter/Tab never extend, so Shift+Enter/Shift+Tab step from the active cell, like Avalonia.
         var current = extendSelection && !moveOnly && _selectionCursor.HasValue
             ? _selectionCursor.Value
-            : SheetGrid.SelectedRange.Value.Start;
+            : GetActiveSelectionCell() ?? SheetGrid.SelectedRange.Value.Start;
 
         var sheet = _workbook.GetSheet(_currentSheetId);
         // Freeze Panes is this window's own state (R89-freeze-split-per-window-1): resolve
