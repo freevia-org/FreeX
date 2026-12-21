@@ -1332,6 +1332,45 @@ public sealed class R128_PdfChartPlotAllKindsTests
             "the negative bar's inverted white fill has its own shaded side facet");
     }
 
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void BuildWithPageSetup_StackedSeriesLinesFollowVisibilityAndStyle(ChartType type)
+    {
+        bool HasConnector(bool show)
+        {
+            var workbook = new Workbook { Name = "StackedConnectors.xlsx" };
+            var sheet = workbook.AddSheet("Sheet1");
+            sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+            void Set(uint row, uint col, ScalarValue value) => sheet.SetCell(new CellAddress(sheet.Id, row, col), value);
+            Set(1, 1, new TextValue("Category"));
+            Set(1, 2, new TextValue("First"));
+            Set(1, 3, new TextValue("Second"));
+            for (uint row = 2; row <= 4; row++)
+            {
+                Set(row, 1, new TextValue($"Item {row}"));
+                Set(row, 2, new NumberValue(row * 10));
+                Set(row, 3, new NumberValue(row * 5 + 2));
+            }
+            sheet.Charts.Add(new ChartModel
+            {
+                Type = type, DataRange = GridRange.Parse("A1:C4", sheet.Id),
+                Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+                ShowSeriesLines = show, SeriesLineColor = new CellColor(12, 34, 56),
+                SeriesLineThickness = 2, SeriesLineDashStyle = ChartLineDashStyle.Dash
+            });
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+                .Pages.Single().Ops;
+            return Flatten(ops).OfType<PdfPath>().Any(path => path.StrokeColor == new PdfColor(12, 34, 56) &&
+                path.StrokeDash is not null);
+        }
+
+        HasConnector(false).Should().BeFalse();
+        HasConnector(true).Should().BeTrue();
+    }
+
     [Fact]
     public void BuildWithPageSetup_WaterfallSeriesLinesFollowVisibilityAndStyle()
     {
