@@ -487,6 +487,7 @@ public static class ChartRenderCommandPlanner
 
     private static void AddStock(List<ChartRenderCommand> commands, ChartScenePlan scene)
     {
+        AddRectangles(commands, scene.StockVolumes);
         if (scene.Stock is not { } stock)
         {
             AddLines(commands, scene.DropLines);
@@ -495,7 +496,6 @@ public static class ChartRenderCommandPlanner
             return;
         }
 
-        AddRectangles(commands, scene.StockVolumes);
         foreach (var bar in scene.UpDownBars)
         {
             commands.Add(new ChartRenderCommand.Rectangle(

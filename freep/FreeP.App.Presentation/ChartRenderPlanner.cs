@@ -1764,13 +1764,15 @@ public static partial class ChartRenderPlanner
                     fillPlans);
                 break;
             case ChartSceneGeometryKind.Stock:
+                if (!StockSeriesPlanner.TryResolve(chart, out _))
+                    break;
+                stockVolumes = BuildStockVolumePrimitives(chart, plot, seriesColors);
                 if (!chart.HasHighLowLines)
                 {
                     lineSeries = BuildStockFallbackLineSeriesPrimitives(chart, plot, seriesColors, fillPlans);
                 }
                 else
                 {
-                    stockVolumes = BuildStockVolumePrimitives(chart, plot, seriesColors);
                     stock = BuildStockPrimitivePlan(chart, plot);
                 }
                 break;
@@ -4982,7 +4984,7 @@ public static partial class ChartRenderPlanner
         ChartFillPlanSet? fillPlans = null)
     {
         if (chart.ChartType != ChartType.Stock || chart.HasHighLowLines ||
-            chart.Series.Count == 0 || !plot.HasPositiveArea)
+            !StockSeriesPlanner.TryResolve(chart, out var dimensions) || !plot.HasPositiveArea)
         {
             return Array.Empty<ChartLineSeriesPrimitive>();
         }
@@ -4998,6 +5000,8 @@ public static partial class ChartRenderPlanner
 
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
         {
+            if (seriesIndex == dimensions!.Volume)
+                continue;
             var points = new ChartPlanPoint?[categoryCount];
             var series = chart.Series[seriesIndex];
             for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
@@ -5049,7 +5053,7 @@ public static partial class ChartRenderPlanner
         int categoryCount = ResolveChartCategoryCount(chart);
         var volumeValues = Enumerable.Range(0, categoryCount)
             .Select(categoryIndex => TryGetSeriesValue(chart, volumeSeriesIndex, categoryIndex))
-            .Where(value => value is > 0)
+            .Where(value => value is > 0 && double.IsFinite(value.Value))
             .Select(value => value!.Value)
             .ToArray();
         if (volumeValues.Length == 0)
@@ -5062,6 +5066,9 @@ public static partial class ChartRenderPlanner
         double categoryWidth = plot.Width / Math.Max(1, categoryCount);
         double barWidth = Math.Max(1, categoryWidth * StockVolumeBarWidthFraction);
         double bandHeight = Math.Max(1, plot.Height * StockVolumeBandHeightFraction);
+        var volumeAxis = chart.Series[volumeSeriesIndex].OnSecondaryAxis ? chart.SecondaryValueAxis : null;
+        double axisMin = volumeAxis?.Min ?? 0;
+        double axisMax = volumeAxis?.Max ?? maxVolume;
         var fill = new ChartFillPlan(
             ResolveSeriesColor(volumeSeriesIndex, seriesColors),
             RectSeriesFillAlpha);
@@ -5070,17 +5077,21 @@ public static partial class ChartRenderPlanner
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
             double? volume = TryGetSeriesValue(chart, volumeSeriesIndex, categoryIndex);
-            if (volume is null || volume.Value <= 0)
+            if (volume is null || !double.IsFinite(volume.Value) || volume.Value <= 0)
                 continue;
 
-            double height = Math.Max(0.5, volume.Value / maxVolume * bandHeight);
+            double height = volumeAxis is not null && axisMax > axisMin
+                ? Math.Clamp((volume.Value - axisMin) / (axisMax - axisMin), 0, 1) * plot.Height
+                : Math.Max(0.5, volume.Value / maxVolume * bandHeight);
+            if (height <= 0)
+                continue;
             int renderCategoryIndex = ResolveCategoryRenderIndex(
                 chart.CategoryAxis, categoryIndex, categoryCount);
             double x = plot.X + renderCategoryIndex * categoryWidth + (categoryWidth - barWidth) / 2.0;
             primitives.Add(new ChartRectPrimitive(
                 volumeSeriesIndex,
                 categoryIndex,
-                new ChartPlanRect(x, plot.Bottom - height, barWidth, height),
+                new ChartPlanRect(x, volumeAxis?.ReverseOrder == true ? plot.Y : plot.Bottom - height, barWidth, height),
                 fill,
                 Stroke: null));
         }
@@ -6734,62 +6745,17 @@ public static partial class ChartRenderPlanner
         out int lowSeriesIndex,
         out int closeSeriesIndex)
     {
-        openSeriesIndex = FindSeriesIndex(chart, "open");
-        highSeriesIndex = FindSeriesIndex(chart, "high");
-        lowSeriesIndex = FindSeriesIndex(chart, "low");
-        closeSeriesIndex = FindSeriesIndex(chart, "close");
-
-        if (highSeriesIndex >= 0 && lowSeriesIndex >= 0 && closeSeriesIndex >= 0)
-            return true;
-
-        if (chart.Series.Count >= 5)
-        {
-            openSeriesIndex = 1;
-            highSeriesIndex = 2;
-            lowSeriesIndex = 3;
-            closeSeriesIndex = 4;
-            return true;
-        }
-
-        if (chart.Series.Count >= 4)
-        {
-            openSeriesIndex = 0;
-            highSeriesIndex = 1;
-            lowSeriesIndex = 2;
-            closeSeriesIndex = 3;
-            return true;
-        }
-
-        if (chart.Series.Count >= 3)
-        {
-            openSeriesIndex = -1;
-            highSeriesIndex = 0;
-            lowSeriesIndex = 1;
-            closeSeriesIndex = 2;
-            return true;
-        }
-
-        return false;
+        bool resolved = StockSeriesPlanner.TryResolve(chart, out var dimensions);
+        openSeriesIndex = dimensions?.Open ?? -1;
+        highSeriesIndex = dimensions?.High ?? -1;
+        lowSeriesIndex = dimensions?.Low ?? -1;
+        closeSeriesIndex = dimensions?.Close ?? -1;
+        return resolved;
     }
 
     private static int TryResolveStockVolumeSeries(ChartShape chart)
     {
-        int namedIndex = FindSeriesIndex(chart, "volume");
-        if (namedIndex >= 0)
-            return namedIndex;
-
-        return chart.Series.Count >= 5 ? 0 : -1;
-    }
-
-    private static int FindSeriesIndex(ChartShape chart, string token)
-    {
-        for (int index = 0; index < chart.Series.Count; index++)
-        {
-            if (chart.Series[index].Name?.Contains(token, StringComparison.OrdinalIgnoreCase) == true)
-                return index;
-        }
-
-        return -1;
+        return StockSeriesPlanner.TryResolve(chart, out var dimensions) ? dimensions!.Volume ?? -1 : -1;
     }
 
     private static int ResolveChartCategoryCount(ChartShape chart)
@@ -8419,8 +8385,13 @@ public static partial class ChartRenderPlanner
         }
         else
         {
+            int? stockVolume = chart.ChartType == ChartType.Stock && StockSeriesPlanner.TryResolve(chart, out var stock)
+                ? stock!.Volume : null;
             foreach (var series in chart.Series)
             {
+                // Volume has its own scale and must not flatten the price axis.
+                if (stockVolume is int volumeIndex && ReferenceEquals(series, chart.Series[volumeIndex]))
+                    continue;
                 if (IsAxislessSeries(chart, series))
                     continue;
                 if (IsXySeries(chart, series))

@@ -118,11 +118,13 @@ internal static class PptxChartReader
         ApplyPowerPointAutomaticTitleDefault(chartEl, shape);
 
         bool hasComboXy = shape.AdditionalPlotGroups.Any(g => g.ChartType is ChartType.Scatter or ChartType.Bubble);
-        if (hasComboXy)
+        bool hasStockVolume = shape.ChartType == ChartType.Stock && shape.AdditionalPlotGroups.Count == 1 &&
+            shape.AdditionalPlotGroups[0].ChartType == ChartType.ColumnClustered;
+        if (hasComboXy || hasStockVolume)
             ReadComboPlotAxes(plotArea, shape, serIdxMap, scheme);
 
         // Axes (catAx / dateAx = category axis; valAx = value axis)
-        if (!hasComboXy)
+        if (!hasComboXy && !hasStockVolume)
         {
         bool primaryValAxRead = false;
         foreach (var axEl in plotArea.Elements())
@@ -234,6 +236,9 @@ internal static class PptxChartReader
             .Where(e => e.Element(C + "axId") is not null)
             .ToDictionary(e => ParseAxisId(e.Element(C + "axId")?.Attribute("val")?.Value));
         var groups = plotArea.Elements().Where(IsChartTypeElement).ToList();
+        if (shape.ChartType == ChartType.Stock && groups.Count == 2 &&
+            groups.Any(g => g.Name == C + "stockChart") && groups.Any(g => g.Name == C + "barChart"))
+            groups = groups.OrderBy(g => g.Name == C + "stockChart" ? 0 : 1).ToList();
         if (groups.Count == 0)
             return;
 
@@ -253,7 +258,9 @@ internal static class PptxChartReader
             var ids = groups[i].Elements(C + "axId").Select(e => ParseAxisId(e.Attribute("val")?.Value)).ToArray();
             if (ids.Length < 2 || !axes.TryGetValue(ids[1], out var yAxis))
                 continue;
-            bool secondary = yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
+            bool secondary = shape.ChartType == ChartType.Stock && groups.Count == 2
+                ? primaryIds.Length >= 2 && ids[1] != primaryIds[1]
+                : yAxis.Element(C + "axPos")?.Attribute("val")?.Value is "r" or "t";
             if (group.ChartType is ChartType.Scatter or ChartType.Bubble)
             {
                 if (axes.TryGetValue(ids[0], out var xAxis))
@@ -756,6 +763,24 @@ internal static class PptxChartReader
         // idx→ChartSeries map: populated as series are read so secondary-axis detection
         // can resolve a c:idx value to the right ChartSeries regardless of append order.
         var idxMap = new Dictionary<int, ChartSeries>();
+        // A volume-stock chart is a stock plot plus one column plot. The stock
+        // series are ordered HLC or OHLC; volume belongs to the separate plot.
+        var chartGroups = plotArea.Elements().Where(IsChartTypeElement).ToList();
+        if (chartGroups.Count == 2 &&
+            chartGroups.FirstOrDefault(e => e.Name == C + "stockChart") is { } stock &&
+            chartGroups.FirstOrDefault(e => e.Name == C + "barChart") is { } volume &&
+            stock.Elements(C + "ser").Count() is 3 or 4 && volume.Elements(C + "ser").Count() == 1 &&
+            volume.Element(C + "barDir")?.Attribute("val")?.Value == "col" &&
+            (volume.Element(C + "grouping")?.Attribute("val")?.Value ?? "clustered") == "clustered")
+        {
+            ReadStockChart(stock, shape, scheme, idxMap);
+            ReadSeriesFromChart(volume, shape, scheme, idxMap);
+            shape.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
+                DataLabels = ReadDataLabels(volume.Element(C + "dLbls"), scheme) });
+            shape.Series[^1].OverrideChartType = ChartType.ColumnClustered;
+            shape.Series[^1].PlotGroupIndex = 1;
+            return idxMap;
+        }
         bool primaryFound = false;
 
         foreach (var el in plotArea.Elements())
