@@ -13,7 +13,11 @@ public sealed class StockSeriesPlannerTests
     [InlineData(true)]
     public void SeparateVolumePlotUsesPositionalPricesAndRoundTrips(bool withOpen)
     {
-        var chart = new ChartShape { ChartType = ChartType.Stock, HasHighLowLines = true };
+        var chart = new ChartShape { ChartType = ChartType.Stock, HasHighLowLines = true,
+            DataLabels = new ChartDataLabels { ShowValue = true },
+            SecondaryValueAxis = new ChartAxis { Min = 0, Max = 2000 } };
+        chart.ValueAxis.Min = 5;
+        chart.ValueAxis.Max = 20;
         chart.Categories.AddRange(["A", "B"]);
         foreach (double value in withOpen ? new double[] { 10, 14, 8, 12 } : new double[] { 14, 8, 12 })
         {
@@ -21,9 +25,10 @@ public sealed class StockSeriesPlannerTests
             price.Values.AddRange([value, value + 1]);
             chart.Series.Add(price);
         }
-        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered });
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
+            DataLabels = new ChartDataLabels { ShowCategoryName = true } });
         var volume = new ChartSeries { Name = "Transactions", PlotGroupIndex = 1,
-            OverrideChartType = ChartType.ColumnClustered };
+            OverrideChartType = ChartType.ColumnClustered, OnSecondaryAxis = true };
         volume.Values.AddRange([1000, null]);
         chart.Series.Add(volume);
 
@@ -46,6 +51,11 @@ public sealed class StockSeriesPlannerTests
             var bar = area.Element(c + "barChart")!;
             bar.Remove();
             area.Element(c + "stockChart")!.AddBeforeSelf(bar);
+            bar.Descendants(c + "cat").Descendants(c + "v").First().Value = "Volume category";
+            var valueAxes = area.Elements(c + "valAx").ToArray();
+            Assert.Equal(2, valueAxes.Length);
+            valueAxes[1].Remove();
+            valueAxes[0].AddBeforeSelf(valueAxes[1]);
             entry.Delete();
             using var output = zip.CreateEntry(entry.FullName).Open();
             doc.Save(output);
@@ -57,6 +67,15 @@ public sealed class StockSeriesPlannerTests
         Assert.Equal(withOpen ? 1 : 0, dimensions.High);
         Assert.Equal(withOpen ? 4 : 3, dimensions.Volume);
         Assert.Equal(new double?[] { 1000, null }, loaded.Series[dimensions.Volume!.Value].Values);
+        Assert.Equal(new[] { "A", "B" }, loaded.Categories);
+        Assert.Equal(5d, loaded.ValueAxis.Min);
+        Assert.Equal(20d, loaded.ValueAxis.Max);
+        Assert.Equal(2000d, loaded.SecondaryValueAxis!.Max);
+        Assert.All(loaded.Series.Take(withOpen ? 4 : 3), series => Assert.False(series.OnSecondaryAxis));
+        Assert.True(loaded.Series[dimensions.Volume.Value].OnSecondaryAxis);
+        Assert.True(loaded.DataLabels!.ShowValue);
+        Assert.False(loaded.DataLabels.ShowCategoryName);
+        Assert.True(loaded.AdditionalPlotGroups[0].DataLabels!.ShowCategoryName);
         var range = ChartRenderPlanner.ComputePrimaryValueAxisRange(loaded);
         Assert.True(range.max < 1000);
         Assert.Single(ChartRenderPlanner.BuildStockVolumePrimitives(loaded, new(0, 0, 200, 100)));

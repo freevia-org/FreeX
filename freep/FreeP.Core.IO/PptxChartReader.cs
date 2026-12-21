@@ -148,8 +148,8 @@ internal static class PptxChartReader
         }
 
         // Chart-level data labels (c:plotArea/c:xxx/c:dLbls or chart-level)
-        // Per OOXML the dLbls lives inside each plot-type element, read it from the first chart type el.
-        var firstChartTypeEl = plotArea.Elements().FirstOrDefault(e =>
+        // The stock plot owns price labels even when the volume plot is written first.
+        var firstChartTypeEl = hasStockVolume ? plotArea.Element(C + "stockChart") : plotArea.Elements().FirstOrDefault(e =>
             e.Name.LocalName is "barChart" or "lineChart" or "pieChart" or "doughnutChart"
             or "areaChart" or "scatterChart" or "bubbleChart" or "radarChart"
             or "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or "ofPieChart"
@@ -176,7 +176,7 @@ internal static class PptxChartReader
         bool hasIndependentXAndYAxis = shape.ChartType is ChartType.Scatter or ChartType.Bubble;
 
         // If we have 2+ valAx elements, the second one is the secondary axis.
-        if (!hasComboXy && !hasIndependentXAndYAxis && valAxIds.Count >= 2)
+        if (!hasComboXy && !hasStockVolume && !hasIndependentXAndYAxis && valAxIds.Count >= 2)
         {
             uint secondaryAxId = valAxIds[1]; // second valAx is secondary
 
@@ -775,8 +775,12 @@ internal static class PptxChartReader
         {
             ReadStockChart(stock, shape, scheme, idxMap);
             ReadSeriesFromChart(volume, shape, scheme, idxMap);
-            shape.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
-                DataLabels = ReadDataLabels(volume.Element(C + "dLbls"), scheme) });
+            var labels = volume.Element(C + "dLbls");
+            var volumeGroup = new ChartPlotGroup { ChartType = ChartType.ColumnClustered,
+                DataLabels = ReadDataLabels(labels, scheme) };
+            foreach (var (index, pointLabels) in ReadPointLabelOverrides(labels, scheme))
+                volumeGroup.PointDataLabels[index] = pointLabels;
+            shape.AdditionalPlotGroups.Add(volumeGroup);
             shape.Series[^1].OverrideChartType = ChartType.ColumnClustered;
             shape.Series[^1].PlotGroupIndex = 1;
             return idxMap;
