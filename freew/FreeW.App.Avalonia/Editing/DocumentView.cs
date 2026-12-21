@@ -8571,8 +8571,7 @@ public sealed partial class DocumentView : Control
         : run.FieldKind == RunFieldKind.PageNumber && !run.FieldCodeVisible && !run.FieldLocked;
 
     private static bool IsLivePageReference(Run run) =>
-        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false } field
-        && !field.Instruction.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(@"\p");
+        run.ComplexField is { Keyword: "PAGEREF", ShowCode: false, IsLocked: false };
 
     private bool UpdateBodyPageFieldValues()
     {
@@ -8580,9 +8579,18 @@ public sealed partial class DocumentView : Control
         var sections = HeaderFooterPagePlanner.MapPagesToSections(_doc, assignments, Math.Max(1, _pageCount));
         var labels = PageNumberFormatDialogPlanner.BuildDisplayPlans(sections, _doc, assignments);
         var values = new Dictionary<Run, string>(ReferenceEqualityComparer.Instance);
-        foreach (var placed in _placed)
+        var fieldPlacements = new Dictionary<Run, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < _placed.Count; index++)
         {
-            if (placed.PageFieldRun is not { } run || values.ContainsKey(run))
+            var placed = _placed[index];
+            if (placed.PageFieldRun is not { } run)
+                continue;
+            if (IsLivePageReference(run))
+            {
+                fieldPlacements.TryAdd(run, index);
+                continue;
+            }
+            if (values.ContainsKey(run))
                 continue;
             var physicalPage = RenderedPageIndexForPoint(placed.X, placed.Y);
             if (_surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0)
@@ -8606,12 +8614,20 @@ public sealed partial class DocumentView : Control
                 values[run] = ComplexFieldEngine.ResolvePageRefDisplayForTarget(
                     _doc, field.Instruction, run.Text, target =>
                     {
-                        if (!TryResolveBookmarkPage(target, out var physicalPage))
+                        if (!TryResolveBookmarkPlacement(target, ComplexFieldEngine.Argument(field.Instruction), out var targetIndex))
                             return null;
+                        var physicalPage = PhysicalPageAt(_placed[targetIndex]);
                         var plan = labels[Math.Clamp(physicalPage, 0, labels.Count - 1)];
-                        return HasNumericPagePicture(field.Instruction)
+                        var label = HasNumericPagePicture(field.Instruction)
                             ? ComplexFieldEngine.FormatIntegerFieldValue(plan.LogicalPageNumber, field.Instruction)
                             : plan.Text;
+                        if (!ComplexFieldEngine.HasSwitch(field.Instruction, 'p'))
+                            return label;
+                        if (!fieldPlacements.TryGetValue(run, out var sourceIndex))
+                            return null;
+                        return PhysicalPageAt(_placed[sourceIndex]) == physicalPage
+                            ? targetIndex < sourceIndex ? "above" : "below"
+                            : $"on page {label}";
                     });
             }
         }
@@ -8621,12 +8637,23 @@ public sealed partial class DocumentView : Control
         return changed;
     }
 
-    private bool TryResolveBookmarkPage(BookmarkPageResolution.Target target, out int page)
+    private int PhysicalPageAt(PlacedChar placed)
     {
-        page = 0;
+        var page = RenderedPageIndexForPoint(placed.X, placed.Y);
+        return _surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0
+            ? PhysicalPageForBodyPage(page) : page;
+    }
+
+    private bool TryResolveBookmarkPlacement(BookmarkPageResolution.Target target, string name, out int index)
+    {
+        index = -1;
         if (target.StoryKind != DocumentFieldStoryKind.MainDocument)
             return false;
 
+        var boundary = target.Paragraph.BookmarkBoundaries.FirstOrDefault(b =>
+            b.Kind == BookmarkBoundaryKind.Start && b.Name == name);
+        var runIndex = Math.Clamp(boundary?.RunIndex ?? 0, 0, target.Paragraph.Runs.Count);
+        var targetRuns = new HashSet<Run>(target.Paragraph.Runs.Skip(runIndex), ReferenceEqualityComparer.Instance);
         var cellColumn = -1;
         var paragraphIndex = -1;
         if (target.TableRowIndex is { } rowIndex)
@@ -8647,19 +8674,25 @@ public sealed partial class DocumentView : Control
                 return false;
         }
 
-        foreach (var placed in _placed)
+        var lastSentinel = -1;
+        for (var i = 0; i < _placed.Count; i++)
         {
-            if (placed.Block != target.BlockIndex || placed.Sentinel)
+            var placed = _placed[i];
+            if (placed.Block != target.BlockIndex)
                 continue;
             if (target.TableRowIndex is { } row
                 && (placed.CellRow != row || placed.CellCol != cellColumn || placed.CellParaIdx != paragraphIndex))
                 continue;
-            page = RenderedPageIndexForPoint(placed.X, placed.Y);
-            if (_surfacePlan.PageStack is null && _footnotePhysicalPagePlan.PhysicalPageCount > 0)
-                page = PhysicalPageForBodyPage(page);
-            return true;
+            if (placed.Sentinel)
+                lastSentinel = i;
+            else if (placed.SourceRun is { } source && targetRuns.Contains(source))
+            {
+                index = i;
+                return true;
+            }
         }
-        return false;
+        index = lastSentinel;
+        return index >= 0;
     }
 
     private static bool HasNumericPagePicture(string instruction)
@@ -12176,7 +12209,8 @@ public sealed partial class DocumentView : Control
                     cells[c].Fmt, cells[c].Ch, Sentinel: false,
                     CommentId: cells[c].CommentId, Revision: cells[c].Revision,
                     RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link,
-                    TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation));
+                    TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation,
+                    SourceRun: cells[c].SourceRun));
                 continue;
             }
 
@@ -12229,12 +12263,12 @@ public sealed partial class DocumentView : Control
                     _tabLeaderSpans.Add((tabX, leaderEnd, pageSpaceY, lineHeight, leader, cells[c].Fmt));
 
                 // Place the tab character with its computed advance width (for caret hit-testing).
-                _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), tabX, pageSpaceY, tabAdvance, lineHeight, cells[c].Fmt, '\t', Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField));
+                _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), tabX, pageSpaceY, tabAdvance, lineHeight, cells[c].Fmt, '\t', Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, SourceRun: cells[c].SourceRun));
                 x = segmentStartX;
                 continue;
             }
 
-            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun));
+            _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), x, pageSpaceY, measured[c], lineHeight, cells[c].Fmt, cells[c].Ch, Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, EquationElement: cells[c].EquationElement, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField, TextElement: cells[c].TextElement, IsTextElementContinuation: cells[c].IsTextElementContinuation, Equation: cells[c].Equation, FootnoteId: cells[c].FootnoteId, EndnoteId: cells[c].EndnoteId, PageFieldRun: cells[c].PageFieldRun, SourceRun: cells[c].SourceRun));
             x += measured[c];
             // Extra inter-word gap for justify alignment: only for spaces before the last non-space cell.
             if (wordGap > 0 && cells[c].Ch == ' ' && c < lastNonSpaceIdx)
@@ -12885,7 +12919,8 @@ public sealed partial class DocumentView : Control
                                 EquationPlan: item.EquationPlan, Revision: sourceRun?.Revision ?? RevisionKind.None,
                                 RevisionAuthor: sourceRun?.RevisionAuthor,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
-                                PageFieldRun: sourceRun is not null && IsLivePageField(sourceRun) ? sourceRun : null));
+                                PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
+                                SourceRun: sourceRun));
                             glyphOffset += item.SourceLength;
                             paraCharOffset += item.SourceLength;
                             tx += w;
@@ -30492,7 +30527,8 @@ public sealed partial class DocumentView : Control
                 cells.Add(new Cell(ch, displayFormatting, run.CommentId, run.Revision, run.RevisionAuthor,
                     run.RevisionDateXml, link, run.FormatRevision, FootnoteId: run.FootnoteId, EndnoteId: run.EndnoteId, StyleId: run.StyleId, Control: run.Control,
                     IsLegacyFormField: run.ComplexField?.FormField is not null,
-                    PageFieldRun: IsLivePageField(run) ? run : null,
+                    PageFieldRun: IsLivePageField(run) || IsLivePageReference(run) ? run : null,
+                    SourceRun: run,
                     SourceLength: run.FootnoteId is not null || run.EndnoteId is not null
                         ? displayIndex++ == 0 ? run.Text.Length : 0 : 1));
         }
@@ -31397,7 +31433,8 @@ public sealed partial class DocumentView : Control
         Equation? Equation = null,
         Run? EquationRun = null,
         int SourceLength = 1,
-        Run? PageFieldRun = null);
+        Run? PageFieldRun = null,
+        Run? SourceRun = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -31517,7 +31554,8 @@ public sealed partial class DocumentView : Control
         int? FootnoteId = null,
         int? EndnoteId = null,
         (double Top, double Bottom)? PaintClip = null,
-        Run? PageFieldRun = null)
+        Run? PageFieldRun = null,
+        Run? SourceRun = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
