@@ -153,6 +153,46 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task PageRef_follows_bookmark_pages_without_changing_cached_or_locked_results()
+    {
+        string? visible = null;
+        var reference = Run.ComplexFieldRun(" PAGEREF target \\h ", "old");
+        var locked = Run.ComplexFieldRun(" PAGEREF target ", "locked",
+            sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+        var missing = Run.ComplexFieldRun(" PAGEREF missing ", "missing-cache");
+        var roman = Run.ComplexFieldRun(" PAGEREF target \\* roman ", "roman-cache");
+        var relative = Run.ComplexFieldRun(" PAGEREF target \\p ", "relative-cache");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph
+            {
+                Runs = { reference, new Run("/"), locked, new Run("/"), missing,
+                    new Run("/"), roman, new Run("/"), relative }
+            });
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2/locked/missing-cache/ii/relative-cache");
+        reference.Text.Should().Be("old");
+        locked.Text.Should().Be("locked");
+        missing.Text.Should().Be("missing-cache");
+    }
+
+    [Fact]
     public async Task Page_fields_use_their_placed_page_and_preserve_locked_results()
     {
         string? first = null;
