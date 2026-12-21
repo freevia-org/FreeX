@@ -15,8 +15,33 @@ public enum ChartNavigationKey
 /// <summary>One selectable chart element and the pixel regions it occupies.</summary>
 public sealed record ChartElementRegion(ChartElementRef Element, IReadOnlyList<ChartHitShape> Shapes)
 {
+    public LayoutRect? ClipBounds { get; init; }
+
+    internal static LayoutRect? Intersect(LayoutRect bounds, LayoutRect clip)
+    {
+        var left = Math.Max(bounds.Left, clip.Left);
+        var top = Math.Max(bounds.Top, clip.Top);
+        var right = Math.Min(bounds.Right, clip.Right);
+        var bottom = Math.Min(bounds.Bottom, clip.Bottom);
+        return right >= left && bottom >= top ? new LayoutRect(left, top, right - left, bottom - top) : null;
+    }
+
+    internal ChartElementRegion? ClipTo(LayoutRect clip)
+    {
+        var visible = Shapes.Select(shape => ChartHitShapeClipping.Clip(shape, clip))
+            .OfType<ChartHitShape>().ToArray();
+        return visible.Length == 0 ? null : this with { Shapes = visible, ClipBounds = clip };
+    }
+
+    internal LayoutRect? VisibleBounds(ChartHitShape shape) =>
+        ClipBounds is { } clip ? Intersect(shape.Bounds, clip) : shape.Bounds;
+
     public bool Contains(LayoutPoint point)
     {
+        if (ClipBounds is { } clip &&
+            (point.X < clip.Left || point.X > clip.Right || point.Y < clip.Top || point.Y > clip.Bottom))
+            return false;
+
         foreach (var shape in Shapes)
         {
             if (shape.Contains(point))
@@ -264,16 +289,19 @@ public sealed class ChartElementMap
         if (region is null || region.Shapes.Count == 0)
             return [];
 
-        if (region.Shapes.Count == 1)
-            return [region.Shapes[0].Bounds];
+        var bounds = region.Shapes.Select(region.VisibleBounds).OfType<LayoutRect>().ToArray();
+        if (bounds.Length == 0)
+            return [];
+        if (bounds.Length == 1)
+            return bounds;
 
         if (element.Kind == ChartElementKind.Series && region.Shapes.Count <= MaxPerShapeHighlights &&
             region.Shapes.All(s => s is RectHitShape or ArcHitShape))
         {
-            return region.Shapes.Select(s => s.Bounds).ToList();
+            return bounds;
         }
 
-        return [Union(region.Shapes.Select(s => s.Bounds))];
+        return [Union(bounds)];
     }
 
     private static LayoutRect Union(IEnumerable<LayoutRect> rects)
