@@ -173,8 +173,12 @@ set -euo pipefail
 echo 'Syncing repository into container-local volume (bin/obj excluded and preserved across runs)...'
 # Compare contents and assign fresh timestamps to changed files so MSBuild
 # invalidates cached outputs even after switching to an older checkout.
+# These local directories can contain SDK-discovered build integrations.
+rm -rf /repo/.agents /repo/.dependencies/nuget-packages
 rsync -a --checksum --no-times --delete \
     --exclude='.git/' \
+    --exclude='.agents/' \
+    --exclude='.dependencies/nuget-packages/' \
     --exclude='bin/' \
     --exclude='obj/' \
     --exclude='*_wpftmp.csproj' \
@@ -196,6 +200,9 @@ chown -R app:app /repo /nuget-cache
 
 cd /repo
 export NUGET_PACKAGES=/nuget-cache
+# Fluent Assertions can otherwise copy its optional agent skill into the repo
+# and assumes a Git root exists during MSBuild evaluation.
+export FluentAssertionsSkill=false
 status=0
 for gate in __GATE_IDS__; do
     echo ''
