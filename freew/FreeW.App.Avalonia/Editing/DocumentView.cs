@@ -10131,6 +10131,7 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
         if (_doc.Footnotes.Count == 0) return;
+        var projectFragment = CreateNoteFragmentProjector();
 
         // Group footnote ids by the page hosting their reference (using first-pass placed positions).
         var byPage = new Dictionary<int, List<int>>();
@@ -10169,7 +10170,9 @@ public sealed partial class DocumentView : Control
                 {
                     FontSizePt = layout.FontSizePt,
                     FontFamily = layout.FontFamily
-                }).WidthIncludingTrailingWhitespace);
+                }).WidthIncludingTrailingWhitespace,
+                measureFragment: fragment => LayoutNoteContentCore(
+                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false));
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -10647,7 +10650,7 @@ public sealed partial class DocumentView : Control
         return _surfacePlan.PageIndexFromPageSpaceY(pageSpaceY);
     }
 
-    private void BuildFootnoteContinuationItems()
+    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector()
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
         var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
@@ -10741,9 +10744,20 @@ public sealed partial class DocumentView : Control
                 var format = runs.Count > 0 ? runs[^1].Formatting : RunFormatting.Default;
                 runs.Add(new Run(fragment.BoundarySeparator, format));
             }
+            if (!fragment.EndsNote && fragment.BoundarySeparator != "\n")
+                paragraphs[^1].Formatting = paragraphs[^1].Formatting with
+                {
+                    SpaceAfterPt = 0, SpaceAfterIsSet = true
+                };
             return paragraphs;
         }
 
+        return FragmentParagraphs;
+    }
+
+    private void BuildFootnoteContinuationItems()
+    {
+        var fragmentParagraphs = CreateNoteFragmentProjector();
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
             var geometry = FootnotePageGeometry(logicalBodyPage);
@@ -10766,7 +10780,7 @@ public sealed partial class DocumentView : Control
                 {
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
-                        FragmentParagraphs(fragment),
+                        fragmentParagraphs(fragment),
                         geometry.Left,
                         y,
                         geometry.Width);
