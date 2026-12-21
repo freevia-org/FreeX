@@ -7642,6 +7642,10 @@ public sealed partial class DocumentView : Control
         var justifiedBoundariesByPage = new PageVerticalAlignmentPlanner.BodyFlowStart[pageCount][];
         var alignmentByPage = new PageVerticalAlignment[pageCount];
         var sections = _sectionBodyBounds is not null ? _doc.Sections : null;
+        var blockSections = ComputeBlockSectionAssignments();
+        var pageSections = bodyBlockStarts.Select(starts => starts.Keys
+            .Where(block => block < blockSections.Length)
+            .Select(block => blockSections[block]).Distinct().ToArray()).ToArray();
         for (var page = 0; page < pageCount; page++)
         {
             var pageTop = _surfacePlan.PageTopDip(page);
@@ -7652,6 +7656,12 @@ public sealed partial class DocumentView : Control
             var section = _sectionBodyBounds is not null && _slotBodySections.TryGetValue(logicalBodyPage, out var index)
                 ? Math.Clamp(index, 0, _sectionBodyBounds.Length - 1) : -1;
             var alignment = section >= 0 ? sections![section].Page.VerticalAlignment : _doc.Page.VerticalAlignment;
+            if (alignment == PageVerticalAlignment.Justified
+                && !PageVerticalAlignmentPlanner.IsJustifiablePage(
+                    pageSections[page], page + 1 < pageCount ? pageSections[page + 1] : []))
+            {
+                alignment = PageVerticalAlignment.Top;
+            }
             var top = section >= 0 ? _sectionBodyBounds![section].Top : _marginTopDip;
             var height = section >= 0 ? _sectionBodyBounds![section].Height : _surfacePlan.TextAreaHeightDip;
             alignmentByPage[page] = alignment;
