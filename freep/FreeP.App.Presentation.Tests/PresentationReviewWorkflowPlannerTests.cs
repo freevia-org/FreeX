@@ -302,7 +302,10 @@ public sealed class PresentationReviewWorkflowPlannerTests
                 "NR",
                 "NORA REVIEWER|NR",
                 "Nora.Reviewer",
-                "Comment author"));
+                "Comment author")
+            {
+                AuthorId = SlideCommentMentionEdits.LegacyAuthorId("Nora Reviewer", "NR")
+            });
         all.SummaryLabel.Should().Be("3 mention candidates");
         all.ShouldAutoApplyDefaultCandidate.Should().BeFalse();
         all.TriggerLabel.Should().Be("@");

@@ -9,6 +9,26 @@ public sealed class StructuredCommentMentionTests
     private const string SecondId = "{22222222-2222-2222-2222-222222222222}";
 
     [Fact]
+    public void Picker_CurrentAuthorDoesNotInventOrDuplicatePreservedIdentity()
+    {
+        var slide = new Slide();
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = FirstId,
+            Replies = { new SlideCommentReply { Author = "Alex", Initials = "A", ModernAuthorId = FirstId } } });
+        var slides = new[] { slide };
+        var unique = PresentationReviewWorkflowPlanner.BuildCommentMentionPickerPlan(slides,
+            currentAuthor: "Alex", currentInitials: "A");
+        unique.Candidates.Should().ContainSingle().Which.AuthorId.Should().Be(FirstId);
+
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = SecondId });
+        var ambiguous = PresentationReviewWorkflowPlanner.BuildCommentMentionPickerPlan(slides,
+            currentAuthor: "Alex", currentInitials: "A");
+        ambiguous.Candidates.Select(c => c.AuthorId).Should().BeEquivalentTo(FirstId, SecondId);
+        var identified = PresentationReviewWorkflowPlanner.BuildCommentMentionPickerPlanForInsertionContext(
+            slides, "@Al", 3, "Alex", "A", SecondId);
+        identified.Candidates.Select(c => c.AuthorId).Should().BeEquivalentTo(FirstId, SecondId);
+    }
+
+    [Fact]
     public void Rebase_PreservesOnlyUnchangedUnambiguousRanges()
     {
         var first = new SlideCommentMention(0, 5, FirstId, "Alex");

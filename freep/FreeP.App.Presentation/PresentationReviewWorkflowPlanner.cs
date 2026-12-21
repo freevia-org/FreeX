@@ -1248,14 +1248,16 @@ public static class PresentationReviewWorkflowPlanner
         IReadOnlyList<Slide> slides,
         string? query = null,
         string? currentAuthor = null,
-        string? currentInitials = null)
+        string? currentInitials = null,
+        string? currentAuthorId = null,
+        string? currentUserId = null,
+        string? currentProviderId = null)
     {
         ArgumentNullException.ThrowIfNull(slides);
 
         var normalizedQuery = NormalizeMentionQuery(query);
-        var candidates = new Dictionary<string, PresentationCommentMentionCandidate>(StringComparer.Ordinal);
+        var candidates = new Dictionary<string, PresentationCommentMentionCandidate>(StringComparer.OrdinalIgnoreCase);
 
-        AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author");
         foreach (var comment in slides.SelectMany(slide => slide.Comments))
         {
             AddMentionCandidate(candidates, comment.Author, comment.Initials, "Comment author",
@@ -1266,6 +1268,16 @@ public static class PresentationReviewWorkflowPlanner
                     reply.ModernAuthorId, reply.ModernAuthorUserId, reply.ModernAuthorProviderId);
             }
         }
+
+        // A name alone cannot distinguish multiple authors with the same display name.
+        // Prefer the preserved identities rather than inventing another one.
+        var currentName = NormalizeText(currentAuthor);
+        var hasCurrentName = currentName is not null && candidates.Values.Any(candidate =>
+            string.Equals(candidate.DisplayName,
+                PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(currentName), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(currentAuthorId) || !hasCurrentName)
+            AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author",
+                currentAuthorId, currentUserId, currentProviderId);
 
         var filtered = candidates.Values
             .Where(candidate => MatchesMentionCandidate(candidate, normalizedQuery))
@@ -1281,10 +1293,14 @@ public static class PresentationReviewWorkflowPlanner
         string? text,
         int caretIndex,
         string? currentAuthor = null,
-        string? currentInitials = null)
+        string? currentInitials = null,
+        string? currentAuthorId = null,
+        string? currentUserId = null,
+        string? currentProviderId = null)
     {
         var query = ExtractMentionQueryBeforeCaret(text, caretIndex);
-        return BuildCommentMentionPickerPlan(slides, query, currentAuthor, currentInitials);
+        return BuildCommentMentionPickerPlan(slides, query, currentAuthor, currentInitials,
+            currentAuthorId, currentUserId, currentProviderId);
     }
 
     public static PresentationCommentMentionInsertionPlan BuildCommentMentionInsertionPlan(
@@ -4282,7 +4298,9 @@ public static class PresentationReviewWorkflowPlanner
         var identityKey = string.IsNullOrWhiteSpace(authorId)
             ? PresentationCommentMetadataPolicy.BuildAuthorIdentityKey(displayName, initialsBadge)
             : authorId.Trim();
-        if (string.IsNullOrWhiteSpace(identityKey) || candidates.ContainsKey(identityKey))
+        if (string.IsNullOrWhiteSpace(identityKey) || candidates.ContainsKey(identityKey) ||
+            (!string.IsNullOrWhiteSpace(authorId) && candidates.Values.Any(candidate =>
+                string.Equals(candidate.AuthorId, identityKey, StringComparison.OrdinalIgnoreCase))))
         {
             return;
         }
