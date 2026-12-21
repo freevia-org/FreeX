@@ -885,7 +885,7 @@ internal static class PrintLayout
         // that case (FootnoteContinuationFlowComposer).
         var (contentWidthDip, contentHeightDip) = PageLayout.ContentAreaDip(model.Page);
         return !model.Footnotes.Keys.Any(id =>
-            DocumentNoteRegionPlanner.BuildFootnoteRegion(model, [id], pageNumber: 1, contentWidthDip).EstimatedHeightDip
+            DocumentNoteRegionPlanner.BuildFootnoteRegion(model, [id], pageNumber: 1, contentWidthDip, WpfNoteTextMeasure.Measure).EstimatedHeightDip
             + FootnoteContinuationTrailingReserveDip > contentHeightDip);
     }
 
@@ -1416,7 +1416,7 @@ internal sealed class HeaderFooterPaginator(
                 .OrderBy(id => id)
                 .ToList();
         var noteRows = DocumentNoteRegionPlanner
-            .BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth)
+            .BuildFootnoteRegion(model, footnoteIds, pageNumber: 1, contentWidth, WpfNoteTextMeasure.Measure)
             .Rows;
         if (includeEndnotes)
         {

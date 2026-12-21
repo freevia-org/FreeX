@@ -4794,7 +4794,9 @@ public sealed partial class WorkbookSession : IDisposable
             {
                 var targets = ranges.Select(range => RemapRangeToSheet(range, sheetId)).ToArray();
                 return new PasteDataValidationCommand(sheetId, internalClipboard.SourceRange, targets[0], transpose,
-                    internalClipboard.SourceAreas, targets);
+                    internalClipboard.SourceAreas, targets,
+                    sourceValidationsOverride: internalClipboard.SourceSheet?.DataValidations.ToArray(),
+                    sourceSheetNameOverride: internalClipboard.SourceSheet?.Name);
             });
             var batchResult = _cellEditService.ExecuteEditCommand(Workbook, batch);
             if (batchResult.Success)
@@ -4835,7 +4837,9 @@ public sealed partial class WorkbookSession : IDisposable
                     internalClipboard.SourceRange,
                     RemapRangeToSheet(destinationRange, sheetId),
                     transpose,
-                    internalClipboard.SourceAreas)));
+                    internalClipboard.SourceAreas,
+                    sourceValidationsOverride: internalClipboard.SourceSheet?.DataValidations.ToArray(),
+                    sourceSheetNameOverride: internalClipboard.SourceSheet?.Name)));
         if (!result.Success)
             return result;
 
@@ -7501,7 +7505,9 @@ public sealed partial class WorkbookSession : IDisposable
                 options,
                 clipboard.SourceAreas,
                 sourceSheetOverride: clipboard.SourceSheet,
-                sourceWorkbookOverride: clipboard.SourceWorkbook);
+                sourceWorkbookOverride: clipboard.SourceWorkbook,
+                sourceValidationsOverride: clipboard.SourceSheet?.DataValidations.ToArray(),
+                sourceSheetNameOverride: clipboard.SourceSheet?.Name);
             if (keepSourceColumnWidths)
             {
                 command = new CompositeWorkbookCommand(

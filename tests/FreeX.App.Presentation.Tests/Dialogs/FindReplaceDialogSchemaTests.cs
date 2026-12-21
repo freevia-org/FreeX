@@ -7,6 +7,17 @@ namespace FreeX.App.Presentation.Tests.Dialogs;
 
 public sealed class FindReplaceDialogSchemaTests
 {
+    [Theory]
+    [InlineData(FindReplaceDialogText.Find, "_Find", "Fin_d")]
+    [InlineData(FindReplaceDialogText.Replace, "_Replace", "Re_place")]
+    [InlineData(FindReplaceDialogText.Find, "_Suchen", "_Suchen")]
+    [InlineData(FindReplaceDialogText.Replace, "Er_setzen", "Er_setzen")]
+    public void TabHeaders_UseDistinctEnglishAccessKeysAndPreserveTranslations(
+        FindReplaceDialogText tab, string localized, string expected)
+    {
+        FindReplaceDialogSchema.ResolveTabHeader(tab, _ => localized).Should().Be(expected);
+    }
+
     [Fact]
     public void ChoiceSchema_PreservesControlIndexContract()
     {

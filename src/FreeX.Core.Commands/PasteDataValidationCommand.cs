@@ -11,6 +11,8 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     private readonly GridRange? _destinationRange;
     private readonly bool _transpose;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private readonly List<DataValidation>? _sourceValidations;
+    private readonly string? _sourceSheetName;
     private IReadOnlyList<GridRange>? _includedSourceRanges;
     private IReadOnlyList<GridRange>? _destinationRanges;
     private List<DataValidation>? _previous;
@@ -23,13 +25,20 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     // only the BOUNDING BOX of those areas, so without this, a rule that only overlaps the gap
     // between disjoint areas (never part of the selection) would still be treated as "copied" and
     // cloned onto the destination.
-    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null,
+        IReadOnlyList<DataValidation>? sourceValidationsOverride = null, string? sourceSheetNameOverride = null)
     {
         _sheetId = sheetId;
         _sourceRange = sourceRange;
         _destination = destination;
         _transpose = transpose;
         _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
+        if (sourceValidationsOverride is not null)
+        {
+            ArgumentNullException.ThrowIfNull(sourceSheetNameOverride);
+            _sourceValidations = sourceValidationsOverride.Select(DataValidationCopySupport.CloneValidation).ToList();
+            _sourceSheetName = sourceSheetNameOverride;
+        }
     }
 
     // R34-commands-paste-special-3-2: when the caller knows the full destination selection (not
@@ -39,8 +48,9 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     // destination selection that is a whole multiple of the copied range, instead of only ever
     // filling the selection's first (top-left) cell.
     public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, IReadOnlyList<GridRange>? destinationRanges = null,
-        IReadOnlyList<GridRange>? includedSourceRanges = null)
-        : this(sheetId, sourceRange, destinationRange.Start, transpose, sourceAreas)
+        IReadOnlyList<GridRange>? includedSourceRanges = null,
+        IReadOnlyList<DataValidation>? sourceValidationsOverride = null, string? sourceSheetNameOverride = null)
+        : this(sheetId, sourceRange, destinationRange.Start, transpose, sourceAreas, sourceValidationsOverride, sourceSheetNameOverride)
     {
         _destinationRange = destinationRange;
         _destinationRanges = destinationRanges;
@@ -52,18 +62,19 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste validation source range or destination is invalid.");
 
-        var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
+        var sourceSheet = _sourceValidations is null ? ctx.GetSheet(_sourceRange.Start.Sheet) : null;
+        var sourceSheetName = _sourceSheetName ?? sourceSheet!.Name;
         var targetSheet = ctx.GetSheet(_sheetId);
         // A formatting paste also queues validation transfer to replace destination rules.
         // With no rules on either sheet there is nothing to transfer or clear, even when
         // the destination is protected.
-        if (sourceSheet.DataValidations.Count == 0 && targetSheet.DataValidations.Count == 0)
+        if ((_sourceValidations?.Count ?? sourceSheet!.DataValidations.Count) == 0 && targetSheet.DataValidations.Count == 0)
             return new CommandOutcome(true, IsNoOp: true);
 
         if (CommandGuards.RejectIfProtected(targetSheet) is { } protectedOutcome)
             return protectedOutcome;
 
-        var sourceRules = sourceSheet.DataValidations.Select(DataValidationCopySupport.CloneValidation).ToList();
+        var sourceRules = _sourceValidations ?? sourceSheet!.DataValidations.Select(DataValidationCopySupport.CloneValidation).ToList();
         var originals = targetSheet.DataValidations.ToList();
         _previous = DataValidationListSnapshot.Capture(targetSheet);
         // When a full destination selection was supplied, clear overlapping rules across the
@@ -116,7 +127,7 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
                         // block's corner.
                         if (_transpose)
                         {
-                            var sourcePiece = DataValidationCopySupport.CloneRebasedValidation(rule, intersection, sourceSheet.Name);
+                            var sourcePiece = DataValidationCopySupport.CloneRebasedValidation(rule, intersection, sourceSheetName);
                             var pasteOp = new PasteTransposeOp(intersection.Start.Row, intersection.Start.Col,
                                 mappedRange.Start.Row, mappedRange.Start.Col);
                             targetSheet.DataValidations.Add(DataValidationCopySupport.CloneValidation(

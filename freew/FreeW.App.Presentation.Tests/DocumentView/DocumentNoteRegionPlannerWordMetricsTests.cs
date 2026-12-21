@@ -91,6 +91,23 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void SequentialBands_KeepNonbreakingSpacesWithTheirWords()
+    {
+        foreach (var space in new[] { '\u00A0', '\u2007', '\u202F' })
+        {
+            var document = DocumentWithFootnoteStyle($"aa bb{space}cc");
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(
+                document,
+                [([1], 0, 1), ([], 0, 2)],
+                7,
+                (_, text) => text.Length);
+
+            bands[0].Fragments.Should().ContainSingle().Which.Text.Should().Be("aa");
+            bands[1].Fragments.Should().ContainSingle().Which.Text.Should().Be($"bb{space}cc");
+        }
+    }
+
+    [Fact]
     public void FootnoteRegion_CarriesTheNoteParagraphsExactPitchHangingIndentAndJustification()
     {
         // stress008's "Fussnote" style: exact 9pt lines, hanging 14.2pt, justified, 10pt text.

@@ -344,6 +344,12 @@ public sealed partial class FormulaEvaluator
 
         if (node is NamedRangeNode named)
         {
+            if (named.SheetQualifier is not null)
+            {
+                range = default;
+                result = BlankValue.Instance;
+                return DirectRangeFastPathState.Unsupported;
+            }
             if (context.TryResolveLambdaBinding(named.Name) is not null)
             {
                 range = default;

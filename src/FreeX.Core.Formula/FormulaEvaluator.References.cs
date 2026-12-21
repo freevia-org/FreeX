@@ -57,9 +57,8 @@ public sealed partial class FormulaEvaluator
         if (IsLinkedDataTypeFieldAccessShape(node.Name))
             return ErrorValue.Field;
 
-        // Local LET/LAMBDA bindings shadow workbook named ranges (and any explicit sheet
-        // qualifier below, which can never apply to a purely local binding).
-        var binding = context.TryResolveLambdaBinding(node.Name);
+        // Explicit sheet references cannot refer to a local LET/LAMBDA binding.
+        var binding = node.SheetQualifier is null ? context.TryResolveLambdaBinding(node.Name) : null;
         if (binding is not null) return binding;
 
         // An explicit sheet qualifier (the "Sheet2" in "Sheet2!MyName") forces resolution
@@ -839,7 +838,7 @@ public sealed partial class FormulaEvaluator
             if (IsLinkedDataTypeFieldAccessShape(named.Name))
                 return ErrorValue.Field;
 
-            var binding = context.TryResolveLambdaBinding(named.Name);
+            var binding = named.SheetQualifier is null ? context.TryResolveLambdaBinding(named.Name) : null;
             if (binding is not null)
                 return binding;
 
@@ -1446,7 +1445,7 @@ public sealed partial class FormulaEvaluator
     private static bool TryResolveNamedRangeNodeToRawRangeRef(NamedRangeNode node, IEvalContext context, out RangeRefNode range)
     {
         range = null!;
-        if (context.TryResolveLambdaBinding(node.Name) is not null)
+        if (node.SheetQualifier is null && context.TryResolveLambdaBinding(node.Name) is not null)
             return false;
 
         FreeX.Core.Model.GridRange? gridRange;

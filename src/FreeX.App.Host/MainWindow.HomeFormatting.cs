@@ -409,8 +409,6 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
             : new StyleDiff(FontColor: _selectedFontColor));
     }
 
-    private void FillColorBtn_Click(object sender, RoutedEventArgs e) => FillColorPickerBtn_Click(sender, e);
-
     private void FillColorPickerBtn_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;

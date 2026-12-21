@@ -537,6 +537,7 @@ public sealed partial class DocumentView : Control
     private readonly List<double> _bodyPageVerticalOffsets = new();
     // Justified section alignment distributes this per-page gap at each emitted body-block boundary.
     private readonly List<double> _bodyPageVerticalJustifiedGaps = new();
+    private Func<double, int, double>? _verticalWrapOffsetForLine;
     private DocumentViewSurfacePlan _surfacePlan =
         DocumentViewLayoutPlanner.BuildSurfacePlan(new PageSettings(), DocumentViewLayoutKind.PrintLayout, FallbackWidth);
 
@@ -7115,6 +7116,7 @@ public sealed partial class DocumentView : Control
 
     private void Relayout(double width)
     {
+        _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
         _placed.Clear();
         _markers.Clear();
@@ -7348,6 +7350,40 @@ public sealed partial class DocumentView : Control
             _contentHeight = _layoutContentY + _marginBottomDip;
         }
 
+        // Fixed-frame floats stay in page coordinates. Reflow against their position relative to
+        // the vertically aligned text, then recalculate alignment from the resulting flow.
+        if (_viewMode == DocumentViewMode.PrintLayout
+            && _wrapExclusions.Any(zone => IsFixedVerticalAnchor(zone.BlockIndex, zone.RunIndex)))
+        {
+            for (var pass = 0; pass < 6; pass++)
+            {
+                var previousOffset = _verticalWrapOffsetForLine;
+                ApplyPageVerticalAlignment(applyGeometry: false);
+                if (_verticalWrapOffsetForLine is null)
+                    break;
+                var nextOffset = _verticalWrapOffsetForLine;
+                if (previousOffset is not null && _placed.All(placed =>
+                    Math.Abs(previousOffset(placed.Y, ColumnIndexForPage(placed.X, PageIndexFromPageSpaceY(placed.Y)))
+                        - nextOffset(placed.Y, ColumnIndexForPage(placed.X, PageIndexFromPageSpaceY(placed.Y)))) < 0.25))
+                    break;
+                ResetBodyLayoutArtifacts();
+                RunBodyLayoutBlocks(textWidth);
+                _bodyPageCount = CalculateBodyPageCount();
+                if (_doc.Footnotes.Count > 0)
+                {
+                    ComputeFootnoteContinuationPlans();
+                    RebuildFootnotePhysicalPagePlan();
+                    ResetBodyLayoutArtifacts();
+                    RunBodyLayoutBlocks(textWidth);
+                    _bodyPageCount = CalculateBodyPageCount();
+                    RebuildFootnotePhysicalPagePlan();
+                }
+                _pageCount = _doc.Footnotes.Count > 0
+                    ? Math.Max(1, _footnotePhysicalPagePlan.PhysicalPageCount)
+                    : _bodyPageCount;
+            }
+        }
+        _verticalWrapOffsetForLine = null;
         _pageSectionPlans = _viewMode == DocumentViewMode.PrintLayout
             ? ComputePageSectionMap(_pageCount)
             : [];
@@ -7381,8 +7417,10 @@ public sealed partial class DocumentView : Control
         ApplyProjectedPageFlowTransform();
     }
 
-    private void ApplyPageVerticalAlignment()
+    private void ApplyPageVerticalAlignment(bool applyGeometry = true)
     {
+        if (!applyGeometry)
+            _verticalWrapOffsetForLine = null;
         _bodyPageVerticalOffsets.Clear();
         _bodyPageVerticalJustifiedGaps.Clear();
         if (_viewMode != DocumentViewMode.PrintLayout
@@ -7440,34 +7478,11 @@ public sealed partial class DocumentView : Control
             Include(rect.X, rect.Y, rect.Height);
         foreach (var (rect, _, _) in _paragraphDecorations)
             Include(rect.X, rect.Y, rect.Height);
-        foreach (var (rect, _, _, _, _, _, blockIndex, _) in _floatingImages)
-        {
-            Include(rect.X, rect.Y, rect.Height);
-        }
+        // Floating objects do not occupy flow height, even when text wraps around them.
         foreach (var cell in _cellHits)
         {
             IncludeBlockStart(cell.Block, cell.Rect.X, cell.Rect.Y);
             Include(cell.Rect.X, cell.Rect.Y, cell.Rect.Height);
-        }
-        foreach (var shape in _floatingShapes)
-        {
-            Include(shape.Rect.X, shape.Rect.Y, shape.Rect.Height);
-        }
-        foreach (var chart in _floatingCharts)
-        {
-            Include(chart.Rect.X, chart.Rect.Y, chart.Rect.Height);
-        }
-        foreach (var wordArt in _floatingWordArts)
-        {
-            Include(wordArt.Rect.X, wordArt.Rect.Y, wordArt.Rect.Height);
-        }
-        foreach (var smartArt in _floatingSmartArts)
-        {
-            Include(smartArt.Rect.X, smartArt.Rect.Y, smartArt.Rect.Height);
-        }
-        foreach (var group in _floatingGroups)
-        {
-            Include(group.Rect.X, group.Rect.Y, group.Rect.Height);
         }
         foreach (var shape in _inlineShapes)
         {
@@ -7559,6 +7574,22 @@ public sealed partial class DocumentView : Control
                 PageIndexFromPageSpaceY(y),
                 ColumnIndexForPage(x, PageIndexFromPageSpaceY(y)),
                 y);
+
+        if (!applyGeometry)
+        {
+            var offsets = _bodyPageVerticalOffsets.ToArray();
+            var gaps = _bodyPageVerticalJustifiedGaps.ToArray();
+            _verticalWrapOffsetForLine = (y, column) =>
+            {
+                var page = Math.Clamp(PageIndexFromPageSpaceY(y), 0, pageCount - 1);
+                if (alignmentByPage[page] != PageVerticalAlignment.Justified)
+                    return offsets[page];
+                return gaps[page] * justifiedBoundariesByPage[page].Count(boundary =>
+                    boundary.ColumnIndex < column
+                    || (boundary.ColumnIndex == column && y >= boundary.PageSpaceY - 0.01));
+            };
+            return;
+        }
 
         double OffsetForOwnedObject(int block, double x, double y)
         {
@@ -7825,7 +7856,13 @@ public sealed partial class DocumentView : Control
         {
             var zone = _wrapExclusions[i];
             var point = Move(zone.Rect.XDip, zone.Rect.YDip);
-            _wrapExclusions[i] = zone with { Rect = MovePlannerRect(zone.Rect, point) };
+            _wrapExclusions[i] = zone with
+            {
+                Rect = MovePlannerRect(zone.Rect, point),
+                Polygon = zone.Polygon?.Select(vertex => new DocumentFloatPoint(
+                    vertex.XDip + point.X - zone.Rect.XDip,
+                    vertex.YDip + point.Y - zone.Rect.YDip)).ToArray()
+            };
         }
 
         for (var i = 0; i < _dropCapLayoutPlans.Count; i++)
@@ -7929,7 +7966,8 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _floatingImages.Count; i++)
         {
             var item = _floatingImages[i];
-            _floatingImages[i] = (ShiftRect(item.Rect, (x, y) => offsetForOwnedObject(item.BlockIndex, x, y)), item.Image,
+            _floatingImages[i] = (ShiftRect(item.Rect, (x, y) => FloatingVerticalOffset(
+                item.BlockIndex, item.RunIndex, x, y, offsetForOwnedObject)), item.Image,
                 item.Model, item.ReflectionPreset, item.BehindText, item.ZOrder, item.BlockIndex,
                 item.RunIndex);
         }
@@ -7944,7 +7982,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _shapeTextCaretStops.Count; i++)
         {
             var stop = _shapeTextCaretStops[i];
-            var offset = offsetForOwnedObject(stop.BlockIndex, stop.X, stop.Y);
+            var offset = FloatingVerticalOffset(stop.BlockIndex, stop.RunIndex, stop.X, stop.Y, offsetForOwnedObject);
             _shapeTextCaretStops[i] = stop with
             {
                 Y = stop.Y + offset,
@@ -7952,6 +7990,25 @@ public sealed partial class DocumentView : Control
             };
         }
     }
+
+    private bool IsFixedVerticalAnchor(int block, int runIndex)
+    {
+        if (TryGetRun(block, runIndex, out var run))
+        {
+            var anchor = run.Image is { IsFloating: true } image ? image.VerticalAnchor
+                : run.Shape is { IsFloating: true } ? run.Shape.Placement?.VerticalAnchor
+                : run.Chart is { IsFloating: true } ? run.Chart.Placement?.VerticalAnchor
+                : run.WordArt is { IsFloating: true } ? run.WordArt.Placement?.VerticalAnchor
+                : run.SmartArt is { IsFloating: true } ? run.SmartArt.Placement?.VerticalAnchor
+                : run.DrawingGroup?.Placement.VerticalAnchor;
+            return anchor is VerticalAnchor.Page or VerticalAnchor.Margin;
+        }
+        return false;
+    }
+
+    private double FloatingVerticalOffset(
+        int block, int runIndex, double x, double y, Func<int, double, double, double> flowOffset) =>
+        IsFixedVerticalAnchor(block, runIndex) ? 0 : flowOffset(block, x, y);
 
     private void ShiftBodyObjects(Func<int, double, double, double> offsetForOwnedObject)
     {
@@ -7973,7 +8030,7 @@ public sealed partial class DocumentView : Control
         void ShiftGroup(FloatingGroupData group, double? inheritedOffset = null)
         {
             var offset = inheritedOffset
-                ?? offsetForOwnedObject(group.BlockIndex, group.Rect.X, group.Rect.Y);
+                ?? FloatingVerticalOffset(group.BlockIndex, group.RunIndex, group.Rect.X, group.Rect.Y, offsetForOwnedObject);
             group.Rect = ShiftRectBy(group.Rect, offset);
             foreach (var child in group.Children)
             {
@@ -7987,13 +8044,13 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var shape in _floatingShapes)
-            ShiftShape(shape, offsetForOwnedObject(shape.BlockIndex, shape.Rect.X, shape.Rect.Y));
+            ShiftShape(shape, FloatingVerticalOffset(shape.BlockIndex, shape.RunIndex, shape.Rect.X, shape.Rect.Y, offsetForOwnedObject));
         foreach (var chart in _floatingCharts)
-            ShiftChart(chart, offsetForOwnedObject(chart.BlockIndex, chart.Rect.X, chart.Rect.Y));
+            ShiftChart(chart, FloatingVerticalOffset(chart.BlockIndex, chart.RunIndex, chart.Rect.X, chart.Rect.Y, offsetForOwnedObject));
         foreach (var wordArt in _floatingWordArts)
-            ShiftWordArt(wordArt, offsetForOwnedObject(wordArt.BlockIndex, wordArt.Rect.X, wordArt.Rect.Y));
+            ShiftWordArt(wordArt, FloatingVerticalOffset(wordArt.BlockIndex, wordArt.RunIndex, wordArt.Rect.X, wordArt.Rect.Y, offsetForOwnedObject));
         foreach (var smartArt in _floatingSmartArts)
-            ShiftSmartArt(smartArt, offsetForOwnedObject(smartArt.BlockIndex, smartArt.Rect.X, smartArt.Rect.Y));
+            ShiftSmartArt(smartArt, FloatingVerticalOffset(smartArt.BlockIndex, smartArt.RunIndex, smartArt.Rect.X, smartArt.Rect.Y, offsetForOwnedObject));
         foreach (var group in _floatingGroups) ShiftGroup(group);
         foreach (var shape in _inlineShapes)
             ShiftShape(shape, offsetForOwnedObject(shape.BlockIndex, shape.Rect.X, shape.Rect.Y));
@@ -8016,15 +8073,21 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _floatingSnapshots.Count; i++)
         {
             var snapshot = _floatingSnapshots[i];
-            var offset = offsetForOwnedObject(snapshot.BlockIndex, snapshot.Rect.XDip, snapshot.Rect.YDip);
+            var offset = FloatingVerticalOffset(snapshot.BlockIndex, snapshot.RunIndex,
+                snapshot.Rect.XDip, snapshot.Rect.YDip, offsetForOwnedObject);
             _floatingSnapshots[i] = snapshot with { Rect = ShiftPlannerRectBy(snapshot.Rect, offset) };
         }
 
         for (var i = 0; i < _wrapExclusions.Count; i++)
         {
             var zone = _wrapExclusions[i];
-            var offset = offsetForOwnedObject(zone.BlockIndex, zone.Rect.XDip, zone.Rect.YDip);
-            _wrapExclusions[i] = zone with { Rect = ShiftPlannerRectBy(zone.Rect, offset) };
+            var offset = FloatingVerticalOffset(zone.BlockIndex, zone.RunIndex,
+                zone.Rect.XDip, zone.Rect.YDip, offsetForOwnedObject);
+            _wrapExclusions[i] = zone with
+            {
+                Rect = ShiftPlannerRectBy(zone.Rect, offset),
+                Polygon = zone.Polygon?.Select(vertex => vertex with { YDip = vertex.YDip + offset }).ToArray()
+            };
         }
 
         for (var i = 0; i < _dropCapLayoutPlans.Count; i++)
@@ -9645,7 +9708,12 @@ public sealed partial class DocumentView : Control
                 geometry.Width,
                 firstBand,
                 continuationBand,
-                atomicEquations: true);
+                atomicEquations: true,
+                measureText: (layout, text) => Build(text, RunFormatting.Default with
+                {
+                    FontSizePt = layout.FontSizePt,
+                    FontFamily = layout.FontFamily
+                }).WidthIncludingTrailingWhitespace);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -10794,10 +10862,36 @@ public sealed partial class DocumentView : Control
             columnPlan: _columnPlan.WidthsDip is null ? null : _columnPlan,
             columnAtContentY: _columnPlan.WidthsDip is null ? null : y =>
                 FlowColumn(Math.Max(0, (int)(y / _layoutTextAreaHeight))));
+        IReadOnlyList<DocumentFloatingWrapExclusionZone> zones = _wrapExclusions;
+        if (_verticalWrapOffsetForLine is { } offsetForLine)
+        {
+            var page = PageIndexFromPageSpaceY(plan.PageSpaceYDip);
+            var offset = offsetForLine(plan.PageSpaceYDip, ColumnIndexForPage(plan.ColumnLeftDip, page));
+            if (offset > 0.01)
+            {
+                zones = _wrapExclusions.Select(zone =>
+                {
+                    if (!IsFixedVerticalAnchor(zone.BlockIndex, zone.RunIndex)
+                        || PageIndexFromPageSpaceY(zone.Rect.YDip) != page)
+                        return zone;
+                    return zone with
+                    {
+                        Rect = zone.Rect with { YDip = zone.Rect.YDip - offset },
+                        Polygon = zone.Polygon?.Select(point => point with { YDip = point.YDip - offset }).ToArray()
+                    };
+                }).ToArray();
+                plan = DocumentViewLayoutPlanner.BuildFloatingTextWrapLinePlan(
+                    zones, _surfacePlan, currentContentYDip ?? _layoutContentY, peekContentY,
+                    estimatedLineHeight, _contentLeft, _colCount, wrapColumnWidth, _colGap, baseTextWidthDip,
+                    columnPlan: _columnPlan.WidthsDip is null ? null : _columnPlan,
+                    columnAtContentY: _columnPlan.WidthsDip is null ? null : y =>
+                        FlowColumn(Math.Max(0, (int)(y / _layoutTextAreaHeight))));
+            }
+        }
         if (textLeftInsetDip != 0 && plan.TextFragments is not null)
             plan = plan with
             {
-                TextFragments = DocumentViewLayoutPlanner.BuildThroughTextFragments(_wrapExclusions,
+                TextFragments = DocumentViewLayoutPlanner.BuildThroughTextFragments(zones,
                     plan.PageSpaceYDip, estimatedLineHeight, plan.ColumnLeftDip + textLeftInsetDip,
                     baseTextWidthDip, DocumentViewLayoutPlanner.DefaultWrapGapDip,
                     DocumentViewLayoutPlanner.DefaultMinimumLineWidthDip)

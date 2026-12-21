@@ -80,6 +80,10 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         if (type == typeof(WorksheetPageMargins)) return WorksheetPageMargins.Wide;
         if (type == typeof(WorksheetScaleToFit)) return new WorksheetScaleToFit(80, null, null);
         if (type == typeof(WorksheetRepeatRange)) return new WorksheetRepeatRange(1, 2);
+        if (type == typeof(ConditionalFormat))
+            return new ConditionalFormat { AppliesTo = GridRange.Parse("A1:A5", sheet.Id), RuleType = CfRuleType.Formula, FormulaText = "A1>0" };
+        if (type == typeof(DataValidation))
+            return new DataValidation { AppliesTo = GridRange.Parse("A1:A5", sheet.Id), Type = DvType.WholeNumber, Operator = DvOperator.Between };
         if (type == typeof(WorksheetTextImportSource))
             return new WorksheetTextImportSource(2, 2, "example.csv", ",", "UTF-8", null, false, '"', ".", ",", 2, 2);
         if (type == typeof(ChartStockDataReference))
