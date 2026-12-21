@@ -44,13 +44,13 @@ public sealed class XlookupWrappedRangeErrorTests
     }
 
     [Fact]
-    public void MissingExactMatchUsesFallbackAndApproximateSearchStillPropagatesErrors()
+    public void MissingExactAndApproximateMatchesUseFallbackWhenOnlyErrorsOrLargerValuesExist()
     {
         var evaluator = new FormulaEvaluator();
         var sheet = MakeSheet();
         evaluator.Evaluate("=XLOOKUP(\"missing\",IF(TRUE,A1:A3),B1:B3,\"fallback\")", sheet)
             .Should().Be(new TextValue("fallback"));
         evaluator.Evaluate("=XLOOKUP(5,IF(TRUE,A1:A3),B1:B3,\"fallback\",-1)", sheet)
-            .Should().Be(ErrorValue.DivByZero);
+            .Should().Be(new TextValue("fallback"));
     }
 }

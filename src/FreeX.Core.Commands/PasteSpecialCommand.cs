@@ -429,6 +429,12 @@ internal static class PasteArithmetic
     /// </summary>
     public static ScalarValue? ApplyOperation(ScalarValue destination, ScalarValue source, PasteSpecialOperation operation, bool uses1904DateSystem)
     {
+        // Excel leaves the destination untouched when either operand is nonnumeric text,
+        // even when the other operand is an error.
+        if ((destination is TextValue && !TryNumber(destination, uses1904DateSystem, out _)) ||
+            (source is TextValue && !TryNumber(source, uses1904DateSystem, out _)))
+            return null;
+
         if (destination is ErrorValue destinationError)
             return destinationError;
         if (source is ErrorValue sourceError)

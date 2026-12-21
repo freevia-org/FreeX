@@ -812,8 +812,8 @@ public sealed partial class FormulaEvaluator
         for (var index = start; index != end; index += step)
         {
             var candidate = reader.GetValue(index);
-            if (candidate is ErrorValue error)
-                return error;
+            if (candidate is ErrorValue)
+                continue;
 
             if (BuiltInFunctions.ScalarEquals(candidate, lookupValue))
             {
@@ -822,26 +822,15 @@ public sealed partial class FormulaEvaluator
             }
         }
 
-        // Approximate (next-smaller/next-larger) matches only ever consider candidates whose
-        // type class (number / text / bool) matches the lookup value's own type class -- a
-        // text or bool candidate can never be a numeric "next larger/smaller" match, mirroring
-        // BuiltInFunctions.Lookup.Modern.cs's TryFindApproximateMatchIndexLinear (the general,
-        // non-fast-path XMATCH/XLOOKUP implementation).
-        //
-        // A genuinely blank lookup_value must be coerced to the numeric class here too (Excel
-        // treats a blank lookup_value as 0 for approximate match), mirroring
-        // ApproxLookupClassForLookupValue's use in the legacy VLOOKUP/HLOOKUP/MATCH/LOOKUP fast
-        // paths (R75-formula-lookup-vhx-4-2 / R106).
-        var lookupClass = BuiltInFunctions.ApproxLookupClassForLookupValue(lookupValue);
+        // Modern approximate lookups use cross-type ordering and skip error cells.
+        // Keep this path consistent with TryFindApproximateMatchIndexLinear.
         var best = -1;
         ScalarValue bestValue = BlankValue.Instance;
         for (var index = start; index != end; index += step)
         {
             var candidate = reader.GetValue(index);
-            if (candidate is ErrorValue error)
-                return error;
-
-            if (candidate is not BlankValue && BuiltInFunctions.ApproxLookupTypeClass(candidate) != lookupClass) continue;
+            if (candidate is ErrorValue)
+                continue;
 
             var candidateVsLookup = BuiltInFunctions.CompareScalar(candidate, lookupValue);
             if (nextSmaller)
