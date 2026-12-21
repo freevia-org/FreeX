@@ -116,7 +116,10 @@ public sealed record DrawingObjectTextGlyphPlan(
     double Y,
     double Width,
     double Height,
-    RunFormatting Formatting);
+    RunFormatting Formatting)
+{
+    public string Text { get; init; } = Character.ToString();
+}
 
 public sealed record DrawingObjectTextCaretStopPlan(
     int ParagraphIndex,
@@ -239,13 +242,14 @@ public static class DrawingObjectTextLayoutPlanner
             {
                 var wordText = paragraphRuns[wordRun].Text ?? string.Empty;
                 var wordOffset = wordRun == runPosition ? offset : 0;
-                for (; wordOffset < wordText.Length; wordOffset++)
+                for (; wordOffset < wordText.Length;)
                 {
-                    var wordCharacter = wordText[wordOffset];
-                    if (wordCharacter is '\r' or '\n' || char.IsWhiteSpace(wordCharacter))
+                    var element = System.Globalization.StringInfo.GetNextTextElement(wordText, wordOffset);
+                    if (char.IsWhiteSpace(element[0]))
                         return wordWidth;
                     wordWidth += Math.Max(1, measure(
-                        wordCharacter.ToString(), paragraphRuns[wordRun].Formatting));
+                        element, paragraphRuns[wordRun].Formatting));
+                    wordOffset += element.Length;
                 }
             }
 
@@ -264,9 +268,10 @@ public static class DrawingObjectTextLayoutPlanner
                 hasRun = true;
                 current.CaretStops.Add(new TextLayoutCaret(
                     run.ParagraphIndex, run.RunIndex, 0, current.Width, run.Formatting));
-                for (var offset = 0; offset < text.Length; offset++)
+                for (var offset = 0; offset < text.Length;)
                 {
-                    var character = text[offset];
+                    var element = System.Globalization.StringInfo.GetNextTextElement(text, offset);
+                    var character = element[0];
                     if (character is '\r' or '\n')
                     {
                         var breakLength = character == '\r'
@@ -280,7 +285,7 @@ public static class DrawingObjectTextLayoutPlanner
                         StartLine(paragraph.Alignment);
                         current.CaretStops.Add(new TextLayoutCaret(
                             run.ParagraphIndex, run.RunIndex, offset + breakLength, current.Width, run.Formatting));
-                        offset += breakLength - 1;
+                        offset += breakLength;
                         continue;
                     }
 
@@ -300,7 +305,7 @@ public static class DrawingObjectTextLayoutPlanner
                         }
                     }
 
-                    var glyphWidth = Math.Max(1, measure(character.ToString(), run.Formatting));
+                    var glyphWidth = Math.Max(1, measure(element, run.Formatting));
                     if (current.Width > 0 && current.Width + glyphWidth > contentWidth)
                     {
                         FinishLine();
@@ -312,11 +317,12 @@ public static class DrawingObjectTextLayoutPlanner
                     var glyphHeight = Math.Max(1, lineHeight(run.Formatting));
                     current.LineHeight = Math.Max(current.LineHeight, glyphHeight);
                     current.Glyphs.Add(new TextLayoutGlyph(
-                        character, run.ParagraphIndex, run.RunIndex, offset,
+                        element, run.ParagraphIndex, run.RunIndex, offset,
                         current.Width, glyphWidth, glyphHeight, run.Formatting));
                     current.Width += glyphWidth;
                     current.CaretStops.Add(new TextLayoutCaret(
-                        run.ParagraphIndex, run.RunIndex, offset + 1, current.Width, run.Formatting));
+                        run.ParagraphIndex, run.RunIndex, offset + element.Length, current.Width, run.Formatting));
+                    offset += element.Length;
                 }
             }
 
@@ -352,7 +358,7 @@ public static class DrawingObjectTextLayoutPlanner
                 if (y >= heightDip)
                     continue;
                 glyphs.Add(new DrawingObjectTextGlyphPlan(
-                    glyph.Character,
+                    glyph.Text[0],
                     glyph.ParagraphIndex,
                     glyph.RunIndex,
                     glyph.Offset,
@@ -361,7 +367,7 @@ public static class DrawingObjectTextLayoutPlanner
                     TextInsetDip + y + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
                     glyph.Width,
                     glyph.Height,
-                    glyph.Formatting));
+                    glyph.Formatting) { Text = glyph.Text });
             }
             foreach (var caret in line.CaretStops)
             {
@@ -393,7 +399,7 @@ public static class DrawingObjectTextLayoutPlanner
     }
 
     private sealed record TextLayoutGlyph(
-        char Character,
+        string Text,
         int ParagraphIndex,
         int RunIndex,
         int Offset,

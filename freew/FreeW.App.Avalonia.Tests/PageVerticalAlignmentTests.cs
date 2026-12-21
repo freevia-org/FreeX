@@ -206,6 +206,97 @@ public sealed class PageVerticalAlignmentTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(VerticalAnchor.Page, PageVerticalAlignment.Center)]
+    [InlineData(VerticalAnchor.Margin, PageVerticalAlignment.Center)]
+    [InlineData(VerticalAnchor.Paragraph, PageVerticalAlignment.Center)]
+    [InlineData(VerticalAnchor.Page, PageVerticalAlignment.Justified)]
+    [InlineData(VerticalAnchor.Margin, PageVerticalAlignment.Justified)]
+    [InlineData(VerticalAnchor.Paragraph, PageVerticalAlignment.Justified)]
+    public async Task Floating_objects_follow_their_vertical_frame(VerticalAnchor anchor, PageVerticalAlignment alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            (double Body, Rect Image, Rect Snapshot, Rect Wrap) Measure(PageVerticalAlignment mode, bool withImage)
+            {
+                var doc = ThreeParagraphs(mode);
+                if (withImage)
+                {
+                    var paragraph = (Paragraph)doc.Blocks[1];
+                    paragraph.Runs.Add(new Run(string.Empty, RunFormatting.Default)
+                    {
+                        Image = new InlineImage([1], 30, 30)
+                        {
+                            Wrapping = ImageWrapping.Square,
+                            VerticalAnchor = anchor,
+                            VerticalOffsetPt = 350
+                        }
+                    });
+                }
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                return (view.GetPlacedForBlock(1).First().Y,
+                    withImage ? view.FloatingImageRects.Single().Rect : default,
+                    withImage ? view.FloatingSnapshotRectsForTest.Single().Rect : default,
+                    withImage ? view.WrapExclusionZones.Single().Rect : default);
+            }
+
+            var top = Measure(PageVerticalAlignment.Top, true);
+            var aligned = Measure(alignment, true);
+            var withoutImage = Measure(alignment, false);
+            aligned.Body.Should().BeApproximately(withoutImage.Body, 0.01,
+                "floating objects do not consume flow height");
+            var flowOffset = aligned.Body - top.Body;
+            flowOffset.Should().BeGreaterThan(0);
+            var expected = anchor == VerticalAnchor.Paragraph ? flowOffset : 0;
+            (aligned.Image.Y - top.Image.Y).Should().BeApproximately(expected, 0.01);
+            (aligned.Snapshot.Y - top.Snapshot.Y).Should().BeApproximately(expected, 0.01);
+            (aligned.Wrap.Y - top.Wrap.Y).Should().BeApproximately(expected, 0.01);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(PageVerticalAlignment.Center, VerticalAnchor.Page)]
+    [InlineData(PageVerticalAlignment.Bottom, VerticalAnchor.Margin)]
+    [InlineData(PageVerticalAlignment.Justified, VerticalAnchor.Page)]
+    public async Task Fixed_frame_wrap_is_respected_after_vertical_alignment(
+        PageVerticalAlignment alignment, VerticalAnchor anchor)
+    {
+        await Session.Dispatch(() =>
+        {
+            DocumentView Measure(double? offset)
+            {
+                var doc = ThreeParagraphs(alignment);
+                if (offset is { } y)
+                {
+                    ((Paragraph)doc.Blocks[0]).Runs.Add(new Run(string.Empty, RunFormatting.Default)
+                    {
+                        Image = new InlineImage([1], 90, 40)
+                        {
+                            Wrapping = ImageWrapping.Square,
+                            VerticalAnchor = anchor,
+                            VerticalOffsetPt = y
+                        }
+                    });
+                }
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                return view;
+            }
+
+            var baseline = Measure(null).GetPlacedForBlock(1).First().Y;
+            var origin = Measure(0).FloatingImageRects.Single().Rect.Y;
+            var view = Measure((baseline - origin) * 72 / 96);
+            var image = view.FloatingImageRects.Single().Rect;
+            var glyphs = Enumerable.Range(0, 3).SelectMany(view.GetPlacedForBlock)
+                .Where(p => p.W > 0 && !char.IsWhiteSpace(p.Ch)).ToArray();
+            glyphs.Should().OnlyContain(p => p.Y + p.LineHeight <= image.Top || p.Y >= image.Bottom
+                || p.X + p.W <= image.Left || p.X >= image.Right);
+        }, CancellationToken.None);
+    }
+
     private static double MeasureFirstGlyph(PageVerticalAlignment alignment, out double offset)
     {
         var view = new DocumentView();

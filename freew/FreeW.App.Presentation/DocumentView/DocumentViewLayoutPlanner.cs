@@ -396,7 +396,8 @@ public sealed record DocumentFloatingWrapExclusionZone(
     ImageWrapping Wrapping,
     FloatingWrapTextSide WrapTextSide = FloatingWrapTextSide.BothSides,
     int BlockIndex = -1,
-    IReadOnlyList<DocumentFloatPoint>? Polygon = null);
+    IReadOnlyList<DocumentFloatPoint>? Polygon = null,
+    int RunIndex = -1);
 
 public sealed record DocumentFloatingWrapReservationPlan(
     DocumentFloatingObjectKind Kind,
@@ -1781,7 +1782,7 @@ public static class DocumentViewLayoutPlanner
         if (zone is null)
             return null;
 
-        zone = zone with { BlockIndex = snapshot.BlockIndex };
+        zone = zone with { BlockIndex = snapshot.BlockIndex, RunIndex = snapshot.RunIndex };
         if (snapshot.Wrapping is not (ImageWrapping.Tight or ImageWrapping.Through) || snapshot.WrapPolygon is not { Points.Count: >= 3 } polygon
             || snapshot.Rect.WidthDip <= 0 || snapshot.Rect.HeightDip <= 0
             || !double.IsFinite(snapshot.RotationAngle))
