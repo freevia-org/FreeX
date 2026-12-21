@@ -25,11 +25,25 @@ internal sealed record AvaloniaChartDataTablePlan(
     bool ShowOutline,
     bool ShowHorizontalBorder,
     bool ShowVerticalBorder,
-    IReadOnlyDictionary<int, int> LegendKeySeries)
+    IReadOnlyDictionary<int, int> LegendKeySeries,
+    bool SeriesRows = false)
 {
     public AvaloniaChartDataTablePlan AlignToPlotArea(double left, double width, ITextMeasurer measurer)
     {
         var alignedWidth = Math.Max(1, width);
+        if (SeriesRows)
+        {
+            var grid = ChartDataTableLayoutPlanner.PlanSeriesRowColumns(
+                Rows, LegendKeySeries, left, alignedWidth, FontSize, measurer, AvaloniaChartRenderer.ChartUiFontFamily.Name);
+            return this with
+            {
+                Left = grid.Left,
+                Width = grid.Widths.Sum(),
+                ColumnWidths = grid.Widths,
+                FontSize = grid.FontSize,
+            };
+        }
+
         var columns = ChartDataTableLayoutPlanner.PlanColumns(
             Rows, LegendKeySeries, alignedWidth, FontSize, measurer, AvaloniaChartRenderer.ChartUiFontFamily.Name);
         return this with { Left = left, Width = alignedWidth, ColumnWidths = columns.Widths, FontSize = columns.FontSize };
@@ -96,28 +110,53 @@ internal sealed record AvaloniaChartDataTablePlan(
             outline,
             horizontal,
             vertical,
-            legendKeys);
+            legendKeys,
+            ChartDataTableRowsPlanner.UsesSeriesRows(chart));
     }
 
     public void Render(Canvas canvas, Action<int, LayoutRect> renderLegendKey)
     {
         var rowHeight = Height / Rows.Count;
+        // A series-by-category table leaves its top-left cell (above the series names) empty and
+        // unframed, as Excel does: the header row starts at the plot area's left edge.
+        var headerLeft = SeriesRows && ColumnWidths.Count > 0 ? Left + ColumnWidths[0] : Left;
         canvas.Children.Add(new Rectangle
         {
-            Width = this.Width,
-            Height = this.Height,
+            Width = Left + this.Width - headerLeft,
+            Height = SeriesRows ? rowHeight : this.Height,
             Fill = Background,
-            Stroke = ShowOutline ? BorderBrush : null,
-            StrokeThickness = ShowOutline ? BorderThickness : 0,
             IsHitTestVisible = false,
-        }.Place(Left, Top));
+        }.Place(headerLeft, Top));
+        if (SeriesRows)
+        {
+            canvas.Children.Add(new Rectangle
+            {
+                Width = this.Width,
+                Height = Math.Max(0, this.Height - rowHeight),
+                Fill = Background,
+                IsHitTestVisible = false,
+            }.Place(Left, Top + rowHeight));
+        }
+
+        if (ShowOutline && BorderThickness > 0)
+        {
+            AddLine(canvas, headerLeft, Top, Left + Width, Top);
+            AddLine(canvas, Left, Top + Height, Left + Width, Top + Height);
+            AddLine(canvas, Left + Width, Top, Left + Width, Top + Height);
+            AddLine(canvas, Left, SeriesRows ? Top + rowHeight : Top, Left, Top + Height);
+            if (SeriesRows)
+            {
+                AddLine(canvas, Left, Top + rowHeight, headerLeft, Top + rowHeight);
+                AddLine(canvas, headerLeft, Top, headerLeft, Top + rowHeight);
+            }
+        }
 
         var columnLeft = Left;
         for (var column = 0; column < ColumnWidths.Count - 1; column++)
         {
             columnLeft += ColumnWidths[column];
             if (ShowVerticalBorder && BorderThickness > 0)
-                AddVerticalBorder(canvas, columnLeft);
+                AddLine(canvas, columnLeft, SeriesRows && column == 0 ? Top + rowHeight : Top, columnLeft, Top + Height);
         }
 
         for (var index = 0; index < Rows.Count; index++)
@@ -126,14 +165,14 @@ internal sealed record AvaloniaChartDataTablePlan(
             for (var column = 0; column < ColumnWidths.Count; column++)
             {
                 var value = column < Rows[index].Count ? Rows[index][column] : string.Empty;
-                var hasKey = index == 0 && LegendKeySeries.TryGetValue(column, out _);
+                var hasKey = ChartDataTableLegendKeyPlanner.TryGetKey(SeriesRows, LegendKeySeries, index, column, out var keySeries);
                 var keyWidth = hasKey ? Math.Min(12, Math.Max(0, ColumnWidths[column] - 8)) : 0;
                 if (hasKey)
                 {
                     value = ChartDataTableLegendKeyPlanner.GetLabel(value, hasKey);
                     var keySize = Math.Min(8, Math.Min(keyWidth, rowHeight));
                     if (keySize > 0)
-                        renderLegendKey(LegendKeySeries[column], new LayoutRect(
+                        renderLegendKey(keySeries, new LayoutRect(
                             columnX + 4, Top + index * rowHeight + (rowHeight - keySize) / 2, keySize, keySize));
                 }
                 var text = new TextBlock
@@ -143,6 +182,7 @@ internal sealed record AvaloniaChartDataTablePlan(
                     FontSize = FontSize,
                     Foreground = TextBrush,
                     VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                    TextAlignment = SeriesRows && column > 0 ? TextAlignment.Center : TextAlignment.Left,
                     TextWrapping = TextWrapping.NoWrap,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     Margin = new global::Avalonia.Thickness(4, 0),
@@ -157,35 +197,22 @@ internal sealed record AvaloniaChartDataTablePlan(
             }
 
             if (ShowHorizontalBorder && BorderThickness > 0 && index > 0)
-                AddHorizontalBorder(canvas, Top + index * rowHeight);
+                AddLine(canvas, Left, Top + index * rowHeight, Left + Width, Top + index * rowHeight);
         }
 
     }
 
-    private void AddHorizontalBorder(Canvas canvas, double y)
+    private void AddLine(Canvas canvas, double x1, double y1, double x2, double y2)
     {
         canvas.Children.Add(new Line
         {
-            StartPoint = new global::Avalonia.Point(Left, y),
-            EndPoint = new global::Avalonia.Point(Left + Width, y),
+            StartPoint = new global::Avalonia.Point(x1, y1),
+            EndPoint = new global::Avalonia.Point(x2, y2),
             Stroke = BorderBrush,
             StrokeThickness = BorderThickness,
             IsHitTestVisible = false,
         });
     }
-
-    private void AddVerticalBorder(Canvas canvas, double x)
-    {
-        canvas.Children.Add(new Line
-        {
-            StartPoint = new global::Avalonia.Point(x, Top),
-            EndPoint = new global::Avalonia.Point(x, Top + Height),
-            Stroke = BorderBrush,
-            StrokeThickness = BorderThickness,
-            IsHitTestVisible = false,
-        });
-    }
-
 }
 
 internal static class AvaloniaChartDataTableControlExtensions

@@ -63,9 +63,9 @@ public sealed class ChartHiddenSourceLayoutTests
         Assert.Equal(new[] { 0, 2 }, request.Series.Select(s => s.SeriesIndex));
         Assert.Equal(new double?[] { 22, 23 }, request.Series[0].Values);
         Assert.Equal(new double?[] { 42, 43 }, request.Series[1].Values);
-        Assert.Equal(new[] { "", "2,1", "4,1" }, request.DataTableRows![0]);
-        Assert.Equal(new[] { "1,2", "2,2", "4,2" }, request.DataTableRows[1]);
-        Assert.Equal(new[] { "1,3", "2,3", "4,3" }, request.DataTableRows[2]);
+        Assert.Equal(new[] { "", "1,2", "1,3" }, request.DataTableRows![0]);
+        Assert.Equal(new[] { "2,1", "2,2", "2,3" }, request.DataTableRows[1]);
+        Assert.Equal(new[] { "4,1", "4,2", "4,3" }, request.DataTableRows[2]);
     }
 
     [Fact]
@@ -78,9 +78,12 @@ public sealed class ChartHiddenSourceLayoutTests
         chart.SeriesColumnMappings = [new(0, 1), new(1, 4)];
         var request = Build(chart, new Sheet(SheetId.New(), "Source"));
 
-        Assert.Equal(new[] { "", "* Series 1", "* Series 2" }, request.DataTableRows![0]);
-        Assert.Equal(new[] { "", "2,1", "2,4" }, request.DataTableRows[2]);
-        Assert.All(request.DataTableRows, row => Assert.Equal(3, row.Count));
+        Assert.Equal("* Series 1", request.DataTableRows![1][0]);
+        Assert.Equal("* Series 2", request.DataTableRows[2][0]);
+        Assert.Equal("2,1", request.DataTableRows[1][2]);
+        Assert.Equal("2,4", request.DataTableRows[2][2]);
+        Assert.Equal(3, request.DataTableRows.Count);
+        Assert.All(request.DataTableRows, row => Assert.Equal(request.DataTableRows[0].Count, row.Count));
         Assert.Equal(new Dictionary<int, int> { [1] = 0, [2] = 1 },
             ChartDataTableLegendKeyPlanner.GetKeys(chart, request, request.DataTableRows));
     }

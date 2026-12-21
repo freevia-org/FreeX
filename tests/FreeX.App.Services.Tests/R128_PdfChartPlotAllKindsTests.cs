@@ -543,10 +543,20 @@ public sealed class R128_PdfChartPlotAllKindsTests
         page.Ops.OfType<PdfFillRect>()
             .Should().Contain(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B),
                 "the configured data-table fill should be emitted as PDF vector geometry");
-        var table = page.Ops.OfType<PdfFillRect>().Single(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B));
-        var axisLabel = page.Ops.OfType<PdfText>().Where(text => text.Text == "Jan" && text.FontFamily is not null).MaxBy(text => text.Y)!;
-        axisLabel.Y.Should().BeGreaterThan(table.Y + table.Height,
-            "the category-axis label must remain above the data-table footer");
+        // Excel's series-by-category table: the header row (categories) starts at the plot's left
+        // edge and replaces the category axis labels; the series rows extend left of the plot for
+        // the series names. So the table fill comes in two parts.
+        var tableFills = page.Ops.OfType<PdfFillRect>().Where(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B)).ToArray();
+        tableFills.Should().HaveCount(2);
+        var header = tableFills.MaxBy(rect => rect.Y)!;
+        var body = tableFills.MinBy(rect => rect.Y)!;
+        header.X.Should().BeGreaterThan(body.X, "the empty top-left cell is not part of the table");
+        var chartTexts = page.Ops.OfType<PdfText>().Where(text => text.FontFamily is null).ToArray();
+        chartTexts.Should().Contain(text => text.Text == "Jan" && text.Y > header.Y && text.Y < header.Y + header.Height,
+            "the categories head the table's columns");
+        chartTexts.Count(text => text.Text == "Jan").Should().Be(1, "the table replaces the category axis labels");
+        chartTexts.Should().Contain(text => text.Text == "Sales" && text.Y > body.Y && text.Y < body.Y + body.Height &&
+            text.X < header.X, "the series name sits left of the plot area");
         page.Ops.OfType<PdfLine>()
             .Should().Contain(line => line.Color == new PdfColor(border.R, border.G, border.B) && line.LineWidth > 0,
                 "the configured data-table borders should be emitted as visible PDF lines");
@@ -653,8 +663,10 @@ public sealed class R128_PdfChartPlotAllKindsTests
         var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
             .Pages.Single().Ops.OfType<PdfLine>()
             .Where(line => line.Color == new PdfColor(border.R, border.G, border.B)).ToArray();
-        ops.Count(line => line.Y1 == line.Y2).Should().Be((outline ? 2 : 0) + (horizontal ? 3 : 0));
-        ops.Count(line => line.X1 == line.X2).Should().Be((outline ? 2 : 0) + (vertical ? 1 : 0));
+        // One series over three categories: a header row plus one series row, and a series-name
+        // column plus three category columns. The outline steps around the empty top-left cell.
+        ops.Count(line => line.Y1 == line.Y2).Should().Be((outline ? 3 : 0) + (horizontal ? 1 : 0));
+        ops.Count(line => line.X1 == line.X2).Should().Be((outline ? 3 : 0) + (vertical ? 3 : 0));
     }
 
     [Fact]

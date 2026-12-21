@@ -161,6 +161,58 @@ public sealed class DrawingObjectVisualPlannerTests
     }
 
     [Fact]
+    public void ShapeLists_RenderMarkersAndHangingIndentsWithoutEditableOffsets()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 120, 100);
+        void Add(string text, ListKind kind, int level, int? restart = null)
+        {
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ListKind = kind, ListLevel = level, ListStartOverride = restart
+                }
+            };
+            paragraph.Runs.Add(new Run(text, RunFormatting.Default));
+            shape.TextParagraphs.Add(paragraph);
+        }
+        Add("one two three four", ListKind.Number, 0);
+        Add("nested", ListKind.Bullet, 1);
+        Add("two", ListKind.Number, 0);
+        Add("restart", ListKind.Number, 0, 7);
+        var plan = DrawingObjectTextLayoutPlanner.BuildTextPlan(shape);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 110, 200, (s, _) => s.Length * 8, _ => 12);
+        var markers = layout.Glyphs.Where(g => g.IsListMarker).ToArray();
+        markers.Select(g => g.Text).Should().Equal("1.", "\u2022", "2.", "7.");
+        markers.Should().OnlyContain(g => g.RunIndex == -1);
+        var first = layout.Glyphs.First(g => !g.IsListMarker && g.ParagraphIndex == 0);
+        var nested = layout.Glyphs.First(g => !g.IsListMarker && g.ParagraphIndex == 1);
+        nested.X.Should().BeGreaterThan(first.X);
+        layout.Glyphs.Where(g => !g.IsListMarker && g.ParagraphIndex == 0 && g.LineIndex > first.LineIndex)
+            .Should().OnlyContain(g => g.X >= first.X);
+        layout.CaretStops.Should().OnlyContain(c => c.RunIndex >= 0);
+    }
+
+    [Fact]
+    public void RtlShapeList_HangsMarkerOnRightAndKeepsWrappedTextInsideIndent()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 110, 100);
+        var paragraph = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Bullet, Rtl = true }
+        };
+        paragraph.Runs.Add(new Run("one two three four", RunFormatting.Default));
+        shape.TextParagraphs.Add(paragraph);
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
+            DrawingObjectTextLayoutPlanner.BuildTextPlan(shape), 110, 200, (s, _) => s.Length * 8, _ => 12);
+        var marker = layout.Glyphs.Single(g => g.IsListMarker);
+        var firstLine = layout.Glyphs.Where(g => !g.IsListMarker && g.LineIndex == marker.LineIndex);
+        marker.X.Should().BeGreaterThan(firstLine.Max(g => g.X + g.Width));
+        layout.Glyphs.Where(g => !g.IsListMarker).Select(g => g.LineIndex).Distinct().Count().Should().BeGreaterThan(1);
+        layout.CaretStops.Should().OnlyContain(c => c.RunIndex == 0);
+    }
+
+    [Fact]
     public void ShapeTextPlan_NonListParagraphStillDefaultsToNoListKind()
     {
         // Sibling no-regression case: an ordinary (non-list) text-box paragraph must keep
@@ -210,6 +262,25 @@ public sealed class DrawingObjectVisualPlannerTests
         layout.Glyphs.Select(glyph => glyph.LineIndex).Should().Equal(0, 0, 1);
         layout.CaretStops.Select(stop => stop.Offset).Distinct().Should().Equal(0, 2, 7, 8);
         measured.Should().OnlyContain(text => text == accented || text == emoji || text == "x");
+    }
+
+    [Fact]
+    public void TextLayout_ClustersAcrossFormattingRunsWithoutInteriorCaretStops()
+    {
+        var plan = new DrawingObjectTextPlan("", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [new DrawingObjectTextParagraphPlan(TextAlignment.Left,
+            [
+                new DrawingObjectTextRunPlan("e", RunFormatting.Default with { Bold = true }, 0, 0),
+                new DrawingObjectTextRunPlan("\u0301\U0001F469\u200D", RunFormatting.Default, 0, 1),
+                new DrawingObjectTextRunPlan("\U0001F4BBx", RunFormatting.Default, 0, 2)
+            ])]
+        };
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 100, 40, (_, _) => 10, _ => 10);
+        layout.Glyphs.Select(glyph => glyph.Text).Should().Equal("e\u0301", "\U0001F469\u200D\U0001F4BB", "x");
+        layout.Glyphs[0].Formatting.Bold.Should().BeTrue();
+        layout.CaretStops.Select(stop => (stop.RunIndex, stop.Offset)).Distinct()
+            .Should().Equal((0, 0), (1, 1), (2, 2), (2, 3));
     }
 
     [Fact]

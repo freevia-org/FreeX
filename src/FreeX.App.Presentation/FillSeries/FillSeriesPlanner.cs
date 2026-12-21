@@ -1015,6 +1015,12 @@ public static class FillSeriesPlanner
         if (dateUnit == FillSeriesDateUnit.Day)
             return previousValue + step;
 
+        // A weekday step cannot span more than the entire DateTime calendar.
+        // Check before converting to int, including very large finite dialog values.
+        if (dateUnit == FillSeriesDateUnit.Weekday &&
+            (!double.IsFinite(step) || Math.Abs(Math.Truncate(step)) > 3_652_059))
+            return double.NaN;
+
         var wholeStep = (int)Math.Truncate(step);
         if (wholeStep == 0)
             return previousValue;
@@ -1090,18 +1096,38 @@ public static class FillSeriesPlanner
 
     private static double AddWeekdays(double value, int weekdays, bool uses1904DateSystem)
     {
-        var date = ToCalendarDate(value, uses1904DateSystem);
-        var direction = Math.Sign(weekdays);
-        for (var remaining = Math.Abs(weekdays); remaining > 0;)
+        try
         {
-            date = date.AddDays(direction);
-            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
-                continue;
+            var date = ToCalendarDate(value, uses1904DateSystem);
+            var direction = Math.Sign(weekdays);
+            var remaining = Math.Abs(weekdays);
 
-            remaining--;
+            // Move off a weekend before skipping whole weeks, so the remaining
+            // weekday count has the same meaning for every starting day.
+            while (remaining > 0 && date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            {
+                date = date.AddDays(direction);
+                if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                    remaining--;
+            }
+
+            date = date.AddDays(direction * (remaining / 5 * 7));
+            remaining %= 5;
+            while (remaining > 0)
+            {
+                date = date.AddDays(direction);
+                if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                    remaining--;
+            }
+
+            return FromCalendarDate(date, uses1904DateSystem);
         }
-
-        return FromCalendarDate(date, uses1904DateSystem);
+        catch (Exception error) when (error is ArgumentException or OverflowException)
+        {
+            // DateTime.AddDays and calendar conversions reject dates outside
+            // their representable range. The caller stops this series on NaN.
+            return double.NaN;
+        }
     }
 
     private static DateTime ToCalendarDate(double serial, bool uses1904DateSystem) =>

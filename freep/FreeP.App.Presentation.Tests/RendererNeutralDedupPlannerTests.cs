@@ -58,6 +58,29 @@ public sealed class RendererNeutralDedupPlannerTests
     }
 
     [Fact]
+    public void Scene3dProjectionPlanner_RightUpProjectsIsometricAxesAroundShapeCenter()
+    {
+        var bounds = new LayoutRect(10, 20, 100, 60);
+        var projection = Scene3dProjectionPlanner.Plan(bounds, "ISOMETRICRIGHTUP");
+        double xLengthSquared = projection.M11 * projection.M11 + projection.M12 * projection.M12;
+        double yLengthSquared = projection.M21 * projection.M21 + projection.M22 * projection.M22;
+        double dot = projection.M11 * projection.M21 + projection.M12 * projection.M22;
+        xLengthSquared.Should().BeApproximately(2.0 / 3, 1e-10);
+        yLengthSquared.Should().BeApproximately(xLengthSquared, 1e-10);
+        dot.Should().BeApproximately(-1.0 / 3, 1e-10);
+        projection.M12.Should().BeNegative();
+        projection.M21.Should().Be(0);
+        (60 * projection.M11 + 50 * projection.M21 + projection.OffsetX).Should().BeApproximately(60, 1e-10);
+        (60 * projection.M12 + 50 * projection.M22 + projection.OffsetY).Should().BeApproximately(50, 1e-10);
+
+        var shape = Shape(1, bounds, "isometricRightUp", "", 0);
+        var plan = ShapeAutoFitRenderPlanner.PlanRender(shape, _ => 0);
+        plan.RenderTransform.Should().Be(projection);
+        plan.TextRenderTransform.Should().Be(projection);
+        Scene3dProjectionPlanner.Plan(bounds, "unknownCamera").Should().Be(ShapeAffineTransform.Identity);
+    }
+
+    [Fact]
     public void ShapeMaterialRenderPlanner_ProjectsTheFourImportedShapeRoutes()
     {
         var bounds = new LayoutRect(100, 200, 300, 180);
@@ -1017,6 +1040,8 @@ public sealed class RendererNeutralDedupPlannerTests
         foreach (var source in new[] { wpf, avalonia })
         {
             source.Should().Contain("ShapeAutoFitRenderPlanner.PlanRender");
+            source.Should().Contain("autoFitPlan.RenderTransform");
+            source.Should().Contain("autoFitPlan.TextRenderTransform");
             source.Should().NotContain("ShapeTransformPlanner.PlanShapeRenderTransform");
             source.Should().Contain("ShapeRenderSequence.Dispatch(shape, ref sink)");
             source.Should().Contain("TextRunEffectRenderPlanner");

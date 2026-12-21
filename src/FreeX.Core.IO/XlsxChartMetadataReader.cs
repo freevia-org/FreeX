@@ -250,6 +250,19 @@ internal static class XlsxChartMetadataReader
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
+    // Axis label sizes inherit chartSpace text properties unless an axis supplies its own size.
+    // Seed before axis metadata is read so even an explicit 11-point override is retained.
+    public static void ApplyDefaultAxisLabelFontSizes(XDocument chartXml, ChartModel chart)
+    {
+        var properties = FirstDescendant(chartXml.Root?.Element(ChartNs + "txPr"), DrawingNs + "defRPr");
+        if (!int.TryParse(properties?.Attribute("sz")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
+            return;
+
+        var fontSize = Math.Clamp(size / 100.0, 6, 72);
+        chart.XAxisLabelFontSize = fontSize;
+        chart.YAxisLabelFontSize = fontSize;
+    }
+
     private static void ApplyDefaultTextProperties(XElement? textPropertiesRoot, ChartModel chart)
     {
         var runProperties = FirstDescendant(textPropertiesRoot, DrawingNs + "defRPr");

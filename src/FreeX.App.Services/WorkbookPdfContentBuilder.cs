@@ -2076,7 +2076,11 @@ public static partial class WorkbookPdfContentBuilder
             return false;
         request = ChartErrorBarRangeResolver.Apply(workbook, request, sheet.Id);
         request = ChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
-        chart = request.Chart;
+        // Excel's series-by-category data table replaces the category axis labels with its header
+        // row (shared with the Avalonia chart visual).
+        chart = ChartDataTableLayoutPlanner.HideCategoryLabelsUnderTable(request.Chart);
+        if (!ReferenceEquals(chart, request.Chart))
+            request = request.WithChart(chart);
         request = request.WithChartSize(chartBlock.Bounds.Width, chartBlock.Bounds.Height);
 
         var dataTableRows = chart.DataTable is null || request.Series.Count == 0
@@ -2123,6 +2127,33 @@ public static partial class WorkbookPdfContentBuilder
         catch (NotSupportedException)
         {
             return false;
+        }
+
+        // The series-by-category table's series-name column sits left of the plot area; make room
+        // for it when the value axis labels leave too little (as the Avalonia chart visual does).
+        if (dataTableRows is not null && ChartDataTableRowsPlanner.UsesSeriesRows(chart))
+        {
+            var nameWidth = ChartDataTableLayoutPlanner.MeasureSeriesNameColumn(
+                dataTableRows, ChartDataTableLegendKeyPlanner.GetKeys(chart, request, dataTableRows),
+                dataTableFontSize, textMeasurer);
+            // At most 40% of the plot goes to the names; longer names are trimmed.
+            var shortfall = Math.Min(nameWidth + 2 - chartLayout.PlotArea.Left, request.PlotArea.Width * 0.4);
+            if (shortfall > 0.5 && request.PlotArea.Width - shortfall > 1)
+            {
+                request = request.WithPlotArea(new PlotRect(
+                    request.PlotArea.X + shortfall,
+                    request.PlotArea.Y,
+                    request.PlotArea.Width - shortfall,
+                    request.PlotArea.Height));
+                try
+                {
+                    chartLayout = ChartLayoutEngine.Layout(request);
+                }
+                catch (NotSupportedException)
+                {
+                    return false;
+                }
+            }
         }
 
         AddChartPlotAreaBackgroundOps(
@@ -3131,10 +3162,25 @@ public static partial class WorkbookPdfContentBuilder
         var width = originalPlotArea.Width;
         var top = originalPlotArea.Y + originalPlotArea.Height - height;
         var rowHeight = height / rows.Count;
-        var columns = ChartDataTableLayoutPlanner.PlanColumns(rows, legendKeys, width, fontSize, textMeasurer);
-        var columnWidths = columns.Widths;
-        fontSize = columns.FontSize;
-        var columnCount = columnWidths.Count;
+        var seriesRows = ChartDataTableRowsPlanner.UsesSeriesRows(chart);
+        IReadOnlyList<double> columnWidths;
+        if (seriesRows)
+        {
+            // Excel's series-by-category grid: series names left of the plot, one column per
+            // category slot (shared with the Avalonia chart visual).
+            var grid = ChartDataTableLayoutPlanner.PlanSeriesRowColumns(rows, legendKeys, left, width, fontSize, textMeasurer);
+            columnWidths = grid.Widths;
+            fontSize = grid.FontSize;
+            left = grid.Left;
+            width = grid.Widths.Sum();
+        }
+        else
+        {
+            var columns = ChartDataTableLayoutPlanner.PlanColumns(rows, legendKeys, width, fontSize, textMeasurer);
+            columnWidths = columns.Widths;
+            fontSize = columns.FontSize;
+        }
+        var headerLeft = seriesRows && columnWidths.Count > 0 ? left + columnWidths[0] : left;
 
         var tableFill = table.ResolveFillColor(theme) ?? CellColor.White;
         var tableText = table.ResolveTextColor(theme) ?? new CellColor(64, 64, 64);
@@ -3146,40 +3192,50 @@ public static partial class WorkbookPdfContentBuilder
         var showHorizontal = table.ShowHorizontalBorder != false;
         var showVertical = table.ShowVerticalBorder != false;
 
-        var pdfLeft = ToPdfX(chartBounds.Left + left, scaleX);
-        var pdfTop = ToPdfY(chartBounds.Top + top, pageHeightPoints, scaleY);
-        var pdfWidth = width * scaleX;
-        var pdfHeight = height * scaleY;
-        ops.Add(new PdfFillRect(pdfLeft, pdfTop - pdfHeight, pdfWidth, pdfHeight, ToPdfColor(tableFill)));
+        void AddFill(double x, double y, double w, double h)
+        {
+            if (w <= 0 || h <= 0)
+                return;
+            ops.Add(new PdfFillRect(
+                ToPdfX(chartBounds.Left + x, scaleX),
+                ToPdfY(chartBounds.Top + y + h, pageHeightPoints, scaleY),
+                w * scaleX,
+                h * scaleY,
+                ToPdfColor(tableFill)));
+        }
+
+        // A series-by-category table leaves its top-left cell (above the series names) empty and
+        // unframed, as Excel does: the header row starts at the plot area's left edge.
+        AddFill(headerLeft, top, left + width - headerLeft, seriesRows ? rowHeight : height);
+        if (seriesRows)
+            AddFill(left, top + rowHeight, width, height - rowHeight);
 
         var borderColor = ToPdfColor(tableBorder);
         var lineWidth = borderThickness * ((scaleX + scaleY) / 2);
-        void AddHorizontal(double y)
+        void AddLine(double x1, double y1, double x2, double y2)
         {
             ops.Add(new PdfLine(
-                pdfLeft,
-                ToPdfY(chartBounds.Top + y, pageHeightPoints, scaleY),
-                pdfLeft + pdfWidth,
-                ToPdfY(chartBounds.Top + y, pageHeightPoints, scaleY),
+                ToPdfX(chartBounds.Left + x1, scaleX),
+                ToPdfY(chartBounds.Top + y1, pageHeightPoints, scaleY),
+                ToPdfX(chartBounds.Left + x2, scaleX),
+                ToPdfY(chartBounds.Top + y2, pageHeightPoints, scaleY),
                 borderColor,
                 lineWidth));
         }
 
-        void AddVertical(double x)
-        {
-            var pdfX = ToPdfX(chartBounds.Left + x, scaleX);
-            ops.Add(new PdfLine(pdfX, pdfTop, pdfX, pdfTop - pdfHeight, borderColor, lineWidth));
-        }
+        void AddHorizontal(double y) => AddLine(left, y, left + width, y);
 
         if (lineWidth > 0 && showOutline)
         {
-            AddHorizontal(top);
+            AddLine(headerLeft, top, left + width, top);
             AddHorizontal(top + height);
-        }
-        if (lineWidth > 0 && showOutline)
-        {
-            AddVertical(left);
-            AddVertical(left + width);
+            AddLine(left, seriesRows ? top + rowHeight : top, left, top + height);
+            AddLine(left + width, top, left + width, top + height);
+            if (seriesRows)
+            {
+                AddLine(left, top + rowHeight, headerLeft, top + rowHeight);
+                AddLine(headerLeft, top, headerLeft, top + rowHeight);
+            }
         }
 
         var columnLeft = left;
@@ -3187,7 +3243,7 @@ public static partial class WorkbookPdfContentBuilder
         {
             columnLeft += columnWidths[column];
             if (lineWidth > 0 && showVertical)
-                AddVertical(columnLeft);
+                AddLine(columnLeft, seriesRows && column == 0 ? top + rowHeight : top, columnLeft, top + height);
         }
 
         var textColor = ToPdfColor(tableText);
@@ -3200,11 +3256,10 @@ public static partial class WorkbookPdfContentBuilder
                 if (!string.IsNullOrEmpty(text))
                 {
                     var cellWidth = columnWidths[column];
-                    var hasKey = rowIndex == 0 && legendKeys.TryGetValue(column, out _);
+                    var hasKey = ChartDataTableLegendKeyPlanner.TryGetKey(seriesRows, legendKeys, rowIndex, column, out var seriesIndex);
                     var keyWidth = hasKey ? Math.Min(12, Math.Max(0, cellWidth - 8)) : 0;
                     if (hasKey)
                     {
-                        var seriesIndex = legendKeys[column];
                         var size = Math.Min(8, Math.Min(keyWidth, rowHeight));
                         var keyLeft = cellLeft + 4;
                         var keyCenterY = top + (rowIndex + 0.5) * rowHeight;
@@ -3251,8 +3306,12 @@ public static partial class WorkbookPdfContentBuilder
                         scaleY);
                     if (fittedText.Length > 0)
                     {
+                        // Category headers and values are centered in their columns in Excel.
+                        var textLeft = seriesRows && column > 0
+                            ? cellLeft + ((cellWidth - textMeasurer.Measure(fittedText, null, fontSize, false, false).Width) / 2)
+                            : cellLeft + 4 + keyWidth;
                         ops.Add(new PdfText(
-                            ToPdfX(chartBounds.Left + cellLeft + 4 + keyWidth, scaleX),
+                            ToPdfX(chartBounds.Left + textLeft, scaleX),
                             baseline,
                             Math.Max(1, fontSize * scaleY),
                             PdfFontFace.Regular,

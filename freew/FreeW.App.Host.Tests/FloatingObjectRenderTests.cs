@@ -338,6 +338,38 @@ public sealed class FloatingObjectRenderTests
             "the second paragraph must use a shared hard-break line");
     }
 
+    [StaFact]
+    public void FloatingShapeLists_RenderNumberingAndNestedHangingIndent()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 150, 100, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+        };
+        foreach (var level in new[] { 0, 1, 0 })
+        {
+            var item = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number, ListLevel = level }
+            };
+            item.Runs.Add(new Run("X", RunFormatting.Default));
+            shape.TextParagraphs.Add(item);
+        }
+        var doc = new TextDocument();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromShape(shape));
+        doc.Blocks.Add(paragraph);
+        var view = new DocumentView();
+        var canvas = new Canvas();
+        view.LoadModel(doc);
+        view.SetFloatingCanvas(canvas);
+        var textCanvas = LogicalDescendants<Canvas>(canvas.Children.OfType<Border>().Single()).Single();
+        var glyphs = textCanvas.Children.OfType<TextBlock>().ToArray();
+        glyphs.Where(g => g.Text != "X").Select(g => g.Text).Should().Equal("1.", "1.", "2.");
+        var text = glyphs.Where(g => g.Text == "X").ToArray();
+        Canvas.GetLeft(text[1]).Should().BeGreaterThan(Canvas.GetLeft(text[0]));
+        Canvas.GetLeft(text[2]).Should().Be(Canvas.GetLeft(text[0]));
+    }
+
     [StaTheory]
     [InlineData(ShapeTextDirection.Rotate90)]
     [InlineData(ShapeTextDirection.Rotate270)]

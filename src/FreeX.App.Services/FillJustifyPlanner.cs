@@ -6,7 +6,11 @@ using FreeX.Core.Model;
 namespace FreeX.App.Services;
 
 /// <summary>Plans Excel's Fill &gt; Justify operation using the selected width and the first column's text.</summary>
-public sealed record FillJustifyPlan(IWorkbookCommand? Command, bool ExtendsSelection, LocalizedTextDescriptor? Error = null);
+public sealed record FillJustifyPlan(
+    IWorkbookCommand? Command,
+    bool ExtendsSelection,
+    LocalizedTextDescriptor? Error = null,
+    bool OverwritesBelowSelection = false);
 
 public static class FillJustifyPlanner
 {
@@ -65,18 +69,17 @@ public static class FillJustifyPlanner
         var target = new GridRange(range.Start, new CellAddress(sheet.Id, endRow, range.End.Col));
         if (sheet.MergedRegions.Any(region => region.Overlaps(target)))
             return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_MergedCells"));
-        if (endRow > range.End.Row && sheet.EnumerateCells().Any(item =>
-            item.Address.Row > range.End.Row && item.Address.Row <= endRow &&
-            item.Address.Col == range.Start.Col && (item.Cell.HasFormula || item.Cell.Value is not BlankValue)))
-            return new(null, false, LocalizedTextDescriptor.Resource("FillJustify_WouldOverwrite"));
-
         var edits = new List<(CellAddress Address, Cell NewCell)>();
         var outputRows = new HashSet<uint>();
+        var overwrites = false;
         foreach (var line in lines)
         {
             var row = range.Start.Row + (uint)line.Offset;
             outputRows.Add(row);
             var address = new CellAddress(sheet.Id, row, range.Start.Col);
+            if (row > range.End.Row && sheet.GetCell(address) is { } existing &&
+                (existing.HasFormula || existing.Value is not BlankValue))
+                overwrites = true;
             edits.Add((address, Cell.FromValue(new TextValue(line.Text))));
         }
         foreach (var item in source)
@@ -84,7 +87,7 @@ public static class FillJustifyPlanner
             if (!outputRows.Contains(item.Address.Row))
                 edits.Add((item.Address, Cell.FromValue(BlankValue.Instance)));
         }
-        return new(new EditCellsCommand(sheet.Id, edits), endRow > range.End.Row);
+        return new(new EditCellsCommand(sheet.Id, edits), endRow > range.End.Row, OverwritesBelowSelection: overwrites);
     }
 
     private static IReadOnlyList<string> Wrap(string text, double width, double fontSize)

@@ -913,7 +913,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         }
     }
 
-    private static Transform ToWpfTransform(ShapeAffineTransform transform)
+    internal static Transform ToWpfTransform(ShapeAffineTransform transform)
     {
         var matrixTransform = new MatrixTransform(new Matrix(
             transform.M11,

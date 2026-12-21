@@ -438,6 +438,75 @@ public sealed class DocumentViewFloatingShapeTests
             "pointer drag must resolve against the same run-aware caret layout");
     }
 
+    [Fact]
+    public async Task Complex_script_shape_list_keeps_marker_out_of_text_and_pdf_content()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 200, shapeHeightPt: 100, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Clear();
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number, ListLevel = 1, Rtl = true }
+            };
+            paragraph.Runs.Add(new Run("\u05d0\u05d1\u05d2"));
+            shape.TextParagraphs.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var glyphs = view.FloatingShapeTextGlyphsForTest;
+            var marker = glyphs.Single(g => g.RunIndex == -1);
+            marker.X.Should().BeGreaterThan(glyphs.Where(g => g.RunIndex == 0).Max(g => g.X));
+            var pdfText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(t => t.Text).ToArray();
+            pdfText.Should().Contain("1.");
+            pdfText.Should().Contain("\u05d0\u05d1\u05d2");
+            shape.PlainText.Should().Be("\u05d0\u05d1\u05d2");
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
+    public async Task Complex_script_shape_text_uses_visual_bidi_positions_across_runs()
+    {
+        IReadOnlyList<(char Character, int ParagraphIndex, int RunIndex, int Offset,
+            double X, double Y, double Width, double Height, RunFormatting Formatting)> glyphs = [];
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF",
+                shapeWidthPt: 200, shapeHeightPt: 100, text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1"));
+            paragraph.Runs.Add(new Run("\u05d2", RunFormatting.Default with { Bold = true }));
+            paragraph.Runs.Add(new Run(" abc"));
+            shape.TextParagraphs.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            glyphs = view.FloatingShapeTextGlyphsForTest;
+            var pdfText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().ToArray();
+            pdfText.Should().Contain(t => t.Text == "\u05d0\u05d1" && t.Glyphs != null && t.Glyphs.Count > 0);
+            pdfText.Should().Contain(t => t.Text == "\u05d2" && t.Face == Free.Shared.Pdf.PdfFontFace.Bold);
+        });
+        if (!ran) return;
+        var alef = glyphs.Single(g => g.Character == '\u05d0');
+        var bet = glyphs.Single(g => g.Character == '\u05d1');
+        var gimel = glyphs.Single(g => g.Character == '\u05d2');
+        alef.X.Should().BeGreaterThan(bet.X);
+        bet.X.Should().BeGreaterThan(gimel.X);
+        gimel.RunIndex.Should().Be(1);
+        gimel.Formatting.Bold.Should().BeTrue();
+        glyphs.Single(g => g.Character == 'a').X.Should()
+            .BeLessThan(glyphs.Single(g => g.Character == 'b').X);
+    }
+
     // ── Test 12: multiple shapes — count and both present ────────────────────────────────────────
 
     [Fact]
@@ -760,6 +829,136 @@ public sealed class DocumentViewFloatingShapeTests
         if (!ran) return;
         leftOffset.Should().Be(accent.Length);
         result.Should().Be(accent);
+    }
+
+    [Fact]
+    public async Task Shape_text_vertical_and_line_edge_keys_extend_selection()
+    {
+        string? selected = null, edge = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "abc");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            shape.TextParagraphs.Add(new Paragraph("xy"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Down, KeyModifiers = KeyModifiers.Shift });
+            selected = view.SelectedText;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Home, KeyModifiers = KeyModifiers.Shift });
+            edge = view.SelectedText;
+        });
+        if (!ran) return;
+        selected.Should().Be("\nxy");
+        edge.Should().Be("\n");
+    }
+
+    [Fact]
+    public async Task Shape_text_keyboard_selection_and_clipboard_use_the_shape_story()
+    {
+        string? word = null, all = null, after = null;
+        int collapsed = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "alpha beta");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Left, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift });
+            word = view.SelectedText;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            collapsed = view.ShapeTextCaretInfo!.Value.Offset;
+            view.SelectAll();
+            all = view.SelectedText;
+            view.TryDeleteSelection().Should().BeTrue();
+            after = shape.PlainText;
+        });
+        if (!ran) return;
+        word.Should().Be("beta");
+        collapsed.Should().Be(6);
+        all.Should().Be("alpha beta");
+        after.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Rich_paste_replaces_shape_selection_without_editing_body()
+    {
+        string? text = null;
+        bool bold = false;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "old");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectAllText();
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("new", RunFormatting.Default with { Bold = true }));
+            source.Blocks.Add(paragraph);
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            text = shape.PlainText;
+            bold = shape.TextParagraphs[0].Runs.Any(run => run.Text == "new" && run.Formatting.Bold);
+        });
+        if (!ran) return;
+        text.Should().Be("new");
+        bold.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Shape_text_navigation_and_deletion_cross_formatting_runs()
+    {
+        string? result = null;
+        bool boldPreserved = false;
+        int leftRun = -1;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "ignored");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var runs = shape.TextParagraphs[0].Runs;
+            runs.Clear();
+            runs.Add(new Run("Ae", RunFormatting.Default with { Bold = true }));
+            runs.Add(new Run("\u0301\U0001F469\u200D", RunFormatting.Default));
+            runs.Add(new Run("\U0001F4BBx", RunFormatting.Default with { Italic = true }));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            var rect = view.FloatingShapeRects.Should().ContainSingle().Which.Rect;
+            view.PlaceShapeTextCaretForTest(new Point(rect.Right - 5, rect.Y + 8)).Should().BeTrue();
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            leftRun = view.ShapeTextCaretInfo!.Value.TextRunIndex;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            result = shape.PlainText;
+            boldPreserved = shape.TextParagraphs[0].Runs[0].Formatting.Bold;
+        });
+
+        if (!ran) return;
+        leftRun.Should().Be(1);
+        result.Should().Be("Ae\u0301x");
+        boldPreserved.Should().BeTrue();
     }
 
     [Fact]

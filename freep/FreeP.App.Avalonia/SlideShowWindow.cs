@@ -712,6 +712,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     void ISlideShowTransitionPlaybackRenderer.ResetTransitionVisuals()
     {
+        ClearCombTransition();
         _transitionBackImage.IsVisible = false;
         _transitionBackImage.Clip = null;
         _transitionBackImage.RenderTransform = null;
@@ -1203,7 +1204,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Slide = slide;
         _slideCanvas.Opacity = 1;
         _slideCanvas.RenderTransform = null;
-        _slideCanvas.Clip = BuildStripsTransitionGeometry(w, h, 0, plan.StripsSlopeDown);
+        var strips = SlideShowStripsTransitionPlan.FromPlayback(plan);
+        _slideCanvas.Clip = BuildStripsTransitionGeometry(w, h, 0, strips);
         _slideCanvas.Refresh();
 
         if (snapshot is not null)
@@ -1213,7 +1215,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         }
 
         AnimateStripsTransitionClip(
-            _slideCanvas, w, h, plan.StripsSlopeDown, plan.DurationMs,
+            _slideCanvas, w, h, strips, plan.DurationMs,
             onComplete: () =>
             {
                 _slideCanvas.Clip = null;
@@ -1222,9 +1224,16 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     }
 
     private static Geometry BuildStripsTransitionGeometry(
-        double width, double height, double progress, bool slopeDown) =>
-        BuildStripsGeometry(
-            width, height, progress, SlideShowPlaybackPlanner.StripsBandCount, slopeDown);
+        double width, double height, double progress, SlideShowStripsTransitionPlan plan)
+    {
+        var strips = SlideShowStripsTransitionFrameStatePlanner.Build(plan, progress, width, height);
+        if (strips.IsFullyOpen)
+            return new RectangleGeometry(new Rect(0, 0, width, height));
+        var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+        foreach (var polygon in strips.IncomingPolygons)
+            geometry.Children.Add(BuildStripGeometry(polygon.Points));
+        return geometry;
+    }
 
     private void PlayWheelTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
@@ -2182,13 +2191,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Control target,
         double width,
         double height,
-        bool slopeDown,
+        SlideShowStripsTransitionPlan plan,
         int durationMs,
         Action? onComplete = null)
     {
         if (durationMs <= 0)
         {
-            target.Clip = BuildStripsTransitionGeometry(width, height, 1, slopeDown);
+            target.Clip = BuildStripsTransitionGeometry(width, height, 1, plan);
             onComplete?.Invoke();
             return;
         }
@@ -2204,12 +2213,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             frame++;
             var t = Math.Min(1.0, (double)frame / steps);
-            target.Clip = BuildStripsTransitionGeometry(width, height, EaseInOut(t), slopeDown);
+            target.Clip = BuildStripsTransitionGeometry(width, height, t, plan);
             if (frame >= steps)
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
-                target.Clip = BuildStripsTransitionGeometry(width, height, 1, slopeDown);
+                target.Clip = BuildStripsTransitionGeometry(width, height, 1, plan);
                 onComplete?.Invoke();
             }
         };
@@ -4196,6 +4205,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     /// </summary>
     private void CancelActiveTimers()
     {
+        ClearCombTransition();
         foreach (var t in _activeTimers)
             t.Stop();
         _activeTimers.Clear();

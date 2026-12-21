@@ -26,7 +26,7 @@ public sealed class ThirdPartyNoticeTests
         var licenses = WorkspaceFileLocator.ReadAllText("THIRD_PARTY_LICENSES.md");
 
         notices.Should().Contain("[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)");
-        notices.Should().Contain("FluentAssertions 8.11.0 is a test/development dependency only");
+        notices.Should().Contain("FluentAssertions 8.12.1 is a test/development dependency only");
         notices.Should().MatchRegex(@"Versions 8 and later require a paid\s+license for commercial use");
         notices.Should().MatchRegex(@"replace this dependency,\s+use a suitably licensed version, or confirm the required license has been\s+obtained");
         notices.Should().Contain("Microsoft.NET.ILLink.Tasks `THIRD-PARTY-NOTICES.TXT`");
