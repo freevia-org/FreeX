@@ -5,6 +5,33 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DrawingObjectVisualPlannerTests
 {
     [Fact]
+    public void TextLayout_SeparatesShadingAndMergesOnlyAdjacentMatchingBorders()
+    {
+        var border = new ParagraphBorder("#123456", 1) { LineStyle = BorderLineStyle.Double };
+        var shaded = ParagraphFormatting.Default with
+        {
+            Border = border, ShadingColorHex = "#FFFF00", ShadingPattern = ShadingPattern.Pct25
+        };
+        DrawingObjectTextParagraphPlan Paragraph(int index, ParagraphFormatting format) =>
+            new(TextAlignment.Left, [new DrawingObjectTextRunPlan("Text", RunFormatting.Default, index, 0)])
+            { Formatting = format };
+        var plan = new DrawingObjectTextPlan("Text", ShapeTextDirection.Horizontal)
+        {
+            Paragraphs = [Paragraph(0, shaded), Paragraph(1, shaded),
+                Paragraph(2, ParagraphFormatting.Default), Paragraph(3, shaded)]
+        };
+
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(plan, 200, 200, (s, _) => s.Length * 8, _ => 12);
+        layout.Decorations.Count(p => p.ShadingHex is not null).Should().Be(3);
+        var borders = layout.Decorations.Where(p => p.Border is not null).ToArray();
+        borders.Should().HaveCount(2);
+        borders[0].Height.Should().BeGreaterThan(borders[1].Height);
+        DrawingObjectParagraphDecorations.Segments(borders[0]).Should().HaveCount(8);
+        DrawingObjectParagraphDecorations.ShadeRecipe(ShadingPattern.Pct25)!.Primitives.Should().HaveCount(5);
+        DrawingObjectParagraphDecorations.ShadeRecipe(ShadingPattern.Solid).Should().BeNull();
+    }
+
+    [Fact]
     public void TextLayout_BaselinePositionMovesGlyphAndCaretWithoutChangingAdvance()
     {
         var formatting = new RunFormatting { PositionPt = 3 };

@@ -3009,6 +3009,44 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsTextBoxParagraphShadingAndBorderBeforeText() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    ShadingColorHex = "#FFFF00", ShadingPattern = ShadingPattern.Pct25,
+                    Border = new ParagraphBorder("#C00000", 1, BottomOnly: true)
+                    { LineStyle = BorderLineStyle.Dashed }
+                }
+            };
+            text.Runs.Add(new Run("Decorated"));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            shade.Pattern.CustomRecipe!.Primitives.Should().HaveCount(5);
+            var border = ops.OfType<PdfPath>().Single(p => p.StrokeDash is not null
+                && p.StrokeColor == new PdfColor(0xC0, 0, 0));
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(border));
+            ops.IndexOf(border).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_PreservesFloatingShapePatternForegroundBackgroundOutlineAndText() =>
         Session.Dispatch(() =>
         {
