@@ -2222,7 +2222,7 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("SortDialogPlanner.CreateCommandPlan(sortKeys, options, hasHeaders)");
         sessionSource.Should().Contain("sortPlan.CreateCommand");
         sessionSource.Should().Contain("\"Select at least two rows to sort.\"");
-        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasHeaderRow(sheet, range)");
+        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasSortHeaderRow(sheet, range)");
 
         source.Should().Contain("private readonly NativeMenuItem _sortAscendingMenuItem = new();");
         source.Should().Contain("private readonly NativeMenuItem _sortDescendingMenuItem = new();");
