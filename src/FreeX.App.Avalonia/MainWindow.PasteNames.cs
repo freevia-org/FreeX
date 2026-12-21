@@ -251,6 +251,39 @@ public sealed partial class MainWindow
     /// </summary>
     private bool ApplyPasteNameReference(PasteNamesItem item)
     {
+        if (_inlineCellEditor is { IsVisible: true } inlineEditor && _inlineCellEditAddress is not null)
+        {
+            var inlineInsertion = FormulaInsertionService.InsertDefinedName(
+                inlineEditor.Text, inlineEditor.CaretIndex, item.Name);
+            _isApplyingFormulaBoxText = true;
+            try
+            {
+                inlineEditor.Text = inlineInsertion.Text;
+                inlineEditor.CaretIndex = inlineInsertion.CaretIndex;
+                inlineEditor.SelectionStart = inlineInsertion.CaretIndex;
+                inlineEditor.SelectionEnd = inlineInsertion.CaretIndex;
+                _inlineCellEditSelectionStart = inlineInsertion.CaretIndex;
+                _inlineCellEditSelectionEnd = inlineInsertion.CaretIndex;
+                _pendingInlineCellCaretIndex = null;
+                SynchronizeFormulaEditors(inlineEditor);
+            }
+            finally
+            {
+                _isApplyingFormulaBoxText = false;
+            }
+
+            inlineEditor.Focus();
+            HideFormulaFunctionAutocomplete();
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_inlineCellEditor, inlineEditor) &&
+                    string.Equals(inlineEditor.Text, inlineInsertion.Text, StringComparison.Ordinal) &&
+                    inlineEditor.CaretIndex == inlineInsertion.CaretIndex)
+                    HideFormulaFunctionAutocomplete();
+            }, global::Avalonia.Threading.DispatcherPriority.Normal);
+            return true;
+        }
+
         var address = _session.FormulaEditAddress ?? _session.SelectedRange.Start;
         var text = _formulaBox.Text ?? "";
         var caret = _formulaBox.CaretIndex;

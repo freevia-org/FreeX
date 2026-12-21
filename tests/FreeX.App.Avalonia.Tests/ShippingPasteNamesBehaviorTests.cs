@@ -28,6 +28,35 @@ public sealed class ShippingPasteNamesBehaviorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task InlineEditor_InsertsAtItsOwnCaretAndKeepsEditingUntilCommitOrCancel(bool commit) => Run(async f =>
+    {
+        var before = f.Capture();
+        await f.BeginInlineAsync("=1++2", 3);
+        f.FormulaBox.CaretIndex = 0;
+        f.InlineEditor.CaretIndex.Should().Be(3);
+        var dialog = await f.OpenAsync();
+        Choose(dialog, "Revenue");
+        Click(dialog, "PasteNamesOkButton");
+        await f.AwaitClosedAsync();
+
+        f.InlineEditor.Text.Should().Be("=1+Revenue+2");
+        f.InlineEditor.CaretIndex.Should().Be(10);
+        f.InlineEditor.IsFocused.Should().BeTrue();
+        f.Session.FormulaEditAddress.Should().Be(f.Target);
+        f.AssertUnchanged(before);
+        await f.PressInlineKeyAsync(commit ? Key.Enter : Key.Escape);
+        if (commit)
+            await f.AssertHistoryAndXlsxAsync(before, workbook => AssertFormula(workbook, "1+Revenue+2", 13));
+        else
+        {
+            f.Session.FormulaEditAddress.Should().BeNull();
+            f.AssertUnchanged(before);
+        }
+    });
+
+    [Theory]
     [InlineData("Revenue", 12)]
     [InlineData("Names!Revenue", 22)]
     [InlineData("Tax", 2.25)]
@@ -268,10 +297,30 @@ public sealed class ShippingPasteNamesBehaviorTests
             .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window)!;
         public TextBox FormulaBox => (TextBox)typeof(ShippingMainWindow)
             .GetField("_formulaBox", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window)!;
+        public TextBox InlineEditor => (TextBox)typeof(ShippingMainWindow)
+            .GetField("_inlineCellEditor", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_window)!;
         public Sheet Sheet { get; }
         public Sheet Peer { get; }
         public CellAddress Target => Address(Sheet, "D4");
         public Task? PendingOpener { get; private set; }
+        public async Task BeginInlineAsync(string text, int caret)
+        {
+            typeof(ShippingMainWindow).GetMethod("BeginInlineCellEdit", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(_window, [Target, text, caret]);
+            await DrainAsync();
+            InlineEditor.Text.Should().Be(text);
+            InlineEditor.CaretIndex.Should().Be(caret);
+            Session.FormulaEditAddress.Should().Be(Target);
+        }
+        public async Task PressInlineKeyAsync(Key key)
+        {
+            var editor = InlineEditor;
+            editor.Focus().Should().BeTrue();
+            var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, Source = editor };
+            editor.RaiseEvent(args);
+            await DrainAsync();
+            args.Handled.Should().BeTrue();
+        }
         public async Task BeginPendingAsync(string text, int caret)
         {
             typeof(ShippingMainWindow).GetMethod("BeginFormulaEdit", BindingFlags.Instance | BindingFlags.NonPublic)!
