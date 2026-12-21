@@ -101,6 +101,9 @@ public sealed record PresentationCommentMentionCandidate(
     string InsertToken,
     string SourceLabel)
 {
+    public string AuthorId { get; init; } = "";
+    public string UserId { get; init; } = "";
+    public string ProviderId { get; init; } = "";
     public string Label => $"@{InsertToken}";
 
     public string Summary => string.IsNullOrWhiteSpace(Initials)
@@ -134,7 +137,11 @@ public sealed record PresentationCommentMentionInsertionPlan(
     int SelectionStart,
     int SelectionLength,
     PresentationCommentMentionCandidate? Candidate,
-    string? ValidationMessage);
+    string? ValidationMessage)
+{
+    public int? MentionStart { get; init; }
+    public int MentionLength { get; init; }
+}
 
 public sealed record PresentationCommentReplyDescriptor(
     int ReplyIndex,
@@ -1036,7 +1043,8 @@ public static class PresentationReviewWorkflowPlanner
         var resolved = deckComments.Count(comment => comment.IsResolved);
         var replies = deckComments.Sum(comment => comment.Replies.Count);
         var mentions = deckComments.Sum(comment =>
-            CountMentions(comment.Text) + comment.Replies.Sum(reply => CountMentions(reply.Text)));
+            ExtractMentions(comment.Text, comment.Mentions).Count +
+            comment.Replies.Sum(reply => ExtractMentions(reply.Text, reply.Mentions).Count));
         var filterPlans = BuildCommentPaneFilters(comments, filterKind);
         var selectedDisplayIndex = Array.FindIndex(descriptors, descriptor => descriptor.IsSelected);
 
@@ -1126,6 +1134,10 @@ public static class PresentationReviewWorkflowPlanner
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex, EmptyCommentMessage);
         }
 
+        if (!current.CanEditModernTextBody && normalizedText != current.Text)
+            return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex,
+                "This comment contains native rich text that cannot be edited safely.");
+
         var effectiveAuthor = NormalizeText(author) ?? current.Author;
         var comment = new SlideComment
         {
@@ -1143,11 +1155,14 @@ public static class PresentationReviewWorkflowPlanner
             ModernAuthorProviderId = current.ModernAuthorProviderId,
             ModernAnchorKind = current.ModernAnchorKind,
             ModernAnchorXml = current.ModernAnchorXml,
+            ModernTextBodyXml = current.ModernTextBodyXml,
+            CanEditModernTextBody = current.CanEditModernTextBody,
             Xemu = current.Xemu,
             Yemu = current.Yemu,
             Idx = current.Idx,
             AuthorId = current.AuthorId
         };
+        comment.Mentions.AddRange(SlideCommentMentionEdits.Rebase(current.Text, normalizedText, current.Mentions));
         CopyReplies(current, comment);
 
         return new PresentationCommentMutationPlan(
@@ -1243,10 +1258,12 @@ public static class PresentationReviewWorkflowPlanner
         AddMentionCandidate(candidates, currentAuthor, currentInitials, "Current author");
         foreach (var comment in slides.SelectMany(slide => slide.Comments))
         {
-            AddMentionCandidate(candidates, comment.Author, comment.Initials, "Comment author");
+            AddMentionCandidate(candidates, comment.Author, comment.Initials, "Comment author",
+                comment.ModernAuthorId, comment.ModernAuthorUserId, comment.ModernAuthorProviderId);
             foreach (var reply in comment.Replies)
             {
-                AddMentionCandidate(candidates, reply.Author, reply.Initials, "Reply author");
+                AddMentionCandidate(candidates, reply.Author, reply.Initials, "Reply author",
+                    reply.ModernAuthorId, reply.ModernAuthorUserId, reply.ModernAuthorProviderId);
             }
         }
 
@@ -1343,7 +1360,7 @@ public static class PresentationReviewWorkflowPlanner
             replaceStart + inserted.Length,
             0,
             candidate,
-            null);
+            null) { MentionStart = replaceStart + prefix.Length, MentionLength = replacement.Length };
     }
 
     private static string? ExtractMentionQueryBeforeCaret(string? text, int caretIndex)
@@ -4095,7 +4112,7 @@ public static class PresentationReviewWorkflowPlanner
         SlideComment comment,
         bool isSelected)
     {
-        var mentions = ExtractMentions(comment.Text);
+        var mentions = ExtractMentions(comment.Text, comment.Mentions);
         var replies = comment.Replies
             .Select((reply, index) => DescribeCommentReply(index, reply))
             .ToArray();
@@ -4135,7 +4152,7 @@ public static class PresentationReviewWorkflowPlanner
         int replyIndex,
         SlideCommentReply reply)
     {
-        var mentions = ExtractMentions(reply.Text);
+        var mentions = ExtractMentions(reply.Text, reply.Mentions);
         return new(
             replyIndex,
             reply.Author,
@@ -4170,11 +4187,14 @@ public static class PresentationReviewWorkflowPlanner
             ModernAuthorProviderId = comment.ModernAuthorProviderId,
             ModernAnchorKind = comment.ModernAnchorKind,
             ModernAnchorXml = comment.ModernAnchorXml,
+            ModernTextBodyXml = comment.ModernTextBodyXml,
+            CanEditModernTextBody = comment.CanEditModernTextBody,
             Xemu = comment.Xemu,
             Yemu = comment.Yemu,
             Idx = comment.Idx,
             AuthorId = comment.AuthorId,
         };
+        clone.Mentions.AddRange(comment.Mentions);
         CopyReplies(comment, clone);
         return clone;
     }
@@ -4234,11 +4254,14 @@ public static class PresentationReviewWorkflowPlanner
                 ModernAuthorId = reply.ModernAuthorId,
                 ModernAuthorUserId = reply.ModernAuthorUserId,
                 ModernAuthorProviderId = reply.ModernAuthorProviderId,
+                ModernTextBodyXml = reply.ModernTextBodyXml,
+                CanEditModernTextBody = reply.CanEditModernTextBody,
                 Author = reply.Author,
                 Initials = reply.Initials,
                 Text = reply.Text,
                 DateTime = reply.DateTime,
             });
+            target.Replies[^1].Mentions.AddRange(reply.Mentions);
         }
     }
 
@@ -4246,7 +4269,8 @@ public static class PresentationReviewWorkflowPlanner
         IDictionary<string, PresentationCommentMentionCandidate> candidates,
         string? author,
         string? initials,
-        string sourceLabel)
+        string sourceLabel,
+        string? authorId = null, string? userId = null, string? providerId = null)
     {
         if (NormalizeText(author) is not { } normalizedAuthor)
         {
@@ -4255,7 +4279,9 @@ public static class PresentationReviewWorkflowPlanner
 
         var displayName = PresentationCommentMetadataPolicy.NormalizeAuthorDisplayName(normalizedAuthor);
         var initialsBadge = PresentationCommentMetadataPolicy.NormalizeInitialsBadge(initials, displayName);
-        var identityKey = PresentationCommentMetadataPolicy.BuildAuthorIdentityKey(displayName, initialsBadge);
+        var identityKey = string.IsNullOrWhiteSpace(authorId)
+            ? PresentationCommentMetadataPolicy.BuildAuthorIdentityKey(displayName, initialsBadge)
+            : authorId.Trim();
         if (string.IsNullOrWhiteSpace(identityKey) || candidates.ContainsKey(identityKey))
         {
             return;
@@ -4277,7 +4303,13 @@ public static class PresentationReviewWorkflowPlanner
             initialsBadge,
             identityKey,
             insertToken,
-            sourceLabel));
+            sourceLabel)
+        {
+            AuthorId = string.IsNullOrWhiteSpace(authorId)
+                ? SlideCommentMentionEdits.LegacyAuthorId(author!, initials ?? "") : authorId.Trim(),
+            UserId = userId ?? "",
+            ProviderId = providerId ?? ""
+        });
     }
 
     private static bool MatchesMentionCandidate(
@@ -4405,8 +4437,8 @@ public static class PresentationReviewWorkflowPlanner
             PresentationCommentPaneFilterKind.Open => !comment.IsResolved,
             PresentationCommentPaneFilterKind.Resolved => comment.IsResolved,
             PresentationCommentPaneFilterKind.Mentions =>
-                CountMentions(comment.Text) > 0 ||
-                comment.Replies.Any(reply => CountMentions(reply.Text) > 0),
+                ExtractMentions(comment.Text, comment.Mentions).Count > 0 ||
+                comment.Replies.Any(reply => ExtractMentions(reply.Text, reply.Mentions).Count > 0),
             _ => true
         };
 
@@ -4522,14 +4554,19 @@ public static class PresentationReviewWorkflowPlanner
     private static int CountMentions(string? text)
         => ExtractMentions(text).Count;
 
-    private static IReadOnlyList<PresentationCommentMentionDescriptor> ExtractMentions(string? text)
+    private static IReadOnlyList<PresentationCommentMentionDescriptor> ExtractMentions(
+        string? text, IReadOnlyList<SlideCommentMention>? structured = null)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return [];
         }
 
-        List<PresentationCommentMentionDescriptor>? mentions = null;
+        var mentions = new List<PresentationCommentMentionDescriptor>();
+        var owned = structured?.Where(m => SlideCommentMentionEdits.IsValid(text, m)).ToArray() ?? [];
+        foreach (var mention in owned)
+            mentions.Add(new PresentationCommentMentionDescriptor(mentions.Count, mention.Start, mention.Length,
+                text.Substring(mention.Start + 1, mention.Length - 1), mention.AuthorId));
         for (var index = 0; index < text.Length; index++)
         {
             if (text[index] != '@' || !HasMentionBoundaryBefore(text, index))
@@ -4554,8 +4591,9 @@ public static class PresentationReviewWorkflowPlanner
                 continue;
             }
 
+            if (owned.Any(m => index < m.Start + m.Length && m.Start < end))
+                continue;
             var displayText = text[start..end];
-            mentions ??= [];
             mentions.Add(new PresentationCommentMentionDescriptor(
                 mentions.Count,
                 index,
@@ -4565,7 +4603,7 @@ public static class PresentationReviewWorkflowPlanner
             index = end - 1;
         }
 
-        return mentions ?? [];
+        return mentions.OrderBy(m => m.Start).Select((m, index) => m with { MentionIndex = index }).ToArray();
     }
 
     private static bool HasMentionBoundaryBefore(string text, int atIndex)

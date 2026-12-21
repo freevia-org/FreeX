@@ -1,5 +1,10 @@
 namespace FreeP.Core.Model;
 
+/// <summary>A UTF-16 range including the @ prefix, bound to a specific reviewer.</summary>
+public sealed record SlideCommentMention(
+    int Start, int Length, string AuthorId, string DisplayName,
+    string Initials = "", string UserId = "", string ProviderId = "");
+
 /// <summary>
 /// A single comment on a slide (legacy p:cm schema — ppt/comments/commentN.xml).
 ///
@@ -66,6 +71,10 @@ public sealed class SlideComment
     /// <summary>Raw modern PowerPoint comment anchor XML for lossless package round-trip.</summary>
     public string ModernAnchorXml { get; set; } = string.Empty;
 
+    public string ModernTextBodyXml { get; set; } = string.Empty;
+    public bool CanEditModernTextBody { get; set; } = true;
+    public List<SlideCommentMention> Mentions { get; } = new();
+
     /// <summary>Modern-comment style replies attached to this thread.</summary>
     public List<SlideCommentReply> Replies { get; } = new();
 
@@ -89,6 +98,9 @@ public sealed class SlideComment
 
 public sealed class SlideCommentReply
 {
+    public string ModernTextBodyXml { get; set; } = string.Empty;
+    public bool CanEditModernTextBody { get; set; } = true;
+    public List<SlideCommentMention> Mentions { get; } = new();
     public int AuthorId { get; set; }
 
     public string ModernReplyId { get; set; } = string.Empty;

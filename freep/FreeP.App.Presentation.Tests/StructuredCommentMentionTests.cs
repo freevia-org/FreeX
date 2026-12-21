@@ -1,0 +1,95 @@
+using FreeP.Core.IO;
+using System.Xml.Linq;
+
+namespace FreeP.App.Compositor.Tests;
+
+public sealed class StructuredCommentMentionTests
+{
+    private const string FirstId = "{11111111-1111-1111-1111-111111111111}";
+    private const string SecondId = "{22222222-2222-2222-2222-222222222222}";
+
+    [Fact]
+    public void Rebase_PreservesOnlyUnchangedUnambiguousRanges()
+    {
+        var first = new SlideCommentMention(0, 5, FirstId, "Alex");
+        var second = new SlideCommentMention(6, 5, SecondId, "Alex");
+        SlideCommentMentionEdits.Rebase("@Alex @Alex", "Hi @Alex @Alex", [first, second])
+            .Select(m => (m.Start, m.AuthorId)).Should().Equal((3, FirstId), (9, SecondId));
+        SlideCommentMentionEdits.Rebase("@Alex @Alex", "@Alex", [first, second]).Should().BeEmpty();
+        SlideCommentMentionEdits.Rebase("@Alex and @Alex", "@Al changed @Alex",
+            [first, second with { Start = 10 }]).Select(m => m.Start).Should().Equal(12);
+        SlideCommentMentionEdits.Rebase("@Alex and @Bob", "@Al and @Bob",
+            [first, new SlideCommentMention(10, 4, SecondId, "Bob")])
+            .Select(m => (m.Start, m.AuthorId)).Should().Equal((8, SecondId));
+    }
+
+    [Fact]
+    public void PickerAndMutation_KeepDuplicateNamesBoundToSelectedIdentity()
+    {
+        var presentation = Presentation.CreateEmpty();
+        var slide = presentation.Slides[0];
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = FirstId,
+            UsesModernCommentSchema = true, Text = "Review @Al" });
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = SecondId,
+            UsesModernCommentSchema = true, Text = "Other" });
+        var picker = PresentationReviewWorkflowPlanner.BuildCommentMentionPickerPlan(presentation.Slides, "Alex");
+        picker.Candidates.Select(c => c.AuthorId).Should().BeEquivalentTo(FirstId, SecondId);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        var session = new PresentationReviewWorkflowSession(() => editor, new(
+            () => { }, () => { }, () => { }, _ => { }, _ => { }, () => { }, () => { }, () => { },
+            _ => { }, _ => { }, _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { }, () => { }));
+        session.SelectedCommentIndex = 0;
+        var result = session.ApplyCommentMention(PresentationReviewWorkflowIntentKind.EditComment,
+            slide.Comments[0].Text, slide.Comments[0].Text.Length,
+            picker.Candidates.Single(c => c.AuthorId == SecondId));
+        result.MutationPlan!.ShouldApply.Should().BeTrue();
+        slide.Comments[0].Mentions.Should().ContainSingle().Which.AuthorId.Should().Be(SecondId);
+        editor.Undo();
+        slide.Comments[0].Mentions.Should().BeEmpty();
+        editor.Redo();
+        slide.Comments[0].Mentions.Should().ContainSingle().Which.AuthorId.Should().Be(SecondId);
+    }
+
+    [Fact]
+    public void ModernPackage_RoundTripsRangesAndDistinctAuthors()
+    {
+        var presentation = Presentation.CreateEmpty();
+        var slide = presentation.Slides[0];
+        var comment = new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = FirstId,
+            UsesModernCommentSchema = true, Text = "@Alex and @Alex" };
+        comment.Mentions.Add(new(0, 5, FirstId, "Alex", "A", "first@example.com", "test"));
+        comment.Mentions.Add(new(10, 5, SecondId, "Alex", "A", "second@example.com", "test"));
+        slide.Comments.Add(comment);
+        slide.Comments.Add(new SlideComment { Author = "Alex", Initials = "A", ModernAuthorId = SecondId,
+            UsesModernCommentSchema = true, Text = "Reply here" });
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var loaded = PptxPackageReader.Read(stream).Slides[0].Comments;
+        loaded[0].Mentions.Should().Equal(comment.Mentions);
+        loaded.Select(c => c.ModernAuthorId).Should().Equal(FirstId, SecondId);
+        loaded[0].Mentions.Select(m => m.AuthorId).Should().Equal(FirstId, SecondId);
+    }
+
+    [Fact]
+    public void ImportedRichBody_IsRetainedAndUnsafeTextEditRejected()
+    {
+        var presentation = Presentation.CreateEmpty();
+        var slide = presentation.Slides[0];
+        const string body = "<p188:txBody xmlns:p188=\"http://schemas.microsoft.com/office/powerpoint/2018/8/main\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:bodyPr/><a:lstStyle/>" +
+            "<a:p><a:r><a:rPr b=\"1\"/><a:t>One</a:t></a:r><a:r><a:rPr i=\"1\"/><a:t>Two</a:t></a:r></a:p></p188:txBody>";
+        slide.Comments.Add(new SlideComment { Author = "Alex", ModernAuthorId = FirstId,
+            UsesModernCommentSchema = true, Text = "OneTwo", ModernTextBodyXml = body, CanEditModernTextBody = false });
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var loaded = PptxPackageReader.Read(stream);
+        var comment = loaded.Slides[0].Comments[0];
+        comment.CanEditModernTextBody.Should().BeFalse();
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        XElement.Parse(comment.ModernTextBodyXml).Descendants(a + "rPr").Count().Should().Be(2);
+        PresentationReviewWorkflowPlanner.BuildEditCommentPlan(loaded.Slides, 0, 0, "Changed")
+            .ShouldApply.Should().BeFalse();
+    }
+}

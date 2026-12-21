@@ -758,16 +758,22 @@ public static class SlideCloner
             ModernAuthorProviderId = c.ModernAuthorProviderId,
             ModernAnchorKind = c.ModernAnchorKind,
             ModernAnchorXml = c.ModernAnchorXml,
+            ModernTextBodyXml = c.ModernTextBodyXml,
+            CanEditModernTextBody = c.CanEditModernTextBody,
             Xemu     = c.Xemu,
             Yemu     = c.Yemu,
             Idx      = c.Idx,
         };
+
+        clone.Mentions.AddRange(c.Mentions);
 
         foreach (var reply in c.Replies)
         {
             clone.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                ModernTextBodyXml = reply.ModernTextBodyXml,
+                CanEditModernTextBody = reply.CanEditModernTextBody,
                 ModernReplyId = mintFreshModernIds && !string.IsNullOrWhiteSpace(reply.ModernReplyId)
                     ? NewModernId()
                     : reply.ModernReplyId,
@@ -779,6 +785,7 @@ public static class SlideCloner
                 Text = reply.Text,
                 DateTime = reply.DateTime,
             });
+            clone.Replies[^1].Mentions.AddRange(reply.Mentions);
         }
 
         return clone;
