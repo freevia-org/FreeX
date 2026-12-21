@@ -3518,6 +3518,19 @@ public class DocxRoundTripTests
         result.Page.ColumnWidthsPt![1].Should().BeApproximately(360, 0.001);
     }
 
+    [Fact]
+    public void UnequalColumns_RoundTripIndividualGaps()
+    {
+        var doc = new TextDocument();
+        doc.Blocks.Add(new Paragraph("Three columns"));
+        doc.Page.ColumnCount = 3;
+        doc.Page.ColumnWidthsPt = [90, 120, 180];
+        doc.Page.ColumnGapsPt = [12, 24];
+        var result = RoundTrip(doc);
+        result.Page.ColumnWidthsPt.Should().Equal(90, 120, 180);
+        result.Page.ColumnGapsPt.Should().Equal(12, 24);
+    }
+
     // S7 regression — a <w:cols w:equalWidth="0"><w:col w:w="..."/></w:cols> with a SINGLE explicit-width
     // column was silently treated as equal-width (the old guard required colElements.Count > 1). The width
     // was dropped and ColumnWidthsPt stayed null. The fix relaxes the guard to >= 1.

@@ -76,6 +76,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
         dst.ColumnSpacingPt = src.ColumnSpacingPt;
         dst.ColumnsLineBetween = src.ColumnsLineBetween;
         dst.ColumnWidthsPt = src.ColumnWidthsPt is null ? null : new List<double>(src.ColumnWidthsPt);
+        dst.ColumnGapsPt = src.ColumnGapsPt is null ? null : new List<double>(src.ColumnGapsPt);
         dst.PageBorder = src.PageBorder;
         dst.Watermark = src.Watermark;
         dst.WatermarkOptions = PageSettings.CloneWatermarkOptions(src.WatermarkOptions);

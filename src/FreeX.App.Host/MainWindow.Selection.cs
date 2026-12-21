@@ -1188,11 +1188,24 @@ public partial class MainWindow
 
     private void ScrollActiveCellIntoView()
     {
-        if (SheetGrid.SelectedRange?.Start is not { } activeCell)
+        if (GetActiveSelectionCell() is not { } activeCell)
             return;
 
         EnsureCellVisible(activeCell);
         FocusSheetGridIfNeeded();
+    }
+
+    private CellAddress? GetActiveSelectionCell()
+    {
+        if (SheetGrid.SelectedRange is not { } range)
+            return null;
+
+        // The range is normalized, while the active cell can be at any corner or in another
+        // selected area after extending or cycling the selection.
+        return _selectionAnchor is { } anchor &&
+            (range.Contains(anchor) || SheetGrid.SelectedRanges?.Any(area => area.Contains(anchor)) == true)
+                ? anchor
+                : range.Start;
     }
 
     internal void SetActiveCell(CellAddress addr)
@@ -1354,7 +1367,7 @@ public partial class MainWindow
     private void SelectCurrentRegionOrAll()
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var activeCell = SheetGrid.SelectedRange?.Start;
+        var activeCell = GetActiveSelectionCell();
         if (sheet is not null && activeCell is { } cell)
         {
             var nextSelection = SelectionRangeService.GetNextCtrlASelection(sheet, cell, SheetGrid.SelectedRange);
@@ -1367,12 +1380,12 @@ public partial class MainWindow
                 return;
             }
 
-            _selectionAnchor = nextSelection.Start;
+            var selectionCell = nextSelection.Contains(cell) ? cell : nextSelection.Start;
+            _selectionAnchor = selectionCell;
             _selectionCursor = nextSelection.End;
             SetSelectedRangesIfChanged(null);
             SheetGrid.SelectedRange = nextSelection;
             CellAddressBox.Text = FormatRangeReference(nextSelection.Start, nextSelection.End);
-            var selectionCell = nextSelection.Start;
             var activeCellModel = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(
                 sheet,
                 sheet.GetCell(selectionCell),
@@ -1390,12 +1403,12 @@ public partial class MainWindow
     private void SelectCurrentRegionOnly()
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var activeCell = SheetGrid.SelectedRange?.Start;
+        var activeCell = GetActiveSelectionCell();
         if (sheet is not null &&
             activeCell is { } cell &&
             SelectionRangeService.GetCurrentRegion(sheet, cell) is { } currentRegion)
         {
-            _selectionAnchor = currentRegion.Start;
+            _selectionAnchor = currentRegion.Contains(cell) ? cell : currentRegion.Start;
             _selectionCursor = currentRegion.End;
             SetSelectedRangesIfChanged(null);
             SheetGrid.SelectedRange = currentRegion;
