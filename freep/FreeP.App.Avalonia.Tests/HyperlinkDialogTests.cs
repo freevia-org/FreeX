@@ -178,9 +178,8 @@ public sealed class HyperlinkDialogTests
         HyperlinkDialogApplyPlan? applyPlan = null;
         Hyperlink? applied = null;
 
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var shape = window.Editor.InsertDefaultRectangle();
             window.Editor.Select(shape.Id);
             window.HyperlinkDialogResultProviderForTests = dialogRequest =>
@@ -219,9 +218,8 @@ public sealed class HyperlinkDialogTests
         HyperlinkDialogApplyPlan? applyPlan = null;
         Hyperlink? applied = null;
 
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             window.Editor.InsertSlide();
             var firstSlide = window.Editor.Presentation.Slides[0];
             var secondSlide = window.Editor.Presentation.Slides[1];
@@ -268,9 +266,8 @@ public sealed class HyperlinkDialogTests
     {
         Hyperlink? applied = null;
 
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var registry = window.BuildCommandRegistry();
             registry.TryGet("freep.insert-link", out var command).Should().BeTrue();
 
@@ -292,7 +289,6 @@ public sealed class HyperlinkDialogTests
 
     // Delegates to the shared helper: the local copy this replaced swallowed ASSERTION failures too,
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
-    private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
 
     private static HyperlinkDialogRequest CreateRequest() => new(
         [new HyperlinkDialogSlideOption("s1", "1. Slide")],
