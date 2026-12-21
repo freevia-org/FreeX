@@ -529,6 +529,7 @@ public partial class MainWindow
             ["Selection Pane"] = new(static (owner, sender, eventArgs) => owner.FindSelectionPaneMenuItem_Click(sender, eventArgs), nameof(FindSelectionPaneMenuItem_Click)),
             [FreeXRibbonCommandIds.DrawingSelectionPane] = new(static (owner, sender, eventArgs) => owner.SelectionPaneBtn_Click(sender, eventArgs), nameof(SelectionPaneBtn_Click)),
             ["Send Backward"] = new(static (owner, sender, eventArgs) => owner.SendBackwardBtn_Click(sender, eventArgs), nameof(SendBackwardBtn_Click)),
+            ["Justify"] = new(static (owner, sender, eventArgs) => owner.FillJustifyMenuItem_Click(sender, eventArgs), nameof(FillJustifyMenuItem_Click)),
             ["Series"] = new(static (owner, sender, eventArgs) => owner.FillSeriesMenuItem_Click(sender, eventArgs), nameof(FillSeriesMenuItem_Click)),
             ["Series Color"] = new(static (owner, sender, eventArgs) => owner.ChartSeriesColorBtn_Click(sender, eventArgs), nameof(ChartSeriesColorBtn_Click)),
             ["Series Dash"] = new(static (owner, sender, eventArgs) => owner.ChartSeriesDashBtn_Click(sender, eventArgs), nameof(ChartSeriesDashBtn_Click)),

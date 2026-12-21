@@ -1,4 +1,5 @@
 using FreeW.Core.Model;
+using System.Globalization;
 
 namespace FreeW.App.Presentation.DocumentView;
 
@@ -178,13 +179,14 @@ public static class DocumentNoteRegionPlanner
         TextDocument document,
         IReadOnlyList<int> footnoteIds,
         int pageNumber,
-        double contentWidthDip)
+        double contentWidthDip,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
         var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, measureText: measureText);
         var height = EstimateRegionHeight(
             rows,
             hasHeading: false,
@@ -222,7 +224,8 @@ public static class DocumentNoteRegionPlanner
     public static IReadOnlyList<DocumentFootnoteContinuationPagePlan> BuildSequentialFootnoteBands(
         TextDocument document,
         IReadOnlyList<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber)> pages,
-        double contentWidthDip)
+        double contentWidthDip,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
@@ -233,7 +236,7 @@ public static class DocumentNoteRegionPlanner
         {
             var metrics = ResolveFootnoteTextMetrics(document, ids.Count > 0 ? ids : carried.Select(s => s.Row.NoteId).ToList());
             var queue = carried
-                .Concat(BuildRows(document, ids, isFootnote: true, contentWidthDip, metrics)
+                .Concat(BuildRows(document, ids, isFootnote: true, contentWidthDip, metrics, measureText: measureText)
                     .Select(row => new FootnoteFragmentState(row)))
                 .ToList();
             if (queue.Count == 0)
@@ -258,9 +261,9 @@ public static class DocumentNoteRegionPlanner
                 var state = queue[index];
                 // Each note wraps and stacks by its own paragraph's metrics (notes of one page can differ).
                 var noteMetrics = MetricsOf(state.Row.Layout, metrics);
-                var charsPerLine = ApproximateCharsPerLine(contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics.CharWidthDip);
                 var maxLines = Math.Max(1, (int)Math.Floor((remaining + 0.5) / noteMetrics.LineHeightDip));
-                var (text, offset, lines, endsNote, separatorAfter) = state.Take(maxLines, charsPerLine);
+                var (text, offset, lines, endsNote, separatorAfter) = state.Take(
+                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
                 var height = lines * noteMetrics.LineHeightDip;
                 fragments.Add(new DocumentFootnoteContinuationFragment(
                     state.Row.NoteId,
@@ -468,13 +471,14 @@ public static class DocumentNoteRegionPlanner
         double contentWidthDip,
         double firstAvailableHeightDip,
         double continuationAvailableHeightDip,
-        bool atomicEquations = false)
+        bool atomicEquations = false,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
         var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations, measureText);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
@@ -506,8 +510,8 @@ public static class DocumentNoteRegionPlanner
                 if (remainingHeight < lineHeight)
                     break;
                 var maxLines = Math.Max(1, (int)Math.Floor(remainingHeight / lineHeight));
-                var charsPerLine = ApproximateCharsPerLine(contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics.CharWidthDip);
-                var (text, offset, estimatedLines, endsNote, separatorAfter) = state.Take(maxLines, charsPerLine);
+                var (text, offset, estimatedLines, endsNote, separatorAfter) = state.Take(
+                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
                 var estimatedHeight = Math.Ceiling(estimatedLines * lineHeight);
                 fragments.Add(new DocumentFootnoteContinuationFragment(
                     state.Row.NoteId,
@@ -884,7 +888,8 @@ public static class DocumentNoteRegionPlanner
         bool isFootnote,
         double contentWidthDip,
         NoteTextMetrics? metrics = null,
-        bool atomicEquations = false)
+        bool atomicEquations = false,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         var textMetrics = metrics ?? NoteTextMetrics.Default;
         var rows = new List<DocumentNoteRegionRow>();
@@ -938,7 +943,7 @@ public static class DocumentNoteRegionPlanner
                 sequence,
                 label,
                 text,
-                EstimateRowHeight(text, contentWidthDip, rowMetrics))
+                EstimateRowHeight(text, contentWidthDip, rowMetrics, measureText))
             {
                 Layout = perNote ? LayoutOf(rowMetrics) : NoteRowLayout.Unspecified,
             });
@@ -1028,24 +1033,16 @@ public static class DocumentNoteRegionPlanner
         return height;
     }
 
-    private static double EstimateRowHeight(string text, double contentWidthDip, NoteTextMetrics metrics)
+    private static double EstimateRowHeight(string text, double contentWidthDip, NoteTextMetrics metrics,
+        Func<NoteRowLayout, string, double>? measureText)
     {
-        var approxCharsPerLine = ApproximateCharsPerLine(contentWidthDip - metrics.IndentLeftDip, metrics.CharWidthDip);
-        // Each paragraph of a note starts a line of its own, an empty one (Word keeps a trailing blank note
-        // paragraph) still takes a whole line.
-        var lines = 0;
-        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
-            lines += Math.Max(1, (int)Math.Ceiling(paragraph.Length / (double)approxCharsPerLine));
-        lines = Math.Max(1, lines);
+        var state = new FootnoteFragmentState(new DocumentNoteRegionRow(0, 0, "", text, 0));
+        var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip, metrics, measureText);
+        if (text.EndsWith('\n') || text.EndsWith('\r'))
+            lines++;
         return metrics.FontFamily is null
             ? Math.Ceiling(lines * metrics.LineHeightDip)
             : lines * metrics.LineHeightDip;
-    }
-
-    private static int ApproximateCharsPerLine(double contentWidthDip, double charWidthDip = NoteAverageCharacterWidthDip)
-    {
-        var usableWidth = Math.Max(80, contentWidthDip - 20);
-        return Math.Max(12, (int)Math.Floor(usableWidth / Math.Max(1, charWidthDip)));
     }
 
     /// <summary>Average advance of running text, as a fraction of the font size.</summary>
@@ -1064,61 +1061,86 @@ public static class DocumentNoteRegionPlanner
         private readonly string _text = row.Text.ReplaceLineEndings("\n");
         private int _offset;
 
-        public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(int maxLines, int charsPerLine)
+        public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(
+            int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText)
         {
             var start = _offset;
             var end = start;
-            var line = 1;
-            var column = 0;
-            while (end < _text.Length)
+            var next = start;
+            var lines = 0;
+            var layout = Row.Layout.IsSpecified ? Row.Layout : LayoutOf(metrics);
+            var available = Math.Max(1, measureText is null ? width - 20 : width);
+            var measured = new Dictionary<string, double>(StringComparer.Ordinal);
+            double Measure(string text)
             {
-                var ch = _text[end];
-                if (ch == '\n')
-                {
-                    if (line == maxLines) break;
-                    line++;
-                    column = 0;
-                }
-                else
-                {
-                    if (column == charsPerLine)
-                    {
-                        if (line == maxLines) break;
-                        line++;
-                        column = 0;
-                    }
-                    column++;
-                }
-                end++;
+                if (measureText is null)
+                    return text.Length * metrics.CharWidthDip;
+                if (!measured.TryGetValue(text, out var value))
+                    measured[text] = value = measureText(layout, text);
+                return value;
             }
 
-            var next = end;
-            if (end < _text.Length)
+            while (next < _text.Length && lines < maxLines)
             {
-                // Consume only the boundary separator. All other whitespace remains in the source.
-                var boundary = end;
-                while (boundary > start && !char.IsWhiteSpace(_text[boundary]))
-                    boundary--;
-                if (boundary > start)
-                {
-                    end = boundary;
-                    next = boundary + 1;
-                }
-                else if (end > start && char.IsHighSurrogate(_text[end - 1]) && char.IsLowSurrogate(_text[end]))
-                {
-                    end--;
-                    next = end;
-                }
-                if (end == start && next == start)
-                    next++;
+                (end, next) = FindLineEnd(next, available, Measure);
+                lines++;
             }
 
-            var text = _text[start..end];
             var separator = next > end ? _text[end..next] : string.Empty;
-            var lines = text.Split('\n').Sum(part => Math.Max(1, (int)Math.Ceiling(part.Length / (double)charsPerLine)));
             _offset = next;
             Finished = _offset >= _text.Length;
-            return (text, start, lines, Finished, separator);
+            return (_text[start..end], start, Math.Max(1, lines), Finished, separator);
+        }
+
+        private (int End, int Next) FindLineEnd(int start, double width, Func<string, double> measure)
+        {
+            var cursor = start;
+            var breakEnd = -1;
+            var breakNext = -1;
+            var lineWidth = 0.0;
+            while (cursor < _text.Length)
+            {
+                if (_text[cursor] == '\n')
+                    return (cursor, cursor + 1);
+
+                var whitespace = char.IsWhiteSpace(_text[cursor]);
+                var end = cursor + 1;
+                while (end < _text.Length && _text[end] != '\n'
+                    && char.IsWhiteSpace(_text[end]) == whitespace)
+                    end++;
+
+                var tokenWidth = measure(_text[cursor..end]);
+                if (lineWidth + tokenWidth <= width)
+                {
+                    lineWidth += tokenWidth;
+                    if (whitespace)
+                    {
+                        breakEnd = end - 1;
+                        breakNext = end;
+                    }
+                    cursor = end;
+                    continue;
+                }
+
+                if (breakEnd > start)
+                    return (breakEnd, breakNext);
+                if (cursor > start)
+                    return (cursor, cursor);
+
+                // A single word can exceed the band. Split only at text-element boundaries.
+                var word = _text[cursor..end];
+                var elements = StringInfo.ParseCombiningCharacters(word);
+                var fitted = cursor;
+                for (var i = 0; i < elements.Length; i++)
+                {
+                    var boundary = cursor + (i + 1 < elements.Length ? elements[i + 1] : word.Length);
+                    if (i > 0 && measure(_text[start..boundary]) > width)
+                        break;
+                    fitted = boundary;
+                }
+                return (fitted, fitted);
+            }
+            return (cursor, cursor);
         }
     }
 

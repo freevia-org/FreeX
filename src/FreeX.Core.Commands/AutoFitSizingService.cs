@@ -98,6 +98,10 @@ public static class AutoFitSizingService
         return Math.Round(Math.Max(0, (pixels - 2.0) / 7.0), 2);
     }
 
+    /// <summary>Measures a line using the same Calibri advances used for column sizing.</summary>
+    public static double MeasureTextWidthPixels(string text, double fontSize = 11) =>
+        MeasureCalibriEm(text) * (fontSize > 0 ? fontSize : DefaultFontSizePoints) * 96.0 / 72.0;
+
     /// <summary>Width of a line of Calibri text in em (multiply by the font size in points).</summary>
     private static double MeasureCalibriEm(string line)
     {

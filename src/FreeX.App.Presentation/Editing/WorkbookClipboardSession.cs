@@ -75,6 +75,14 @@ public static class ClipboardRichContentSnapshot
         var snapshot = new Sheet(source.Id, source.Name);
         bool InCopiedArea(CellAddress address) =>
             areas is { Count: > 0 } ? areas.Any(area => area.Contains(address)) : range.Contains(address);
+        bool IntersectsCopiedArea(GridRange candidate) =>
+            areas is { Count: > 0 } ? areas.Any(area => area.Overlaps(candidate)) : range.Overlaps(candidate);
+
+        foreach (var validation in source.DataValidations)
+        {
+            if (IntersectsCopiedArea(validation.AppliesTo) || validation.AdditionalRanges.Any(IntersectsCopiedArea))
+                snapshot.DataValidations.Add(validation.Clone());
+        }
 
         foreach (var (address, comment) in source.Comments)
         {
