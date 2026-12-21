@@ -41,7 +41,11 @@ public sealed class AvaloniaChartDataTableHostTests
                 measurer)!;
             var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
                 chart, request, WorkbookTheme.Office, 540, 280);
+            // The series name sits in the column left of the plot; the plot moves right (up to 40%
+            // of its width) and the table font shrinks until the name fits.
             var header = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == name);
+            var category = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == "Q1");
+            (Canvas.GetLeft(header) + header.Width).Should().BeLessThanOrEqualTo(Canvas.GetLeft(category) + 0.5);
             header.FontSize.Should().BeLessThan(12);
             var measured = measurer.Measure(name, header.FontFamily.Name, header.FontSize, false, false).Width;
             (header.Width - 8).Should().BeGreaterThanOrEqualTo(measured - 1);
@@ -183,9 +187,15 @@ public sealed class AvaloniaChartDataTableHostTests
                 labels.Should().Contain("10");
                 labels.Should().Contain("Q3");
                 labels.Should().Contain("30");
-                var tableHeader = chartLabels.Last(label => label.Text == "Sales");
-                Canvas.GetLeft(tableHeader).Should().BeGreaterThan(28,
-                    "the data table should align with the final plot after the value-axis title gutter is applied");
+                // Excel's series-by-category table: categories head the columns under the plot (in
+                // place of the category axis labels) and the series name sits left of the plot.
+                labels.Count(label => label == "Q1").Should().Be(1, "the table header replaces the category axis labels");
+                var categoryHeader = chartLabels.Single(label => label.Text == "Q1");
+                var seriesName = chartLabels.Last(label => label.Text == "Sales");
+                Canvas.GetLeft(categoryHeader).Should().BeGreaterThan(28,
+                    "the category columns align with the final plot after the value-axis title gutter is applied");
+                (Canvas.GetLeft(seriesName) + seriesName.Width).Should().BeLessThanOrEqualTo(Canvas.GetLeft(categoryHeader) + 0.5,
+                    "the series-name column sits left of the plot area");
             }
             finally
             {
