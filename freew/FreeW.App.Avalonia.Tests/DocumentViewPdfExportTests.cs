@@ -2204,6 +2204,7 @@ public sealed class DocumentViewPdfExportTests
                 },
             });
             document.Blocks.Add(new Paragraph("Third"));
+            document.Blocks.Add(new Paragraph("Fourth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);

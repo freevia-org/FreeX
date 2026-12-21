@@ -35,6 +35,7 @@ public sealed class DocumentViewLineNumberRenderTests
                 },
             });
             document.Blocks.Add(new Paragraph("Third"));
+            document.Blocks.Add(new Paragraph("Fourth"));
 
             var view = new DocumentView();
             view.LoadDocument(document);
