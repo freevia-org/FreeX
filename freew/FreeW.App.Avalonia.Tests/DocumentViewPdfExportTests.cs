@@ -2232,6 +2232,12 @@ public sealed class DocumentViewPdfExportTests
                     gutterInk++;
             }
             gutterInk.Should().BeGreaterThan(3);
+
+            document.Page.LineNumberDistanceTwips = 225;
+            view.LoadDocument(document);
+            var spacedNumber = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfText>()
+                .First(text => text.Color == new PdfColor(0x60, 0x60, 0x60));
+            spacedNumber.X.Should().BeApproximately(lineNumbers[0].X - 5.25, 0.01);
         }, CancellationToken.None);
 
     [Fact]
