@@ -5,6 +5,34 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class DrawingObjectVisualPlannerTests
 {
     [Fact]
+    public void CharacterDecorations_MergeVisualNeighborsButNotLinesOrGaps()
+    {
+        var format = RunFormatting.Default with
+        {
+            HighlightColorHex = "#00FF00", CharacterShadingHex = "#FFFF00",
+            CharacterShadingPattern = ShadingPattern.Pct25,
+            CharacterBorder = new ParagraphBorder("#FF0000", 1)
+        };
+        DrawingObjectTextGlyphPlan Glyph(char c, int line, double x, double y, RunFormatting f) =>
+            new(c, 0, 0, 0, line, x, y, 8, 12, f);
+        var glyphs = new[]
+        {
+            Glyph('b', 0, 12, 4, format), Glyph('a', 0, 4, 4, format),
+            Glyph('x', 0, 20, 4, RunFormatting.Default),
+            Glyph('c', 0, 28, 4, format), Glyph('d', 1, 4, 20, format)
+        };
+        var decorations = DrawingObjectCharacterDecorations.Build(glyphs, 100, 40);
+        decorations.Should().HaveCount(3);
+        decorations[0].Width.Should().Be(16);
+        decorations[0].Style.BackgroundColorHex.Should().Be("#FFFF00");
+        decorations[0].Style.CharacterShadingPattern.Should().Be(ShadingPattern.Pct25);
+        DrawingObjectParagraphDecorations.Segments(
+            DrawingObjectCharacterDecorations.ToDecoration(decorations[0])).Should().HaveCount(4);
+        DrawingObjectCharacterDecorations.Build([Glyph('a', 0, 4, 4, format)], 9, 10)
+            .Single().Width.Should().Be(5);
+    }
+
+    [Fact]
     public void TextLayout_SeparatesShadingAndMergesOnlyAdjacentMatchingBorders()
     {
         var border = new ParagraphBorder("#123456", 1) { LineStyle = BorderLineStyle.Double };

@@ -6874,7 +6874,8 @@ public sealed partial class DocumentView : Control
         var currentHeight = 0.0;
         var textStartIndex = ops.Count;
 
-        foreach (var p in layout.Decorations)
+        foreach (var p in layout.Decorations.Concat(
+                     layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
         {
             double PdfY(double y) => pageHeightPt - (originY + y - pageTopDip) / PxPerPoint;
             if (!string.IsNullOrWhiteSpace(p.ShadingHex))
@@ -15732,7 +15733,8 @@ public sealed partial class DocumentView : Control
         }
         try
         {
-            foreach (var p in layout.Decorations)
+            foreach (var p in layout.Decorations.Concat(
+                         layout.CharacterDecorations.Select(DrawingObjectCharacterDecorations.ToDecoration)))
             {
                 if (!string.IsNullOrWhiteSpace(p.ShadingHex))
                 {

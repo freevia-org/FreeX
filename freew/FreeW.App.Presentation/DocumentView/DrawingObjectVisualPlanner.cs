@@ -147,6 +147,8 @@ public sealed record DrawingObjectTextLayoutPlan(
     IReadOnlyList<DrawingObjectTextCaretStopPlan> CaretStops)
 {
     public IReadOnlyList<DrawingObjectParagraphDecoration> Decorations { get; init; } = [];
+    public IReadOnlyList<DrawingObjectCharacterDecoration> CharacterDecorations { get; } =
+        DrawingObjectCharacterDecorations.Build(Glyphs, Width, Height);
 }
 
 /// <summary>

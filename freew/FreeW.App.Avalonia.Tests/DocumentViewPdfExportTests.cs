@@ -3009,6 +3009,39 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsTextBoxCharacterShadingAndJoinedBorder() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var shape = new Shape(ShapeKind.TextBox, 144, 80, "#FFFFFF")
+            {
+                Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+            };
+            var text = new Paragraph();
+            text.Runs.Add(new Run("Decorated", RunFormatting.Default with
+            {
+                CharacterShadingHex = "#FFFF00", CharacterShadingPattern = ShadingPattern.Pct25,
+                CharacterBorder = new ParagraphBorder("#C00000", 1) { LineStyle = BorderLineStyle.Dashed }
+            }));
+            shape.TextParagraphs.Add(text);
+            var anchor = new Paragraph();
+            anchor.Runs.Add(Run.FromShape(shape));
+            document.Blocks.Add(anchor);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(800, 1200));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).ToList();
+            var shade = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            var borders = ops.OfType<PdfPath>().Where(p => p.StrokeColor == new PdfColor(0xC0, 0, 0)).ToArray();
+            borders.Should().HaveCount(4);
+            ops.IndexOf(shade).Should().BeLessThan(ops.IndexOf(borders[0]));
+            ops.IndexOf(borders[0]).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text.Contains("Decorated")));
+            SkiaPdfWriter.WriteToBytes(view.BuildPdfContent()).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsTextBoxParagraphShadingAndBorderBeforeText() =>
         Session.Dispatch(() =>
         {
