@@ -302,7 +302,8 @@ public sealed partial class WorkbookSession : IDisposable
         bool includeObjects,
         WorkbookSession? sharedDocumentStateOwner = null,
         WorkbookDocumentState? documentState = null,
-        FindReplacePolicyTextSpec? findReplacePolicyText = null)
+        FindReplacePolicyTextSpec? findReplacePolicyText = null,
+        WorkbookClipboardSession? workbookClipboardSession = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(adapters);
@@ -323,7 +324,8 @@ public sealed partial class WorkbookSession : IDisposable
         _findReplacePolicyText = findReplacePolicyText;
         _sharedDocumentStateOwner = sharedDocumentStateOwner;
         _documentState = sharedDocumentStateOwner?._documentState ?? documentState ?? new WorkbookDocumentState();
-        _workbookClipboardSession = sharedDocumentStateOwner?._workbookClipboardSession ?? new WorkbookClipboardSession();
+        _workbookClipboardSession = sharedDocumentStateOwner?._workbookClipboardSession ??
+            workbookClipboardSession ?? new WorkbookClipboardSession();
         _cellEditService.SetFormulaEvaluationOptionsProvider(() => new FormulaEvaluationOptions(
             GetViewTopRow(),
             GetViewLeftCol(),
@@ -409,6 +411,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
             return;
 
+        _workbookClipboardSession.ClearIfOwnedBy(this);
         WorkbookChanged = null;
         if (_sharedDocumentStateOwner is { } owner)
         {
@@ -8519,6 +8522,18 @@ public sealed partial class WorkbookSession : IDisposable
         PasteSpecialOptions options,
         bool keepSourceColumnWidths = false)
     {
+        // A cut spans two independent command histories across workbooks. Do not paste or
+        // clear either document until a transactional cross-workbook move is available.
+        if (clipboard.IsCut && clipboard.SourceWorkbook is { } sourceWorkbook &&
+            !ReferenceEquals(sourceWorkbook, Workbook))
+        {
+            return new WorkbookCellEditResult(
+                false,
+                "Moving cells between workbooks is unavailable. Copy and paste the cells, then clear the source.",
+                [],
+                RecalcReport: null);
+        }
+
         var destination = ActiveCell;
         var expandPasteToSelectedRange = ShouldFillSelectedDestinationRange(clipboard.IsCut, options);
         var destinationRange = expandPasteToSelectedRange

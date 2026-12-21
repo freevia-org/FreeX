@@ -245,7 +245,7 @@ public sealed class PresentationVideoExportOrchestrator
             leaveOpen: false);
         var frames = new List<PresentationVideoExportWorkspaceFrame>(package.Frames.Count);
         var concatLines = _options.BuildFfmpegConcatFile
-            ? new List<string>(package.Frames.Count * 2 + 1)
+            ? new List<string>(package.Frames.Count * 3 + 2)
             : null;
 
         foreach (var frame in package.Frames)
@@ -256,7 +256,8 @@ public sealed class PresentationVideoExportOrchestrator
 
             var entry = archive.GetEntry(frame.FileName) ??
                 throw new InvalidDataException($"Video package is missing frame '{frame.FileName}'.");
-            var framePath = Path.Combine(temporaryDirectory, $"frame-{frame.SegmentIndex:D6}.png");
+            // Multiple transition samples can belong to the same storyboard segment.
+            var framePath = Path.Combine(temporaryDirectory, $"frame-{frames.Count:D6}.png");
             using (var input = entry.Open())
             using (var output = File.Create(framePath))
                 input.CopyTo(output);
@@ -267,17 +268,27 @@ public sealed class PresentationVideoExportOrchestrator
             frames.Add(new PresentationVideoExportWorkspaceFrame(frame, framePath));
             if (concatLines is not null)
             {
+                // The concat demuxer ignores the last duration unless another frame
+                // follows. Put a terminal sample one input time-base tick before the
+                // end so -t retains the full final hold, including for one slide.
+                var tick = TimeSpan.FromMilliseconds(1);
+                var terminalSample = frames.Count == package.Frames.Count && frame.Duration > tick;
+                var duration = terminalSample ? frame.Duration - tick : frame.Duration;
                 concatLines.Add($"file '{EscapeConcatPath(framePath)}'");
+                concatLines.Add("option framerate 1000");
                 concatLines.Add(
-                    $"duration {frame.Duration.TotalSeconds.ToString("0.######", CultureInfo.InvariantCulture)}");
+                    $"duration {duration.TotalSeconds.ToString("0.######", CultureInfo.InvariantCulture)}");
+                if (terminalSample)
+                {
+                    concatLines.Add($"file '{EscapeConcatPath(framePath)}'");
+                    concatLines.Add("option framerate 1000");
+                }
             }
         }
 
         string? concatPath = null;
         if (concatLines is not null)
         {
-            if (frames.Count > 0)
-                concatLines.Add($"file '{EscapeConcatPath(frames[^1].Path)}'");
             concatPath = Path.Combine(temporaryDirectory, "frames.txt");
             File.WriteAllLines(concatPath, concatLines, new UTF8Encoding(false));
         }

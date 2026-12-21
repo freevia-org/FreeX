@@ -430,8 +430,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // matching the WPF host's singleton NewWorkbookNameSequence across its document windows.
     private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
 
+    // Independent workbook windows share the internal clipboard, matching the OS clipboard
+    // and the Windows host. Document state and command histories remain per workbook.
+    private static readonly WorkbookClipboardSession SharedWorkbookClipboard = new();
+
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get), SharedWorkbookClipboard);
     private readonly WorkbookOpenService _openService = new();
     private readonly WorkbookSaveService _saveService = WorkbookSaveServiceFactory.Create();
     private readonly WorkbookFileWorkflow _fileWorkflow;
@@ -7134,6 +7138,41 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             if (renderPlan.Crop is { } crop)
             {
+                if (crop.Left < 0 || crop.Top < 0 || crop.Right < 0 || crop.Bottom < 0)
+                {
+                    var plan = Free.Shared.Drawing.SourceRectCropGeometry.Plan(
+                        bitmap.PixelSize.Width, bitmap.PixelSize.Height,
+                        crop.Left, crop.Top, crop.Right, crop.Bottom);
+                    var frameWidth = Math.Max(1, width);
+                    var frameHeight = Math.Max(1, height);
+                    var contentWidth = frameWidth * (1 - plan.DestinationInsetLeft - plan.DestinationInsetRight);
+                    var contentHeight = frameHeight * (1 - plan.DestinationInsetTop - plan.DestinationInsetBottom);
+                    var frameCanvas = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
+                    var content = new Canvas
+                    {
+                        Width = contentWidth,
+                        Height = contentHeight,
+                        ClipToBounds = true,
+                        IsHitTestVisible = false,
+                    };
+                    var image = new Image
+                    {
+                        Source = bitmap,
+                        Width = contentWidth * bitmap.PixelSize.Width / plan.SourceWidth,
+                        Height = contentHeight * bitmap.PixelSize.Height / plan.SourceHeight,
+                        Stretch = Stretch.Fill,
+                        IsHitTestVisible = false,
+                    };
+                    Canvas.SetLeft(image, -contentWidth * plan.SourceX / plan.SourceWidth);
+                    Canvas.SetTop(image, -contentHeight * plan.SourceY / plan.SourceHeight);
+                    content.Children.Add(image);
+                    Canvas.SetLeft(content, frameWidth * plan.DestinationInsetLeft);
+                    Canvas.SetTop(content, frameHeight * plan.DestinationInsetTop);
+                    frameCanvas.Children.Add(content);
+                    frame.Child = frameCanvas;
+                    return frame;
+                }
+
                 frame.Background = new ImageBrush(bitmap)
                 {
                     Stretch = Stretch.Fill,

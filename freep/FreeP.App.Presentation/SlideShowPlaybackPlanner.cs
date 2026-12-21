@@ -580,6 +580,7 @@ public static class SlideShowPlaybackPlanner
             RawXml = transition.RawXml,
             MorphOption = transition.MorphOption,
             WheelSpokeCount = transition.WheelSpokeCount,
+            FadeThroughBlack = transition.FadeThroughBlack,
             Sound = transition.Sound
         };
     }
