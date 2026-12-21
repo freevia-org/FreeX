@@ -76,6 +76,24 @@ public static class ClipboardRichContentSnapshot
         bool InCopiedArea(CellAddress address) =>
             areas is { Count: > 0 } ? areas.Any(area => area.Contains(address)) : range.Contains(address);
 
+        foreach (var (address, comment) in source.Comments)
+        {
+            if (!InCopiedArea(address))
+                continue;
+
+            snapshot.Comments[address] = comment;
+            if (source.CommentAuthors.TryGetValue(address, out var author))
+                snapshot.CommentAuthors[address] = author;
+            if (source.ShownComments.Contains(address))
+                snapshot.ShownComments.Add(address);
+        }
+
+        foreach (var (address, comment) in source.ThreadedComments)
+        {
+            if (InCopiedArea(address))
+                snapshot.ThreadedComments[address] = ThreadedCommentCloner.Clone(comment, ThreadedCommentIdPolicy.Preserve);
+        }
+
         foreach (var (address, runs) in source.RichTextRuns)
         {
             if (InCopiedArea(address))

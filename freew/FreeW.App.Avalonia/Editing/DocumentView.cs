@@ -11096,7 +11096,9 @@ public sealed partial class DocumentView : Control
             && Math.Abs(indentLeft) < 0.01
             && Math.Abs(indentFirst) < 0.01
             && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
-        var supportsThroughFragments = cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
+        var supportsThroughFragments = cells.All(cell => cell.EquationElement is null)
+            && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
+        var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
 
         // AV-WRAP: ask the shared presentation planner for the current line's effective width.
         double PeekLineAvail(double estimatedH, double baseAlignWidth, double textLeftInset)
@@ -11222,8 +11224,11 @@ public sealed partial class DocumentView : Control
             FragmentFit? throughFit = null;
             if (supportsThroughFragments && _wrapExclusions.Any(z => z.Wrapping == ImageWrapping.Through)
                 && BuildFloatingTextWrapLinePlan(lineH2, lineAlignWidth,
-                    textLeftInsetDip: paraLeftInset + lineExtraInset).TextFragments is { Count: > 0 } fragments)
-                throughFit = FitFloatingTextFragments(cells, measured, lineStart, i + 1, fragments);
+                    textLeftInsetDip: paraLeftInset + lineExtraInset) is { TextFragments: { Count: > 0 } fragments } wrapPlan)
+                throughFit = bidiThrough
+                    ? FitBidiFloatingTextFragments(cells, measured, lineStart, i + 1, fragments, pf, wrapPlan.ColumnLeftDip, defaultTabStopPt)
+                    : FitFloatingTextFragments(cells, measured, lineStart, i + 1, fragments,
+                        pf, wrapPlan.ColumnLeftDip, defaultTabStopPt);
 
             if (!cells[i].IsTextElementContinuation && i > lineStart
                 && (throughFit is { } fit ? fit.End < i + 1 : lineWidth + measured[i] > lineAvail))
@@ -11319,7 +11324,33 @@ public sealed partial class DocumentView : Control
         AdvanceAfterParagraphSpacing(spaceAfter);
     }
 
-    private sealed record FragmentFit(int End, Dictionary<int, double> Starts);
+    private sealed record FragmentFit(int End, Dictionary<int, double> Starts)
+    {
+        public Dictionary<int, FragmentTab> Tabs { get; init; } = new();
+    }
+
+    private sealed record FragmentTab(double End, double LeaderEnd, TabLeader Leader);
+
+    private static FragmentFit FitBidiFloatingTextFragments(
+        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments,
+        ParagraphFormatting formatting, double tabOrigin, double defaultTabStopPt)
+    {
+        if (!formatting.Rtl)
+            return FitFloatingTextFragments(cells, widths, from, to, fragments, formatting, tabOrigin, defaultTabStopPt);
+
+        // Fit in logical reading order, then restore the physical coordinates of each interval.
+        var mirror = fragments[0].LeftDip + fragments[^1].RightDip;
+        var reversed = fragments.Reverse()
+            .Select(f => f with { XDip = mirror - f.RightDip }).ToArray();
+        var fit = FitFloatingTextFragments(cells, widths, from, to, reversed, formatting, tabOrigin, defaultTabStopPt);
+        var physical = new Dictionary<int, double>();
+        foreach (var (index, left) in fit.Starts)
+        {
+            var fragment = reversed.First(f => Math.Abs(f.LeftDip - left) < 0.01);
+            physical[index] = mirror - fragment.RightDip;
+        }
+        return new FragmentFit(fit.End, physical);
+    }
 
     private sealed record FragmentPlacement(double X, double WordGap, int LastVisible);
 
@@ -11383,11 +11414,14 @@ public sealed partial class DocumentView : Control
     }
 
     private static FragmentFit FitFloatingTextFragments(
-        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments)
+        IReadOnlyList<Cell> cells, double[] widths, int from, int to, IReadOnlyList<DocumentFloatRect> fragments,
+        ParagraphFormatting formatting, double tabOrigin, double defaultTabStopPt)
     {
         var starts = new Dictionary<int, double>();
+        var tabs = new Dictionary<int, FragmentTab>();
+        FragmentFit Result(int end) => new(end, starts) { Tabs = tabs };
         if (fragments.Count == 0)
-            return new FragmentFit(from, starts);
+            return Result(from);
 
         var fragment = 0;
         var x = fragments[0].LeftDip;
@@ -11395,9 +11429,38 @@ public sealed partial class DocumentView : Control
         var index = from;
         while (index < to)
         {
+            if (cells[index].Ch == '\t')
+            {
+                var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                    index + 1, cells.Count, k => cells[k].Ch, k => widths[k],
+                    k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
+                var pen = x - tabOrigin;
+                var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                    pen, following.WidthDip, formatting.TabStops, defaultTabStopPt, PxPerPoint,
+                    following.DecimalOffsetDip);
+                plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                    plan, pen, following.WidthDip, fragments[^1].RightDip - tabOrigin);
+                var target = tabOrigin + plan.SegmentStartDip;
+                var next = fragment;
+                while (next < fragments.Count && target >= fragments[next].RightDip)
+                    next++;
+                if (next == fragments.Count)
+                {
+                    if (index > from)
+                        return Result(index);
+                    next = fragments.Count - 1;
+                    target = fragments[next].RightDip;
+                }
+                target = Math.Max(target, fragments[next].LeftDip);
+                tabs[index] = new FragmentTab(target, Math.Min(target, fragments[fragment].RightDip), plan.Leader);
+                fragment = next;
+                x = target;
+                index++;
+                continue;
+            }
             var wordEnd = index + 1;
             if (cells[index].Ch != ' ')
-                while (wordEnd < to && cells[wordEnd].Ch != ' ')
+                while (wordEnd < to && cells[wordEnd].Ch is not (' ' or '\t'))
                     wordEnd++;
             var wordWidth = 0.0;
             for (var k = index; k < wordEnd; k++)
@@ -11416,7 +11479,7 @@ public sealed partial class DocumentView : Control
                 }
                 else if (index > from)
                 {
-                    return new FragmentFit(index, starts);
+                    return Result(index);
                 }
             }
 
@@ -11426,7 +11489,7 @@ public sealed partial class DocumentView : Control
                     && !cells[index].IsTextElementContinuation)
                 {
                     if (fragment + 1 >= fragments.Count)
-                        return new FragmentFit(index, starts);
+                        return Result(index);
                     fragment++;
                     x = fragments[fragment].LeftDip;
                     starts[index] = x;
@@ -11434,7 +11497,7 @@ public sealed partial class DocumentView : Control
                 x += widths[index];
             }
         }
-        return new FragmentFit(index, starts);
+        return Result(index);
     }
 
     private void EmitLinePaged(
@@ -11581,12 +11644,18 @@ public sealed partial class DocumentView : Control
             if (cells[c].Ch == '\t') { lineHasTabs = true; break; }
 
         var splitLine = wrapLinePlan?.SplitLine;
-        var throughFragments = !lineHasTabs && Enumerable.Range(from, to - from).All(i => cells[i].EquationElement is null)
+        var throughFragments = (!lineHasTabs || alignment == TextAlignment.Left)
+            && Enumerable.Range(from, to - from).All(i => cells[i].EquationElement is null)
             && wrapLinePlan?.TextFragments is { Count: > 0 } fragments ? fragments : null;
         if (throughFragments is not null)
             wordGap = 0;
-        var throughFit = throughFragments is null ? null : FitFloatingTextFragments(cells, measured, from, to, throughFragments);
-        var fragmentPlacements = throughFit is null ? null : AlignFloatingTextFragments(
+        var bidiThrough = throughFragments is not null && alignment != TextAlignment.Justify
+            && automaticHyphenWidth == 0 && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
+            && CanShapeBidi(cells, from, to, pf.Rtl);
+        var throughFit = throughFragments is null ? null : bidiThrough
+            ? FitBidiFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt))
+            : FitFloatingTextFragments(cells, measured, from, to, throughFragments, pf, colLeft, Math.Max(1, _doc.Page.DefaultTabStopPt));
+        var fragmentPlacements = throughFit is null || bidiThrough ? null : AlignFloatingTextFragments(
             cells, measured, from, to, throughFragments!, throughFit, alignment, isLast,
             colLeft + leftInset + availableWidth / 2);
         var usesSplitFloatFragments = splitLine is not null
@@ -11758,14 +11827,23 @@ public sealed partial class DocumentView : Control
                 plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
                     plan, penPosInLine, following.WidthDip, leftInset + effectiveWidth);
                 var segmentStartX = tabOriginX + plan.SegmentStartDip;
+                var leaderEnd = segmentStartX;
+                var leader = plan.Leader;
+                var tabAdvance = plan.AdvanceDip;
+                if (throughFit?.Tabs.TryGetValue(c, out var throughTab) == true)
+                {
+                    segmentStartX = throughTab.End;
+                    leaderEnd = throughTab.LeaderEnd;
+                    leader = throughTab.Leader;
+                    tabAdvance = Math.Max(0, leaderEnd - x);
+                }
 
                 // Tab glyph occupies the gap from current x to the segment start.
-                var tabAdvance = plan.AdvanceDip;
                 var tabX = x; // where the '\t' PlacedChar starts
 
                 // Emit leader span if the tab stop has one.
-                if (plan.HasLeader)
-                    _tabLeaderSpans.Add((tabX, segmentStartX, pageSpaceY, lineHeight, plan.Leader, cells[c].Fmt));
+                if (leader != TabLeader.None && leaderEnd > tabX)
+                    _tabLeaderSpans.Add((tabX, leaderEnd, pageSpaceY, lineHeight, leader, cells[c].Fmt));
 
                 // Place the tab character with its computed advance width (for caret hit-testing).
                 _placed.Add(new PlacedChar(blockIndex, SourceOffsetAt(c), tabX, pageSpaceY, tabAdvance, lineHeight, cells[c].Fmt, '\t', Sentinel: false, CommentId: cells[c].CommentId, Revision: cells[c].Revision, RevisionAuthor: cells[c].RevisionAuthor, Link: cells[c].Link, HasFormatRevision: cells[c].FormatRevision is not null, FormatRevisionAuthor: cells[c].FormatRevision?.Author, Control: cells[c].Control, IsLegacyFormField: cells[c].IsLegacyFormField));
@@ -11782,7 +11860,12 @@ public sealed partial class DocumentView : Control
                 x += fragmentGap;
         }
 
-        if (bidiLine is not null)
+        if (bidiThrough && throughFit is not null && throughFragments is not null)
+        {
+            x = PlaceBidiFloatingTextFragments(cells, from, to, throughFragments, throughFit,
+                pf.Rtl, alignment, firstPlaced);
+        }
+        else if (bidiLine is not null)
         {
             foreach (var element in bidiLine.Elements)
             {

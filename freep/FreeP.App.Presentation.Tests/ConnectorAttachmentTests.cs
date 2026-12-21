@@ -156,6 +156,43 @@ public sealed class ConnectorAttachmentTests
         ConnectionSiteHelper.Resolve(shape, 3).Should().Be((50L, 71L));
     }
 
+    [Theory]
+    [InlineData(false, 0, 12500, 50000)]
+    [InlineData(false, 1, 179052, 26482)]
+    [InlineData(false, 2, 187500, 50000)]
+    [InlineData(false, 3, 153502, 26482)]
+    [InlineData(true, 0, 10000, 50000)]
+    [InlineData(true, 1, 94842, 98933)]
+    [InlineData(true, 2, 77631, 88745)]
+    [InlineData(true, 3, 105234, 80935)]
+    public void ConnectionSiteHelper_CircularArrowUsesPresetGuides(bool authored, int site, int x, int y)
+    {
+        var shape = MakeRect(1, 1000, 2000, 200000, 100000);
+        shape.AutoShapeKind = Free.Shared.Drawing.DrawingShapeKind.CircularArrow;
+        if (authored)
+        {
+            shape.PresetGeometryAdjustments["adj1"] = 18000;
+            shape.PresetGeometryAdjustments["adj2"] = 1800000;
+            shape.PresetGeometryAdjustments["adj3"] = 5400000;
+            shape.PresetGeometryAdjustments["adj4"] = 10800000;
+            shape.PresetGeometryAdjustments["adj5"] = 10000;
+        }
+
+        ConnectionSiteHelper.Resolve(shape, site).Should().Be((1000L + x, 2000L + y));
+    }
+
+    [Fact]
+    public void ConnectionSiteHelper_CircularArrowTransformsGuides()
+    {
+        var shape = MakeRect(1, 1000, 2000, 200000, 100000);
+        shape.AutoShapeKind = Free.Shared.Drawing.DrawingShapeKind.CircularArrow;
+        shape.FlipH = true;
+        shape.RotationDeg = 90;
+
+        ConnectionSiteHelper.Resolve(shape, 0).Should().Be((101000L, 139500L));
+        ConnectionSiteHelper.Resolve(shape, 4).Should().Be((101000L, 52000L));
+    }
+
     [Fact]
     public void ConnectionSiteHelper_CustomGeometrySitesFollowAuthoredOutline()
     {

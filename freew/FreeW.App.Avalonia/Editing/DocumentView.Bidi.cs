@@ -4,7 +4,9 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Utilities;
 using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
+using TextAlignment = FreeW.Core.Model.TextAlignment;
 
 namespace FreeW.App.Avalonia.Editing;
 
@@ -73,6 +75,59 @@ public sealed partial class DocumentView
             measured[start + element.Start] = element.Width;
             for (var i = 1; i < element.Length; i++) measured[start + element.Start + i] = 0;
         }
+    }
+
+    private double PlaceBidiFloatingTextFragments(
+        IReadOnlyList<Cell> cells, int from, int to, IReadOnlyList<DocumentFloatRect> fragments,
+        FragmentFit fit, bool rtl, TextAlignment alignment, int firstPlaced)
+    {
+        var starts = fit.Starts.Keys.OrderBy(i => i).ToArray();
+        var caretX = 0.0;
+        for (var s = 0; s < starts.Length; s++)
+        {
+            var start = starts[s];
+            var end = s + 1 < starts.Length ? starts[s + 1] : to;
+            var fragment = fragments.First(f => Math.Abs(f.LeftDip - fit.Starts[start]) < 0.01);
+            var line = ShapeBidiLine(cells, start, end, rtl);
+            var width = line.Elements.Max(e => e.X + e.Width);
+            if (starts.Length == 1)
+            {
+                var candidates = fragments.Where(f => f.WidthDip >= width);
+                var center = (fragments[0].LeftDip + fragments[^1].RightDip) / 2;
+                fragment = alignment switch
+                {
+                    TextAlignment.Center => candidates.OrderBy(f => Math.Abs(f.CenterXDip - center)).FirstOrDefault() ?? fragment,
+                    TextAlignment.Right => candidates.OrderByDescending(f => f.RightDip).FirstOrDefault() ?? fragment,
+                    _ => candidates.OrderBy(f => f.LeftDip).FirstOrDefault() ?? fragment
+                };
+            }
+            var slack = Math.Max(0, fragment.WidthDip - width);
+            var origin = fragment.LeftDip + (alignment switch
+            {
+                TextAlignment.Center => slack / 2,
+                TextAlignment.Right => slack,
+                _ => 0
+            });
+            foreach (var element in line.Elements)
+            {
+                for (var k = 0; k < element.Length; k++)
+                {
+                    var index = firstPlaced + start - from + element.Start + k;
+                    _placed[index] = _placed[index] with
+                    {
+                        X = origin + element.X,
+                        W = k == 0 ? element.Width : 0,
+                        IsBidiGlyph = true,
+                        IsRightToLeft = element.Rtl,
+                        BidiLayout = element.Start == 0 && k == 0 ? line.Layout : null,
+                        BidiOriginOffset = -element.X
+                    };
+                }
+            }
+            var last = line.Elements[^1];
+            caretX = origin + (last.Rtl ? last.X : last.X + last.Width);
+        }
+        return caretX;
     }
 
     private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, RunFormatting fmt, bool rtl)

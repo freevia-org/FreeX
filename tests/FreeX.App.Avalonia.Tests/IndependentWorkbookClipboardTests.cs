@@ -12,6 +12,66 @@ public sealed class IndependentWorkbookClipboardTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyBetweenIndependentWindowsPreservesCommentsAndUndo(bool threaded)
+    {
+        await Session.Dispatch(() =>
+        {
+            var source = new MainWindow([]);
+            var destination = new MainWindow([]);
+            try
+            {
+                source.Show();
+                destination.Show();
+                var sourceSheet = source.Session.ActiveSheet;
+                var sourceCell = source.Session.ActiveCell;
+                Assert.True(source.Session.CommitCellText("source").Success);
+                if (threaded)
+                    sourceSheet.ThreadedComments[sourceCell] = new ThreadedComment("thread", "Author");
+                else
+                {
+                    sourceSheet.Comments[sourceCell] = "note";
+                    sourceSheet.CommentAuthors[sourceCell] = "Author";
+                    sourceSheet.ShownComments.Add(sourceCell);
+                }
+
+                var copy = source.Session.TryCopySelectedRangeText();
+                Assert.True(copy.Success);
+                var targetSheet = destination.Session.ActiveSheet;
+                var target = new CellAddress(targetSheet.Id, 2, 2);
+                targetSheet.Comments[target] = "previous";
+                destination.Session.SelectCell(target);
+                var paste = destination.Session.PasteClipboardTextAtActiveCell(copy.Text, clipboardMarker: copy.ClipboardMarker);
+                Assert.True(paste.Success, paste.ErrorMessage);
+                if (threaded)
+                {
+                    Assert.Equal("thread", targetSheet.ThreadedComments[target].Text);
+                    Assert.False(targetSheet.Comments.ContainsKey(target));
+                }
+                else
+                {
+                    Assert.Equal("note", targetSheet.Comments[target]);
+                    Assert.Equal("Author", targetSheet.CommentAuthors[target]);
+                    Assert.Contains(target, targetSheet.ShownComments);
+                }
+
+                Assert.True(destination.Session.UndoLastEdit().Success);
+                Assert.Equal("previous", targetSheet.Comments[target]);
+                Assert.False(targetSheet.ThreadedComments.ContainsKey(target));
+            }
+            finally
+            {
+                source.Session.DiscardCellClipboard();
+                source.AllowCloseWithoutDirtyPromptForParityCapture();
+                destination.AllowCloseWithoutDirtyPromptForParityCapture();
+                source.Close();
+                destination.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task CopyBetweenIndependentWindowsPreservesFormulaAndFormatting()
     {

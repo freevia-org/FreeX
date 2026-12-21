@@ -1361,6 +1361,17 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         return true;
     }
 
+    /// <summary>Updates the two guides controlled by the circular arrow's head handle as one undo step.</summary>
+    public void SetShapeGeometryHeadAdjustments(uint shapeId, double radius, double angle)
+    {
+        if (CurrentSlide is null) return;
+        Bus.Execute(new BatchCommand("Edit Shape Geometry",
+        [
+            new SetShapeGeometryAdjustmentCommand(_currentSlideIndex, shapeId, "adj1", radius),
+            new SetShapeGeometryAdjustmentCommand(_currentSlideIndex, shapeId, "adj3", angle)
+        ]));
+    }
+
     /// <summary>Sets or removes one authored DrawingML preset-geometry adjustment.</summary>
     public void SetShapeGeometryAdjustment(uint shapeId, string name, double? value)
     {

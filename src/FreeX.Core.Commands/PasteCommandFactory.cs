@@ -286,20 +286,9 @@ public static class PasteCommandFactory
 
         var targetSheet = workbook.GetSheet(targetSheetId);
         var activeSheetName = targetSheet?.Name ?? "";
-        // external-refs-F1: sourceSheet stays the ORDINARY destination-workbook lookup -- it also
-        // gates whether this method constructs a PasteMergedRegionsCommand/PasteCommentsCommand/
-        // PasteConditionalFormatsCommand/PasteDataValidationCommand/PastePicturesCommand, and every
-        // one of those commands independently re-resolves sourceRange.Start.Sheet via
-        // ctx.GetSheet(...) at its OWN Apply() time against whatever workbook the command bus is
-        // running against. Redirecting sourceSheet itself to sourceSheetOverride would flip those
-        // gates open for a cross-window paste (sourceSheetOverride is non-null) without also fixing
-        // those commands' own Apply()-time lookups -- turning today's silent "merged
-        // regions/comments/CF/validation/pictures are dropped" into an outright Apply() failure
-        // instead. richContentSourceSheet below is a NARROWER override used only for the rich-text-
-        // run/hyperlink/hyperlink-metadata/phonetic-guide extraction a few lines down: those are
-        // read once here and copied into plain dictionaries handed to PasteCellsCommand/
-        // PasteSpecialCellsCommand, which store them as data and never re-resolve the source sheet
-        // later -- so overriding just this narrower read is safe.
+        // Commands for merged regions, validation, conditional formatting and pictures still
+        // resolve their source through the destination workbook. Keep their lookup separate from
+        // the captured source used for rich cell content and comment snapshots.
         var sourceSheet = workbook.GetSheet(sourceRange.Start.Sheet);
         var richContentSourceSheet = sourceSheetOverride ?? sourceSheet;
         // freex-cell-styles-F1: mirrors richContentSourceSheet immediately above, but for
@@ -633,10 +622,10 @@ public static class PasteCommandFactory
                 if (sourceSheet is not null)
                     specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, specialFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
 
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, specialFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, specialFootprint))
                 {
                     specialExtraCommands.AddRange(BuildCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, specialFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, specialFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
 
                 var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
@@ -675,10 +664,10 @@ public static class PasteCommandFactory
                 specialExtraCommands.Add(new PasteConditionalFormatsCommand(
                     targetSheetId, sourceRange, operationFootprint, options.Transpose, merge: mergeConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
                 specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationFootprint))
                 {
                     specialExtraCommands.AddRange(BuildCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, operationFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, operationFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
             }
 
@@ -778,8 +767,8 @@ public static class PasteCommandFactory
         var extraCommands = new List<IWorkbookCommand>(2);
         if (sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
             extraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, transpose: false));
-        if (carriesFormatting && ShouldCarryComments(sourceSheet, sourceRange, targetSheet, pasteFootprint))
-            extraCommands.AddRange(BuildCommentCarryCommands(targetSheetId, sourceRange, destination, pasteFootprint, transpose: false, sourceAreas));
+        if (carriesFormatting && ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, pasteFootprint))
+            extraCommands.AddRange(BuildCommentCarryCommands(targetSheetId, sourceRange, destination, pasteFootprint, transpose: false, sourceAreas, richContentSourceSheet));
         // R91-io-clipboard-image-formats-5-2: a plain Ctrl+V (mode All, no Paste Special options)
         // must bring along any picture anchored inside the copied range, exactly as it brings along
         // the cell values/formats themselves -- matching real Excel.
@@ -990,13 +979,8 @@ public static class PasteCommandFactory
         SheetId targetSheetId,
         Sheet? targetSheet,
         Sheet? sourceSheet,
-        // external-refs-F1: kept separate from sourceSheet (see the identical comment where the
-        // caller computes both) -- this one is only used for the rich-text-run/hyperlink/
-        // hyperlink-metadata read-once-into-a-dictionary extraction below, which is safe to
-        // redirect to a cross-window sourceSheetOverride. sourceSheet itself keeps gating the
-        // merged-region/comment/CF/data-validation/picture commands built further down, every one
-        // of which independently re-resolves the source sheet from sourceRange at its own Apply()
-        // time and would otherwise fail for a cross-window paste.
+        // Rich cell content and comments can use the captured source sheet. Other drawing and
+        // worksheet metadata commands still resolve their source in the destination workbook.
         Sheet? richContentSourceSheet,
         string activeSheetName,
         GridRange sourceRange,
@@ -1115,10 +1099,10 @@ public static class PasteCommandFactory
                     targetSheetId, sourceRange, operationTiledFootprint, options.Transpose,
                     merge: options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
                 operationExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationTiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationTiledFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationTiledFootprint))
                 {
                     operationExtraCommands.AddRange(BuildTiledCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, targetRows, targetCols, operationTiledFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, targetRows, targetCols, operationTiledFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
             }
 
@@ -1234,7 +1218,7 @@ public static class PasteCommandFactory
             if (sourceSheet is not null)
                 tiledExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, tiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
 
-            if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, tiledFootprint))
+            if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, tiledFootprint))
             {
                 tiledExtraCommands.AddRange(BuildTiledCommentCarryCommands(
                     targetSheetId,
@@ -1244,7 +1228,7 @@ public static class PasteCommandFactory
                     targetCols,
                     tiledFootprint,
                     options.Transpose,
-                    sourceAreas));
+                    sourceAreas, richContentSourceSheet));
             }
 
             // R91-io-clipboard-image-formats-5-2: tiled counterpart of the non-tiled picture carry
@@ -1363,8 +1347,8 @@ public static class PasteCommandFactory
         // all, which is the overwhelmingly common case and avoids walking a huge (e.g. full-column)
         // paste footprint just to learn there is nothing to carry or clear.
         if (HasAnyComments(sourceSheet) &&
-            sourceRange.AllCells().Any(address =>
-                sourceSheet!.Comments.ContainsKey(address) || sourceSheet!.ThreadedComments.ContainsKey(address)))
+            (sourceSheet!.Comments.Keys.Any(sourceRange.Contains) ||
+             sourceSheet.ThreadedComments.Keys.Any(sourceRange.Contains)))
         {
             return true;
         }
@@ -1372,8 +1356,8 @@ public static class PasteCommandFactory
         // Even when the source has no comments, a stale comment left over at the destination must
         // still be cleared so the destination ends up matching the source exactly, like Excel.
         return HasAnyComments(targetSheet) &&
-            destinationFootprint.AllCells().Any(address =>
-                targetSheet!.Comments.ContainsKey(address) || targetSheet!.ThreadedComments.ContainsKey(address));
+            (targetSheet!.Comments.Keys.Any(destinationFootprint.Contains) ||
+             targetSheet.ThreadedComments.Keys.Any(destinationFootprint.Contains));
     }
 
     private static bool HasAnyComments(Sheet? sheet) =>
@@ -1437,10 +1421,11 @@ public static class PasteCommandFactory
         CellAddress destination,
         GridRange destinationFootprint,
         bool transpose,
-        IReadOnlyList<GridRange>? sourceAreas = null)
+        IReadOnlyList<GridRange>? sourceAreas = null,
+        Sheet? sourceSheetOverride = null)
     {
         yield return new ClearCommentsCommand(targetSheetId, destinationFootprint);
-        yield return new PasteCommentsCommand(targetSheetId, sourceRange, destination, transpose, sourceAreas);
+        yield return new PasteCommentsCommand(targetSheetId, sourceRange, destination, transpose, sourceAreas, sourceSheetOverride);
     }
 
     /// <summary>
@@ -1456,10 +1441,14 @@ public static class PasteCommandFactory
         uint targetCols,
         GridRange destinationFootprint,
         bool transpose,
-        IReadOnlyList<GridRange>? sourceAreas = null)
+        IReadOnlyList<GridRange>? sourceAreas = null,
+        Sheet? sourceSheetOverride = null)
     {
         yield return new ClearCommentsCommand(targetSheetId, destinationFootprint);
 
+        var snapshot = sourceSheetOverride is { } source
+            ? new PasteCommentSourceSnapshot(source, sourceRange, sourceAreas)
+            : null;
         var rowPeriod = transpose ? sourceRange.ColCount : sourceRange.RowCount;
         var colPeriod = transpose ? sourceRange.RowCount : sourceRange.ColCount;
         for (var rowOffset = 0U; rowOffset < targetRows; rowOffset += rowPeriod)
@@ -1470,7 +1459,7 @@ public static class PasteCommandFactory
                     targetSheetId,
                     destination.Row + rowOffset,
                     destination.Col + colOffset);
-                yield return new PasteCommentsCommand(targetSheetId, sourceRange, tileDestination, transpose, sourceAreas);
+                yield return new PasteCommentsCommand(targetSheetId, sourceRange, tileDestination, transpose, sourceAreas, sourceSheetOverride, snapshot);
             }
         }
     }

@@ -121,8 +121,14 @@ public sealed partial class MainWindow
 
 }
 
+/// <summary>Marks an interactive worksheet control that handles its own vertical wheel input.</summary>
+internal interface IWorksheetWheelScrollOwner
+{
+    bool OwnsWorksheetWheel { get; }
+}
+
 /// <summary>Draws one legacy form control's static chrome, mirroring the WPF renderer's appearance.</summary>
-internal sealed class FormControlVisual : Control
+internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
 {
     private static readonly IBrush GlyphBrush = Brushes.Black;
     private static readonly IBrush BoxFill = Brushes.White;
@@ -136,6 +142,9 @@ internal sealed class FormControlVisual : Control
     private readonly Action<FormControlModel, FormControlInteractionPlan>? _clickCallback;
     private readonly IList? _listItems;
     private int _listFirstIndex;
+    private readonly PointerWheelNotchAccumulator _listWheelAccumulator = new();
+    public bool OwnsWorksheetWheel =>
+        IsHitTestVisible && _control.Kind == FormControlKind.ListBox && _listItems is { Count: > 0 };
     private bool _listInitialized;
     internal FormControlModel Model => _control;
 
@@ -263,15 +272,17 @@ internal sealed class FormControlVisual : Control
 
     private void OnListWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        if (_listItems is null || e.Delta.Y == 0)
+        if (_listItems is null || !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0)
             return;
+        // Consume even at the boundary or while a trackpad notch is accumulating.
+        e.Handled = true;
+        var notches = MainWindow.ResolveChildWheelNotches(e.Delta.Y, _listWheelAccumulator);
         var visible = Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
-        var next = Math.Clamp(_listFirstIndex - Math.Sign(e.Delta.Y), 0, Math.Max(0, _listItems.Count - visible));
+        var next = (int)Math.Clamp((long)_listFirstIndex - notches, 0, Math.Max(0, _listItems.Count - visible));
         if (next == _listFirstIndex)
             return;
         _listFirstIndex = next;
         InvalidateVisual();
-        e.Handled = true;
     }
 
     private void ShowListPicker()
