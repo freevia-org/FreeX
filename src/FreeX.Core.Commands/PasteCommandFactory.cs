@@ -633,10 +633,10 @@ public static class PasteCommandFactory
                 if (sourceSheet is not null)
                     specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, specialFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
 
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, specialFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, specialFootprint))
                 {
                     specialExtraCommands.AddRange(BuildCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, specialFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, specialFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
 
                 var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
@@ -675,10 +675,10 @@ public static class PasteCommandFactory
                 specialExtraCommands.Add(new PasteConditionalFormatsCommand(
                     targetSheetId, sourceRange, operationFootprint, options.Transpose, merge: mergeConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
                 specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationFootprint))
                 {
                     specialExtraCommands.AddRange(BuildCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, operationFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, operationFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
             }
 
@@ -778,8 +778,8 @@ public static class PasteCommandFactory
         var extraCommands = new List<IWorkbookCommand>(2);
         if (sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
             extraCommands.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, transpose: false));
-        if (carriesFormatting && ShouldCarryComments(sourceSheet, sourceRange, targetSheet, pasteFootprint))
-            extraCommands.AddRange(BuildCommentCarryCommands(targetSheetId, sourceRange, destination, pasteFootprint, transpose: false, sourceAreas));
+        if (carriesFormatting && ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, pasteFootprint))
+            extraCommands.AddRange(BuildCommentCarryCommands(targetSheetId, sourceRange, destination, pasteFootprint, transpose: false, sourceAreas, richContentSourceSheet));
         // R91-io-clipboard-image-formats-5-2: a plain Ctrl+V (mode All, no Paste Special options)
         // must bring along any picture anchored inside the copied range, exactly as it brings along
         // the cell values/formats themselves -- matching real Excel.
@@ -1115,10 +1115,10 @@ public static class PasteCommandFactory
                     targetSheetId, sourceRange, operationTiledFootprint, options.Transpose,
                     merge: options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats, sourceAreas: sourceAreas, includedSourceRanges: includedSourceRanges));
                 operationExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, operationTiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
-                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationTiledFootprint))
+                if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, operationTiledFootprint))
                 {
                     operationExtraCommands.AddRange(BuildTiledCommentCarryCommands(
-                        targetSheetId, sourceRange, destination, targetRows, targetCols, operationTiledFootprint, options.Transpose, sourceAreas));
+                        targetSheetId, sourceRange, destination, targetRows, targetCols, operationTiledFootprint, options.Transpose, sourceAreas, richContentSourceSheet));
                 }
             }
 
@@ -1234,7 +1234,7 @@ public static class PasteCommandFactory
             if (sourceSheet is not null)
                 tiledExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, tiledFootprint, options.Transpose, sourceAreas, includedSourceRanges: includedSourceRanges));
 
-            if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, tiledFootprint))
+            if (ShouldCarryComments(richContentSourceSheet, sourceRange, targetSheet, tiledFootprint))
             {
                 tiledExtraCommands.AddRange(BuildTiledCommentCarryCommands(
                     targetSheetId,
@@ -1244,7 +1244,7 @@ public static class PasteCommandFactory
                     targetCols,
                     tiledFootprint,
                     options.Transpose,
-                    sourceAreas));
+                    sourceAreas, richContentSourceSheet));
             }
 
             // R91-io-clipboard-image-formats-5-2: tiled counterpart of the non-tiled picture carry
@@ -1363,8 +1363,8 @@ public static class PasteCommandFactory
         // all, which is the overwhelmingly common case and avoids walking a huge (e.g. full-column)
         // paste footprint just to learn there is nothing to carry or clear.
         if (HasAnyComments(sourceSheet) &&
-            sourceRange.AllCells().Any(address =>
-                sourceSheet!.Comments.ContainsKey(address) || sourceSheet!.ThreadedComments.ContainsKey(address)))
+            (sourceSheet!.Comments.Keys.Any(sourceRange.Contains) ||
+             sourceSheet.ThreadedComments.Keys.Any(sourceRange.Contains)))
         {
             return true;
         }
@@ -1372,8 +1372,8 @@ public static class PasteCommandFactory
         // Even when the source has no comments, a stale comment left over at the destination must
         // still be cleared so the destination ends up matching the source exactly, like Excel.
         return HasAnyComments(targetSheet) &&
-            destinationFootprint.AllCells().Any(address =>
-                targetSheet!.Comments.ContainsKey(address) || targetSheet!.ThreadedComments.ContainsKey(address));
+            (targetSheet!.Comments.Keys.Any(destinationFootprint.Contains) ||
+             targetSheet.ThreadedComments.Keys.Any(destinationFootprint.Contains));
     }
 
     private static bool HasAnyComments(Sheet? sheet) =>
@@ -1437,10 +1437,11 @@ public static class PasteCommandFactory
         CellAddress destination,
         GridRange destinationFootprint,
         bool transpose,
-        IReadOnlyList<GridRange>? sourceAreas = null)
+        IReadOnlyList<GridRange>? sourceAreas = null,
+        Sheet? sourceSheetOverride = null)
     {
         yield return new ClearCommentsCommand(targetSheetId, destinationFootprint);
-        yield return new PasteCommentsCommand(targetSheetId, sourceRange, destination, transpose, sourceAreas);
+        yield return new PasteCommentsCommand(targetSheetId, sourceRange, destination, transpose, sourceAreas, sourceSheetOverride);
     }
 
     /// <summary>
@@ -1456,10 +1457,14 @@ public static class PasteCommandFactory
         uint targetCols,
         GridRange destinationFootprint,
         bool transpose,
-        IReadOnlyList<GridRange>? sourceAreas = null)
+        IReadOnlyList<GridRange>? sourceAreas = null,
+        Sheet? sourceSheetOverride = null)
     {
         yield return new ClearCommentsCommand(targetSheetId, destinationFootprint);
 
+        var snapshot = sourceSheetOverride is { } source
+            ? new PasteCommentSourceSnapshot(source, sourceRange, sourceAreas)
+            : null;
         var rowPeriod = transpose ? sourceRange.ColCount : sourceRange.RowCount;
         var colPeriod = transpose ? sourceRange.RowCount : sourceRange.ColCount;
         for (var rowOffset = 0U; rowOffset < targetRows; rowOffset += rowPeriod)
@@ -1470,7 +1475,7 @@ public static class PasteCommandFactory
                     targetSheetId,
                     destination.Row + rowOffset,
                     destination.Col + colOffset);
-                yield return new PasteCommentsCommand(targetSheetId, sourceRange, tileDestination, transpose, sourceAreas);
+                yield return new PasteCommentsCommand(targetSheetId, sourceRange, tileDestination, transpose, sourceAreas, sourceSheetOverride, snapshot);
             }
         }
     }

@@ -2,6 +2,23 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
+public sealed class PasteCommentSourceSnapshot
+{
+    internal List<(CellAddress Address, string Comment, string? Author, bool Shown)> Comments { get; }
+    internal List<(CellAddress Address, ThreadedComment Comment)> ThreadedComments { get; }
+
+    internal PasteCommentSourceSnapshot(Sheet sheet, GridRange range, IReadOnlyList<GridRange>? areas)
+    {
+        bool Includes(CellAddress address) => range.Contains(address) &&
+            (areas is not { Count: > 1 } || areas.Any(area => area.Contains(address)));
+        Comments = sheet.Comments.Where(pair => Includes(pair.Key)).Select(pair => (
+            pair.Key, pair.Value, sheet.CommentAuthors.GetValueOrDefault(pair.Key),
+            sheet.ShownComments.Contains(pair.Key))).ToList();
+        ThreadedComments = sheet.ThreadedComments.Where(pair => Includes(pair.Key)).Select(pair => (
+            pair.Key, ThreadedCommentCloner.Clone(pair.Value, ThreadedCommentIdPolicy.Preserve))).ToList();
+    }
+}
+
 public sealed class PasteCommentsCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
@@ -9,6 +26,7 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
     private readonly CellAddress _destination;
     private readonly GridRange? _destinationRange;
     private readonly bool _transpose;
+    private readonly PasteCommentSourceSnapshot? _sourceSnapshot;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
     private IReadOnlyList<GridRange>? _destinationRanges;
     private Dictionary<CellAddress, string?>? _previous;
@@ -27,13 +45,17 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
     // only the BOUNDING BOX of those areas, so without this, a comment sitting in the gap between
     // disjoint areas (never part of the selection) would still be treated as "copied" and leaked
     // onto the destination.
-    public PasteCommentsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteCommentsCommand(SheetId sheetId, GridRange sourceRange, CellAddress destination, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, Sheet? sourceSheetOverride = null, PasteCommentSourceSnapshot? sourceSnapshot = null)
     {
         _sheetId = sheetId;
         _sourceRange = sourceRange;
         _destination = destination;
         _transpose = transpose;
         _sourceAreas = sourceAreas is { Count: > 1 } ? sourceAreas : null;
+        // Capture before the factory's clear command or another tile can modify an
+        // overlapping source. A foreign SheetId is never resolved in the target workbook.
+        _sourceSnapshot = sourceSnapshot ?? (sourceSheetOverride is { } source
+            ? new PasteCommentSourceSnapshot(source, sourceRange, _sourceAreas) : null);
     }
 
     // R34-commands-paste-special-3-2: when the caller knows the full destination selection (not
@@ -54,7 +76,6 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
         if (_sourceRange.Start.Sheet != _sourceRange.End.Sheet || _destination.Sheet != _sheetId)
             return new CommandOutcome(false, "Paste comments source range or destination is invalid.");
 
-        var sourceSheet = ctx.GetSheet(_sourceRange.Start.Sheet);
         var targetSheet = ctx.GetSheet(_sheetId);
         if (CommentCommandGuards.RejectIfEditObjectsBlocked(targetSheet) is { } protectedOutcome)
             return protectedOutcome;
@@ -64,18 +85,10 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
         // source/destination range, reading sourceSheet.CommentAuthors/ShownComments LIVE inside
         // the loop would observe values already overwritten by an earlier iteration instead of
         // each note's own original author/pinned state.
-        var sourceComments = EnumerateSourceCells()
-            .Where(sourceSheet.Comments.ContainsKey)
-            .Select(address => (
-                Address: address,
-                Comment: sourceSheet.Comments[address],
-                Author: sourceSheet.CommentAuthors.TryGetValue(address, out var author) ? author : null,
-                Shown: sourceSheet.ShownComments.Contains(address)))
-            .ToList();
-        var sourceThreadedComments = EnumerateSourceCells()
-            .Where(sourceSheet.ThreadedComments.ContainsKey)
-            .Select(address => (Address: address, Comment: sourceSheet.ThreadedComments[address]))
-            .ToList();
+        var snapshot = _sourceSnapshot ?? new PasteCommentSourceSnapshot(
+            ctx.GetSheet(_sourceRange.Start.Sheet), _sourceRange, _sourceAreas);
+        var sourceComments = snapshot.Comments;
+        var sourceThreadedComments = snapshot.ThreadedComments;
         _previous = [];
         _previousThreaded = [];
         _previousAuthors = [];
@@ -207,14 +220,5 @@ public sealed class PasteCommentsCommand : IWorkbookCommand
             }
         }
     }
-
-    // R78-commands-paste-special-5-3: when _sourceAreas records a multi-area (Ctrl+click) source,
-    // only cells that fall inside one of the ACTUAL copied areas count as "copied" -- a comment
-    // living in the gap between disjoint areas must never be picked up. With no (or a single) area
-    // recorded, this is unchanged from iterating the whole bounding box.
-    private IEnumerable<CellAddress> EnumerateSourceCells() =>
-        _sourceAreas is { } areas
-            ? areas.SelectMany(area => area.AllCells()).Distinct()
-            : _sourceRange.AllCells();
 
 }
