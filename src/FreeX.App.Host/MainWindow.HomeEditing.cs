@@ -65,11 +65,11 @@ public partial class MainWindow
         var plan = _session.PlanFillJustify();
         if (plan.Error is { } error)
         {
-            _messageService.ShowWarning(error, "Fill Justify");
+            _messageService.ShowWarning(error, UiText.Get("FillJustify_Title"));
             return;
         }
         if (plan.Command is null || plan.ExtendsSelection &&
-            !_messageService.AskYesNo("Text will extend below the selected range. Continue?", "Fill Justify"))
+            !_messageService.AskYesNo(UiText.Get("FillJustify_Overflow"), UiText.Get("FillJustify_Title")))
             return;
         if (TryExecuteWorksheetLayout(() => _session.ExecuteCommandPreservingSelection(plan.Command), "Fill Justify"))
             UpdateViewport();

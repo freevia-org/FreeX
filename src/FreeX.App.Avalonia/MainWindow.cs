@@ -3541,7 +3541,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _fillSeriesFlyoutItem.Header = UiText.Get("MainWindow_Header_Series");
         AutomationProperties.SetAutomationId(_fillSeriesFlyoutItem, "HomeFillSeriesMenuItem");
         _fillSeriesFlyoutItem.Click += (_, _) => FillSeries();
-        _fillJustifyFlyoutItem.Header = "Justify";
+        _fillJustifyFlyoutItem.Header = UiText.Get("FillJustify_Label");
         AutomationProperties.SetAutomationId(_fillJustifyFlyoutItem, "HomeFillJustifyMenuItem");
         _fillJustifyFlyoutItem.Click += (_, _) => FillJustify();
 

@@ -125,8 +125,8 @@ public static class FreeXSynchronousPromptCatalog
     public static FreeXSynchronousPromptDescriptor ForFillJustifyOverflow() =>
         new(
             FreeXSynchronousPromptKind.FillJustifyOverflow,
-            LocalizedTextDescriptor.Literal("Fill Justify"),
-            LocalizedTextDescriptor.Literal("Text will extend below the selected range. Continue?"),
+            LocalizedTextDescriptor.Resource("FillJustify_Title"),
+            LocalizedTextDescriptor.Resource("FillJustify_Overflow"),
             UserMessageButtons.YesNo,
             UserMessageIcon.Warning,
             UserMessageResult.No);
