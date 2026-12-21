@@ -472,7 +472,8 @@ public static class DocumentNoteRegionPlanner
         double firstAvailableHeightDip,
         double continuationAvailableHeightDip,
         bool atomicEquations = false,
-        Func<NoteRowLayout, string, double>? measureText = null)
+        Func<NoteRowLayout, string, double>? measureText = null,
+        Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -510,21 +511,50 @@ public static class DocumentNoteRegionPlanner
                 if (remainingHeight < lineHeight)
                     break;
                 var maxLines = Math.Max(1, (int)Math.Floor(remainingHeight / lineHeight));
-                var (text, offset, estimatedLines, endsNote, separatorAfter) = state.Take(
-                    maxLines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
-                var estimatedHeight = Math.Ceiling(estimatedLines * lineHeight);
-                fragments.Add(new DocumentFootnoteContinuationFragment(
-                    state.Row.NoteId,
-                    state.Row.SequenceIndex,
-                    state.StartsNote ? state.Row.Label : null,
-                    text,
-                    state.StartsNote,
-                    endsNote,
-                    estimatedHeight) { Layout = state.Row.Layout, SourceOffset = offset, BoundarySeparator = separatorAfter });
-                state.StartsNote = false;
-                remainingHeight -= estimatedHeight;
+                var start = state.Offset;
+                DocumentFootnoteContinuationFragment TakeFragment(int lines)
+                {
+                    state.Restore(start);
+                    var (text, offset, count, endsNote, separatorAfter) = state.Take(
+                        lines, contentWidthDip - noteMetrics.IndentLeftDip, noteMetrics, measureText);
+                    var fragment = new DocumentFootnoteContinuationFragment(
+                        state.Row.NoteId, state.Row.SequenceIndex, state.StartsNote ? state.Row.Label : null,
+                        text, state.StartsNote, endsNote, Math.Ceiling(count * lineHeight))
+                    { Layout = state.Row.Layout, SourceOffset = offset, BoundarySeparator = separatorAfter };
+                    return measureFragment is null ? fragment : fragment with
+                    {
+                        EstimatedHeightDip = Math.Ceiling(Math.Max(1, measureFragment(fragment)))
+                    };
+                }
 
-                if (endsNote)
+                var fragment = TakeFragment(maxLines);
+                if (measureFragment is not null && fragment.EstimatedHeightDip > remainingHeight)
+                {
+                    var low = 1;
+                    var high = maxLines - 1;
+                    var fitting = 0;
+                    while (low <= high)
+                    {
+                        var middle = low + (high - low) / 2;
+                        if (TakeFragment(middle).EstimatedHeightDip <= remainingHeight)
+                        {
+                            fitting = middle;
+                            low = middle + 1;
+                        }
+                        else high = middle - 1;
+                    }
+                    if (fitting == 0 && fragments.Count > 0)
+                    {
+                        state.Restore(start);
+                        break;
+                    }
+                    fragment = TakeFragment(Math.Max(1, fitting));
+                }
+                fragments.Add(fragment);
+                state.StartsNote = false;
+                remainingHeight -= fragment.EstimatedHeightDip;
+
+                if (fragment.EndsNote)
                     stateIndex++;
                 else
                     break;
@@ -1060,6 +1090,13 @@ public static class DocumentNoteRegionPlanner
         public bool Finished { get; private set; }
         private readonly string _text = row.Text.ReplaceLineEndings("\n");
         private int _offset;
+        public int Offset => _offset;
+
+        public void Restore(int offset)
+        {
+            _offset = offset;
+            Finished = false;
+        }
 
         public (string Text, int Offset, int Lines, bool EndsNote, string SeparatorAfter) Take(
             int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText)

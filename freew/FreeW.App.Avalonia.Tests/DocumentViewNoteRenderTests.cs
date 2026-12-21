@@ -839,6 +839,39 @@ public sealed class DocumentViewNoteRenderTests
     }
 
     [Fact]
+    public async Task SpacedFootnote_ReservesContinuationPagesForParagraphSpacing()
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var pages = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            var note = new Footnote(1);
+            for (var index = 0; index < 60; index++)
+                note.Content.Add(new Paragraph($"Line{index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+            doc.Footnotes[1] = note;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 10000));
+            pages = view.PageCount;
+            items = view.NoteRenderItems.ToArray();
+        });
+        if (!ran) return;
+        pages.Should().BeGreaterThan(3);
+        items!.Where(item => !item.IsNumberMarker).Select(item => item.Text.Trim())
+            .Should().ContainInOrder(Enumerable.Range(0, 60).Select(index => $"Line{index}"));
+        items.Should().OnlyContain(item => item.Y < 24 + pages * (1056 + 20),
+            "all rendered note paragraphs must fit within the planned physical pages");
+    }
+
+    [Fact]
     public async Task FootnoteParagraphFormatting_ControlsAlignmentIndentAndSpacing()
     {
         IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? plain = null;
