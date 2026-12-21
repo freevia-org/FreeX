@@ -139,7 +139,11 @@ if (-not (Test-Path -LiteralPath $resultsFullPath)) {
 }
 
 $nugetVolume = "freex-linux-testgate-nuget"
-$repoVolume = "freex-linux-testgate-repo"
+# Keep build outputs isolated between worktrees. Different Git checkouts can
+# contain older source timestamps than the cached assemblies of another branch.
+$rootBytes = [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($repoRoot).ToLowerInvariant())
+$rootHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($rootBytes)).Substring(0, 12).ToLowerInvariant()
+$repoVolume = "freex-linux-testgate-repo-$rootHash"
 foreach ($volumeName in @($nugetVolume, $repoVolume)) {
     & docker volume inspect $volumeName *> $null
     if ($LASTEXITCODE -ne 0) {
@@ -167,7 +171,9 @@ if ($NoRestore) { $extraArgLines += "    args+=(-NoRestore)`n" }
 $innerScriptTemplate = @'
 set -euo pipefail
 echo 'Syncing repository into container-local volume (bin/obj excluded and preserved across runs)...'
-rsync -a --delete \
+# Compare contents and assign fresh timestamps to changed files so MSBuild
+# invalidates cached outputs even after switching to an older checkout.
+rsync -a --checksum --no-times --delete \
     --exclude='.git/' \
     --exclude='bin/' \
     --exclude='obj/' \
