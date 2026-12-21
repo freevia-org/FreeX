@@ -119,6 +119,7 @@ public sealed record DrawingObjectTextGlyphPlan(
     RunFormatting Formatting)
 {
     public string Text { get; init; } = Character.ToString();
+    public bool RightToLeft { get; init; }
 }
 
 public sealed record DrawingObjectTextCaretStopPlan(
