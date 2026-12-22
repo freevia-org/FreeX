@@ -12196,10 +12196,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private IEnumerable<(int RowIndex, int RowSpan, int ColIndex, int ColSpan,
         bool Top, bool Left, bool Bottom, bool Right)> ResolveVisibleSelectionGridSpans(
-        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns)
+        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns) =>
+        ResolveVisibleSelectionGridSpans(range, rows, columns,
+            _session.Viewport.SplitPanes?.TopRows?.Count ?? 0,
+            _session.Viewport.SplitPanes?.LeftColumns?.Count ?? 0);
+
+    private static IEnumerable<(int RowIndex, int RowSpan, int ColIndex, int ColSpan,
+        bool Top, bool Left, bool Bottom, bool Right)> ResolveVisibleSelectionGridSpans(
+        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
+        int splitRowCount, int splitColumnCount)
     {
-        var splitRows = Math.Min(_session.Viewport.SplitPanes?.TopRows?.Count ?? 0, rows.Count);
-        var splitColumns = Math.Min(_session.Viewport.SplitPanes?.LeftColumns?.Count ?? 0, columns.Count);
+        var splitRows = Math.Min(splitRowCount, rows.Count);
+        var splitColumns = Math.Min(splitColumnCount, columns.Count);
         var rowBands = splitRows > 0 && splitRows < rows.Count
             ? new[] { (Start: 0, Count: splitRows), (Start: splitRows, Count: rows.Count - splitRows) }
             : new[] { (Start: 0, Count: rows.Count) };
@@ -12530,6 +12538,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
     }
 
+    internal readonly record struct FormulaReferenceFragment(
+        double Left, double Top, double Width, double Height,
+        bool TopEdge, bool LeftEdge, bool BottomEdge, bool RightEdge);
+
+    internal static IEnumerable<FormulaReferenceFragment> ResolveFormulaReferenceFragments(
+        ViewportModel viewport, GridRange range, bool showHeadings, double zoomFactor)
+    {
+        var rows = CombineSplitRowMetrics(viewport);
+        var columns = CombineSplitColumnMetrics(viewport);
+        var settings = CreateAvaloniaViewportGeometrySettings(viewport, showHeadings, zoomFactor);
+        var tops = new double[rows.Count + 1];
+        var lefts = new double[columns.Count + 1];
+        tops[0] = settings.ColumnHeaderHeight;
+        lefts[0] = settings.RowHeaderWidth;
+        for (var i = 0; i < rows.Count; i++)
+            tops[i + 1] = tops[i] + settings.GetRowHeight(rows[i]);
+        for (var i = 0; i < columns.Count; i++)
+            lefts[i + 1] = lefts[i] + settings.GetColumnWidth(columns[i]);
+
+        foreach (var span in ResolveVisibleSelectionGridSpans(range, rows, columns,
+                     viewport.SplitPanes?.TopRows?.Count ?? 0, viewport.SplitPanes?.LeftColumns?.Count ?? 0))
+        {
+            yield return new FormulaReferenceFragment(
+                lefts[span.ColIndex], tops[span.RowIndex],
+                lefts[span.ColIndex + span.ColSpan] - lefts[span.ColIndex],
+                tops[span.RowIndex + span.RowSpan] - tops[span.RowIndex],
+                span.Top, span.Left, span.Bottom, span.Right);
+        }
+    }
+
     private void AddFormulaReferenceHighlightOverlay(
         Canvas overlay,
         ViewportModel viewport,
@@ -12544,24 +12582,25 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id)
                 continue;
 
-            if (!TryGetDisplayedRangeBounds(viewport, range, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
-                continue;
-
             var brush = FormulaReferenceBrushes[highlight.PaletteIndex % FormulaReferenceBrushes.Count];
-            var border = new Border
+            foreach (var fragment in ResolveFormulaReferenceFragments(viewport, range, showHeadings, zoomFactor))
             {
-                Width = width,
-                Height = height,
-                BorderBrush = brush,
-                BorderThickness = new Thickness(2),
-                Background = CreateFormulaReferenceFill(brush),
-                IsHitTestVisible = false,
-            };
-            AutomationProperties.SetAutomationId(border, "WorksheetFormulaReferenceHighlight");
-            Canvas.SetLeft(border, left);
-            Canvas.SetTop(border, top);
-            overlay.Children.Add(border);
-            _formulaReferenceGridHighlightVisuals.Add(border);
+                var border = new Border
+                {
+                    Width = fragment.Width,
+                    Height = fragment.Height,
+                    BorderBrush = brush,
+                    BorderThickness = new Thickness(fragment.LeftEdge ? 2 : 0, fragment.TopEdge ? 2 : 0,
+                        fragment.RightEdge ? 2 : 0, fragment.BottomEdge ? 2 : 0),
+                    Background = CreateFormulaReferenceFill(brush),
+                    IsHitTestVisible = false,
+                };
+                AutomationProperties.SetAutomationId(border, "WorksheetFormulaReferenceHighlight");
+                Canvas.SetLeft(border, fragment.Left);
+                Canvas.SetTop(border, fragment.Top);
+                overlay.Children.Add(border);
+                _formulaReferenceGridHighlightVisuals.Add(border);
+            }
         }
     }
 
@@ -12583,64 +12622,61 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         foreach (var highlight in GetFormulaReferenceHighlights(_formulaBox.Text ?? ""))
         {
-            if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id ||
-                !TryGetDisplayedRangeBounds(
-                    viewport,
-                    range,
-                    showHeadings,
-                    zoomFactor,
-                    out var left,
-                    out var top,
-                    out var width,
-                    out var height))
+            if (highlight.Range is not { } range || range.Start.Sheet != _session.ActiveSheet.Id)
             {
                 continue;
             }
 
             var brush = FormulaReferenceBrushes[highlight.PaletteIndex % FormulaReferenceBrushes.Count];
-            var preview = new Border
+            foreach (var fragment in ResolveFormulaReferenceFragments(viewport, range, showHeadings, zoomFactor))
             {
-                Width = width,
-                Height = height,
-                BorderBrush = brush,
-                BorderThickness = new Thickness(2),
-                Background = CreateFormulaReferenceFill(brush),
-                IsHitTestVisible = false,
-                IsVisible = false,
-            };
-            Canvas.SetLeft(preview, left);
-            Canvas.SetTop(preview, top);
-            overlay.Children.Add(preview);
-            _formulaReferenceGripPreviewVisuals.Add(preview);
-
-            // Keep the visible square small like WPF, but give the pointer a forgiving hit area.
-            // The transparent outer border is the actual input target; its child is decorative.
-            var grip = new Border
-            {
-                Width = FormulaReferenceGripHitSize,
-                Height = FormulaReferenceGripHitSize,
-                Background = Brushes.Transparent,
-                Child = new Border
+                if (!fragment.RightEdge || !fragment.BottomEdge)
+                    continue;
+                var (left, top, width, height, _, _, _, _) = fragment;
+                var preview = new Border
                 {
-                    Width = FormulaReferenceGripSize,
-                    Height = FormulaReferenceGripSize,
-                    Background = brush,
+                    Width = width,
+                    Height = height,
+                    BorderBrush = brush,
+                    BorderThickness = new Thickness(2),
+                    Background = CreateFormulaReferenceFill(brush),
                     IsHitTestVisible = false,
-                    HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                },
-                Cursor = new Cursor(StandardCursorType.SizeAll),
-            };
-            AutomationProperties.SetAutomationId(grip, "WorksheetFormulaReferenceGrip");
-            AutomationProperties.SetName(
-                grip,
-                UiText.Format("FormulaPointMode_ResizeGripAutomationNameFormat", highlight.Text));
-            Canvas.SetLeft(grip, left + width - FormulaReferenceGripHitSize / 2);
-            Canvas.SetTop(grip, top + height - FormulaReferenceGripHitSize / 2);
-            grip.PointerPressed += (_, args) =>
-                BeginFormulaReferenceDrag(args, grip, preview, highlight);
-            overlay.Children.Add(grip);
-            _formulaReferenceGripVisuals.Add(grip);
+                    IsVisible = false,
+                };
+                Canvas.SetLeft(preview, left);
+                Canvas.SetTop(preview, top);
+                overlay.Children.Add(preview);
+                _formulaReferenceGripPreviewVisuals.Add(preview);
+
+                // Keep the visible square small like WPF, but give the pointer a forgiving hit area.
+                // The transparent outer border is the actual input target; its child is decorative.
+                var grip = new Border
+                {
+                    Width = FormulaReferenceGripHitSize,
+                    Height = FormulaReferenceGripHitSize,
+                    Background = Brushes.Transparent,
+                    Child = new Border
+                    {
+                        Width = FormulaReferenceGripSize,
+                        Height = FormulaReferenceGripSize,
+                        Background = brush,
+                        IsHitTestVisible = false,
+                        HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    },
+                    Cursor = new Cursor(StandardCursorType.SizeAll),
+                };
+                AutomationProperties.SetAutomationId(grip, "WorksheetFormulaReferenceGrip");
+                AutomationProperties.SetName(
+                    grip,
+                    UiText.Format("FormulaPointMode_ResizeGripAutomationNameFormat", highlight.Text));
+                Canvas.SetLeft(grip, left + width - FormulaReferenceGripHitSize / 2);
+                Canvas.SetTop(grip, top + height - FormulaReferenceGripHitSize / 2);
+                grip.PointerPressed += (_, args) =>
+                    BeginFormulaReferenceDrag(args, grip, preview, highlight);
+                overlay.Children.Add(grip);
+                _formulaReferenceGripVisuals.Add(grip);
+            }
         }
     }
 
@@ -12665,7 +12701,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaReferenceDragGrip = grip;
         _formulaReferenceDragPreviewVisual = preview;
         _formulaReferenceDragEditor = editor;
-        UpdateFormulaReferenceDragPreview(range);
+        UpdateFormulaReferenceDragPreview(range, args.GetPosition(_sheetGridHost));
 
         _sheetGridHost.PointerMoved += FormulaReferenceDragPointerMoved;
         _sheetGridHost.PointerReleased += FormulaReferenceDragPointerReleased;
@@ -12682,7 +12718,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryResolveCellPointerAddress(args, out var targetCell) &&
             _formulaRangeEditingSession.PlanActiveReferenceDrag(targetCell) is { } previewRange)
         {
-            UpdateFormulaReferenceDragPreview(previewRange);
+            UpdateFormulaReferenceDragPreview(previewRange, args.GetPosition(_sheetGridHost));
         }
 
         args.Handled = true;
@@ -12740,25 +12776,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaRangeEditingSession.CancelReferenceDrag();
     }
 
-    private void UpdateFormulaReferenceDragPreview(GridRange range)
+    private void UpdateFormulaReferenceDragPreview(GridRange range, Point pointer)
     {
         if (_formulaReferenceDragGrip is not { } grip ||
-            _formulaReferenceDragPreviewVisual is not { } preview ||
-            !TryGetDisplayedRangeBounds(
-                _session.Viewport,
-                range,
-                _session.IsShowingHeadings,
-                GetActiveZoomFactor(),
-                out var left,
-                out var top,
-                out var width,
-                out var height))
+            _formulaReferenceDragPreviewVisual is not { } preview)
         {
             return;
         }
 
+        var fragments = ResolveFormulaReferenceFragments(
+            _session.Viewport, range, _session.IsShowingHeadings, GetActiveZoomFactor()).ToArray();
+        if (fragments.Length == 0)
+            return;
+        var fragment = fragments.MinBy(f =>
+            Math.Pow(pointer.X - Math.Clamp(pointer.X, f.Left, f.Left + f.Width), 2) +
+            Math.Pow(pointer.Y - Math.Clamp(pointer.Y, f.Top, f.Top + f.Height), 2));
+        var (left, top, width, height, _, _, _, _) = fragment;
         preview.Width = width;
         preview.Height = height;
+        preview.BorderThickness = new Thickness(fragment.LeftEdge ? 2 : 0, fragment.TopEdge ? 2 : 0,
+            fragment.RightEdge ? 2 : 0, fragment.BottomEdge ? 2 : 0);
         Canvas.SetLeft(preview, left);
         Canvas.SetTop(preview, top);
         preview.IsVisible = true;
