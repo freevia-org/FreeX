@@ -191,6 +191,9 @@ public sealed class ResolvedParagraph
     /// <summary>Resolved bullet color (may differ from the run color for Char bullets).</summary>
     public SrgbColor BulletColor { get; init; } = SrgbColor.Black;
 
+    /// <summary>Opacity of the resolved marker, including explicitly transparent bullets.</summary>
+    public byte BulletAlpha { get; init; } = 255;
+
     /// <summary>Resolved bullet font family (may differ from the paragraph font for Char bullets).</summary>
     public string BulletFontFamily { get; init; } = "Calibri";
 

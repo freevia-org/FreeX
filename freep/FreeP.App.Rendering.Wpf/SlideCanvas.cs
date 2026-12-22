@@ -1684,6 +1684,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         TextBulletPlacement bullet,
         bool useNativeBulletMarkerFallback)
     {
+        if (bullet.Alpha == 0) return;
         if (bullet.Image is { Bytes.Length: > 0 } image)
         {
             try
@@ -1693,7 +1694,9 @@ public sealed partial class SlideCanvas : FrameworkElement
                 var bitmap = DecodePicture(image.Bytes);
 
                 double size = Math.Max(1.0, bullet.FontSizePt * (96.0 / 72.0));
-                dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
+                dc.PushOpacity(bullet.Alpha / 255.0);
+                try { dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size)); }
+                finally { dc.Pop(); }
             }
             catch
             {
@@ -1704,7 +1707,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         }
 
         DrawBulletWpf(dc, bullet.Text, bullet.FontFamily, bullet.FontSizePt,
-            bullet.Color, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
+            bullet.Color, bullet.Alpha, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
     }
 
     private static void DrawBulletWpf(
@@ -1713,6 +1716,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         string fontFamily,
         double fontSizePt,
         SrgbColor color,
+        byte alpha,
         double x,
         double y,
         bool useNativeBulletMarkerFallback)
@@ -1727,7 +1731,7 @@ public sealed partial class SlideCanvas : FrameworkElement
                     : fontFamily),
             FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         double emPx = fontSizePt * (96.0 / 72.0);
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         if (brush.CanFreeze) brush.Freeze();
 
         // WPF's fallback chain can measure the Office bullet family but drops the
