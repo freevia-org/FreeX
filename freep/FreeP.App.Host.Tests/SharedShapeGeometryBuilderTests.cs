@@ -11,6 +11,23 @@ public sealed class SharedShapeGeometryBuilderTests
 {
     private static readonly LayoutRect Bounds = new(100, 200, 80, 60);
 
+    [StaFact]
+    public void CustomFullTurnArc_ProducesVisibleWpfEllipse()
+    {
+        foreach (var sweep in new[] { 540d, -540d, 720d, -720d })
+        {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: sweep));
+        path.Segments.Add(new(CustomSegmentKind.Close));
+        var portable = FreeP.App.Compositor.CustomGeometryBuilder.BuildCustom([path], new LayoutRect(10, 20, 200, 100));
+        var native = Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(portable);
+        native.Bounds.Width.Should().BeApproximately(120, 0.01);
+        native.Bounds.Height.Should().BeApproximately(40, 0.01);
+        native.FillContains(new System.Windows.Point(110, sweep > 0 ? 75 : 65)).Should().BeTrue();
+        }
+    }
+
     [Fact]
     public void Heart_UsesClosedFilledBezierContour()
     {

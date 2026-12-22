@@ -49,6 +49,26 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 public sealed class SlideCanvasAvaloniaTests
 {
     [Fact]
+    public async Task CustomFullTurnArc_ProducesVisibleAvaloniaEllipse()
+    {
+        await Run(() =>
+        {
+            foreach (var sweep in new[] { 540d, -540d, 720d, -720d })
+            {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+            path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: sweep));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            var portable = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(10, 20, 200, 100));
+            var native = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(portable)!;
+            native.Bounds.Width.Should().BeApproximately(120, 0.01);
+            native.Bounds.Height.Should().BeApproximately(40, 0.01);
+            native.FillContains(new global::Avalonia.Point(110, sweep > 0 ? 75 : 65)).Should().BeTrue();
+            }
+        });
+    }
+
+    [Fact]
     public async Task CharacterRangeMeasurement_ReturnsWrappedBidiRectangles()
     {
         await Run(() =>

@@ -731,6 +731,75 @@ public class PresentationPdfExporterTests
     }
 
     [Fact]
+    public void BuildDocument_NonfiniteArcDoesNotPoisonFollowingPath()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: double.NaN, SwAng: 90));
+        path.Segments.Add(new(CustomSegmentKind.LineTo, X: 60, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var shape = new SlideShape { Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            ExtentCxEmu = 914400, ExtentCyEmu = 914400, Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
+        shape.CustomGeometry.Add(path);
+        slide.Shapes.Add(shape);
+        var segments = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>()
+            .Single().Contours.Single().Segments;
+        segments.Should().HaveCount(2);
+        segments[0].Kind.Should().Be(PdfPathSegmentKind.Line);
+        segments[1].Kind.Should().Be(PdfPathSegmentKind.CubicBezier);
+        double.IsFinite(segments[1].End.X).Should().BeTrue();
+        double.IsFinite(segments[1].End.Y).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(540)]
+    [InlineData(-540)]
+    [InlineData(720)]
+    [InlineData(-720)]
+    public void BuildDocument_MultiTurnArcPreservesNonzeroWinding(double sweep)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: sweep));
+        path.Segments.Add(new(CustomSegmentKind.Close));
+        var shape = new SlideShape { Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            ExtentCxEmu = 914400, ExtentCyEmu = 914400, Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
+        shape.CustomGeometry.Add(path);
+        slide.Shapes.Add(shape);
+        var pdf = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>().Single();
+        pdf.EvenOddFill.Should().BeFalse();
+        pdf.Contours.Single().Segments.Should().HaveCount(Math.Abs(sweep) == 540 ? 6 : 8);
+    }
+
+    [Fact]
+    public void BuildDocument_ExportsNoncardinalEllipseArcUsingPolarAngles()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: 45, SwAng: 90));
+        var shape = new SlideShape { Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            OffsetXEmu = DrawingMlCoordinateUnits.PointsToEmu(72), OffsetYEmu = DrawingMlCoordinateUnits.PointsToEmu(90),
+            ExtentCxEmu = DrawingMlCoordinateUnits.PointsToEmu(144), ExtentCyEmu = DrawingMlCoordinateUnits.PointsToEmu(72),
+            Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
+        shape.CustomGeometry.Add(path);
+        slide.Shapes.Add(shape);
+        var segments = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>()
+            .Single().Contours.Single().Segments;
+        var end = segments[^1].End;
+        end.X.Should().BeApproximately(72 + (80 - 2 * Math.Sqrt(320)) * 1.44, 0.001);
+        end.Y.Should().BeApproximately(414, 0.001);
+    }
+
+    [Fact]
     public void BuildDocument_ExportsCustomGeometryArcAsCubicPdfPath()
     {
         var deck = Presentation.CreateEmpty();

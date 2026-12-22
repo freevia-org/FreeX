@@ -441,6 +441,21 @@ public sealed class ShapeGeometryAdjustmentPlannerTests
     }
 
     [Fact]
+    public void Build_CustomEllipseArc_HandlesMatchPolarRenderedEndpoint()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: 45, SwAng: 90));
+        var shape = MakeCustomShape(path);
+        var handle = ShapeGeometryAdjustmentPlanner.Build(shape, Bounds).Handles.Single(h => h.Name == "arc:0:1:end");
+        handle.PositionDip.X.Should().BeApproximately(170 - 4 * Math.Sqrt(320), 0.0001);
+        handle.PositionDip.Y.Should().BeApproximately(70, 0.0001);
+        var arc = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single().Segments.Single();
+        arc.End.X.Should().BeApproximately(handle.PositionDip.X, 0.0001);
+        arc.End.Y.Should().BeApproximately(handle.PositionDip.Y, 0.0001);
+    }
+
+    [Fact]
     public void Build_CustomGeometry_ExposesArcAngleAndRadiusHandles()
     {
         var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
