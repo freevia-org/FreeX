@@ -346,8 +346,9 @@ public sealed class PresentationReviewWorkflowSession
             return new PresentationCommentMentionApplicationResult(insertion, null);
 
         var mutation = intent == PresentationReviewWorkflowIntentKind.EditComment
-            ? EditSelectedComment(insertion.UpdatedText)
-            : ReplyToSelectedComment(insertion.UpdatedText, author: currentAuthor);
+            ? ApplySelectedCommentMutation(intent, null, null, editText: insertion.UpdatedText, mentionInsertion: insertion)
+            : ApplySelectedCommentMutation(intent, null, null, replyText: insertion.UpdatedText,
+                replyAuthor: currentAuthor ?? ResolveCommentAuthor(), mentionInsertion: insertion);
         return new PresentationCommentMentionApplicationResult(insertion, mutation);
     }
 
@@ -373,7 +374,9 @@ public sealed class PresentationReviewWorkflowSession
                 LastCommentMentionInsertionPlan.ValidationMessage);
         }
 
-        return EditSelectedComment(LastCommentMentionInsertionPlan.UpdatedText, author, initials);
+        return ApplySelectedCommentMutation(PresentationReviewWorkflowIntentKind.EditComment, null, null,
+            editText: LastCommentMentionInsertionPlan.UpdatedText, editAuthor: author, editInitials: initials,
+            mentionInsertion: LastCommentMentionInsertionPlan);
     }
 
     private static int NormalizeCommentInputCaret(string? text, int caretIndex)
@@ -805,7 +808,8 @@ public sealed class PresentationReviewWorkflowSession
         long addYemu = 0,
         string? editText = null,
         string? editAuthor = null,
-        string? editInitials = null)
+        string? editInitials = null,
+        PresentationCommentMentionInsertionPlan? mentionInsertion = null)
     {
         var editor = _getEditor();
         var slides = editor.Presentation.Slides;
@@ -846,6 +850,28 @@ public sealed class PresentationReviewWorkflowSession
                 Yemu: addYemu,
                 ResolvedAt: resolvedAt,
                 ResolvedBy: resolvedBy));
+
+        if (plan.ShouldApply && plan.Comment is { } mentionComment &&
+            mentionInsertion is { MentionStart: int start, Candidate: { } candidate } &&
+            !string.IsNullOrWhiteSpace(candidate.AuthorId))
+        {
+            var raw = mentionInsertion.UpdatedText;
+            start -= raw.Length - raw.TrimStart().Length;
+            var mention = new SlideCommentMention(start, mentionInsertion.MentionLength, candidate.AuthorId,
+                candidate.DisplayName, candidate.Initials, candidate.UserId, candidate.ProviderId);
+            var targetText = intent == PresentationReviewWorkflowIntentKind.ReplyComment
+                ? mentionComment.Replies[^1].Text : mentionComment.Text;
+            if (SlideCommentMentionEdits.IsValid(targetText, mention) &&
+                targetText.AsSpan(start, mention.Length).SequenceEqual(raw.AsSpan(mentionInsertion.MentionStart!.Value, mention.Length)))
+            {
+                var mentions = intent == PresentationReviewWorkflowIntentKind.ReplyComment
+                    ? mentionComment.Replies[^1].Mentions : mentionComment.Mentions;
+                mentions.RemoveAll(m => m.Start < start + mention.Length && start < m.Start + m.Length);
+                mentions.Add(mention);
+                mentions.Sort((a, b) => a.Start.CompareTo(b.Start));
+                mentionComment.UsesModernCommentSchema = true;
+            }
+        }
 
         if (plan.ShouldApply)
         {
