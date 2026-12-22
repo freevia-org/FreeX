@@ -42,7 +42,7 @@ public static partial class BuiltInFunctions
             return false;
         if (delimiters.Count == 0) return false;
 
-        if (!TryGetOptionalInteger(args, 2, defaultValue: 1, out int instanceNum, out error))
+        if (!TryGetOptionalInteger(args, 2, defaultValue: 1, out int instanceNum, out error, floor: true))
             return false;
         if (instanceNum == 0)
         {
@@ -328,7 +328,8 @@ public static partial class BuiltInFunctions
         int index,
         int defaultValue,
         out int value,
-        out ScalarValue error)
+        out ScalarValue error,
+        bool floor = false)
     {
         value = defaultValue;
         error = ErrorValue.Value;
@@ -349,7 +350,7 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(number) || number > int.MaxValue || number < int.MinValue)
             return false;
 
-        value = (int)number;
+        value = (int)(floor ? Math.Floor(number) : number);
         return true;
     }
 
