@@ -49,26 +49,34 @@ public sealed partial class DocumentView
         var bottom = text.Y + text.FontSize - heightPt;
         var width = Math.Max(1, widthPt);
         var height = Math.Max(1, heightPt);
+        (PdfLinearGradient? Linear, PdfRadialGradient? Radial) Gradient(TextEffectFillPlan fill)
+        {
+            var stops = fill.Stops.Select(stop => new PdfGradientStop(stop.Offset, Color(stop.Color))).ToArray();
+            var cx = text.X + width / 2;
+            var cy = bottom + height / 2;
+            if (fill.IsRadial)
+                return (null, new PdfRadialGradient(cx, cy, width / 2, height / 2, stops));
+            var radians = fill.AngleDegrees * Math.PI / 180;
+            var dx = Math.Cos(radians) * width / 2;
+            var dy = -Math.Sin(radians) * height / 2;
+            return (new PdfLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy, stops), null);
+        }
         var fill = plan.Fill;
         var painted = text with { FillText = fill?.IsNone != true };
         if (fill?.Solid is { } solid)
             painted = painted with { Color = Color(solid) };
         else if (fill is { Stops.Count: >= 2 })
         {
-            var radians = fill.AngleDegrees * Math.PI / 180;
-            var dx = Math.Cos(radians) * width / 2;
-            var dy = -Math.Sin(radians) * height / 2;
-            var cx = text.X + width / 2;
-            var cy = bottom + height / 2;
+            var gradient = Gradient(fill);
             painted = painted with
             {
                 Color = Color(fill.Stops[0].Color),
-                FillGradient = new PdfLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
-                    fill.Stops.Select(stop => new PdfGradientStop(stop.Offset, Color(stop.Color))).ToArray())
+                FillGradient = gradient.Linear,
+                FillRadialGradient = gradient.Radial
             };
         }
 
-        var silhouette = text with { FillText = true, StrokeColor = null, FillGradient = null };
+        var silhouette = text with { FillText = true, StrokeColor = null, FillGradient = null, FillRadialGradient = null };
         if (plan.Shadow is { } shadow)
             ops.Add(new PdfEffectGroup(PdfEffectKind.Shadow, text.X, bottom, width, height,
                 new PdfEffectParameters(Color(shadow.Color), Opacity(shadow.Color), shadow.BlurDip / PxPerPoint,
@@ -89,6 +97,11 @@ public sealed partial class DocumentView
             var outlineColor = outline.Fill.Solid ?? outline.Fill.Stops.FirstOrDefault()?.Color;
             if (outlineColor is { } color)
                 painted = painted with { StrokeColor = Color(color), StrokeWidth = outline.WidthDip / PxPerPoint };
+            if (outline.Fill.Stops.Count >= 2)
+            {
+                var gradient = Gradient(outline.Fill);
+                painted = painted with { StrokeGradient = gradient.Linear, StrokeRadialGradient = gradient.Radial };
+            }
         }
         if (fill?.Solid is { A: < 255 } translucent)
             ops.Add(new PdfOpacityGroup(Opacity(translucent), [painted]));

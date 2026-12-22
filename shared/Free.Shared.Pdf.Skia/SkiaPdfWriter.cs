@@ -550,14 +550,24 @@ public static class SkiaPdfWriter
                     textPaint.Style = SKPaintStyle.Stroke;
                     textPaint.StrokeWidth = (float)text.StrokeWidth;
                     textPaint.Color = ToSkColor(colorOverride ?? outline);
+                    if (colorOverride is null)
+                    {
+                        if (text.StrokeRadialGradient is { } radial) ApplyRadialGradient(textPaint, radial, pageHeight);
+                        else if (text.StrokeGradient is { } linear) ApplyLinearGradient(textPaint, linear, pageHeight, outline);
+                    }
+                    using var strokeShader = textPaint.Shader;
                     textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
+                    textPaint.Shader = null;
                     textPaint.Style = SKPaintStyle.Fill;
                     textPaint.Color = ToSkColor(colorOverride ?? text.Color);
                 }
                 if (text.FillText || selectableTextOnly)
                 {
-                    if (!selectableTextOnly && colorOverride is null && text.FillGradient is { } gradient)
-                        ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
+                    if (!selectableTextOnly && colorOverride is null)
+                    {
+                        if (text.FillRadialGradient is { } radial) ApplyRadialGradient(textPaint, radial, pageHeight);
+                        else if (text.FillGradient is { } gradient) ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
+                    }
                     using var shader = textPaint.Shader;
                     textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
                     textPaint.Shader = null;
@@ -1163,6 +1173,22 @@ public static class SkiaPdfWriter
             SKShaderTileMode.Clamp);
         if (paint.Shader is null && fallbackColor is null)
             throw new InvalidOperationException("A path gradient must be representable or provide a solid fallback.");
+    }
+
+    private static void ApplyRadialGradient(SKPaint paint, PdfRadialGradient gradient, float pageHeight)
+    {
+        paint.Shader = null;
+        if (!double.IsFinite(gradient.CenterX) || !double.IsFinite(gradient.CenterY) ||
+            !double.IsFinite(gradient.RadiusX) || !double.IsFinite(gradient.RadiusY) ||
+            gradient.RadiusX <= 0 || gradient.RadiusY <= 0 ||
+            !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, gradient.Stops), out var stops))
+            return;
+
+        using var shader = SKShader.CreateRadialGradient(new SKPoint(0, 0), 1,
+            stops.Select(stop => ToSkColor(stop.Color)).ToArray(), stops.Select(stop => (float)stop.Position).ToArray(),
+            SKShaderTileMode.Clamp);
+        paint.Shader = shader?.WithLocalMatrix(SKMatrix.CreateScaleTranslation((float)gradient.RadiusX,
+            (float)gradient.RadiusY, (float)gradient.CenterX, (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY)));
     }
 
     private static void DrawPattern(SKCanvas canvas, SKPaint paint, PdfPatternFill pattern, Action draw)

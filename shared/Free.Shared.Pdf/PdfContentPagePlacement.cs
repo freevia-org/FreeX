@@ -137,6 +137,9 @@ public static class PdfContentPagePlacement
                         FontSize = MapLength(text.FontSize),
                         StrokeWidth = MapLength(text.StrokeWidth),
                         FillGradient = text.FillGradient is { } gradient ? MapGradient(gradient) : null,
+                        StrokeGradient = text.StrokeGradient is { } textStroke ? MapGradient(textStroke) : null,
+                        FillRadialGradient = text.FillRadialGradient is { } radial ? MapRadial(radial) : null,
+                        StrokeRadialGradient = text.StrokeRadialGradient is { } radialStroke ? MapRadial(radialStroke) : null,
                     };
                     break;
                 case PdfLine line:
@@ -343,6 +346,12 @@ public static class PdfContentPagePlacement
                 EndX = MapX(gradient.EndX),
                 EndY = MapY(gradient.EndY),
             };
+
+        PdfRadialGradient MapRadial(PdfRadialGradient gradient) => gradient with
+        {
+            CenterX = MapX(gradient.CenterX), CenterY = MapY(gradient.CenterY),
+            RadiusX = MapLength(gradient.RadiusX), RadiusY = MapLength(gradient.RadiusY),
+        };
 
         PdfPatternFill MapPattern(PdfPatternFill pattern) =>
             pattern with { UnitScale = MapLength(pattern.UnitScale) };

@@ -197,13 +197,24 @@ public static class PortablePdfWriter
                 break;
             case PdfText text:
                 PdfPatternResource? textPattern = null;
-                if (colorOverride is null && text.FillGradient is { } textGradient)
-                    patternResources.ByGradient.TryGetValue(textGradient, out textPattern);
+                PdfPatternResource? strokePattern = null;
+                if (colorOverride is null)
+                {
+                    if (text.FillRadialGradient is { } textRadial)
+                        patternResources.ByRadial.TryGetValue(textRadial, out textPattern);
+                    else if (text.FillGradient is { } textGradient)
+                        patternResources.ByGradient.TryGetValue(textGradient, out textPattern);
+                    if (text.StrokeRadialGradient is { } strokeRadial)
+                        patternResources.ByRadial.TryGetValue(strokeRadial, out strokePattern);
+                    else if (text.StrokeGradient is { } strokeGradient)
+                        patternResources.ByGradient.TryGetValue(strokeGradient, out strokePattern);
+                }
                 var specialText = textPattern is not null || text.StrokeColor is not null;
                 if (specialText) content.AppendLine("q");
                 if (text.StrokeColor is { } textStroke && text.StrokeWidth > 0)
                 {
-                    AppendRgb(content, colorOverride ?? textStroke, "RG");
+                    if (strokePattern is not null) AppendStrokePattern(content, strokePattern.ResourceName);
+                    else AppendRgb(content, colorOverride ?? textStroke, "RG");
                     content.AppendLine($"{FormatNumber(text.StrokeWidth)} w");
                     content.AppendLine(text.FillText ? "2 Tr" : "1 Tr");
                 }
@@ -595,9 +606,8 @@ public static class PortablePdfWriter
             byGradient.Add(gradient, resource);
         }
 
-        foreach (var fill in document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps).OfType<PdfFillRectRadialGradient>())
+        foreach (var radial in document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps).SelectMany(EnumerateRadialGradients))
         {
-            var radial = fill.Gradient;
             if (byRadial.ContainsKey(radial) || !double.IsFinite(radial.CenterX) || !double.IsFinite(radial.CenterY) ||
                 !double.IsFinite(radial.RadiusX) || !double.IsFinite(radial.RadiusY) || radial.RadiusX <= 0 || radial.RadiusY <= 0 ||
                 !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, radial.Stops), out var stops))
@@ -779,6 +789,19 @@ public static class PortablePdfWriter
                 if (path.StrokeGradient is { } strokeGradient)
                     yield return strokeGradient;
                 break;
+        }
+        if (op is PdfText { StrokeGradient: { } textStrokeGradient })
+            yield return textStrokeGradient;
+    }
+
+    private static IEnumerable<PdfRadialGradient> EnumerateRadialGradients(PdfDrawOp op)
+    {
+        if (op is PdfFillRectRadialGradient fill)
+            yield return fill.Gradient;
+        if (op is PdfText text)
+        {
+            if (text.FillRadialGradient is { } fillGradient) yield return fillGradient;
+            if (text.StrokeRadialGradient is { } strokeGradient) yield return strokeGradient;
         }
     }
 
