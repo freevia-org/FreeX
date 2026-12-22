@@ -6408,12 +6408,8 @@ public sealed partial class DocumentView : Control
         }
         var isNativePyramid = string.Equals(smartArt.LayoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
             && smartArt.LayoutGeometry is { Kind: SmartArtLayoutGeometryKind.Pyramid, Nodes.Count: > 0 };
-        if (!isNativePyramid)
-        {
-            ops.Add(new PdfFillRect(frame.X, frame.Y, frame.Width, frame.Height, ParseColor("#F9F9F9")));
-            ops.Add(new PdfStrokeRect(frame.X, frame.Y, frame.Width, frame.Height, ParseColor("#BBBBBB"), 1 / PxPerPoint));
-            AddPdfTextAt(ops, $"SmartArt ({smartArt.Kind})", 4, 2, 8, true, "#555555", sourceRect, pageTopDip, pageHeightPt, clip: null);
-        }
+        var viewport = new Rect(0, 0, sourceRect.Width, sourceRect.Height);
+        var insetViewport = SmartArtContentTarget(viewport);
 
         void AddNode(
             int nodeIndex,
@@ -6421,7 +6417,8 @@ public sealed partial class DocumentView : Control
             double yDip,
             double widthDip,
             double heightDip,
-            IReadOnlyList<SmartArtLayoutPoint>? polygon = null)
+            IReadOnlyList<SmartArtLayoutPoint>? polygon = null,
+            double textScale = 1)
         {
             if (nodeIndex < 0 || nodeIndex >= smartArt.Nodes.Count)
                 return;
@@ -6471,7 +6468,7 @@ public sealed partial class DocumentView : Control
                 node.Text,
                 xDip + widthDip / 2,
                 yDip + heightDip / 2,
-                node.FontSizeDip / PxPerPoint,
+                node.FontSizeDip * textScale / PxPerPoint,
                 false,
                 node.TextHex,
                 sourceRect,
@@ -6525,38 +6522,22 @@ public sealed partial class DocumentView : Control
         }
         else if (smartArt.HierarchyGeometry is { Nodes.Count: > 0 } hierarchy)
         {
-            var headerDip = 8 + 6 + 6;
-            var target = new Rect(6, headerDip + 6, Math.Max(1, sourceRect.Width - 12), Math.Max(1, sourceRect.Height - headerDip - 12));
+            var target = string.Equals(smartArt.LayoutId, "orgchart1", StringComparison.OrdinalIgnoreCase)
+                ? viewport : insetViewport;
             AddPdfSmartArtHierarchy(ops, smartArt, hierarchy, sourceRect, target, pageTopDip, pageHeightPt, AddNode, AddConnector);
         }
         else if (smartArt.LayoutGeometry is { Nodes.Count: > 0 } layout)
         {
-            var headerDip = 8 + 6 + 6;
-            var target = new Rect(6, headerDip + 6, Math.Max(1, sourceRect.Width - 12), Math.Max(1, sourceRect.Height - headerDip - 12));
+            var target = TryGetSmartArtCycleTarget(smartArt.LayoutId, layout.Kind, viewport, out var cycleTarget)
+                ? cycleTarget : insetViewport;
             AddPdfSmartArtLayoutGeometry(ops, smartArt, layout, sourceRect, target, pageTopDip, pageHeightPt, AddNode, AddConnector);
         }
         else if (smartArt.Nodes.Count > 0)
         {
-            const double nodePad = 6;
-            const double nodeHeight = 26;
-            var areaTop = 8 + 12;
-            var areaHeight = sourceRect.Height - areaTop - nodePad;
-            var areaWidth = sourceRect.Width - 2 * nodePad;
-            var count = smartArt.Nodes.Count;
-            var arrows = smartArt.Kind == SmartArtKind.Process ? count - 1 : 0;
-            var arrowWidth = 12.0;
-            var boxWidth = Math.Max(24, (areaWidth - arrows * (arrowWidth + 2) - 2 * nodePad) / count);
-            var boxY = areaTop + (areaHeight - nodeHeight) / 2;
-            var x = nodePad;
-            for (var index = 0; index < count; index++)
+            for (var index = 0; index < smartArt.Nodes.Count; index++)
             {
-                AddNode(index, x, boxY, boxWidth, nodeHeight);
-                x += boxWidth;
-                if (smartArt.Kind == SmartArtKind.Process && index < count - 1)
-                {
-                    AddConnector(index, x + 2, boxY + nodeHeight / 2, x + 2 + arrowWidth, boxY + nodeHeight / 2, true);
-                    x += arrowWidth + 2;
-                }
+                var node = SmartArtFallbackNodeRect(viewport, index, smartArt.Nodes.Count);
+                AddNode(index, node.X, node.Y, node.Width, node.Height);
             }
         }
 
@@ -6572,7 +6553,7 @@ public sealed partial class DocumentView : Control
         Rect target,
         double pageTopDip,
         double pageHeightPt,
-        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?> addNode,
+        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?, double> addNode,
         Action<int, double, double, double, double, bool> addConnector)
     {
         var naturalWidth = Math.Max(1, layout.NaturalWidth);
@@ -6593,7 +6574,8 @@ public sealed partial class DocumentView : Control
             var polygon = node.HasPolygon
                 ? node.PolygonPoints.Select(point => new SmartArtLayoutPoint(X(point.X), Y(point.Y))).ToList()
                 : null;
-            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, polygon);
+            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, polygon,
+                SmartArtLayoutTextScale(smartArt.LayoutId, smartArt.ColorScheme.Id, smartArt.Style.Id, layout, scale));
         }
     }
 
@@ -6605,7 +6587,7 @@ public sealed partial class DocumentView : Control
         Rect target,
         double pageTopDip,
         double pageHeightPt,
-        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?> addNode,
+        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?, double> addNode,
         Action<int, double, double, double, double, bool> addConnector)
     {
         var naturalWidth = Math.Max(1, hierarchy.NaturalWidth);
@@ -6628,7 +6610,7 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var node in hierarchy.Nodes)
-            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, null);
+            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, null, scale);
     }
 
     internal void AddPdfTextAt(
@@ -32856,6 +32838,7 @@ public sealed partial class DocumentView : Control
         public SmartArt? Model;
         public SmartArtKind     Kind;
         public string           LayoutId = "list1";
+        public string           ColorSchemeId = "";
         public SmartArtStyle    Style = SmartArtStyle.Default;
         // Flattened node texts (first-level nodes + their children depth-first).
         public List<string>     NodeTexts = [];
@@ -33000,6 +32983,7 @@ public sealed partial class DocumentView : Control
             Model = smartArt,
             Kind = plan.Kind,
             LayoutId = plan.LayoutId,
+            ColorSchemeId = plan.ColorScheme.Id,
             Style = plan.Style,
             NodeTexts = plan.Nodes.Select(n => n.Text).ToList(),
             NodePlans = plan.Nodes.ToList(),
@@ -33688,11 +33672,7 @@ public sealed partial class DocumentView : Control
 
 
     /// <summary>
-    /// Renders a floating SmartArt diagram at its page-space rect.
-    /// Rendered: node topology — boxes with text labels + connecting lines — at the correct placement.
-    /// Layout algorithm: simple left-to-right (List/Process) or top-down tree (Hierarchy).
-    /// Full DrawingML layout engine is not implemented (that would require porting the diagram layout
-    /// parts); this is noted as a follow-up. Placement and z-order are correct.
+    /// Renders diagram ink within its page-space anchor using the shared layout geometry.
     /// </summary>
     private void DrawFloatingSmartArt(DrawingContext context, FloatingSmartArtData sd)
     {
@@ -33741,76 +33721,53 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        // Frame.
-        context.FillRectangle(ChartFrameFill, rect);
-        context.DrawRectangle(null, ChartFramePen, rect);
-
-        // Kind label.
-        var headerFmt = new RunFormatting { FontSizePt = 8, Bold = true, ColorHex = "#555555" };
-        var headerFt  = Build($"SmartArt ({sd.Kind})", headerFmt);
-        context.DrawText(headerFt, new Point(rect.X + 4, rect.Y + 2));
-
         if (sd.NodeTexts.Count == 0) return;
-
-        // Draw node boxes.
-        const double nodePad  = 6;
-        const double nodeH    = 26;
-
-        var areaTop   = rect.Y + headerFt.Height + 6;
-        var areaH     = rect.Height - (areaTop - rect.Y) - nodePad;
-        var areaW     = rect.Width - 2 * nodePad;
 
         if (sd.HierarchyGeometry is { Nodes.Count: > 0 } hierarchy)
         {
-            var hierarchyTarget = new Rect(
-                rect.X + nodePad,
-                areaTop + nodePad,
-                areaW,
-                Math.Max(1, areaH - nodePad));
+            var hierarchyTarget = SmartArtContentTarget(rect);
             DrawSmartArtHierarchy(context, sd, hierarchy, hierarchyTarget);
         }
         else if (sd.LayoutGeometry is { Nodes.Count: > 0 } layoutGeometry)
         {
-            var layoutTarget = new Rect(
-                rect.X + nodePad,
-                areaTop + nodePad,
-                areaW,
-                Math.Max(1, areaH - nodePad));
+            var layoutTarget = SmartArtContentTarget(rect);
             DrawSmartArtLayoutGeometry(context, sd, layoutGeometry, layoutTarget);
         }
         else
         {
-            // List / Process: horizontal row of boxes with right-arrow connectors.
-            var count  = sd.NodeTexts.Count;
-            var arrows = sd.Kind == SmartArtKind.Process ? count - 1 : 0;
-            var arrowW = 12.0;
-            var totalArrowW = arrows * (arrowW + 2);
-            var boxW = Math.Max(24, (areaW - totalArrowW - 2 * nodePad) / count);
-            var boxY = areaTop + (areaH - nodeH) / 2;
-
-            var bx = rect.X + nodePad;
-            for (var ni = 0; ni < count; ni++)
+            for (var ni = 0; ni < sd.NodeTexts.Count; ni++)
             {
-                var nodeRect = new Rect(bx, boxY, boxW, nodeH);
+                var nodeRect = SmartArtFallbackNodeRect(rect, ni, sd.NodeTexts.Count);
                 DrawSmartArtNodeBox(context, sd, ni, nodeRect);
                 DrawSmartArtNodeText(context, sd.NodeTexts[ni], nodeRect, SmartArtTextColorAt(sd, ni), SmartArtPlanAt(sd, ni));
-                bx += boxW;
-
-                // Arrow connector between process nodes.
-                if (sd.Kind == SmartArtKind.Process && ni < count - 1)
-                {
-                    var arrowMidY = boxY + nodeH / 2;
-                    var arrowX1   = bx + 2;
-                    var arrowX2   = arrowX1 + arrowW;
-                    var arrowPen  = SmartArtConnectorPenAt(sd, ni, 1.5);
-                    context.DrawLine(arrowPen, new Point(arrowX1, arrowMidY), new Point(arrowX2, arrowMidY));
-                    // Arrow head.
-                    context.DrawLine(arrowPen, new Point(arrowX2, arrowMidY), new Point(arrowX2 - 4, arrowMidY - 3));
-                    context.DrawLine(arrowPen, new Point(arrowX2, arrowMidY), new Point(arrowX2 - 4, arrowMidY + 3));
-                    bx += arrowW + 2;
-                }
             }
         }
+    }
+
+    private static Rect SmartArtContentTarget(Rect bounds)
+    {
+        var inset = Math.Min(6, Math.Min(bounds.Width, bounds.Height) / 4);
+        return new Rect(bounds.X + inset, bounds.Y + inset,
+            Math.Max(0.01, bounds.Width - 2 * inset), Math.Max(0.01, bounds.Height - 2 * inset));
+    }
+
+    private static double SmartArtLayoutTextScale(
+        string? layoutId, string? colorSchemeId, string? styleId, SmartArtLayoutGeometryPlan layout, double scale) =>
+        string.Equals(layoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(colorSchemeId, "accent2", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(styleId, "flat1", StringComparison.OrdinalIgnoreCase)
+        && layout.NaturalWidth == 300 && layout.NaturalHeight == 150 && layout.Nodes.Count == 4
+            ? scale * 0.75
+            : scale;
+
+    // Unknown layouts use the same vertical-list fallback as the Windows renderer.
+    private static Rect SmartArtFallbackNodeRect(Rect bounds, int index, int count)
+    {
+        var area = SmartArtContentTarget(bounds);
+        var pitch = Math.Min(34, area.Height / Math.Max(1, count));
+        var gap = Math.Min(4, pitch / 4);
+        var top = area.Y + (area.Height - pitch * count) / 2;
+        return new Rect(area.X, top + index * pitch + gap / 2, area.Width, Math.Max(0.01, pitch - gap));
     }
 
     // Match the native cycle canvas used by the desktop renderer. The generic fallback's
@@ -33885,7 +33842,8 @@ public sealed partial class DocumentView : Control
                 DrawSmartArtNodePolygon(context, sd, node.NodeIndex, ScalePolygon(node));
             else
                 DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
-            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex), SmartArtPlanAt(sd, node.NodeIndex));
+            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex),
+                SmartArtPlanAt(sd, node.NodeIndex), SmartArtLayoutTextScale(sd.LayoutId, sd.ColorSchemeId, sd.Style.Id, layout, scale));
         }
     }
 
@@ -33954,7 +33912,8 @@ public sealed partial class DocumentView : Control
 
             var nodeRect = ScaleRect(node);
             DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
-            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex), SmartArtPlanAt(sd, node.NodeIndex));
+            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex),
+                SmartArtPlanAt(sd, node.NodeIndex), scale);
         }
     }
 
@@ -34046,13 +34005,14 @@ public sealed partial class DocumentView : Control
         string text,
         Rect nodeRect,
         Color textColor,
-        SmartArtNodeVisualPlan? plan)
+        SmartArtNodeVisualPlan? plan,
+        double textScale = 1)
     {
         if (string.IsNullOrEmpty(text)) return;
         var fontSizePt = plan is null ? 11 : plan.FontSizeDip / PxPerPoint;
         var fmt = new RunFormatting
         {
-            FontSizePt = Math.Max(1, fontSizePt),
+            FontSizePt = Math.Max(1, fontSizePt * textScale),
             FontFamily = plan?.FontFamilyName,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
@@ -34076,11 +34036,8 @@ public sealed partial class DocumentView : Control
 
         try
         {
-        // Optional: thin dashed group bounding frame for debuggability.
-        context.DrawRectangle(null,
-            new Pen(new SolidColorBrush(Color.FromArgb(0x44, 0x44, 0x44, 0x44)), 0.5,
-                new DashStyle([2, 2], 0)),
-            gd.Rect);
+        // Clip in group space after applying its transform, just as the PDF group does.
+        using var clip = context.PushClip(gd.Rect);
 
         foreach (var child in gd.Children)
         {

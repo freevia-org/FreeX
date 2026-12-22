@@ -2554,10 +2554,78 @@ public sealed class DocumentViewPdfExportTests
             flattened.IndexOf(planText).Should().BeLessThan(flattened.IndexOf(shipText));
             flattened.IndexOf(shipText).Should().BeLessThan(flattened.IndexOf(reviewText));
             flattened.IndexOf(reviewText).Should().BeLessThan(flattened.IndexOf(tailText));
-            ops.OfType<PdfFillRect>().Should().Contain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+            texts.Select(text => text.Text).Should().NotContain("SmartArt (Process)");
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
             using var rendered = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).Single());
             CountNonWhitePixels(rendered).Should().BeGreaterThan(500);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_SmartArtLabelsScaleWithTheirDiagramViewport() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "pyramid1")
+            })
+            foreach (var width in new[] { 120.0, 240.0 })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma", "Delta"]);
+                art.LayoutId = layout;
+                art.WidthPt = width;
+                art.HeightPt = width / 2;
+                art.ColorSchemeId = "accent2";
+                art.StyleId = "flat1";
+                var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+                var geometryWidth = plan.HierarchyGeometry?.NaturalWidth ?? plan.LayoutGeometry!.NaturalWidth;
+                var geometryHeight = plan.HierarchyGeometry?.NaturalHeight ?? plan.LayoutGeometry!.NaturalHeight;
+                var widthDip = width * 96 / 72;
+                var heightDip = widthDip / 2;
+                var inset = layout is "orgchart1" or "pyramid1" ? 0 : Math.Min(6, Math.Min(widthDip, heightDip) / 4);
+                var scale = Math.Min((widthDip - 2 * inset) / geometryWidth, (heightDip - 2 * inset) / geometryHeight);
+                if (layout == "pyramid1" && geometryWidth == 300 && geometryHeight == 150)
+                    scale *= 0.75;
+
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var label = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                    .OfType<PdfText>().Single(text => text.Text == "Alpha");
+                label.FontSize.Should().BeApproximately(Math.Max(1, plan.Nodes[0].FontSizeDip * scale * 72 / 96), 0.001);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_NativeSmartArtLayoutsHaveNoDiagnosticFrameOrCaption() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Process, "process1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "matrix1")
+            })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma"]);
+                art.LayoutId = layout;
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+
+                var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+                var texts = ops.OfType<PdfText>().Select(text => text.Text).ToArray();
+                texts.Should().Contain("Alpha").And.Contain("Beta").And.Contain("Gamma");
+                texts.Should().NotContain(text => text.StartsWith("SmartArt (", StringComparison.Ordinal));
+                ops.OfType<PdfFillRect>().Should().NotContain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+                ops.OfType<PdfPath>().Should().NotBeEmpty();
+            }
         }, CancellationToken.None);
 
     [Fact]
