@@ -94,4 +94,26 @@ public sealed class FootnoteContinuationTextTests
         foreach (var fragment in fragments)
             source.Substring(fragment.SourceOffset, fragment.Text.Length).Should().Be(fragment.Text);
     }
+
+    [Fact]
+    public void SequentialBands_ReflowContinuationAtEachPagesWidth()
+    {
+        var document = new TextDocument();
+        const string source = "aaaa bbbb cccc dddd eeee ffff gggg hhhh";
+        document.Footnotes[1] = new Footnote(1, source);
+        var pages = new (IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber, double ContentWidthDip)[]
+        {
+            ([1], 23, 1, 6),
+            ([], 23, 2, 24),
+            ([], 80, 3, 24)
+        };
+
+        var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(document, pages, (_, text) => text.Length);
+        bands[0].Fragments.Single().Text.Should().Be("aaaa");
+        bands[1].SeparatorKind.Should().Be(DocumentFootnoteSeparatorKind.Continuation);
+        bands[1].Fragments.Single().Text.Should().Be("bbbb cccc dddd eeee");
+        var fragments = bands.SelectMany(band => band.Fragments).ToArray();
+        string.Concat(fragments.Select(fragment => fragment.Text + fragment.BoundarySeparator)).Should().Be(source);
+        fragments[^1].EndsNote.Should().BeTrue();
+    }
 }

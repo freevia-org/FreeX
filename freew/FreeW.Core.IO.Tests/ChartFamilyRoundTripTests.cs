@@ -258,6 +258,41 @@ public class ChartFamilyRoundTripTests
         RoundTrip(chart).Series.Single().BubbleSizes.Should().Equal(4, 6);
     }
 
+    [Fact]
+    public void BubbleSizes_ReferenceEditableWorkbookCellsForEachSeries()
+    {
+        var chart = new Chart { Kind = ChartKind.Bubble };
+        chart.Categories.AddRange(["2.5", "other"]);
+        var first = new ChartSeries("First", [10, 20]);
+        first.BubbleSizes.AddRange([3, 9]);
+        chart.Series.Add(first);
+        chart.Series.Add(new ChartSeries("Second", [-4, 6]));
+        using var docx = Write(chart);
+
+        var refs = PlotArea(docx).Descendants(C + "bubbleSize")
+            .Select(size => size.Element(C + "numRef")!.Element(C + "f")!.Value);
+        refs.Should().Equal("Sheet1!$D$2:$D$3", "Sheet1!$E$2:$E$3");
+
+        docx.Position = 0;
+        using var zip = new ZipArchive(docx, ZipArchiveMode.Read, leaveOpen: true);
+        using var embedded = zip.GetEntry("word/embeddings/Microsoft_Excel_Worksheet1.xlsx")!.Open();
+        using var buffer = new MemoryStream();
+        embedded.CopyTo(buffer);
+        buffer.Position = 0;
+        using var workbook = new ZipArchive(buffer, ZipArchiveMode.Read);
+        using var sheetStream = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var sheet = XDocument.Load(sheetStream);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var cells = sheet.Descendants(s + "c").ToDictionary(c => c.Attribute("r")!.Value);
+        string Value(string address) => cells[address].Element(s + "v")!.Value;
+        Value("A2").Should().Be("2.5");
+        Value("A3").Should().Be("2");
+        Value("D2").Should().Be("3");
+        Value("D3").Should().Be("9");
+        Value("E2").Should().Be("4");
+        Value("E3").Should().Be("6");
+    }
+
     [Theory]
     [InlineData("1e400")]
     [InlineData("-5")]

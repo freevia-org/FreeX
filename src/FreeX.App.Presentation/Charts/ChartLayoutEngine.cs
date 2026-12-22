@@ -3453,6 +3453,17 @@ public static class ChartLayoutEngine
         };
     }
 
+    // Combo areas are reordered for painting. Match the source data by series identity so
+    // adornments stay attached to the geometry they describe.
+    private static IEnumerable<(int Index, ChartSeriesData Series)> MatchSeriesLayouts(
+        ChartLayoutRequest request, List<SeriesLayout> layouts)
+    {
+        var source = request.Series.ToLookup(series => series.SeriesIndex);
+        for (var index = 0; index < layouts.Count; index++)
+            if (source[layouts[index].SeriesIndex].FirstOrDefault() is { } series)
+                yield return (index, series);
+    }
+
     private static void AttachTrendline(
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
@@ -3463,9 +3474,8 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         LayoutRect? clip = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var onSecondary = useSecondary && ChartRenderPolicyPlanner.UsesSecondaryAxis(request.Chart, series.SeriesIndex) && secondaryScale is not null;
             var yScale = onSecondary ? secondaryScale! : primaryScale;
             LayoutPoint Map(TrendPoint point) => new(xToPixel(point.X), yScale.Transform(point.Y));
@@ -3489,9 +3499,8 @@ public static class ChartLayoutEngine
         double[]? categoryPositions = null,
         AxisScale? secondaryScale = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? valueScale : valueScale;
             LayoutPoint Map(TrendPoint point) => new(seriesScale.Transform(point.X), categoryScale.Transform(point.Y));
             var trends = new List<TrendlineLayout>();
@@ -3513,9 +3522,8 @@ public static class ChartLayoutEngine
         LayoutRect? clip = null,
         AxisScale? secondaryScale = null)
     {
-        for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
             LayoutPoint Map(TrendPoint point) => new(xScale.Transform(point.X), seriesScale.Transform(point.Y));
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
@@ -3670,9 +3678,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
                 continue;
 
@@ -3750,9 +3757,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
                 continue;
 
@@ -3810,9 +3816,8 @@ public static class ChartLayoutEngine
         if (!chart.HasAnyErrorBars())
             return;
 
-        for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
+        foreach (var (s, series) in MatchSeriesLayouts(request, seriesLayouts))
         {
-            var series = request.Series[s];
             var layouts = new List<ErrorBarLayout>();
             foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, true))
             {

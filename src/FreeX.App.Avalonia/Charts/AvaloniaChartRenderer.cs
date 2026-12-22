@@ -233,7 +233,7 @@ public sealed class AvaloniaChartRenderer
         RenderFreeLabels(canvas, layout.FreeLabels);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
         if (!isTreemap)
-            RenderDataLabels(canvas, layout.DataLabels, layout.Series);
+            RenderDataLabels(canvas, layout.DataLabels, layout.Series, layout.PlotArea);
 
         // Chart title -- drawn last so a title dragged over the plot area (manual layout) stays on top
         // of the plot background, gridlines and series like Excel, instead of disappearing behind them.
@@ -2741,12 +2741,13 @@ public sealed class AvaloniaChartRenderer
 
     // ── Data labels ───────────────────────────────────────────────────────────
 
-    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels, IReadOnlyList<SeriesLayout> series)
+    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels, IReadOnlyList<SeriesLayout> series, LayoutRect plot)
     {
         if (labels.Count == 0)
             return;
 
         var isFunnel = _chart.Type == ModelChartType.Funnel;
+        var clipToPlot = ChartDataLabelTextPlanner.SupportsAxisBoundedLabels(_chart.Type) && !_chart.ShowDataLabelsOverMaximum;
         var defaultFontSize = isFunnel ? 10 : _chart.DataLabelFontSize > 0 ? _chart.DataLabelFontSize : DefaultDataLabelFontSize;
         var seriesFormats = _chart.SeriesDataLabelFormats
             .GroupBy(format => format.SeriesIndex)
@@ -2788,7 +2789,7 @@ public sealed class AvaloniaChartRenderer
                 var points = new AvaloniaList<AvaloniaPoint>();
                 foreach (var point in leaderPoints)
                     points.Add(new AvaloniaPoint(point.X, point.Y));
-                canvas.Children.Add(new AvaloniaPolyline
+                var leader = new AvaloniaPolyline
                 {
                     Points = points,
                     Stroke = SolidBrush(_chart.ResolveDataLabelLeaderLineColor(_theme) ?? new CellColor(0x80, 0x80, 0x80)),
@@ -2796,7 +2797,10 @@ public sealed class AvaloniaChartRenderer
                         ? _chart.DataLabelLeaderLineThickness : 1,
                     StrokeDashArray = ToAvaloniaStrokeDashArray(_chart.DataLabelLeaderLineDashStyle),
                     IsHitTestVisible = false,
-                });
+                };
+                if (clipToPlot)
+                    leader.Clip = new RectangleGeometry(new Rect(plot.Left, plot.Top, plot.Width, plot.Height));
+                canvas.Children.Add(leader);
             }
 
             var labelFill = pointFormat?.ResolveFillColor(_theme)
@@ -2860,6 +2864,8 @@ public sealed class AvaloniaChartRenderer
                 labelVisual.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
                 labelVisual.RenderTransform = new RotateTransform(labelAngle);
             }
+            if (clipToPlot)
+                labelVisual.Clip = DataLabelPlotClip(plot, labelBounds, labelAngle);
 
             // Draw label background box when fill or border is set.
             if (labelFillBrush is not null || (labelBorderBrush is not null && labelBorderThickness > 0))
@@ -2921,6 +2927,31 @@ public sealed class AvaloniaChartRenderer
             Canvas.SetTop(labelVisual, labelBounds.Top);
             canvas.Children.Add(labelVisual);
         }
+    }
+
+    // Clip geometry is in the label's local coordinates, before its rotation is applied.
+    private static Geometry DataLabelPlotClip(LayoutRect plot, LayoutRect label, double angle)
+    {
+        if (Math.Abs(angle) <= 0.5)
+            return new RectangleGeometry(new Rect(plot.Left - label.Left, plot.Top - label.Top, plot.Width, plot.Height));
+
+        var radians = -angle * Math.PI / 180;
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        var cx = label.Width / 2;
+        var cy = label.Height / 2;
+        AvaloniaPoint Local(double x, double y)
+        {
+            var dx = x - label.Left - cx;
+            var dy = y - label.Top - cy;
+            return new AvaloniaPoint(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
+        }
+
+        var figure = new PathFigure { StartPoint = Local(plot.Left, plot.Top), IsClosed = true, Segments = new PathSegments() };
+        figure.Segments!.Add(new LineSegment { Point = Local(plot.Right, plot.Top) });
+        figure.Segments.Add(new LineSegment { Point = Local(plot.Right, plot.Bottom) });
+        figure.Segments.Add(new LineSegment { Point = Local(plot.Left, plot.Bottom) });
+        return new PathGeometry { Figures = new PathFigures { figure } };
     }
 
     // ── Colors ──────────────────────────────────────────────────────────────
