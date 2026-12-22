@@ -11364,14 +11364,12 @@ public sealed partial class DocumentView : Control
             return 0.0;
 
         var nextPf = ResolveParagraphFmt(nextParagraph);
-        var nextIndentFirst = nextPf.FirstLineIndentPt * PxPerPoint;
 
         var nextRawCells = IsEditable(nextParagraph)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
-        var nextSupportsCompleteParagraphPlanning = nextIndentFirst == 0
-            && _wrapExclusions.Count == 0
+        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.Count == 0
             && nextCells.All(cell =>
                 !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
 
@@ -11414,7 +11412,9 @@ public sealed partial class DocumentView : Control
 
             var nextLineHeights = MeasurePlainParagraphLineHeights(
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
-                nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths);
+                nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths,
+                Math.Max(0, nextPf.FirstLineIndentPt * PxPerPoint),
+                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint));
             // Keep-lines needs the whole paragraph; widow control needs the lines the planner would keep
             // with the boundary: all of a paragraph of up to three lines, otherwise its first two lines.
             var reservedLines = nextKeepsTogether
@@ -11454,10 +11454,13 @@ public sealed partial class DocumentView : Control
         PageSettings page,
         double naturalLineHeightScale,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths) =>
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        double firstLineInset = 0,
+        double continuationInset = 0) =>
         MeasurePlainParagraphLineHeights(
             cells, measured, heights, availableWidth, pf, page,
-            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths).Sum();
+            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+            firstLineInset, continuationInset).Sum();
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
@@ -11472,7 +11475,9 @@ public sealed partial class DocumentView : Control
         PageSettings page,
         double naturalLineHeightScale,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths)
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        double firstLineInset = 0,
+        double continuationInset = 0)
     {
         if (cells.Count == 0)
             return [ApplyLineSpacing(DefaultFontSizePt * PxPerPoint * 1.3 * naturalLineHeightScale, pf)];
@@ -11496,11 +11501,12 @@ public sealed partial class DocumentView : Control
             if (cells[index].Ch == ' ')
                 lastBreak = index;
 
-            if (lineWidth + measured[index] > availableWidth && index > lineStart)
+            var lineAvailable = Math.Max(20, availableWidth - (lineHeights.Count == 0 ? firstLineInset : continuationInset));
+            if (lineWidth + measured[index] > lineAvailable && index > lineStart)
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
-                    lineStart, index, availableWidth, measured, automaticHyphenWidths);
+                    lineStart, index, lineAvailable, measured, automaticHyphenWidths);
                 var useAutomaticHyphen = ShouldUseAutomaticHyphenBreak(
                     page,
                     consecutiveAutomaticHyphenLines,
@@ -11509,7 +11515,7 @@ public sealed partial class DocumentView : Control
                     lineStart,
                     spaceBreakAt,
                     automaticBreak.BreakAt,
-                    availableWidth);
+                    lineAvailable);
                 var breakAt = useAutomaticHyphen
                     ? automaticBreak.BreakAt
                     : spaceBreakAt > lineStart ? spaceBreakAt : index;
@@ -12021,15 +12027,17 @@ public sealed partial class DocumentView : Control
         // also require room for the space-after gap and at least the first line of the next paragraph;
         // if that combined block does not fit, the whole heading paragraph moves to the next page.
         var keepWithNext = pf.KeepWithNext;
-        var supportsCompleteParagraphPlanning = indentFirst == 0 && firstMarkerTextInset == 0
-            && dropCapPlan is null
+        var firstLinePlanningInset = firstMarkerTextInset > 0 ? firstMarkerTextInset : Math.Max(0, indentFirst);
+        var continuationPlanningInset = Math.Max(0, -indentFirst);
+        var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.Count == 0
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+                firstLinePlanningInset, continuationPlanningInset);
             if (keepWithNext)
             {
                 var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
@@ -12042,7 +12050,8 @@ public sealed partial class DocumentView : Control
         {
             widowLineHeights = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+                firstLinePlanningInset, continuationPlanningInset);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
 
