@@ -11310,6 +11310,25 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private double MeasureKeepWithNextFollowOnHeight(int blockIndex, double textWidth)
     {
+        var height = 0d;
+        while (blockIndex + 1 < _doc.Blocks.Count)
+        {
+            var nextHeight = MeasureKeepWithNextParagraphHeight(blockIndex, textWidth, out var continues);
+            if (nextHeight <= 0)
+                break;
+            height += nextHeight;
+            if (!continues || _doc.Blocks[blockIndex + 1] is not Paragraph next
+                || blockIndex + 2 >= _doc.Blocks.Count || _doc.Blocks[blockIndex + 2] is not Paragraph)
+                break;
+            height += ResolveParagraphFmt(next).SpaceAfterPt * PxPerPoint;
+            blockIndex++;
+        }
+        return height;
+    }
+
+    private double MeasureKeepWithNextParagraphHeight(int blockIndex, double textWidth, out bool continues)
+    {
+        continues = false;
         if (blockIndex + 1 >= _doc.Blocks.Count)
             return 0.0;
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
@@ -11331,7 +11350,9 @@ public sealed partial class DocumentView : Control
             && nextCells.All(cell =>
                 !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
 
-        var nextKeepsTogether = DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(nextPf);
+        continues = nextPf.KeepWithNext && nextSupportsCompleteParagraphPlanning
+            && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is Paragraph;
+        var nextKeepsTogether = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(nextPf);
         var nextWidowControl = DocumentParagraphPaginationPlanner.IsWidowControlEffective(nextPf);
         if ((nextKeepsTogether || nextWidowControl) && nextSupportsCompleteParagraphPlanning)
         {
@@ -13579,7 +13600,9 @@ public sealed partial class DocumentView : Control
                 {
                     var flow = MeasureCellFlow(cellModel, startCol, span, cellParas, paragraphSpacings);
                     var segmentHeights = mergedSegments.Select(segment => segment.Height).ToArray();
-                    cellItems = TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad + vAlignOffset)
+                    cellItems = TableRowFragmentPlanner.PlaceWithinSegments(
+                            flow.Heights, segmentHeights, topPad + vAlignOffset, flow.Paragraphs)
+                        ?? TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad, flow.Paragraphs)
                         ?? TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad);
                     if (cellItems is not null)
                     {
