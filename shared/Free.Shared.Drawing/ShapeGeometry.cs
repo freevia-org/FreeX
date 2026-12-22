@@ -65,4 +65,7 @@ public sealed record ShapeContour(
 public sealed record ShapeGeometry(IReadOnlyList<ShapeContour> Contours)
 {
     public static readonly ShapeGeometry Empty = new([]);
+
+    /// <summary>Preserve winding for paths that traverse an area more than once.</summary>
+    public bool UseNonZeroFill { get; init; }
 }

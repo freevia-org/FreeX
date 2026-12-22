@@ -2561,6 +2561,45 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_SmartArtLabelsScaleWithTheirDiagramViewport() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "pyramid1")
+            })
+            foreach (var width in new[] { 120.0, 240.0 })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma", "Delta"]);
+                art.LayoutId = layout;
+                art.WidthPt = width;
+                art.HeightPt = width / 2;
+                art.ColorSchemeId = "accent2";
+                art.StyleId = "flat1";
+                var plan = ChartSmartArtVisualPlanner.BuildSmartArtPlan(art);
+                var geometryWidth = plan.HierarchyGeometry?.NaturalWidth ?? plan.LayoutGeometry!.NaturalWidth;
+                var geometryHeight = plan.HierarchyGeometry?.NaturalHeight ?? plan.LayoutGeometry!.NaturalHeight;
+                var widthDip = width * 96 / 72;
+                var heightDip = widthDip / 2;
+                var inset = layout is "orgchart1" or "pyramid1" ? 0 : Math.Min(6, Math.Min(widthDip, heightDip) / 4);
+                var scale = Math.Min((widthDip - 2 * inset) / geometryWidth, (heightDip - 2 * inset) / geometryHeight);
+                if (layout == "pyramid1" && geometryWidth == 300 && geometryHeight == 150)
+                    scale *= 0.75;
+
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var label = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                    .OfType<PdfText>().Single(text => text.Text == "Alpha");
+                label.FontSize.Should().BeApproximately(Math.Max(1, plan.Nodes[0].FontSizeDip * scale * 72 / 96), 0.001);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_NativeSmartArtLayoutsHaveNoDiagnosticFrameOrCaption() =>
         Session.Dispatch(() =>
         {

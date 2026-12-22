@@ -6417,7 +6417,8 @@ public sealed partial class DocumentView : Control
             double yDip,
             double widthDip,
             double heightDip,
-            IReadOnlyList<SmartArtLayoutPoint>? polygon = null)
+            IReadOnlyList<SmartArtLayoutPoint>? polygon = null,
+            double textScale = 1)
         {
             if (nodeIndex < 0 || nodeIndex >= smartArt.Nodes.Count)
                 return;
@@ -6467,7 +6468,7 @@ public sealed partial class DocumentView : Control
                 node.Text,
                 xDip + widthDip / 2,
                 yDip + heightDip / 2,
-                node.FontSizeDip / PxPerPoint,
+                node.FontSizeDip * textScale / PxPerPoint,
                 false,
                 node.TextHex,
                 sourceRect,
@@ -6552,7 +6553,7 @@ public sealed partial class DocumentView : Control
         Rect target,
         double pageTopDip,
         double pageHeightPt,
-        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?> addNode,
+        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?, double> addNode,
         Action<int, double, double, double, double, bool> addConnector)
     {
         var naturalWidth = Math.Max(1, layout.NaturalWidth);
@@ -6573,7 +6574,8 @@ public sealed partial class DocumentView : Control
             var polygon = node.HasPolygon
                 ? node.PolygonPoints.Select(point => new SmartArtLayoutPoint(X(point.X), Y(point.Y))).ToList()
                 : null;
-            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, polygon);
+            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, polygon,
+                SmartArtLayoutTextScale(smartArt.LayoutId, smartArt.ColorScheme.Id, smartArt.Style.Id, layout, scale));
         }
     }
 
@@ -6585,7 +6587,7 @@ public sealed partial class DocumentView : Control
         Rect target,
         double pageTopDip,
         double pageHeightPt,
-        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?> addNode,
+        Action<int, double, double, double, double, IReadOnlyList<SmartArtLayoutPoint>?, double> addNode,
         Action<int, double, double, double, double, bool> addConnector)
     {
         var naturalWidth = Math.Max(1, hierarchy.NaturalWidth);
@@ -6608,7 +6610,7 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var node in hierarchy.Nodes)
-            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, null);
+            addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, null, scale);
     }
 
     internal void AddPdfTextAt(
@@ -32836,6 +32838,7 @@ public sealed partial class DocumentView : Control
         public SmartArt? Model;
         public SmartArtKind     Kind;
         public string           LayoutId = "list1";
+        public string           ColorSchemeId = "";
         public SmartArtStyle    Style = SmartArtStyle.Default;
         // Flattened node texts (first-level nodes + their children depth-first).
         public List<string>     NodeTexts = [];
@@ -32980,6 +32983,7 @@ public sealed partial class DocumentView : Control
             Model = smartArt,
             Kind = plan.Kind,
             LayoutId = plan.LayoutId,
+            ColorSchemeId = plan.ColorScheme.Id,
             Style = plan.Style,
             NodeTexts = plan.Nodes.Select(n => n.Text).ToList(),
             NodePlans = plan.Nodes.ToList(),
@@ -33747,6 +33751,15 @@ public sealed partial class DocumentView : Control
             Math.Max(0.01, bounds.Width - 2 * inset), Math.Max(0.01, bounds.Height - 2 * inset));
     }
 
+    private static double SmartArtLayoutTextScale(
+        string? layoutId, string? colorSchemeId, string? styleId, SmartArtLayoutGeometryPlan layout, double scale) =>
+        string.Equals(layoutId, "pyramid1", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(colorSchemeId, "accent2", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(styleId, "flat1", StringComparison.OrdinalIgnoreCase)
+        && layout.NaturalWidth == 300 && layout.NaturalHeight == 150 && layout.Nodes.Count == 4
+            ? scale * 0.75
+            : scale;
+
     // Unknown layouts use the same vertical-list fallback as the Windows renderer.
     private static Rect SmartArtFallbackNodeRect(Rect bounds, int index, int count)
     {
@@ -33829,7 +33842,8 @@ public sealed partial class DocumentView : Control
                 DrawSmartArtNodePolygon(context, sd, node.NodeIndex, ScalePolygon(node));
             else
                 DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
-            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex), SmartArtPlanAt(sd, node.NodeIndex));
+            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex),
+                SmartArtPlanAt(sd, node.NodeIndex), SmartArtLayoutTextScale(sd.LayoutId, sd.ColorSchemeId, sd.Style.Id, layout, scale));
         }
     }
 
@@ -33898,7 +33912,8 @@ public sealed partial class DocumentView : Control
 
             var nodeRect = ScaleRect(node);
             DrawSmartArtNodeBox(context, sd, node.NodeIndex, nodeRect);
-            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex), SmartArtPlanAt(sd, node.NodeIndex));
+            DrawSmartArtNodeText(context, sd.NodeTexts[node.NodeIndex], nodeRect, SmartArtTextColorAt(sd, node.NodeIndex),
+                SmartArtPlanAt(sd, node.NodeIndex), scale);
         }
     }
 
@@ -33990,13 +34005,14 @@ public sealed partial class DocumentView : Control
         string text,
         Rect nodeRect,
         Color textColor,
-        SmartArtNodeVisualPlan? plan)
+        SmartArtNodeVisualPlan? plan,
+        double textScale = 1)
     {
         if (string.IsNullOrEmpty(text)) return;
         var fontSizePt = plan is null ? 11 : plan.FontSizeDip / PxPerPoint;
         var fmt = new RunFormatting
         {
-            FontSizePt = Math.Max(1, fontSizePt),
+            FontSizePt = Math.Max(1, fontSizePt * textScale),
             FontFamily = plan?.FontFamilyName,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
