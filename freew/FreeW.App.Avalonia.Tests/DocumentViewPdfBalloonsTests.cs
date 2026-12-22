@@ -29,6 +29,65 @@ public sealed class DocumentViewPdfBalloonsTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_TableCommentAndRevision_UseTheCellPage() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph(string.Concat(Enumerable.Repeat("body words ", 1800))));
+            var table = Table.Create(1, 1);
+            var cellParagraph = table.Rows[0].Cells[0].Paragraphs[0];
+            cellParagraph.Runs.Clear();
+            cellParagraph.Runs.Add(new Run("cell change")
+            {
+                CommentId = 0, Revision = RevisionKind.Inserted, RevisionAuthor = "RevisionAuthorXYZ"
+            });
+            cellParagraph.Runs.Add(Run.CommentReference(0));
+            document.Blocks.Add(table);
+            for (var index = 0; index < 12; index++)
+                document.Blocks.Add(new Paragraph("Following paragraph"));
+            document.Comments[0] = new Comment(0, CommentMarker, "Carol", "C");
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyShowMarkupBalloons(true);
+            var pages = view.BuildPdfContent().Pages;
+            var commentPage = pages.Select((page, index) => (page, index)).Single(item =>
+                item.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains(CommentMarker))).index;
+            var revisionPage = pages.Select((page, index) => (page, index)).Single(item =>
+                item.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains("RevisionAuthorXYZ"))).index;
+            Assert.True(commentPage > 0);
+            Assert.Equal(commentPage, revisionPage);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_CommentInSplitParagraph_UsesTheAnchorPage() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("body words ", 1800))));
+            paragraph.Runs.Add(new Run("anchored text") { CommentId = 0 });
+            paragraph.Runs.Add(Run.CommentReference(0));
+            document.Blocks.Add(paragraph);
+            for (var index = 0; index < 12; index++)
+                document.Blocks.Add(new Paragraph("Following paragraph"));
+            document.Comments[0] = new Comment(0, CommentMarker, "Carol", "C");
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyShowMarkupBalloons(true);
+            var pages = view.BuildPdfContent().Pages;
+            var commentPages = pages.Select((page, index) => (page, index))
+                .Where(item => item.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains(CommentMarker)))
+                .Select(item => item.index).ToArray();
+
+            Assert.Single(commentPages);
+            Assert.True(commentPages[0] > 0, "The balloon must follow the comment onto the later page.");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ShowMarkupBalloonsOn_WidensPageAndDrawsCommentText() =>
         Session.Dispatch(() =>
         {
