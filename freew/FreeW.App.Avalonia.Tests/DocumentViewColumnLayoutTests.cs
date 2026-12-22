@@ -430,10 +430,12 @@ public sealed class DocumentViewColumnLayoutTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(18)]
-    [InlineData(-18)]
-    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(double firstLineIndent)
+    [InlineData(0, false)]
+    [InlineData(18, false)]
+    [InlineData(-18, false)]
+    [InlineData(18, true)]
+    [InlineData(-18, true)]
+    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(double firstLineIndent, bool tabbed)
     {
         // Word's default widow/orphan control (omitted w:widowControl) never leaves one line of a
         // paragraph alone at the bottom (orphan) or top (widow) of a page. Sweep the amount of filler
@@ -443,7 +445,7 @@ public sealed class DocumentViewColumnLayoutTests
         int[] defaultLinesPerPage = [];
         var ran = await OnUiThread(() =>
         {
-            static int[] LinesPerPage(int fillerCount, ParagraphFormatting formatting)
+            int[] LinesPerPage(int fillerCount, ParagraphFormatting formatting)
             {
                 var doc = TextDocument.CreateEmpty();
                 doc.Blocks.Clear();
@@ -457,8 +459,10 @@ public sealed class DocumentViewColumnLayoutTests
                 for (var index = 0; index < fillerCount; index++)
                     doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
 
-                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat(
-                    "Widow and orphan control keeps two lines together on both sides of a break.", 4)))
+                var sample = tabbed
+                    ? "Widow\t12.34\t56.78 and orphan control keeps two lines together on both sides of a break."
+                    : "Widow and orphan control keeps two lines together on both sides of a break.";
+                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat(sample, 4)))
                 {
                     Formatting = formatting
                 });
@@ -480,7 +484,8 @@ public sealed class DocumentViewColumnLayoutTests
 
             var formatting = ParagraphFormatting.Default with
             {
-                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent
+                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent,
+                TabStops = [new TabStop(90, TabStopAlignment.Right), new TabStop(150, TabStopAlignment.Decimal)]
             };
             var widowOff = formatting with { WidowControl = false, WidowControlIsSet = true };
             for (var fillerCount = 1; fillerCount < 16; fillerCount++)
