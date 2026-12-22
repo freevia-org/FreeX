@@ -43,6 +43,28 @@ public sealed class PresentationCustomDictionaryPersistenceTests
     }
 
     [Fact]
+    public void DictionaryAndIgnore_ApplyToWordsOutsideTheOldCorrectionList()
+    {
+        var fs = new FakeDictionaryFileSystem();
+        var presentation = Presentation.CreateEmpty();
+        presentation.Slides[0].Shapes.Add(new SlideShape { Id = 4, Text = "plannning plannning" });
+        var session = CreateSession(presentation, new PresentationCustomDictionaryStore(StorePath, fs));
+        var pane = session.ShowProofingPane();
+        var row = pane.Rows.First(r => r.Text == "plannning");
+        session.SelectProofingIssueRow(row.RowIndex);
+        session.IgnoreAllSelectedProofingIssues();
+        session.ShowProofingPane().Rows.Should().NotContain(r => r.Text == "plannning");
+
+        var second = CreateSession(presentation, new PresentationCustomDictionaryStore(StorePath, fs));
+        var reopened = second.ShowProofingPane();
+        var secondRow = reopened.Rows.First(r => r.Text == "plannning");
+        second.SelectProofingIssueRow(secondRow.RowIndex);
+        second.AddSelectedProofingWordToDictionary();
+        var third = CreateSession(presentation, new PresentationCustomDictionaryStore(StorePath, fs));
+        third.ShowProofingPane().Rows.Should().NotContain(r => r.Text == "plannning");
+    }
+
+    [Fact]
     public void SessionsWithoutAnExplicitStore_StayIndependentInMemoryDictionaries()
     {
         // Sibling/no-regression case: two sessions that do NOT share a persistence backing (the
