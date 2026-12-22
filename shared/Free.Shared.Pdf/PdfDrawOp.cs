@@ -231,9 +231,17 @@ public sealed record PdfText(
     public IReadOnlyList<PdfGlyphPlacement>? Glyphs { get; init; }
 }
 
-public readonly record struct PdfGlyphPlacement(ushort GlyphId, double X, double Y);
+public readonly record struct PdfGlyphPlacement(ushort GlyphId, double X, double Y)
+{
+    /// <summary>UTF-16 offset in the owning text, or -1 when not known.</summary>
+    public int TextOffset { get; init; } = -1;
+}
 
-public sealed record PdfTextCluster(string Text, double Width, IReadOnlyList<PdfGlyphPlacement> Glyphs);
+public sealed record PdfTextCluster(string Text, double Width, IReadOnlyList<PdfGlyphPlacement> Glyphs)
+{
+    /// <summary>UTF-16 offset in the shaped input, or -1 when not known.</summary>
+    public int TextOffset { get; init; } = -1;
+}
 
 /// <summary>Shapes a complete line into visual-order clusters for independently transformed text.</summary>
 public interface IPdfTextClusterShaper
