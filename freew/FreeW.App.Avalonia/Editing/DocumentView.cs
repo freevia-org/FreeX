@@ -4876,6 +4876,31 @@ public sealed partial class DocumentView : Control
                 AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
         }
 
+        foreach (var (x1, x2, y, lineHeight, leader, format) in _tabLeaderSpans)
+        {
+            if (leader == TabLeader.None || x2 <= x1 || IsTextHiddenInCurrentView(format))
+                continue;
+            var page = RenderedPageIndexForPoint(x1, y);
+            if (page < 0)
+                continue;
+            EnsurePage(page);
+            var baseline = pageHeightPt - (y + lineHeight * 0.82 - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+            var color = ParseColor(format.ColorHex);
+            var thickness = Math.Max(0.6, FontSizePx(format) / 18 / PxPerPoint);
+            void Stroke(double start, double end) => pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
+                PdfPageX(start), baseline, PdfPageX(end), baseline, color, thickness));
+
+            if (leader == TabLeader.Underline)
+                Stroke(x1, x2);
+            else
+            {
+                var step = leader == TabLeader.Dots ? 5.0 : 7.0;
+                var length = leader == TabLeader.Dots ? 1.0 : 4.0;
+                for (var start = x1 + (leader == TabLeader.Dots ? 1.5 : 0); start < x2; start += step)
+                    Stroke(start, Math.Min(x2, start + length));
+            }
+        }
+
         foreach (var (x1Dip, x2Dip, yDip) in _noteSeparators)
         {
             var pageIndex = PageIndexFromPageSpaceY(yDip);
@@ -5013,10 +5038,9 @@ public sealed partial class DocumentView : Control
     /// Builds the right-margin balloon strip content (background, leader lines, boxes, header/metadata/
     /// preview text) for each page that owns at least one comment/tracked-change balloon, mirroring the
     /// on-screen <c>ReviewBalloonsPane</c> strip via the same shared <see cref="ReviewBalloonLayoutPlanner"/>.
-    /// Balloons are assigned to a page by their source paragraph's proportional position in the document
-    /// (<see cref="ReviewBalloonSource.BlockIndex"/> over <c>_doc.Blocks.Count</c>) since this content
-    /// builder does not track a block-to-page map -- the same "ordinal approximation" the interactive
-    /// pane already uses for its own continuously-scrolled strip.
+    /// Resolve anchors from placed body and table glyphs, so a change in a later line of a long
+    /// paragraph is printed on its actual page. Out-of-body or unplaced anchors retain the
+    /// proportional fallback until their stories have a rendered anchor.
     /// </summary>
     private IReadOnlyList<(int PageIndex, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> Ops)> BuildPdfBalloonOps(
         IReadOnlyList<ReviewBalloonSource> sources,
@@ -5027,17 +5051,52 @@ public sealed partial class DocumentView : Control
         if (sources.Count == 0 || pageCount <= 0)
             return [];
 
+        var firstByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
+        var lastByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
+        var firstByComment = new Dictionary<int, PlacedChar>();
+        foreach (var glyph in _placed)
+        {
+            if (glyph.Sentinel)
+                continue;
+            if (glyph.SourceRun is { } run)
+            {
+                firstByRun.TryAdd(run, glyph);
+                lastByRun[run] = glyph;
+            }
+            if ((glyph.CommentId ?? glyph.SourceRun?.CommentId) is { } commentId)
+                firstByComment.TryAdd(commentId, glyph);
+        }
+
         var totalBlocks = Math.Max(1, _doc.Blocks.Count);
-        var byPage = new Dictionary<int, List<ReviewBalloonSource>>();
+        var byPage = new Dictionary<int, List<(ReviewBalloonSource Source, double? Y)>>();
         foreach (var source in sources)
         {
-            var pageIndex = Math.Clamp(
-                (int)((double)source.BlockIndex / totalBlocks * pageCount),
-                0,
-                pageCount - 1);
+            PlacedChar? anchor = null;
+            if (source.CommentId is { } commentId && firstByComment.TryGetValue(commentId, out var commentGlyph))
+                anchor = commentGlyph;
+            else if (source.AnchorRun is { } run && firstByRun.TryGetValue(run, out var runGlyph))
+                anchor = runGlyph;
+            else if (source.AnchorRun is null && source.AnchorParagraph is { } paragraph)
+            {
+                foreach (var candidate in paragraph.Runs.AsEnumerable().Reverse())
+                {
+                    if (lastByRun.TryGetValue(candidate, out var lastGlyph))
+                    {
+                        anchor = lastGlyph;
+                        break;
+                    }
+                }
+            }
+
+            var pageIndex = anchor is { } placed
+                ? Math.Clamp(RenderedPageIndexForPoint(placed.X, placed.Y), 0, pageCount - 1)
+                : Math.Clamp((int)((double)source.BlockIndex / totalBlocks * pageCount), 0, pageCount - 1);
+            double? y = anchor is { } point
+                ? (point.Y + point.LineHeight / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
+                : null;
             if (!byPage.TryGetValue(pageIndex, out var list))
-                byPage[pageIndex] = list = new List<ReviewBalloonSource>();
-            list.Add(source);
+                byPage[pageIndex] = list = [];
+            list.Add((source, y));
         }
 
         var options = new ReviewBalloonLayoutOptions(
@@ -5050,7 +5109,13 @@ public sealed partial class DocumentView : Control
         foreach (var (pageIndex, pageSources) in byPage.OrderBy(kv => kv.Key))
         {
             var (stripLeftPt, height) = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
-            var layouts = ReviewBalloonLayoutPlanner.BuildLayout(pageSources, height, options);
+            var positioned = pageSources
+                .Select((item, index) => (item.Source, Y: item.Y ?? height * (index + 0.5) / pageSources.Count))
+                .OrderBy(item => item.Y)
+                .ToList();
+            var layouts = ReviewBalloonLayoutPlanner.BuildLayout(
+                positioned.Select(item => item.Source).ToList(), height, options,
+                positioned.Select(item => item.Y).ToList());
             var ops = new List<Free.Shared.Pdf.PdfDrawOp>
             {
                 new Free.Shared.Pdf.PdfFillRect(
@@ -9917,6 +9982,7 @@ public sealed partial class DocumentView : Control
             var lineVisibleRight = penX;
             var lineHasContent = false;
             var firstItem = _noteItems.Count;
+            var firstLeader = _tabLeaderSpans.Count;
             var lineStart = penX;
             var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
 
@@ -9924,8 +9990,16 @@ public sealed partial class DocumentView : Control
             {
                 var shift = AlignmentOffset(alignment, right - lineStart, lineVisibleRight - lineStart, isLast);
                 if (emitItems && shift > 0)
+                {
                     for (var index = firstItem; index < _noteItems.Count; index++)
                         _noteItems[index].X += shift;
+                    for (var index = firstLeader; index < _tabLeaderSpans.Count; index++)
+                    {
+                        var span = _tabLeaderSpans[index];
+                        _tabLeaderSpans[index] = (span.X1 + shift, span.X2 + shift, span.Y,
+                            span.LineHeight, span.Leader, span.Fmt);
+                    }
+                }
                 if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
                     return;
                 var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
@@ -9950,6 +10024,7 @@ public sealed partial class DocumentView : Control
                 lineVisibleRight = textLeft;
                 lineHasContent = false;
                 firstItem = _noteItems.Count;
+                firstLeader = _tabLeaderSpans.Count;
             }
 
             if (first)
@@ -9989,13 +10064,58 @@ public sealed partial class DocumentView : Control
                 if (hyphen)
                     AddItem("-", lastFormat, itemX, itemY);
             }
-            var nextWordStart = 0;
-            var words = visibleText.Split(' ');
-            for (var wi = 0; wi < words.Length; wi++)
+            IEnumerable<(int Start, string Text, bool IsBreak)> NoteWords()
             {
-                var word = wi == words.Length - 1 ? words[wi] : words[wi] + " ";
-                var wordStart = nextWordStart;
-                nextWordStart += word.Length;
+                for (var start = 0; start < visibleText.Length;)
+                {
+                    var end = start;
+                    if (visibleText[end] is '\r' or '\n' or '\t')
+                    {
+                        end += visibleText[end] == '\r' && end + 1 < visibleText.Length
+                            && visibleText[end + 1] == '\n' ? 2 : 1;
+                        yield return (start, visibleText[start..end], visibleText[start] != '\t');
+                    }
+                    else
+                    {
+                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
+                            end++;
+                        if (end < visibleText.Length && visibleText[end] == ' ')
+                            end++;
+                        yield return (start, visibleText[start..end], false);
+                    }
+                    start = end;
+                }
+            }
+
+            foreach (var (wordStart, word, isBreak) in NoteWords())
+            {
+                if (isBreak)
+                {
+                    NextLine();
+                    consecutiveAutomaticHyphenLines = 0;
+                    continue;
+                }
+                if (word == "\t")
+                {
+                    var end = wordStart + 1;
+                    while (end < visibleText.Length && visibleText[end] is not ('\t' or '\r' or '\n'))
+                        end++;
+                    var following = visibleText[(wordStart + 1)..end];
+                    var decimalIndex = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(following);
+                    var width = MeasureRange(wordStart + 1, following.Length);
+                    double? decimalOffset = decimalIndex < 0 ? null : MeasureRange(wordStart + 1, decimalIndex);
+                    var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                        penX - x, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint, decimalOffset);
+                    plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, penX - x, width, right - x);
+                    var nextX = x + plan.SegmentStartDip;
+                    if (emitItems && plan.HasLeader && nextX > penX)
+                    {
+                        var format = SliceNoteSpans(spans, wordStart, 1).First().Format;
+                        _tabLeaderSpans.Add((penX + xOffset, nextX + xOffset, lineY, lineH, plan.Leader, format));
+                    }
+                    penX = nextX;
+                    continue;
+                }
                 if (word.Length == 0) continue;
 
                 var coreLength = word.TrimEnd(' ').Length;
@@ -10741,21 +10861,15 @@ public sealed partial class DocumentView : Control
                     }
                     else
                     {
-                        var parts = span.Text.Split('\n');
-                        for (var index = 0; index < parts.Length; index++)
+                        if (span.Text == "\n" && paragraphsByNote[fragment.NoteId].Any(p => p.Start == cursor + 1))
                         {
-                            if (index > 0)
-                            {
-                                paragraphResult = CopyParagraph(cursor);
-                                paragraphs.Add(paragraphResult);
-                            }
-                            if (parts[index].Length > 0)
-                                paragraphResult.Runs.Add(new Run(parts[index], span.Format));
-                            cursor += parts[index].Length + (index < parts.Length - 1 ? 1 : 0);
+                            paragraphResult = CopyParagraph(cursor + 1);
+                            paragraphs.Add(paragraphResult);
                         }
+                        else if (span.Text.Length > 0)
+                            paragraphResult.Runs.Add(new Run(span.Text, span.Format));
                     }
-                    if (span.Equation is not null)
-                        cursor += span.Text.Length;
+                    cursor += span.Text.Length;
                 }
             }
             else

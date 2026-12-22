@@ -2533,9 +2533,9 @@ public static partial class WorkbookPdfContentBuilder
             if (drawLine)
             {
                 if (horizontal)
-                    AddLine(FirstTickPosition(axis), axis.LinePosition, LastTickPosition(axis), axis.LinePosition);
+                    AddLine(axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax, axis.LinePosition);
                 else
-                    AddLine(axis.LinePosition, FirstTickPosition(axis), axis.LinePosition, LastTickPosition(axis));
+                    AddLine(axis.LinePosition, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax);
             }
 
             var majorStyle = secondary
@@ -2578,12 +2578,6 @@ public static partial class WorkbookPdfContentBuilder
                 lineWidth));
         }
     }
-
-    private static double FirstTickPosition(AxisLayout axis) =>
-        axis.Ticks.Count == 0 ? axis.LinePosition : axis.Ticks[0].Position;
-
-    private static double LastTickPosition(AxisLayout axis) =>
-        axis.Ticks.Count == 0 ? axis.LinePosition : axis.Ticks[^1].Position;
 
     private static void AddChartAxisLabelOps(
         Workbook workbook,

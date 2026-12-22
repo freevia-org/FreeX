@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Free.Shared.Pdf;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
@@ -25,6 +26,68 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false, TabStopAlignment.Left)]
+    [InlineData(false, TabStopAlignment.Center)]
+    [InlineData(true, TabStopAlignment.Right)]
+    [InlineData(true, TabStopAlignment.Decimal)]
+    public async Task NoteTabs_UseAuthoredAlignmentAndExportLeaders(bool endnote, TabStopAlignment alignment)
+    {
+        double shortX = 0, longX = 0;
+        var pdfLines = 0;
+        var ran = await OnUiThread(() =>
+        {
+            double Render(string text)
+            {
+                var doc = endnote ? DocWithEndnote(1, text) : DocWithFootnote(1, text);
+                var paragraph = endnote ? doc.Endnotes[1].Content[0] : doc.Footnotes[1].Content[0];
+                paragraph.Formatting = ParagraphFormatting.Default with
+                {
+                    TabStops = [new TabStop(120, alignment, TabLeader.Dots)]
+                };
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(816, 4000));
+                pdfLines += view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfLine>().Count();
+                return view.NoteRenderItems.Single(item => item.Text.StartsWith("12", StringComparison.Ordinal)).X;
+            }
+            shortX = Render("A\t12.3");
+            longX = Render(alignment == TabStopAlignment.Decimal ? "A\t12.333333" : "A\t123456.3");
+        });
+
+        if (!ran) return;
+        if (alignment is TabStopAlignment.Left or TabStopAlignment.Decimal)
+            longX.Should().BeApproximately(shortX, 0.1);
+        else
+            longX.Should().BeLessThan(shortX);
+        pdfLines.Should().BeGreaterThan(10, "the tab leader must also be exported");
+    }
+
+    [Theory]
+    [InlineData(false, "\n")]
+    [InlineData(true, "\r\n")]
+    public async Task NoteInlineBreaks_AdvanceLinesWithoutDrawingBreakCharacters(bool endnote, string lineBreak)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var text = $"Alpha{lineBreak}{lineBreak}Beta";
+            var doc = endnote ? DocWithEndnote(1, text) : DocWithFootnote(1, text);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var rendered = items!;
+        var alpha = rendered.Single(item => item.Text.Contains("Alpha"));
+        var beta = rendered.Single(item => item.Text.Contains("Beta"));
+        beta.Y.Should().BeGreaterThan(alpha.Y + 15);
+        rendered.Where(item => !item.IsNumberMarker).Should().NotContain(item =>
+            item.Text.Contains('\n') || item.Text.Contains('\r'));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
