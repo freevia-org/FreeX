@@ -663,14 +663,22 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var target = _session.ActiveCell;
         var now = DateTime.Now;
-        var cell = insertTime
-            ? Cell.FromValue(DateTimeEntryService.CurrentTime(now))
-            : DateTimeEntryService.CreateCurrentDateShortcutCell(_session.Workbook, target, now);
-        var result = _session.ExecuteReviewCommand(
-            new EditCellsCommand(_session.ActiveSheet.Id, [(target, cell)]),
-            target);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+        {
+            var target = _session.ActiveCell;
+            var cell = insertTime
+                ? Cell.FromValue(DateTimeEntryService.CurrentTime(now))
+                : DateTimeEntryService.CreateCurrentDateShortcutCell(_session.Workbook, target, now);
+            var sheetIds = _session.GetCurrentGroupedEditSheetIds();
+            IWorkbookCommand edit = sheetIds.Count > 1
+                ? new GroupedEditCellsCommand(sheetIds, target.Sheet, [(target, cell)])
+                : new EditCellsCommand(target.Sheet, [(target, cell)]);
+            return edit is EditCellsCommand &&
+                WorkbookCellEditService.PlanEntryColumnWiden(_session.Workbook, target, [(target, cell)]) is { } widen
+                ? new CompositeWorkbookCommand(edit.Label, [edit, widen])
+                : edit;
+        });
         RefreshShell(result.Success
             ? UiText.Get(insertTime ? "KeyboardLoc_InsertedCurrentTime" : "KeyboardLoc_InsertedCurrentDate")
             : result.ErrorMessage ?? UiText.Get("KeyboardLoc_InsertCurrentDateOrTimeFailed"));

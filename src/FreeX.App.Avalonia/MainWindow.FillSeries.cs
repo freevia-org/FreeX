@@ -232,7 +232,9 @@ public sealed partial class MainWindow
             }
             else
             {
-                var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options, _session.Workbook.Uses1904DateSystem);
+                // A single selected seed with a Stop value extends in the chosen direction.
+                var fillRange = FillSeriesPlanner.ExtendSingleCellToStopValue(range, options);
+                var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, fillRange, options, _session.Workbook.Uses1904DateSystem);
                 if (edits.Count == 0)
                 {
                     ShowWarning(FillSeriesPlanner.DescribeNoSeed().Resolve(UiText.Get, UiText.Format));
