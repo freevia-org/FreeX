@@ -9,7 +9,48 @@ namespace FreeP.App.Host.Tests;
 /// </summary>
 public sealed class SharedShapeGeometryBuilderTests
 {
+    [StaFact]
+    public void CustomPathEffectCoverage_UnionsOppositeWinding()
+    {
+        static Free.Shared.Drawing.ShapeGeometry Rectangle(bool reverse)
+        {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            return FreeP.App.Compositor.CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100));
+        }
+        var a = Rectangle(false);
+        var b = Rectangle(true);
+        var shape = new FreeP.App.Compositor.DrawOp.Shape
+        {
+            Fill = new FreeP.App.Compositor.ResolvedFill.Solid(new SrgbColor(0, 0, 0)),
+            PathPaints = [new(a, true, false), new(b, true, false)]
+        };
+        var coverage = FreeP.App.Rendering.Wpf.SlideCanvas.BuildPaintedCoverage(shape);
+        coverage.FillContains(new System.Windows.Point(50, 50)).Should().BeTrue();
+    }
+
     private static readonly LayoutRect Bounds = new(100, 200, 80, 60);
+
+    [StaFact]
+    public void CustomFullTurnArc_ProducesVisibleWpfEllipse()
+    {
+        foreach (var sweep in new[] { 540d, -540d, 720d, -720d })
+        {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: sweep));
+        path.Segments.Add(new(CustomSegmentKind.Close));
+        var portable = FreeP.App.Compositor.CustomGeometryBuilder.BuildCustom([path], new LayoutRect(10, 20, 200, 100));
+        var native = Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(portable);
+        native.Bounds.Width.Should().BeApproximately(120, 0.01);
+        native.Bounds.Height.Should().BeApproximately(40, 0.01);
+        native.FillContains(new System.Windows.Point(110, sweep > 0 ? 75 : 65)).Should().BeTrue();
+        }
+    }
 
     [Fact]
     public void Heart_UsesClosedFilledBezierContour()

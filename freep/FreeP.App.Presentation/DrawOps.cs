@@ -576,6 +576,9 @@ public enum SmartArtSemanticRole
     FollowNode
 }
 
+/// <summary>One independently painted DrawingML path.</summary>
+public sealed record ShapePathPaint(ShapeGeometry Geometry, bool Fill, bool Stroke);
+
 /// <summary>
 /// Base class for a single resolved draw operation emitted by the compositor.
 /// Operations are ordered back-to-front (painter's algorithm = z-order).
@@ -611,6 +614,9 @@ public abstract class DrawOp
         /// Built by <see cref="ShapeGeometryBuilder"/> from the resolved bounds.
         /// </summary>
         public ShapeGeometry Geometry { get; init; } = ShapeGeometry.Empty;
+
+        /// <summary>Independently painted DrawingML paths, when the shape has multiple paths.</summary>
+        public IReadOnlyList<ShapePathPaint>? PathPaints { get; init; }
 
         /// <summary>Resolved fill (None, Solid, or Gradient).</summary>
         public ResolvedFill Fill { get; init; } = ResolvedFill.None.Instance;

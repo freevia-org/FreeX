@@ -20,7 +20,7 @@ public static class AvaloniaShapeGeometryAdapter
 
         var geometry = new StreamGeometry();
         using var context = geometry.Open();
-        context.SetFillRule(fillRule);
+        context.SetFillRule(shape.UseNonZeroFill ? FillRule.NonZero : fillRule);
 
         foreach (var contour in shape.Contours)
         {

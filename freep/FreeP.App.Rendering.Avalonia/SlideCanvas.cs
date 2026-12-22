@@ -674,7 +674,7 @@ public sealed partial class SlideCanvas : Control
         var color = plan.ExtrusionColor!.Value;
         var brush = new SolidColorBrush(Color.FromArgb(
             plan.FaceAlpha, color.R, color.G, color.B));
-        var geometry = AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+        var geometry = BuildPaintedCoverage(shape);
         if (geometry is null) return;
 
         using var transformScope = dc.PushTransform(
@@ -736,7 +736,8 @@ public sealed partial class SlideCanvas : Control
                 return;
             }
 
-            _geometry = AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+            _geometry = shape.PathPaints is not null && shape.Effects is not null
+                ? BuildPaintedCoverage(shape) : AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
         }
 
         public readonly void FillShadow(ShapeShadowPass pass)
@@ -806,7 +807,7 @@ public sealed partial class SlideCanvas : Control
                 reflectionMask,
                 new Rect(shape.BoundsDip.X, shape.BoundsDip.Y, shape.BoundsDip.Width, shape.BoundsDip.Height));
             using var opacityScope = dc.PushOpacity(step.Opacity);
-            dc.DrawGeometry(reflectionFillBrush, reflectionPen, _geometry);
+            DrawPaintedPaths(reflectionFillBrush, reflectionPen);
         }
 
         public readonly void FillExtrusion(ShapeMaterialRenderPlan material) =>
@@ -832,10 +833,24 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawGeometry(bool strokeOutline)
         {
             if (_geometry is null) return;
-            dc.DrawGeometry(
-                MakeBrush(shape.Fill, bounds),
-                strokeOutline ? MakePen(shape.Outline) : null,
-                _geometry);
+            var brush = MakeBrush(shape.Fill, bounds);
+            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            DrawPaintedPaths(brush, pen);
+        }
+
+        private readonly void DrawPaintedPaths(IBrush? brush, IPen? pen)
+        {
+            if (shape.PathPaints is not { } paths)
+            {
+                if (_geometry is not null) dc.DrawGeometry(brush, pen, _geometry);
+                return;
+            }
+            foreach (var path in paths)
+            {
+                var geometry = AvaloniaSlideGeometryFactory.ToGeometry(path.Geometry);
+                if (geometry is not null)
+                    dc.DrawGeometry(path.Fill ? brush : null, path.Stroke ? pen : null, geometry);
+            }
         }
 
         public readonly void PaintMaterial(ShapeMaterialRenderPlan material)
@@ -895,6 +910,27 @@ public sealed partial class SlideCanvas : Control
 
             return geometry;
         }
+    }
+
+    internal static Geometry? BuildPaintedCoverage(DrawOp.Shape shape)
+    {
+        if (shape.PathPaints is not { } paths)
+            return AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
+
+        Geometry? coverage = null;
+        var pen = MakePen(shape.Outline);
+        void Include(Geometry geometry) => coverage = coverage is null ? geometry :
+            new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
+        foreach (var path in paths)
+        {
+            var geometry = AvaloniaSlideGeometryFactory.ToGeometry(path.Geometry);
+            if (geometry is null) continue;
+            if (path.Fill && shape.Fill is not ResolvedFill.None)
+                Include(geometry);
+            if (path.Stroke && pen is not null && geometry.GetWidenedGeometry(pen) is { } widened)
+                Include(widened);
+        }
+        return coverage;
     }
 
     internal static Matrix ToAvaloniaMatrix(ShapeAffineTransform transform) =>

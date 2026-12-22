@@ -21,7 +21,7 @@ public static class WpfShapeGeometryAdapter
     {
         ArgumentNullException.ThrowIfNull(shape);
 
-        var geometry = new StreamGeometry { FillRule = fillRule };
+        var geometry = new StreamGeometry { FillRule = shape.UseNonZeroFill ? FillRule.Nonzero : fillRule };
         using (var context = geometry.Open())
         {
             foreach (var contour in shape.Contours)
