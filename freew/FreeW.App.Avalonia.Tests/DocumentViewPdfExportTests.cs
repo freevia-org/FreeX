@@ -2554,10 +2554,39 @@ public sealed class DocumentViewPdfExportTests
             flattened.IndexOf(planText).Should().BeLessThan(flattened.IndexOf(shipText));
             flattened.IndexOf(shipText).Should().BeLessThan(flattened.IndexOf(reviewText));
             flattened.IndexOf(reviewText).Should().BeLessThan(flattened.IndexOf(tailText));
-            ops.OfType<PdfFillRect>().Should().Contain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+            texts.Select(text => text.Text).Should().NotContain("SmartArt (Process)");
             PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
             using var rendered = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).Single());
             CountNonWhitePixels(rendered).Should().BeGreaterThan(500);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_NativeSmartArtLayoutsHaveNoDiagnosticFrameOrCaption() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (kind, layout) in new[]
+            {
+                (SmartArtKind.List, "list1"),
+                (SmartArtKind.Process, "process1"),
+                (SmartArtKind.Hierarchy, "orgchart1"),
+                (SmartArtKind.List, "cycle1"),
+                (SmartArtKind.List, "matrix1")
+            })
+            {
+                var art = SmartArt.Create(kind, ["Alpha", "Beta", "Gamma"]);
+                art.LayoutId = layout;
+                var document = TextDocument.CreateEmpty();
+                document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+                var view = new DocumentView();
+                view.LoadDocument(document);
+
+                var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+                var texts = ops.OfType<PdfText>().Select(text => text.Text).ToArray();
+                texts.Should().Contain("Alpha").And.Contain("Beta").And.Contain("Gamma");
+                texts.Should().NotContain(text => text.StartsWith("SmartArt (", StringComparison.Ordinal));
+                ops.OfType<PdfFillRect>().Should().NotContain(fill => fill.Color == new PdfColor(0xF9, 0xF9, 0xF9));
+                ops.OfType<PdfPath>().Should().NotBeEmpty();
+            }
         }, CancellationToken.None);
 
     [Fact]

@@ -6709,7 +6709,10 @@ public static class PptxPackageReader
 
         if (child.Name == A + "br")
         {
-            para.Runs.Add(new Run { Text = "\n" });
+            // DrawingML soft breaks may carry their own character properties.
+            var lineBreak = ReadRun(child, scheme, slideRels, allSlides, slideDir, slidePartPathToId);
+            lineBreak.Text = "\n";
+            para.Runs.Add(lineBreak);
             return;
         }
 

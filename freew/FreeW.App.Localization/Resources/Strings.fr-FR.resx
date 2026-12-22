@@ -840,4 +840,5 @@
   <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Masquer l’année</value></data>
   <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Masquer le titre</value></data>
   <data name="CitationOptions_MenuLabel" xml:space="preserve"><value>Modifier la citation...</value></data>
+  <data name="ReadAloud_BackendUnavailable_Status" xml:space="preserve"><value>La lecture &#224; voix haute n&#233;cessite un moteur de synth&#232;se vocale install&#233;.</value></data>
 </root>
