@@ -179,6 +179,66 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
+    public void StandaloneSpinUsesSlideshowTimingAndDoesNotFadeTheShape()
+    {
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", DelayMs = 100, DurationMs = 400,
+            RepeatCount = 2, AutoReverse = true
+        };
+        slide.Animations.Add(animation);
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender);
+        Assert.Equal(0, State(plan, 0, 1).RotationDegrees);
+        Assert.Equal(90, State(plan, 300, 1).RotationDegrees, 3);
+        Assert.Equal(180, State(plan, 500, 1).RotationDegrees, 3);
+        Assert.Equal(90, State(plan, 700, 1).RotationDegrees, 3);
+        Assert.Equal(0, State(plan, 900, 1).RotationDegrees, 3);
+        Assert.All(plan.SampleAt(300), state => Assert.Equal(1, state.Opacity));
+        Assert.Contains(300, plan.SampleOffsetsMs);
+    }
+
+    [Fact]
+    public void SpinCannotSilentlyOverrideAnotherTrackOnTheSameShape()
+    {
+        var slide = SlideWithShapes(1, 2);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        Assert.False(Plan(slide).CanRender);
+        slide.Animations[1].ShapeId = 2;
+        Assert.True(Plan(slide).CanRender);
+        slide.Animations[0].Preset = AnimationPreset.Teeter;
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void SpinTransformRotatesAtTheOwnedDrawOperationCenter()
+    {
+        var shape = new DrawOp.Shape
+        {
+            SlideOwnedShapeId = 1, ShapeId = 1, BoundsDip = new(10, 20, 80, 40)
+        };
+        var state = new PresentationVideoShapeAnimationState(1, 1, 0, 0, 1, 1)
+            { RotationDegrees = 90 };
+        var states = new Dictionary<uint, PresentationVideoShapeAnimationState> { [1] = state };
+        Assert.True(PresentationVideoAnimationTimeline.TryGetTransform(shape, states, out _, out var matrix));
+        Assert.Equal(50, 50 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(40, 50 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+        Assert.Equal(50, 60 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(50, 60 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+        Assert.False(PresentationVideoAnimationTimeline.TryGetTransform(
+            new DrawOp.Shape { ShapeId = 1, BoundsDip = shape.BoundsDip }, states, out _, out _));
+    }
+
+    [Fact]
     public void EmptyMotionAndUnmodeledEffectsAreNotTreatedAsStatic()
     {
         var slide = SlideWithShapes(1, 2);

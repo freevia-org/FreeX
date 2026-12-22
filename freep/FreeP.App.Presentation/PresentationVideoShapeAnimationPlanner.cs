@@ -3,9 +3,12 @@ using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor;
 
-/// <summary>One shape's state in slide coordinates (DIPs); scale is about the shape center.</summary>
+/// <summary>One shape's state in slide coordinates (DIPs); scale and rotation are about the shape center.</summary>
 public sealed record PresentationVideoShapeAnimationState(
-    uint ShapeId, double Opacity, double TranslateXDip, double TranslateYDip, double ScaleX, double ScaleY);
+    uint ShapeId, double Opacity, double TranslateXDip, double TranslateYDip, double ScaleX, double ScaleY)
+{
+    public double RotationDegrees { get; init; }
+}
 
 public sealed record PresentationVideoShapeAnimationDiagnostic(uint? ShapeId, string Reason);
 
@@ -50,6 +53,13 @@ public sealed class PresentationVideoShapeAnimationPlan
         var result = new List<PresentationVideoShapeAnimationState>();
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
+            var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
+            if (spin is not null)
+            {
+                var frame = Sample(spin, elapsedMs);
+                result.Add(new(group.Key, 1, 0, 0, 1, 1) { RotationDegrees = frame.RotationDegrees });
+                continue;
+            }
             var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
                 .OrderBy(track => track.StartMs).ToArray();
             var motion = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Motion);
@@ -81,7 +91,8 @@ public static class PresentationVideoShapeAnimationPlanner
 
     /// <summary>
     /// Supports whole top-level shapes with entrance/exit Appear, Fade, FlyIn or Zoom,
-    /// and one motion path. A path may accompany an opacity-only entrance/exit.
+    /// and one motion path, or a standalone whole-shape Spin emphasis.
+    /// A path may accompany an opacity-only entrance/exit.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -117,8 +128,9 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? "Hidden, grouped or composite targets cannot be sampled as a single draw operation."
                 : animation.Kind == AnimationKind.Motion
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
+                : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin ? null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
-                    ? "Only entrance, exit and motion are supported."
+                    ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
                     ? "Effect is not supported by video sampling." : null;
             if (reason is not null)
@@ -157,6 +169,12 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
+            if (group.Any(track => track.Playback.Animation.Kind == AnimationKind.Emphasis))
+            {
+                if (group.Count() != 1)
+                    diagnostics.Add(new(group.Key, "Spin cannot be composed with other tracks on the same shape."));
+                continue;
+            }
             var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
                 .OrderBy(track => track.StartMs).ToArray();
             var motions = group.Where(track => track.Playback.Animation.Kind == AnimationKind.Motion).ToArray();
