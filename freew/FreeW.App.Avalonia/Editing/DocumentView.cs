@@ -5013,10 +5013,9 @@ public sealed partial class DocumentView : Control
     /// Builds the right-margin balloon strip content (background, leader lines, boxes, header/metadata/
     /// preview text) for each page that owns at least one comment/tracked-change balloon, mirroring the
     /// on-screen <c>ReviewBalloonsPane</c> strip via the same shared <see cref="ReviewBalloonLayoutPlanner"/>.
-    /// Balloons are assigned to a page by their source paragraph's proportional position in the document
-    /// (<see cref="ReviewBalloonSource.BlockIndex"/> over <c>_doc.Blocks.Count</c>) since this content
-    /// builder does not track a block-to-page map -- the same "ordinal approximation" the interactive
-    /// pane already uses for its own continuously-scrolled strip.
+    /// Resolve anchors from placed body and table glyphs, so a change in a later line of a long
+    /// paragraph is printed on its actual page. Out-of-body or unplaced anchors retain the
+    /// proportional fallback until their stories have a rendered anchor.
     /// </summary>
     private IReadOnlyList<(int PageIndex, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> Ops)> BuildPdfBalloonOps(
         IReadOnlyList<ReviewBalloonSource> sources,
@@ -5027,17 +5026,52 @@ public sealed partial class DocumentView : Control
         if (sources.Count == 0 || pageCount <= 0)
             return [];
 
+        var firstByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
+        var lastByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
+        var firstByComment = new Dictionary<int, PlacedChar>();
+        foreach (var glyph in _placed)
+        {
+            if (glyph.Sentinel)
+                continue;
+            if (glyph.SourceRun is { } run)
+            {
+                firstByRun.TryAdd(run, glyph);
+                lastByRun[run] = glyph;
+            }
+            if ((glyph.CommentId ?? glyph.SourceRun?.CommentId) is { } commentId)
+                firstByComment.TryAdd(commentId, glyph);
+        }
+
         var totalBlocks = Math.Max(1, _doc.Blocks.Count);
-        var byPage = new Dictionary<int, List<ReviewBalloonSource>>();
+        var byPage = new Dictionary<int, List<(ReviewBalloonSource Source, double? Y)>>();
         foreach (var source in sources)
         {
-            var pageIndex = Math.Clamp(
-                (int)((double)source.BlockIndex / totalBlocks * pageCount),
-                0,
-                pageCount - 1);
+            PlacedChar? anchor = null;
+            if (source.CommentId is { } commentId && firstByComment.TryGetValue(commentId, out var commentGlyph))
+                anchor = commentGlyph;
+            else if (source.AnchorRun is { } run && firstByRun.TryGetValue(run, out var runGlyph))
+                anchor = runGlyph;
+            else if (source.AnchorRun is null && source.AnchorParagraph is { } paragraph)
+            {
+                foreach (var candidate in paragraph.Runs.AsEnumerable().Reverse())
+                {
+                    if (lastByRun.TryGetValue(candidate, out var lastGlyph))
+                    {
+                        anchor = lastGlyph;
+                        break;
+                    }
+                }
+            }
+
+            var pageIndex = anchor is { } placed
+                ? Math.Clamp(RenderedPageIndexForPoint(placed.X, placed.Y), 0, pageCount - 1)
+                : Math.Clamp((int)((double)source.BlockIndex / totalBlocks * pageCount), 0, pageCount - 1);
+            double? y = anchor is { } point
+                ? (point.Y + point.LineHeight / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
+                : null;
             if (!byPage.TryGetValue(pageIndex, out var list))
-                byPage[pageIndex] = list = new List<ReviewBalloonSource>();
-            list.Add(source);
+                byPage[pageIndex] = list = [];
+            list.Add((source, y));
         }
 
         var options = new ReviewBalloonLayoutOptions(
@@ -5050,7 +5084,13 @@ public sealed partial class DocumentView : Control
         foreach (var (pageIndex, pageSources) in byPage.OrderBy(kv => kv.Key))
         {
             var (stripLeftPt, height) = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
-            var layouts = ReviewBalloonLayoutPlanner.BuildLayout(pageSources, height, options);
+            var positioned = pageSources
+                .Select((item, index) => (item.Source, Y: item.Y ?? height * (index + 0.5) / pageSources.Count))
+                .OrderBy(item => item.Y)
+                .ToList();
+            var layouts = ReviewBalloonLayoutPlanner.BuildLayout(
+                positioned.Select(item => item.Source).ToList(), height, options,
+                positioned.Select(item => item.Y).ToList());
             var ops = new List<Free.Shared.Pdf.PdfDrawOp>
             {
                 new Free.Shared.Pdf.PdfFillRect(

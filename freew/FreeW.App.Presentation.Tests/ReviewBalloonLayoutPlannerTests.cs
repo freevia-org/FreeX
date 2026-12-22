@@ -5,6 +5,21 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class ReviewBalloonLayoutPlannerTests
 {
     [Fact]
+    public void BuildLayout_UsesMeasuredAnchorPositions()
+    {
+        var sources = new[]
+        {
+            new ReviewBalloonSource(ReviewBalloonKind.Comment, "A", "one", 0, 0, 1),
+            new ReviewBalloonSource(ReviewBalloonKind.Insertion, "B", "two", 0, 8, 0)
+        };
+
+        var layouts = ReviewBalloonLayoutPlanner.BuildLayout(sources, 600, anchorYs: [120, 450]);
+
+        layouts.Select(layout => layout.LeaderStartY).Should().Equal(120, 450);
+        layouts.Select(layout => layout.BalloonMidY).Should().Equal(120, 450);
+    }
+
+    [Fact]
     public void BuildSources_orders_comments_and_revisions_by_document_anchor()
     {
         var document = TextDocument.CreateEmpty();
