@@ -4876,6 +4876,31 @@ public sealed partial class DocumentView : Control
                 AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
         }
 
+        foreach (var (x1, x2, y, lineHeight, leader, format) in _tabLeaderSpans)
+        {
+            if (leader == TabLeader.None || x2 <= x1 || IsTextHiddenInCurrentView(format))
+                continue;
+            var page = RenderedPageIndexForPoint(x1, y);
+            if (page < 0)
+                continue;
+            EnsurePage(page);
+            var baseline = pageHeightPt - (y + lineHeight * 0.82 - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+            var color = ParseColor(format.ColorHex);
+            var thickness = Math.Max(0.6, FontSizePx(format) / 18 / PxPerPoint);
+            void Stroke(double start, double end) => pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
+                PdfPageX(start), baseline, PdfPageX(end), baseline, color, thickness));
+
+            if (leader == TabLeader.Underline)
+                Stroke(x1, x2);
+            else
+            {
+                var step = leader == TabLeader.Dots ? 5.0 : 7.0;
+                var length = leader == TabLeader.Dots ? 1.0 : 4.0;
+                for (var start = x1 + (leader == TabLeader.Dots ? 1.5 : 0); start < x2; start += step)
+                    Stroke(start, Math.Min(x2, start + length));
+            }
+        }
+
         foreach (var (x1Dip, x2Dip, yDip) in _noteSeparators)
         {
             var pageIndex = PageIndexFromPageSpaceY(yDip);
@@ -9957,6 +9982,7 @@ public sealed partial class DocumentView : Control
             var lineVisibleRight = penX;
             var lineHasContent = false;
             var firstItem = _noteItems.Count;
+            var firstLeader = _tabLeaderSpans.Count;
             var lineStart = penX;
             var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
 
@@ -9964,8 +9990,16 @@ public sealed partial class DocumentView : Control
             {
                 var shift = AlignmentOffset(alignment, right - lineStart, lineVisibleRight - lineStart, isLast);
                 if (emitItems && shift > 0)
+                {
                     for (var index = firstItem; index < _noteItems.Count; index++)
                         _noteItems[index].X += shift;
+                    for (var index = firstLeader; index < _tabLeaderSpans.Count; index++)
+                    {
+                        var span = _tabLeaderSpans[index];
+                        _tabLeaderSpans[index] = (span.X1 + shift, span.X2 + shift, span.Y,
+                            span.LineHeight, span.Leader, span.Fmt);
+                    }
+                }
                 if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
                     return;
                 var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
@@ -9990,6 +10024,7 @@ public sealed partial class DocumentView : Control
                 lineVisibleRight = textLeft;
                 lineHasContent = false;
                 firstItem = _noteItems.Count;
+                firstLeader = _tabLeaderSpans.Count;
             }
 
             if (first)
@@ -10034,15 +10069,15 @@ public sealed partial class DocumentView : Control
                 for (var start = 0; start < visibleText.Length;)
                 {
                     var end = start;
-                    if (visibleText[end] is '\r' or '\n')
+                    if (visibleText[end] is '\r' or '\n' or '\t')
                     {
                         end += visibleText[end] == '\r' && end + 1 < visibleText.Length
                             && visibleText[end + 1] == '\n' ? 2 : 1;
-                        yield return (start, visibleText[start..end], true);
+                        yield return (start, visibleText[start..end], visibleText[start] != '\t');
                     }
                     else
                     {
-                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n'))
+                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n' or '\t'))
                             end++;
                         if (end < visibleText.Length && visibleText[end] == ' ')
                             end++;
@@ -10058,6 +10093,27 @@ public sealed partial class DocumentView : Control
                 {
                     NextLine();
                     consecutiveAutomaticHyphenLines = 0;
+                    continue;
+                }
+                if (word == "\t")
+                {
+                    var end = wordStart + 1;
+                    while (end < visibleText.Length && visibleText[end] is not ('\t' or '\r' or '\n'))
+                        end++;
+                    var following = visibleText[(wordStart + 1)..end];
+                    var decimalIndex = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(following);
+                    var width = MeasureRange(wordStart + 1, following.Length);
+                    double? decimalOffset = decimalIndex < 0 ? null : MeasureRange(wordStart + 1, decimalIndex);
+                    var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                        penX - x, width, pf.TabStops, _doc.Page.DefaultTabStopPt, PxPerPoint, decimalOffset);
+                    plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, penX - x, width, right - x);
+                    var nextX = x + plan.SegmentStartDip;
+                    if (emitItems && plan.HasLeader && nextX > penX)
+                    {
+                        var format = SliceNoteSpans(spans, wordStart, 1).First().Format;
+                        _tabLeaderSpans.Add((penX + xOffset, nextX + xOffset, lineY, lineH, plan.Leader, format));
+                    }
+                    penX = nextX;
                     continue;
                 }
                 if (word.Length == 0) continue;
