@@ -13170,9 +13170,10 @@ public sealed partial class DocumentView : Control
         bool CanFragmentRow(int index) => !tableLayoutPlan.HasVerticalMerges
             && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
             && table.Rows[index].HeightRule != TableRowHeightRule.Exact
-            && !table.Rows[index].IsRepeatingHeader
-            && !(index == 0 && table.Formatting.RepeatHeaderRow)
             && table.Rows[index].Cells.All(cell => OrderedCellTables(cell).Count == 0);
+
+        bool IsHeaderRow(int index) => table.Rows[index].IsRepeatingHeader
+            || (index == 0 && table.Formatting.RepeatHeaderRow);
 
         // The shared whole-row page plan cannot describe a row split across slots. Use
         // measured scheduling only when a breakable row actually straddles a boundary.
@@ -13190,7 +13191,7 @@ public sealed partial class DocumentView : Control
                 var offset = y % _layoutTextAreaHeight;
                 if (offset > 0 && offset + height > CurrentSectionTextHeight - band)
                 {
-                    if (table.Rows[index].AllowBreakAcrossPages && CanFragmentRow(index)
+                    if (table.Rows[index].AllowBreakAcrossPages && !IsHeaderRow(index) && CanFragmentRow(index)
                         && height <= CurrentSectionTextHeight)
                         return true;
                     y = NextColumnContentY(y);
@@ -13298,7 +13299,7 @@ public sealed partial class DocumentView : Control
                 && _layoutTextAreaHeight > 0
                 && CanFragmentRow(r)
                 && (rowHeight > CurrentSectionTextHeight
-                    || (row.AllowBreakAcrossPages && useMeasuredRowPagination
+                    || (row.AllowBreakAcrossPages && !IsHeaderRow(r) && useMeasuredRowPagination
                         && _layoutContentY % _layoutTextAreaHeight > 0
                         && _layoutContentY % _layoutTextAreaHeight + rowHeight > CurrentSectionTextHeight - currentBand)))
             {

@@ -222,6 +222,34 @@ public sealed class DocumentViewTableStructureTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task OversizedHeader_ContinuesAcrossPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var line = 0; line < 40; line++)
+                cell.Paragraphs.Add(new Paragraph($"Header line {line:D2}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            GetTableCellHits(view).Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y))
+                .Distinct().Count().Should().BeGreaterThan(1);
+            string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text)).Should().Contain("Header line 39");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
