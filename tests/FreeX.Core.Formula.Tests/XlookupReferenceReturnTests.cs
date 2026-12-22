@@ -11,6 +11,11 @@ public sealed class XlookupReferenceReturnTests
     [InlineData("=ISBLANK(XLOOKUP(\"b\",A1:A3,B1:B3))", true)]
     [InlineData("=ISREF(XLOOKUP(\"a\",A1:A3,B1:B3))", true)]
     [InlineData("=ISREF(XLOOKUP(\"z\",A1:A3,B1:B3,42))", false)]
+    [InlineData("=ISREF(XLOOKUP(\"z\",A1:A3,B1:B3,D1))", true)]
+    [InlineData("=ISREF(XLOOKUP(\"z\",A1:A3,B1:B3,INDEX(D1:D2,1)))", true)]
+    [InlineData("=ISREF(XLOOKUP(\"z\",A1:A3,B1:B3,IF(TRUE,D1,D2)))", true)]
+    [InlineData("=ISREF(XLOOKUP(NA(),A1:A3,B1:B3,D1))", false)]
+    [InlineData("=ISREF(XLOOKUP(\"a\",A1:A3,B1:B3,NA()))", true)]
     [InlineData("=ISREF(XLOOKUP(\"a\",A1:A3,B1:B3+0))", false)]
     public void ReferenceConsumers_ObserveSelectedReference(string formula, bool expected)
     {
@@ -35,5 +40,6 @@ public sealed class XlookupReferenceReturnTests
         var evaluator = new FormulaEvaluator();
         evaluator.Evaluate("=ROW(XLOOKUP(\"b\",A1:A3,B1:B3))", sheet, workbook).Should().Be(new NumberValue(2));
         evaluator.Evaluate("=ROW(XLOOKUP(\"a\",A1:A3,B1:B3,,0,-1))", sheet, workbook).Should().Be(new NumberValue(3));
+        evaluator.Evaluate("=ROW(XLOOKUP(\"z\",A1:A3,B1:B3,D2))", sheet, workbook).Should().Be(new NumberValue(2));
     }
 }
