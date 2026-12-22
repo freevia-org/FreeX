@@ -1509,7 +1509,8 @@ public static partial class WorkbookPdfContentBuilder
                 var clusters = bidi.ShapeDirectionalClusters(text.Substring(run.Start, run.Length),
                     family, face, size, run.RightToLeft);
                 if (clusters.Count == 0) return Fallback();
-                result.AddRange(clusters);
+                result.AddRange(clusters.Select(cluster => cluster.TextOffset < 0
+                    ? cluster : cluster with { TextOffset = run.Start + cluster.TextOffset }));
             }
             if (covered.All(value => value)) return result;
         }
@@ -1557,7 +1558,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var cluster in clusters)
         {
             foreach (var glyph in cluster.Glyphs)
-                glyphs.Add(glyph with { X = (cursor / layoutFontSize + glyph.X) * horizontalRatio });
+                glyphs.Add(glyph with { X = (cursor / layoutFontSize + glyph.X) * horizontalRatio, TextOffset = cluster.TextOffset });
             cursor += cluster.Width;
         }
         return text with { Glyphs = glyphs };
