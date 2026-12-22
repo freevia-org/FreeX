@@ -11371,7 +11371,7 @@ public sealed partial class DocumentView : Control
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
         var nextSupportsCompleteParagraphPlanning = _wrapExclusions.Count == 0
             && nextCells.All(cell =>
-                !cell.IsPageBreak && !cell.IsColumnBreak && cell.EquationElement is null);
+                !cell.IsPageBreak && !cell.IsColumnBreak);
 
         continues = nextPf.KeepWithNext && nextSupportsCompleteParagraphPlanning
             && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is Paragraph;
@@ -11394,12 +11394,19 @@ public sealed partial class DocumentView : Control
             {
                 var decision = reviewPolicy.RevisionDecision(nextCells[c].Revision);
                 if (!decision.IsTextVisible || nextCells[c].Ch == '\t') continue;
+                if (nextCells[c].EquationElement is { } equation)
+                {
+                    var size = MeasureEquationVisualElement(equation, nextCells[c].Fmt);
+                    nextMeasured[c] = size.Width;
+                    nextHeights[c] = size.Height;
+                    continue;
+                }
                 var ft = BuildForLayout(nextCells[c].Ch.ToString(), nextCells[c].Fmt);
                 nextMeasured[c] = ft.WidthIncludingTrailingWhitespace;
                 nextHeights[c] = ft.Height;
             }
             var nextAutomaticHyphenationText = new string(nextCells.Select(cell =>
-                !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
+                cell.EquationElement is null && !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
                     ? cell.Ch
                     : ' ').ToArray());
             var nextAutomaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
@@ -11431,11 +11438,12 @@ public sealed partial class DocumentView : Control
         var sawVisibleText = false;
         foreach (var cell in nextCells)
         {
-            if (cell.EquationElement is not null) continue;
             if (IsTextHiddenInCurrentView(cell.Fmt)) continue;
             if (!CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible) continue;
             sawVisibleText = true;
-            var h = BuildForLayout(cell.Ch.ToString(), cell.Fmt).Height;
+            var h = cell.EquationElement is { } equation
+                ? MeasureEquationVisualElement(equation, cell.Fmt).Height
+                : BuildForLayout(cell.Ch.ToString(), cell.Fmt).Height;
             if (h > firstLineNaturalH) firstLineNaturalH = h;
         }
         if (!sawVisibleText && nextCells.Count > 0)
@@ -12054,7 +12062,7 @@ public sealed partial class DocumentView : Control
         var continuationPlanningInset = Math.Max(0, -indentFirst);
         var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.Count == 0
-            && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak && cell.EquationElement is null);
+            && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
