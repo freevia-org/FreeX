@@ -388,6 +388,11 @@ public sealed partial class SlideCanvas : Control
             {
                 if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var transform))
                 {
+                    if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
+                    {
+                        RenderVideoCharacterShape(context, characterShape, state);
+                        continue;
+                    }
                     if (state!.Opacity <= 0) continue;
                     using (context.PushOpacity(state.Opacity))
                     using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
@@ -403,6 +408,25 @@ public sealed partial class SlideCanvas : Control
         // Keep the WPF draw order: rulers are chrome over the slide/aids boundary.
         if (_viewShowState.ShowRulers)
             RenderRulers(context, CurrentTransform, renderW, renderH);
+    }
+
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state)
+    {
+        using var measure = CreateCharacterRangeMeasure(_presentation!, _slide!);
+        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip);
+        RenderShape(dc, shape, suppressText: true);
+        void Text(IReadOnlyList<LayoutRect> rects, double opacity)
+        {
+            if (rects.Count == 0 || opacity <= 0) return;
+            var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+            foreach (var r in rects)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X, r.Y, r.Width, r.Height)));
+            using (dc.PushGeometryClip(geometry))
+            using (dc.PushOpacity(opacity))
+                RenderShape(dc, shape, suppressText: false, textOnly: true);
+        }
+        Text(clips.Unanimated, 1);
+        foreach (var range in clips.Ranges) Text(range.Rects, range.Opacity);
     }
 
     private void RenderColorTransformedCanvas(DrawingContext destination, double width, double height)
@@ -576,7 +600,7 @@ public sealed partial class SlideCanvas : Control
 
     // ── AutoShape ────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -587,17 +611,20 @@ public sealed partial class SlideCanvas : Control
         bool hasTextTransform = !autoFitPlan.TextRenderTransform.IsIdentity;
 
         IDisposable? transformScope = null;
-        if (hasTransform)
+        if (!textOnly && hasTransform)
             transformScope = dc.PushTransform(ToAvaloniaMatrix(autoFitPlan.RenderTransform));
 
         IDisposable? autoFitGeometryScope = null;
-        if (!autoFitPlan.GeometryTransform.IsIdentity)
+        if (!textOnly && !autoFitPlan.GeometryTransform.IsIdentity)
             autoFitGeometryScope = dc.PushTransform(ToAvaloniaMatrix(autoFitPlan.GeometryTransform));
 
         // One portable sequence (effects, extrusion, route/geometry, bevel, material); this host only
         // supplies the native sink that paints each step.
-        var sink = new ShapeSink(dc, shape, bounds);
-        ShapeRenderSequence.Dispatch(shape, ref sink);
+        if (!textOnly)
+        {
+            var sink = new ShapeSink(dc, shape, bounds);
+            ShapeRenderSequence.Dispatch(shape, ref sink);
+        }
 
         autoFitGeometryScope?.Dispose();
 

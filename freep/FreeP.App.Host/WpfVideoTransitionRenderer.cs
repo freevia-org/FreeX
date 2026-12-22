@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FreeP.App.Compositor;
+using FreeP.App.Rendering.Wpf;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Host;
@@ -22,6 +23,8 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
             try
             {
                 _cancellation.ThrowIfCancellationRequested();
+                PresentationVideoCharacterClips.Validate(presentation, slideIndex, states,
+                    () => SlideCanvas.CreateCharacterRangeMeasure(presentation, presentation.Slides[slideIndex]));
                 result.SetResult(WpfPresentationSlideImageRenderer.RenderOnSta(
                     presentation, slideIndex, width, height, false, states));
             }
