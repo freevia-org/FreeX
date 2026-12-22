@@ -5244,8 +5244,6 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult ClearSelectedRangeContents()
     {
-        if (AuthorizeProtectedEdit(GetSelectionSizingRanges()) is { } protectionFailure)
-            return protectionFailure;
         // Built via the shared SelectionStyleCommandPlanner.CreateRangeCommand choke point (rather
         // than the single-range private CreateRangeCommand) so that Delete/Clear Contents clears
         // every disjoint area of a Ctrl+click multi-area selection, matching Excel and the WPF
@@ -5253,13 +5251,18 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            SelectionStyleCommandPlanner.CreateRangeCommand(
+        IWorkbookCommand CreateCommand()
+        {
+            var ranges = GetSelectionSizingRanges();
+            if (AuthorizeProtectedEdit(ranges) is { } failure)
+                return new FailedWorkbookCommand(failure.ErrorMessage ?? "Clear Contents was canceled.");
+            return SelectionStyleCommandPlanner.CreateRangeCommand(
                 CurrentGroupedEditSheetIds(),
-                GetSelectionSizingRanges(),
+                ranges,
                 static (sheetId, sheetRange) => new ClearContentsCommand(sheetId, sheetRange),
-                "Clear Contents"));
+                "Clear Contents");
+        }
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
         if (!result.Success)
             return result;
 
@@ -5302,18 +5305,21 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult ClearSelectedRangeAll()
     {
-        var ranges = GetSelectionSizingRanges();
-        // A protected sheet can still allow cell formatting and edits in password ranges.
-        // Avoid prompting when another part of Clear All is forbidden on any grouped sheet.
-        var canUnlock = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
-            .Where(sheet => sheet is not null && sheet.IsProtected)
-            .All(sheet => sheet!.ProtectionPermissions.Contains(SheetProtectionPermission.FormatCells) &&
-                ranges.Select(range => RemapRangeToSheet(range, sheet.Id)).All(range =>
-                    !sheet.DataValidations.Any(rule => rule.Overlaps(range)) &&
-                    (sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects) ||
-                     !HasCommentsInRange(sheet, range))));
-        if (canUnlock && AuthorizeProtectedEdit(ranges) is { } protectionFailure)
-            return protectionFailure;
+        IWorkbookCommand CreateCommand()
+        {
+            var ranges = GetSelectionSizingRanges();
+            // Avoid prompting when another part of Clear All is forbidden on any grouped sheet.
+            var canUnlock = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
+                .Where(sheet => sheet is not null && sheet.IsProtected)
+                .All(sheet => sheet!.ProtectionPermissions.Contains(SheetProtectionPermission.FormatCells) &&
+                    ranges.Select(range => RemapRangeToSheet(range, sheet.Id)).All(range =>
+                        !sheet.DataValidations.Any(rule => rule.Overlaps(range)) &&
+                        (sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects) ||
+                         !HasCommentsInRange(sheet, range))));
+            if (canUnlock && AuthorizeProtectedEdit(ranges) is { } failure)
+                return new FailedWorkbookCommand(failure.ErrorMessage ?? "Clear All was canceled.");
+            return CreateClearAllCommand(ranges);
+        }
 
         // Built via GetSelectionSizingRanges()/CreateClearAllCommand's multi-range overload (rather
         // than the single-range CreateClearAllCommand(SelectedRange)) so that Home>Clear>Clear All
@@ -5322,9 +5328,7 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            CreateClearAllCommand(ranges));
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
         if (!result.Success)
             return result;
 

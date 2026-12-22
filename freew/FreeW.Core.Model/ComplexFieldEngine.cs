@@ -1488,6 +1488,38 @@ public static class ComplexFieldEngine
         if (expectTag)
             return instruction;
 
+        return RewriteFieldTags(instruction, tags, rewrite);
+    }
+
+    // Bibliography selections use repeated \\m switches rather than a leading source argument.
+    internal static string RewriteBibliographyTags(string instruction, Func<string, string> rewrite)
+    {
+        var tokens = TokenizeWithSpans(instruction).ToArray();
+        var tags = new List<(string Value, int Start, int Length)>();
+        for (var i = 0; i < tokens.Length; i += 2)
+        {
+            var option = tokens[i].Value;
+            if (option.Length != 2 || option[0] != '\\' || i + 1 >= tokens.Length
+                || tokens[i + 1].Value.StartsWith('\\'))
+                return instruction;
+            var value = tokens[i + 1].Value;
+            if (char.ToLowerInvariant(option[1]) == 'm' && !string.IsNullOrWhiteSpace(value))
+                tags.Add(tokens[i + 1]);
+            else if (char.ToLowerInvariant(option[1]) == 'l' && int.TryParse(value, out _))
+                continue;
+            else if (option[1] == '*' && (value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            else
+                return instruction;
+        }
+
+        return RewriteFieldTags(instruction, tags, rewrite);
+    }
+
+    private static string RewriteFieldTags(string instruction, List<(string Value, int Start, int Length)> tags,
+        Func<string, string> rewrite)
+    {
         var replacements = tags.Select(tag => (Tag: tag, Value: rewrite(tag.Value))).ToArray();
         var result = new System.Text.StringBuilder(instruction);
         foreach (var (tag, value) in replacements.Reverse())
