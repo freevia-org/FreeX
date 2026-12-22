@@ -26,6 +26,37 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Fact]
+    public async Task NoteFontSize_PreservesExplicitStylesMatchingTheDocumentDefault()
+    {
+        IReadOnlyList<(string Text, RunFormatting Format, double Y)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFootnote(1, "");
+            doc.DefaultRun = doc.DefaultRun with { FontSizePt = 11 };
+            doc.Styles["NoteSize"] = new DocumentStyle
+            {
+                Id = "NoteSize", Name = "Note size", Run = new RunFormatting { FontSizePt = 11 }
+            };
+            doc.Styles["Derived"] = new DocumentStyle
+            {
+                Id = "Derived", Name = "Derived", BasedOnStyleId = "NoteSize"
+            };
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Styled") { StyleId = "Derived" });
+            paragraph.Runs.Add(new Run("Plain"));
+            doc.Footnotes[1].Content.Clear();
+            doc.Footnotes[1].Content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            items = view.NoteRenderStyledItems;
+        });
+        Assert.True(ran);
+        items!.Single(item => item.Text == "Styled").Format.FontSizePt.Should().Be(11);
+        items!.Single(item => item.Text == "Plain").Format.FontSizePt.Should().Be(9);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

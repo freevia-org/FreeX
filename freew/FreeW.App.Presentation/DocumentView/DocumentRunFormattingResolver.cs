@@ -10,6 +10,17 @@ namespace FreeW.App.Presentation.DocumentView;
 /// </summary>
 public static class DocumentRunFormattingResolver
 {
+    /// <summary>Whether a run or its explicitly named styles specify a font size, apart from document defaults.</summary>
+    public static bool HasAuthoredFontSize(TextDocument document, Paragraph paragraph, Run run)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(paragraph);
+        ArgumentNullException.ThrowIfNull(run);
+        return run.Formatting.FontSizePt is > 0
+            || StyleChain(document, run.StyleId).Any(style => style.Run.FontSizePt is > 0)
+            || StyleChain(document, paragraph.StyleId).Any(style => style.Run.FontSizePt is > 0);
+    }
+
     public static RunFormatting Resolve(
         TextDocument document,
         Paragraph paragraph,

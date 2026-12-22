@@ -10040,7 +10040,8 @@ public sealed partial class DocumentView : Control
             if (text.Length == 0)
                 continue;
             var format = ResolveRunFmt(run, paragraph);
-            if (run.Formatting.FontSizePt is null && format.FontSizePt == _doc.DefaultRun.FontSizePt)
+            if (!DocumentRunFormattingResolver.HasAuthoredFontSize(_doc, paragraph, run)
+                && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
             spans.Add((text, format, run.Equation, _noteProjectedRunSources.GetValueOrDefault(run, run)));
         }
