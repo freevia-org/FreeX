@@ -15754,7 +15754,9 @@ public sealed partial class DocumentView : Control
 
         var selection = NormalizedSelection();
         DrawNestedSelection(context);
-        var proofingOffsets = BuildProofingOffsetSet();
+        var visibleProofing = BuildVisibleProofingDiagnostics();
+        var proofingOffsets = BuildProofingOffsetSet(visibleProofing);
+        var cellProofingOffsets = BuildCellProofingOffsetSet(visibleProofing);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
         var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
@@ -15931,7 +15933,10 @@ public sealed partial class DocumentView : Control
             DrawRevisionDecoration(context, positionedPc, revisionDecision, revisionColorHex);
             if (formatRevisionHighlighted)
                 DrawFormatRevisionDecoration(context, positionedPc, ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, pc.FormatRevisionAuthor));
-            if (!pc.IsCell && proofingOffsets.TryGetValue((pc.Block, pc.Offset), out var proofingKind))
+            var hasProofing = pc.IsCell
+                ? cellProofingOffsets.TryGetValue((pc.Block, pc.CellRow, pc.CellCol, pc.CellParaIdx, pc.CellParaOffset), out var proofingKind)
+                : proofingOffsets.TryGetValue((pc.Block, pc.Offset), out proofingKind);
+            if (hasProofing)
             {
                 if (proofingKind == ProofingDiagnosticKind.Grammar)
                     DrawGrammarUnderline(context, positionedPc);
@@ -16045,6 +16050,8 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+
+        DrawNestedProofingIndicators(context, visibleProofing);
 
         foreach (var visual in _nestedEquationVisuals)
         {
@@ -25492,17 +25499,23 @@ public sealed partial class DocumentView : Control
             .ToArray();
 
     internal IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
+        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider, includeTables: true)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
     // Each flagged character and the indicator it gets. A misspelling inside a grammar range keeps its
     // red squiggle; the rest of the range gets the blue double underline.
-    private Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet()
+    private Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet() =>
+        BuildProofingOffsetSet(BuildVisibleProofingDiagnostics());
+
+    private static Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet(
+        IReadOnlyList<ProofingDiagnostic> diagnostics)
     {
         var offsets = new Dictionary<(int Block, int Offset), ProofingDiagnosticKind>();
-        foreach (var diagnostic in BuildVisibleProofingDiagnostics())
+        foreach (var diagnostic in diagnostics)
         {
+            if (diagnostic.TableParagraph is not null)
+                continue;
             for (var offset = diagnostic.ParagraphOffset; offset < diagnostic.ParagraphOffset + diagnostic.Length; offset++)
             {
                 var key = (diagnostic.BlockIndex, offset);
@@ -25511,6 +25524,56 @@ public sealed partial class DocumentView : Control
             }
         }
         return offsets;
+    }
+
+    private Dictionary<(int Block, int Row, int Col, int Paragraph, int Offset), ProofingDiagnosticKind> BuildCellProofingOffsetSet(
+        IReadOnlyList<ProofingDiagnostic> diagnostics)
+    {
+        var offsets = new Dictionary<(int, int, int, int, int), ProofingDiagnosticKind>();
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.TableParagraph is not { NestedTableIndex: null } address
+                || _doc.Blocks[diagnostic.BlockIndex] is not Table table)
+                continue;
+            var col = TableGridProjection.StartColumn(table.Rows[address.RowIndex], address.CellIndex);
+            for (var offset = diagnostic.ParagraphOffset; offset < diagnostic.ParagraphOffset + diagnostic.Length; offset++)
+            {
+                var key = (diagnostic.BlockIndex, address.RowIndex, col, address.ParagraphIndex, offset);
+                if (diagnostic.Kind == ProofingDiagnosticKind.Spelling || !offsets.ContainsKey(key))
+                    offsets[key] = diagnostic.Kind;
+            }
+        }
+        return offsets;
+    }
+
+    private void DrawNestedProofingIndicators(DrawingContext context, IReadOnlyList<ProofingDiagnostic> diagnostics)
+    {
+        var nested = diagnostics.Where(d => d.TableParagraph?.NestedTableIndex is not null)
+            .ToLookup(d => (d.BlockIndex, d.TableParagraph));
+        if (nested.Count == 0)
+            return;
+
+        for (var i = 0; i + 1 < _nestedCaretStops.Count; i++)
+        {
+            var start = _nestedCaretStops[i];
+            var end = _nestedCaretStops[i + 1];
+            if (start.Block != end.Block || start.Address != end.Address || start.Caret.Y != end.Caret.Y
+                || end.Offset <= start.Offset || end.Caret.X <= start.Caret.X)
+                continue;
+            var matches = nested[(start.Block, start.Address)]
+                .Where(d => d.ParagraphOffset < end.Offset && start.Offset < d.ParagraphOffset + d.Length)
+                .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
+                .ToArray();
+            if (matches.Length == 0)
+                continue;
+            var glyph = new PlacedChar(start.Block, start.Offset, start.Caret.X, start.Caret.Y,
+                end.Caret.X - start.Caret.X, start.Caret.Height, RunFormatting.Default, '\0', false);
+            using var clip = context.PushClip(start.Cell);
+            if (matches[0].Kind == ProofingDiagnosticKind.Grammar)
+                DrawGrammarUnderline(context, glyph);
+            else
+                DrawProofingSquiggle(context, glyph);
+        }
     }
 
     private ProofingDiagnostic? CurrentProofingDiagnosticAtCaret()
