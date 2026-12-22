@@ -12,17 +12,23 @@ public sealed record SlideShowPointerShapeHit(IReadOnlyList<SlideShape> Path, bo
 public static class SlideShowPointerShapeHitTest
 {
     public static SlideShowPointerShapeHit? HitTest(Slide slide, SlideShowPoint point,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(point);
         var path = new List<SlideShape>();
         var initial = new SlideShowPointerVisibilityTimeline();
-        Func<uint, SlideShowPointerVisibility> resolve = visibility ?? (id => initial.Resolve(slide, id, DateTimeOffset.MinValue));
+        Func<uint, SlideShowPointerState> resolve = visibility ?? (id => initial.Resolve(slide, id, DateTimeOffset.MinValue));
+        var states = new Dictionary<uint, SlideShowPointerState>();
+        SlideShowPointerState State(uint id)
+        {
+            if (!states.TryGetValue(id, out var state)) states[id] = state = resolve(id);
+            return state;
+        }
         var triggerIds = slide.Animations.Where(a => !a.HasUnsupportedTextTarget && a.TriggerShapeId.HasValue)
             .Select(a => a.TriggerShapeId!.Value).ToHashSet();
         return Visit(slide.Shapes, null, 0) ? new(path.ToArray(),
-            path.Any(s => resolve(s.Id) == SlideShowPointerVisibility.Unknown)) : null;
+            path.Any(s => State(s.Id).Visibility == SlideShowPointerVisibility.Unknown)) : null;
 
         bool Visit(IReadOnlyList<SlideShape> shapes, SlideShape? parent, int depth)
         {
@@ -30,8 +36,14 @@ public static class SlideShowPointerShapeHitTest
             for (int i = shapes.Count - 1; i >= 0; i--)
             {
                 var original = shapes[i];
-                if (original.IsHidden || resolve(original.Id) == SlideShowPointerVisibility.Hidden) continue;
+                var state = State(original.Id);
+                if (original.IsHidden || state.Visibility == SlideShowPointerVisibility.Hidden) continue;
                 var shape = parent is null ? original : SlideCompositor.TransformGroupChild(parent, original);
+                if (state.OffsetXEmu != 0 || state.OffsetYEmu != 0)
+                    shape = shape.WithTransformedBounds(
+                        shape.OffsetXEmu + (long)Math.Round(state.OffsetXEmu),
+                        shape.OffsetYEmu + (long)Math.Round(state.OffsetYEmu),
+                        shape.ExtentCxEmu, shape.ExtentCyEmu);
                 path.Add(shape);
                 if (shape.Kind == SlideShapeKind.Group)
                 {

@@ -190,10 +190,54 @@ public sealed class SlideShowZoomHitTestPlannerTests
         var timeline = new SlideShowPointerVisibilityTimeline();
         var start = DateTimeOffset.UnixEpoch;
         timeline.Start(slide, new AnimationStep([new(motion, 0)]), start);
-        Assert.Equal(SlideShowPointerVisibility.Unknown, timeline.Resolve(slide, 1, start.AddMilliseconds(500)));
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start.AddMilliseconds(500)));
         Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start.AddMilliseconds(1000)));
         Assert.Equal(SlideShowPointerClickIntentKind.Advance, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck,
             visibility: id => timeline.Resolve(slide, id, start.AddMilliseconds(500))).Kind);
+    }
+
+    [Fact]
+    public void MotionUsesSampledAndRetainedPositionForPointerActions()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(Frame(1, 0, 0, 100, 100, 257));
+        var path = new MotionPath();
+        path.Segments.Add(MotionPathSegment.MoveTo(0, 0));
+        path.Segments.Add(MotionPathSegment.LineTo(0.5, 0));
+        var motion = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Motion, Motion = path,
+            DurationMs = 1000, Trigger = AnimationTrigger.OnClick };
+        slide.Animations.Add(motion);
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        var start = DateTimeOffset.UnixEpoch;
+        timeline.Start(slide, new AnimationStep([new(motion, 100)]), start);
+        SlideShowPointerClickIntent Click(double x, int ms) => SlideShowHostPlanner.PlanPointerClick(slide, new(x, 50), deck,
+            visibility: id => timeline.ResolvePointer(slide, id, start.AddMilliseconds(ms), 960 * 9525, 540 * 9525));
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(50, 99).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(50, 100).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(290, 600).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(50, 1100).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(530, 1100).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(50, 10000).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(530, 10000).Kind);
+    }
+
+    [Fact]
+    public void UnsupportedTextEntranceDoesNotHideWholeShape()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(Frame(1, 0, 0, 100, 100, 257));
+        var entrance = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, PreservedTextTargetXml = "<txEl><unknown /></txEl>" };
+        slide.Animations.Add(entrance);
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        var start = DateTimeOffset.UnixEpoch;
+        timeline.Start(slide, new AnimationStep([new(entrance, 0)]), start);
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start.AddSeconds(-1)));
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start));
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck,
+            visibility: id => timeline.Resolve(slide, id, start)).Kind);
     }
 
     [Fact]

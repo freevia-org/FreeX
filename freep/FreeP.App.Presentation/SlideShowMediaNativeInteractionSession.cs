@@ -147,7 +147,7 @@ public sealed class SlideShowMediaNativeInteractionSession
         double canvasHeight,
         double canvasX,
         double canvasY,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         return SlideShowMediaInteractionPlanner.PlanClick(

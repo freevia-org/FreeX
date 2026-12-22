@@ -5,7 +5,7 @@ namespace FreeP.App.Compositor;
 /// <summary>Resolves the foremost visible trigger, including actions on ancestor groups.</summary>
 public static class SlideShowTriggerHitTestPlanner
 {
-    public static uint? HitTest(Slide slide, SlideShowPoint point, Func<uint, SlideShowPointerVisibility>? visibility = null)
+    public static uint? HitTest(Slide slide, SlideShowPoint point, Func<uint, SlideShowPointerState>? visibility = null)
     {
         var hit = SlideShowPointerShapeHitTest.HitTest(slide, point, visibility);
         if (hit is null || hit.HasUncertainVisibility) return null;

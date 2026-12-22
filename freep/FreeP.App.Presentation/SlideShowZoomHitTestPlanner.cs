@@ -9,7 +9,7 @@ public sealed record SlideShowZoomHit(int SlideIndex, bool ReturnToParent, int? 
 public static class SlideShowZoomHitTestPlanner
 {
     public static SlideShowZoomHit? HitTest(Presentation presentation, Slide slide, SlideShowPoint point,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(slide);

@@ -534,7 +534,8 @@ public sealed partial class SlideShowSessionController
         return head;
     }
 
-    public Func<uint, SlideShowPointerVisibility> PointerVisibility(Slide slide) => Controller.PointerVisibility(slide, DateTimeOffset.UtcNow);
+    public Func<uint, SlideShowPointerState> PointerVisibility(Slide slide) => Controller.PointerVisibility(slide,
+        DateTimeOffset.UtcNow, _presentation.SlideSizeCxEmu, _presentation.SlideSizeCyEmu);
 
     public SlideShowPointerClickIntent PlanPointerClick(SlideShowCanvasPointer pointer) =>
         SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer, CreateTextHitTest(DisplaySlide),

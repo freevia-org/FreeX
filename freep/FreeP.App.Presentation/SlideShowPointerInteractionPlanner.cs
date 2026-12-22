@@ -27,7 +27,7 @@ public static class SlideShowPointerInteractionPlanner
         Presentation presentation,
         SlideShowCanvasPointer pointer,
         Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         return SlideShowHostPlanner.PlanPointerClick(slide, MapToSlide(pointer), presentation, textHitTest, visibility);

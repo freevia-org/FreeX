@@ -48,8 +48,9 @@ public sealed class SlideShowController
     public void RecordPlayedStep(Slide slide, AnimationStep step, DateTimeOffset now) =>
         _pointerVisibility.Start(slide, step, now);
 
-    public Func<uint, SlideShowPointerVisibility> PointerVisibility(Slide slide, DateTimeOffset now) =>
-        id => _pointerVisibility.Resolve(slide, id, now, _showWithAnimation);
+    public Func<uint, SlideShowPointerState> PointerVisibility(Slide slide, DateTimeOffset now,
+        double slideWidthEmu, double slideHeightEmu) =>
+        id => _pointerVisibility.ResolvePointer(slide, id, now, slideWidthEmu, slideHeightEmu, _showWithAnimation);
 
     /// <summary>
     /// Parent slides for active PowerPoint Zoom objects whose ReturnToParent flag is set.

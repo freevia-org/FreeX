@@ -421,7 +421,7 @@ public static class SlideShowHostPlanner
         SlideShowPoint slidePoint,
         Presentation? presentation = null,
         Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slidePoint);
 
@@ -743,7 +743,7 @@ public static class SlideShowHostPlanner
 
     public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint,
         Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
@@ -772,7 +772,7 @@ public static class SlideShowHostPlanner
     }
 
     public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
@@ -783,7 +783,7 @@ public static class SlideShowHostPlanner
         Presentation presentation,
         Slide slide,
         SlideShowPoint slidePoint,
-        Func<uint, SlideShowPointerVisibility>? visibility,
+        Func<uint, SlideShowPointerState>? visibility,
         out int targetSlideIndex,
         out bool returnToParent,
         out int? transitionDurationMs,

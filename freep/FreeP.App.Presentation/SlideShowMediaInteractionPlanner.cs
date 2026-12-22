@@ -323,7 +323,7 @@ public static class SlideShowMediaInteractionPlanner
         double canvasY,
         bool showMediaControls = true,
         bool showNarration = true,
-        Func<uint, SlideShowPointerVisibility>? visibility = null)
+        Func<uint, SlideShowPointerState>? visibility = null)
     {
         var scale = canvasW > 0 && canvasH > 0 && slideDipW > 0 && slideDipH > 0
             ? Math.Min(canvasW / slideDipW, canvasH / slideDipH) : 1.0;

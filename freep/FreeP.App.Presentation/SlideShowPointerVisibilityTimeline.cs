@@ -4,10 +4,17 @@ namespace FreeP.App.Compositor;
 
 public enum SlideShowPointerVisibility { Visible, Hidden, Unknown }
 
+public readonly record struct SlideShowPointerState(
+    SlideShowPointerVisibility Visibility, double OffsetXEmu = 0, double OffsetYEmu = 0)
+{
+    public static implicit operator SlideShowPointerState(SlideShowPointerVisibility visibility) => new(visibility);
+}
+
 /// <summary>Tracks played steps for pointer routing, independently of native storyboard lifetimes.</summary>
 public sealed class SlideShowPointerVisibilityTimeline
 {
-    private readonly List<(Slide Slide, ShapeAnimation Animation, DateTimeOffset Start)> _events = [];
+    private readonly List<(Slide Slide, ShapeAnimation Animation, DateTimeOffset Start,
+        SlideShowShapeAnimationPlaybackPlan? Motion)> _events = [];
 
     public void Clear() => _events.Clear();
 
@@ -16,30 +23,44 @@ public sealed class SlideShowPointerVisibilityTimeline
         foreach (var entry in step.Entries)
         {
             if (entry.StartDelayMs == int.MaxValue) continue;
-            _events.Add((slide, entry.Animation, now.AddMilliseconds(Math.Max(0, entry.StartDelayMs))));
+            var motion = entry.Animation.Kind == AnimationKind.Motion
+                ? SlideShowPlaybackPlanner.PlanShapeAnimation(entry.Animation, 0) : null;
+            _events.Add((slide, entry.Animation, now.AddMilliseconds(Math.Max(0, entry.StartDelayMs)), motion));
         }
     }
 
-    public SlideShowPointerVisibility Resolve(Slide slide, uint shapeId, DateTimeOffset now, bool enabled = true)
+    public SlideShowPointerVisibility Resolve(Slide slide, uint shapeId, DateTimeOffset now, bool enabled = true) =>
+        ResolvePointer(slide, shapeId, now, 0, 0, enabled).Visibility;
+
+    public SlideShowPointerState ResolvePointer(Slide slide, uint shapeId, DateTimeOffset now,
+        double slideWidthEmu, double slideHeightEmu, bool enabled = true)
     {
         if (!enabled) return SlideShowPointerVisibility.Visible;
         var first = slide.Animations.FirstOrDefault(a => a.ShapeId == shapeId && a.TriggerShapeId is null &&
-            !a.HasCharacterRange && !a.ParagraphRangeStart.HasValue && a.Kind is AnimationKind.Entrance or AnimationKind.Exit);
-        var state = first?.Kind == AnimationKind.Entrance ? SlideShowPointerVisibility.Hidden : SlideShowPointerVisibility.Visible;
+            !a.HasUnsupportedTextTarget && !a.HasCharacterRange && !a.ParagraphRangeStart.HasValue &&
+            a.Kind is AnimationKind.Entrance or AnimationKind.Exit or AnimationKind.Motion);
+        SlideShowPointerState state = first?.Kind is AnimationKind.Entrance or AnimationKind.Motion
+            ? SlideShowPointerVisibility.Hidden : SlideShowPointerVisibility.Visible;
         foreach (var item in _events.Where(e => ReferenceEquals(e.Slide, slide) && e.Animation.ShapeId == shapeId && e.Start <= now)
                      .OrderBy(e => e.Start))
         {
             var a = item.Animation;
             if (a.HasCharacterRange || a.ParagraphRangeStart.HasValue || a.HasUnsupportedTextTarget) continue;
-            if (a.Kind == AnimationKind.Motion || (a.Kind == AnimationKind.Emphasis && a.Preset is
-                    AnimationPreset.Grow or AnimationPreset.Shrink or AnimationPreset.Spin or AnimationPreset.Pulse or
-                    AnimationPreset.Teeter or AnimationPreset.Wave or AnimationPreset.GrowWithColor))
+            if (item.Motion is { } motion)
             {
-                // Native motion transforms are not exposed here. Bound the fallback to the active pass;
-                // after it, use authored bounds rather than permanently disabling interaction.
+                var elapsed = (int)Math.Clamp((now - item.Start).TotalMilliseconds, 0, int.MaxValue);
+                var frame = SlideShowPlaybackFramePlanner.PlanFrame(motion, elapsed, 0, 0);
+                state = new(SlideShowPointerVisibility.Visible,
+                    frame.TranslateXFactor * slideWidthEmu, frame.TranslateYFactor * slideHeightEmu);
+                continue;
+            }
+            if (a.Kind == AnimationKind.Emphasis && a.Preset is
+                    AnimationPreset.Grow or AnimationPreset.Shrink or AnimationPreset.Spin or AnimationPreset.Pulse or
+                    AnimationPreset.Teeter or AnimationPreset.Wave or AnimationPreset.GrowWithColor)
+            {
                 var elapsed = (now - item.Start).TotalMilliseconds;
-                if (elapsed < Math.Min(5000, SlideShowRepeatTiming.DurationMs(a.DurationMs, a.RepeatCount)))
-                    state = SlideShowPointerVisibility.Unknown;
+                if (a.RepeatIndefinitely || elapsed < SlideShowRepeatTiming.DurationMs(a.DurationMs, a.RepeatCount))
+                    state = state with { Visibility = SlideShowPointerVisibility.Unknown };
                 continue;
             }
             if (a.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)) continue;
@@ -47,13 +68,13 @@ public sealed class SlideShowPointerVisibilityTimeline
             int duration = SlideShowRepeatTiming.DurationMs(a.DurationMs, a.RepeatCount);
             if (a.RepeatIndefinitely || elapsedMs < duration)
             {
-                state = SlideShowPointerVisibility.Unknown;
+                state = state with { Visibility = SlideShowPointerVisibility.Unknown };
                 continue;
             }
             double end = SlideShowRepeatTiming.EndProgress(a.RepeatCount, a.AutoReverse);
-            state = end is > 0 and < 1 ? SlideShowPointerVisibility.Unknown :
+            state = state with { Visibility = end is > 0 and < 1 ? SlideShowPointerVisibility.Unknown :
                 (a.Kind == AnimationKind.Entrance) == (end == 1)
-                    ? SlideShowPointerVisibility.Visible : SlideShowPointerVisibility.Hidden;
+                    ? SlideShowPointerVisibility.Visible : SlideShowPointerVisibility.Hidden };
         }
         return state;
     }
