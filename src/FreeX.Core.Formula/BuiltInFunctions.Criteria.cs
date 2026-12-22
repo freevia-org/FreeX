@@ -68,10 +68,34 @@ public static partial class BuiltInFunctions
     /// with a concatenation that propagated an error, e.g. ">="&amp;DATE(...) -> #VALUE!) does not
     /// propagate. Excel treats it as "match cells holding that same error" (verified against Excel).
     /// </summary>
-    internal static CriteriaMatcher CompileCriteriaAllowingErrors(ScalarValue criteria) =>
-        criteria is ErrorValue error
-            ? CriteriaMatcher.ForError(error)
-            : CriteriaMatcher.Create(criteria);
+    internal static CriteriaMatcher CompileCriteriaAllowingErrors(ScalarValue criteria)
+    {
+        if (criteria is ErrorValue error)
+            return CriteriaMatcher.ForError(error);
+
+        // Conditional aggregations interpret a quoted Excel error token as an error
+        // criterion. A cell containing the same characters as text does not match.
+        if (criteria is TextValue text)
+        {
+            var token = text.Value;
+            var op = CriteriaComparisonOp.Equal;
+            if (TrySplitCriteriaComparison(token, out var parsedOp, out var rhs))
+            {
+                op = parsedOp;
+                token = rhs;
+            }
+
+            if (op is CriteriaComparisonOp.Equal or CriteriaComparisonOp.NotEqual &&
+                IsExcelCriteriaErrorToken(token))
+                return CriteriaMatcher.ForErrorToken(token, op == CriteriaComparisonOp.NotEqual);
+        }
+
+        return CriteriaMatcher.Create(criteria);
+    }
+
+    private static bool IsExcelCriteriaErrorToken(string token) =>
+        token.Length is >= 4 and <= 7 && token[0] == '#' &&
+        token.ToUpperInvariant() is "#NULL!" or "#DIV/0!" or "#VALUE!" or "#REF!" or "#NAME?" or "#NUM!" or "#N/A";
 
     private enum CriteriaMatcherKind : byte
     {
@@ -86,6 +110,7 @@ public static partial class BuiltInFunctions
         TextComparison,
         WildcardComparison,
         ErrorEquals,
+        ErrorNotEquals,
         BoolComparison
     }
 
@@ -119,6 +144,9 @@ public static partial class BuiltInFunctions
 
         public static CriteriaMatcher ForError(ErrorValue error) =>
             new(CriteriaMatcherKind.ErrorEquals, text: error.Code);
+
+        public static CriteriaMatcher ForErrorToken(string code, bool negate) =>
+            new(negate ? CriteriaMatcherKind.ErrorNotEquals : CriteriaMatcherKind.ErrorEquals, text: code);
 
         public static CriteriaMatcher Create(ScalarValue criteria, bool textPrefixMatch = false)
         {
@@ -195,7 +223,9 @@ public static partial class BuiltInFunctions
         public bool Matches(ScalarValue cellValue) => _kind switch
         {
             CriteriaMatcherKind.ErrorEquals =>
-                cellValue is ErrorValue cellError && string.Equals(cellError.Code, _text, StringComparison.Ordinal),
+                cellValue is ErrorValue cellError && string.Equals(cellError.Code, _text, StringComparison.OrdinalIgnoreCase),
+            CriteriaMatcherKind.ErrorNotEquals =>
+                cellValue is not ErrorValue cellError || !string.Equals(cellError.Code, _text, StringComparison.OrdinalIgnoreCase),
 
             CriteriaMatcherKind.NumberEquals =>
                 TryEqualityCellNumber(cellValue, out double cellNumber) && FormulaEvaluator.RoundTo15SignificantDigits(cellNumber) == _number,
