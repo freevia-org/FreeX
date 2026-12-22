@@ -248,15 +248,15 @@ public partial class FunctionLibraryTests
     }
 
     // num_digits so far negative it overflows int (Math.Truncate/(int) cast saturates to
-    // int.MinValue), whose own negation also overflows -- ROUND must zero out the number
-    // just like ROUNDUP/ROUNDDOWN do for the identical extreme digits, not return #NUM!.
+    // int.MinValue), whose own negation also overflows. Excel returns zero for
+    // ROUND/ROUNDDOWN and #NUM! for ROUNDUP when the required multiple is unrepresentable.
     [Fact]
-    public void Round_ExtremeNegativeDigits_MatchesRoundupRounddown_ReturnsZero()
+    public void Round_ExtremeNegativeDigits_MatchesExcel()
     {
         var sheet = MakeSheet();
         _eval.Evaluate("=ROUND(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
         _eval.Evaluate("=ROUNDDOWN(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
-        _eval.Evaluate("=ROUNDUP(123,-3000000000)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=ROUNDUP(123,-3000000000)", sheet).Should().Be(ErrorValue.Num);
     }
 
     // No-regression sibling: ordinary (non-extreme) negative num_digits must still round
