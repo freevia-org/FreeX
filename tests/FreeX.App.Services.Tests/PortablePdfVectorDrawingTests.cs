@@ -9,6 +9,39 @@ namespace FreeX.App.Services.Tests;
 public sealed class PortablePdfVectorDrawingTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PlainShapeTextPdfHonorsUnderlineAndPrintColor(bool underline, bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "ShapeUnderline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 220, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, ShapeText = "Underlined shape", ShapeTextUnderline = underline,
+            ShapeTextColor = new CellColor(12, 34, 56), ShapeTextHAlign = DrawingShapeTextHAlign.Center,
+            RotationDegrees = 30
+        });
+        var clip = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).Single(c => c.Ops.OfType<PdfText>().Any(t => t.Text == "Underlined shape"));
+        var text = clip.Ops.OfType<PdfText>().Single();
+        var lines = clip.Ops.OfType<PdfLine>().ToArray();
+        lines.Should().HaveCount(underline ? 1 : 0);
+        if (underline)
+        {
+            lines[0].Color.Should().Be(blackAndWhite ? PdfColor.Black : new PdfColor(12, 34, 56));
+            lines[0].X1.Should().Be(text.X);
+            lines[0].X2.Should().BeGreaterThan(text.X);
+            lines[0].Y1.Should().BeLessThan(text.Y);
+        }
+    }
+
+    [Theory]
     [InlineData(DrawingShapeEffectPreset.Shadow, PdfEffectKind.Shadow)]
     [InlineData(DrawingShapeEffectPreset.Glow, PdfEffectKind.Glow)]
     [InlineData(DrawingShapeEffectPreset.SoftEdges, PdfEffectKind.SoftEdge)]
