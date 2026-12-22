@@ -19012,7 +19012,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             selection.BorderStyle,
             selection.BorderColor,
             selection.Request.MergeCells,
-            mergeContentResolution);
+            mergeContentResolution,
+            selection.BorderSelection);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FormatCellsFailed"));
@@ -20069,7 +20070,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var color = EdgeColor(colorBox);
             if (style == seeded.Style && (style is null || color == seeded.Color))
                 return null;
-            return style is { } s ? new CellBorder(s, color) : null;
+            return style is { } s ? new CellBorder(s, color) : new CellBorder(BorderStyle.None);
         }
 
         // Select the "None"/style entry in an edge's style box by BorderStyle (null => None).
@@ -20224,18 +20225,46 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RenderBorderPreview();
         }
 
+        var borderSelection = FormatCellsDialogBorderSelection.None;
+        (BorderStyle? Style, CellColor Color) seededTopBorder = default, seededRightBorder = default,
+            seededBottomBorder = default, seededLeftBorder = default;
+        void CaptureBorderSeeds()
+        {
+            seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox));
+            seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox));
+            seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox));
+            seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox));
+        }
+
         var borderNoneButton = new Button { Content = UiText.Get("FormatCells_BorderPresetNone"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderNoneButton, "FormatCellsBorderPresetNoneButton");
         ApplyDialogButtonChrome(borderNoneButton);
-        borderNoneButton.Click += (_, _) => SetBorderSidesChecked(false, false, false, false, false, false);
+        borderNoneButton.Click += (_, _) =>
+        {
+            borderSelection = new(true, null, null);
+            SetBorderSidesChecked(false, false, false, false, false, false);
+            CaptureBorderSeeds();
+        };
         var borderOutlineButton = new Button { Content = UiText.Get("FormatCells_BorderPresetOutline"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderOutlineButton, "FormatCellsBorderPresetOutlineButton");
         ApplyDialogButtonChrome(borderOutlineButton);
-        borderOutlineButton.Click += (_, _) => SetBorderSidesChecked(true, true, true, true, false, false);
+        borderOutlineButton.Click += (_, _) =>
+        {
+            borderSelection = borderSelection with { Clear = false, Outline = SelectedBorderLine() };
+            SetBorderSidesChecked(true, true, true, true,
+                borderInsideHorizontalToggle.IsChecked == true, borderInsideVerticalToggle.IsChecked == true);
+            CaptureBorderSeeds();
+        };
         var borderInsideButton = new Button { Content = UiText.Get("FormatCells_BorderPresetInside"), MinWidth = 70 };
         AutomationProperties.SetAutomationId(borderInsideButton, "FormatCellsBorderPresetInsideButton");
         ApplyDialogButtonChrome(borderInsideButton);
-        borderInsideButton.Click += (_, _) => SetBorderSidesChecked(false, false, false, false, true, true);
+        borderInsideButton.Click += (_, _) =>
+        {
+            borderSelection = borderSelection with { Clear = false, Inside = SelectedBorderLine() };
+            borderInsideHorizontalToggle.IsChecked = true;
+            borderInsideVerticalToggle.IsChecked = true;
+            RenderBorderPreview();
+        };
 
         // Two-way diagram-toggle <-> per-edge-style sync.
         borderTopToggle.IsCheckedChanged += (_, _) => SyncEdgeFromToggle(borderTopToggle, borderTopStyleBox, borderTopColorBox);
@@ -20291,10 +20320,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             borderSyncing = false;
         }
 
-        var seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox));
-        var seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox));
-        var seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox));
-        var seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox));
+        CaptureBorderSeeds();
 
         RenderBorderPreview();
 
@@ -20385,7 +20411,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // was chosen in the preset combo.
             var hasInsideToggle = borderInsideHorizontalToggle.IsChecked == true
                 || borderInsideVerticalToggle.IsChecked == true;
-            var borderPreset = borderChoice?.Value
+            var borderPreset = borderSelection.HasRangeOperations ? null : borderChoice?.Value
                 ?? (hasInsideToggle ? CellBorderPreset.Inside : (CellBorderPreset?)null);
             var plannerInput = new FormatCellsCompactDialogInput(
                 CurrentStyle: currentFillStyle,
@@ -20453,7 +20479,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
-            result = plan;
+            result = plan! with { BorderSelection = borderSelection };
             dialog.Close();
         }
 

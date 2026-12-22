@@ -275,7 +275,9 @@ public static partial class BuiltInFunctions
                     if (orderArg is ErrorValue orderArgError) return orderArgError;
                     double orderRaw = ToNumber(orderArg);
                     if (!double.IsFinite(orderRaw)) return ErrorValue.Value;
-                    sortOrder = (int)orderRaw;
+                    // Excel floors the order before checking for 1 or -1. In particular,
+                    // -0.1 means descending, while -1.1 is invalid.
+                    sortOrder = (int)Math.Floor(orderRaw);
                     if (sortOrder != 1 && sortOrder != -1) return ErrorValue.Value;
                 }
                 i++;

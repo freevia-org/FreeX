@@ -170,7 +170,10 @@ public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
     CellBorderPreset? BorderPreset,
     BorderStyle BorderStyle,
-    CellColor? BorderColor);
+    CellColor? BorderColor)
+{
+    public FormatCellsDialogBorderSelection BorderSelection { get; init; } = FormatCellsDialogBorderSelection.None;
+}
 
 /// <summary>
 /// Shared WPF-authority measurements for the Format Cells Alignment tab.
