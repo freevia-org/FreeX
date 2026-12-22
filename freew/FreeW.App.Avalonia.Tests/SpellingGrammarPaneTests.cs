@@ -41,7 +41,9 @@ public sealed class SpellingGrammarPaneTests
             var host = editor.CreateProofingReviewHost();
             var issues = host.CollectIssues().Where(issue => issue.Text == "teh").ToArray();
             issues.Should().HaveCount(2);
-            host.SelectIssue(issues[0]);
+            editor.Measure(new Size(816, 2000));
+            var nestedPoint = editor.NestedCaretStopsForTest.Single(stop => stop.Text == "teh" && stop.Offset == 1).Point;
+            editor.PositionCaretForContextMenuForTest(nestedPoint);
             editor.CurrentProofingDiagnostic!.TableParagraph.Should().Be(issues[0].TableParagraph);
             editor.ReplaceCurrentProofingWord("the").Should().BeTrue();
             nestedCell.Paragraphs[0].PlainText.Should().Be("the");

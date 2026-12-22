@@ -21380,9 +21380,11 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
-        if (_hfCaret is not null || !TryHitTest(point, out var position))
+        if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
         if (_cellCaret is not null)
         {
             _cellAnchor = _cellCaret;
