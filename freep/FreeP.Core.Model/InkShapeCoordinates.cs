@@ -24,7 +24,7 @@ public static class InkShapeCoordinates
         try
         {
             using var reader = XmlReader.Create(new StringReader(rawXml),
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+                Free.Shared.Opc.SecureXmlReaderSettings.Create());
             var root = XElement.Load(reader);
             var transform = root.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm");
             var off = transform?.Elements().FirstOrDefault(e => e.Name.LocalName == "off");
@@ -73,7 +73,7 @@ public static class InkShapeCoordinates
         try
         {
             using var stream = new MemoryStream(bytes, writable: false);
-            using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            using var reader = XmlReader.Create(stream, Free.Shared.Opc.SecureXmlReaderSettings.Create());
             var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
             var root = doc.Root;
             if (root?.Name != XName.Get("ink", "http://www.w3.org/2003/InkML")) return bytes;
