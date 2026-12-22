@@ -88,6 +88,37 @@ public sealed class DocumentViewPdfBalloonsTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ContinuedEndnoteComment_UsesRenderedAnchorPage() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.EndnoteReference(1));
+            document.Blocks.Add(body);
+            var note = new Endnote(1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat("note words ", 900))));
+            paragraph.Runs.Add(new Run("NoteAnchorUnique") { CommentId = 0 });
+            paragraph.Runs.Add(Run.CommentReference(0));
+            paragraph.Runs.Add(new Run(string.Concat(Enumerable.Repeat(" more words", 1800))));
+            note.Content.Add(paragraph);
+            document.Endnotes[1] = note;
+            document.Comments[0] = new Comment(0, CommentMarker, "Carol", "C");
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyShowMarkupBalloons(true);
+            var pages = view.BuildPdfContent().Pages;
+            var anchorPage = pages.Select((page, index) => (page, index)).Single(item =>
+                item.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains("NoteAnchorUnique"))).index;
+            var balloonPage = pages.Select((page, index) => (page, index)).Single(item =>
+                item.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains(CommentMarker))).index;
+            Assert.True(anchorPage > 0 && anchorPage < pages.Count - 1);
+            Assert.Equal(anchorPage, balloonPage);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ShowMarkupBalloonsOn_WidensPageAndDrawsCommentText() =>
         Session.Dispatch(() =>
         {

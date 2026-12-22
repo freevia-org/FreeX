@@ -157,6 +157,7 @@ public sealed partial class DocumentView : Control
     // Footnotes land in the bottom margin band of the page that hosts their reference; endnotes are
     // stacked in a synthetic section after the last body page. Separator rules are stored alongside.
     private readonly List<NoteRenderItem> _noteItems = new();
+    private readonly Dictionary<Run, Run> _noteProjectedRunSources = new(ReferenceEqualityComparer.Instance);
     private readonly List<(double X1, double X2, double Y)> _noteSeparators = new();
     // DB1/DB2: per-page true footnote band height (0-based page index → band height in DIP).
     // Populated by BuildFootnoteItems after a first-pass body layout; ReserveContentY uses it to shrink
@@ -5054,6 +5055,18 @@ public sealed partial class DocumentView : Control
         var firstByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
         var lastByRun = new Dictionary<Run, PlacedChar>(ReferenceEqualityComparer.Instance);
         var firstByComment = new Dictionary<int, PlacedChar>();
+        var firstNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
+        var lastNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
+        var firstNoteByComment = new Dictionary<int, NoteRenderItem>();
+        foreach (var item in _noteItems)
+        {
+            if (item.SourceRun is not { } run)
+                continue;
+            firstNoteByRun.TryAdd(run, item);
+            lastNoteByRun[run] = item;
+            if (run.CommentId is { } commentId)
+                firstNoteByComment.TryAdd(commentId, item);
+        }
         foreach (var glyph in _placed)
         {
             if (glyph.Sentinel)
@@ -5088,11 +5101,35 @@ public sealed partial class DocumentView : Control
                 }
             }
 
+            NoteRenderItem? noteAnchor = null;
+            if (anchor is null)
+            {
+                if (source.CommentId is { } noteComment && firstNoteByComment.TryGetValue(noteComment, out var commentItem))
+                    noteAnchor = commentItem;
+                else if (source.AnchorRun is { } noteRun && firstNoteByRun.TryGetValue(noteRun, out var runItem))
+                    noteAnchor = runItem;
+                else if (source.AnchorRun is null && source.AnchorParagraph is { } noteParagraph)
+                {
+                    foreach (var candidate in noteParagraph.Runs.AsEnumerable().Reverse())
+                    {
+                        if (lastNoteByRun.TryGetValue(candidate, out var lastItem))
+                        {
+                            noteAnchor = lastItem;
+                            break;
+                        }
+                    }
+                }
+            }
+
             var pageIndex = anchor is { } placed
                 ? Math.Clamp(RenderedPageIndexForPoint(placed.X, placed.Y), 0, pageCount - 1)
+                : noteAnchor is { } note
+                    ? Math.Clamp(RenderedPageIndexForPoint(note.X, note.Y), 0, pageCount - 1)
                 : Math.Clamp((int)((double)source.BlockIndex / totalBlocks * pageCount), 0, pageCount - 1);
             double? y = anchor is { } point
                 ? (point.Y + point.LineHeight / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
+                : noteAnchor is { } notePoint
+                    ? (notePoint.Y + Build("Ag", notePoint.Fmt).Height / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
                 : null;
             if (!byPage.TryGetValue(pageIndex, out var list))
                 byPage[pageIndex] = list = [];
@@ -7355,6 +7392,7 @@ public sealed partial class DocumentView : Control
         _shapeTextCaretStops.Clear();
         _headerFooterItems.Clear();
         _noteItems.Clear();           // AV-NOTERENDER
+        _noteProjectedRunSources.Clear();
         _noteSeparators.Clear();      // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteMarkTextById.Clear();
@@ -9893,9 +9931,9 @@ public sealed partial class DocumentView : Control
     private double LayoutNoteContent(string number, IReadOnlyList<Paragraph> content, double x, double y, double availWidth)
         => LayoutNoteContentCore(number, content, x, y, availWidth, emitItems: true);
 
-    private List<(string Text, RunFormatting Format, Equation? Equation)> NoteSpans(Paragraph paragraph)
+    private List<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> NoteSpans(Paragraph paragraph)
     {
-        var spans = new List<(string, RunFormatting, Equation?)>();
+        var spans = new List<(string, RunFormatting, Equation?, Run?)>();
         foreach (var run in paragraph.Runs)
         {
             if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run))
@@ -9906,15 +9944,15 @@ public sealed partial class DocumentView : Control
             var format = ResolveRunFmt(run, paragraph);
             if (run.Formatting.FontSizePt is null && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
-            spans.Add((text, format, run.Equation));
+            spans.Add((text, format, run.Equation, _noteProjectedRunSources.GetValueOrDefault(run, run)));
         }
         return spans;
     }
 
-    private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation)> SliceNoteSpans(
-        IReadOnlyList<(string Text, RunFormatting Format, Equation? Equation)> spans, int start, int length)
+    private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> SliceNoteSpans(
+        IReadOnlyList<(string Text, RunFormatting Format, Equation? Equation, Run? Source)> spans, int start, int length)
     {
-        foreach (var (text, format, equation) in spans)
+        foreach (var (text, format, equation, source) in spans)
         {
             if (length <= 0)
                 yield break;
@@ -9924,7 +9962,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
             var count = Math.Min(length, text.Length - start);
-            yield return (text.Substring(start, count), format, equation);
+            yield return (text.Substring(start, count), format, equation, source);
             length -= count;
             start = 0;
         }
@@ -9942,10 +9980,10 @@ public sealed partial class DocumentView : Control
         var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
         var xOffset = 0.0;
-        void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
+        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source });
         }
 
         double PlaceLine(double lineY, double height)
@@ -10036,7 +10074,7 @@ public sealed partial class DocumentView : Control
             first = false;
             var consecutiveAutomaticHyphenLines = 0;
             var visibleText = string.Concat(spans.Select(span => span.Text));
-            double SpanWidth((string Text, RunFormatting Format, Equation? Equation) span) =>
+            double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span) =>
                 span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
                     : Build(span.Text, span.Format).WidthIncludingTrailingWhitespace;
@@ -10053,11 +10091,11 @@ public sealed partial class DocumentView : Control
                             _noteItems.Add(new NoteRenderItem
                             {
                                 EquationPlan = EquationVisualPlanner.Build(equation),
-                                Fmt = span.Format, X = itemX + xOffset, Y = itemY,
+                                Fmt = span.Format, X = itemX + xOffset, Y = itemY, SourceRun = span.Source,
                             });
                     }
                     else
-                        AddItem(span.Text, span.Format, itemX, itemY);
+                        AddItem(span.Text, span.Format, itemX, itemY, span.Source);
                     itemX += SpanWidth(span);
                     lastFormat = span.Format;
                 }
@@ -10800,7 +10838,7 @@ public sealed partial class DocumentView : Control
 
     private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector()
     {
-        var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
+        var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation, Run? Source)>>();
         var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
 
         IReadOnlyList<Paragraph> FragmentParagraphs(DocumentFootnoteContinuationFragment fragment)
@@ -10817,7 +10855,7 @@ public sealed partial class DocumentView : Control
                     {
                         if (!first)
                         {
-                            spans.Add(("\n", RunFormatting.Default, null));
+                            spans.Add(("\n", RunFormatting.Default, null, null));
                             sourceOffset++;
                         }
                         first = false;
@@ -10825,7 +10863,7 @@ public sealed partial class DocumentView : Control
                         foreach (var span in NoteSpans(paragraph))
                         {
                             var text = span.Text.ReplaceLineEndings("\n");
-                            spans.Add((text, span.Format, span.Equation));
+                            spans.Add((text, span.Format, span.Equation, span.Source));
                             sourceOffset += text.Length;
                         }
                     }
@@ -10858,6 +10896,8 @@ public sealed partial class DocumentView : Control
                         var run = Run.FromEquation(equation);
                         run.Formatting = span.Format;
                         paragraphResult.Runs.Add(run);
+                        if (span.Source is { } source)
+                            _noteProjectedRunSources[run] = source;
                     }
                     else
                     {
@@ -10867,7 +10907,12 @@ public sealed partial class DocumentView : Control
                             paragraphs.Add(paragraphResult);
                         }
                         else if (span.Text.Length > 0)
-                            paragraphResult.Runs.Add(new Run(span.Text, span.Format));
+                        {
+                            var run = new Run(span.Text, span.Format);
+                            paragraphResult.Runs.Add(run);
+                            if (span.Source is { } source)
+                                _noteProjectedRunSources[run] = source;
+                        }
                     }
                     cursor += span.Text.Length;
                 }
@@ -32081,6 +32126,7 @@ public sealed partial class DocumentView : Control
     private sealed class NoteRenderItem
     {
         public EquationVisualPlan? EquationPlan;
+        public Run? SourceRun;
         /// <summary>Text to draw (note number prefix or a wrapped word/segment).</summary>
         public string Text = string.Empty;
         /// <summary>Run formatting (note body ~9pt, or superscript for the number prefix).</summary>
