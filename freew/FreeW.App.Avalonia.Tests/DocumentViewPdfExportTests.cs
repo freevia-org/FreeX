@@ -956,6 +956,33 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_PreservesStyledCellBorderGeometry() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0].Borders = new CellBorders
+            {
+                Top = new CellBorderEdge(BorderLineStyle.Wave, "#123456", 1),
+                Bottom = new CellBorderEdge(BorderLineStyle.Dashed, "#234567", 1),
+                Left = new CellBorderEdge(BorderLineStyle.Dotted, "#345678", 1)
+            };
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var ops = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)).ToList();
+            var wave = ops.OfType<PdfPath>().Single(path => path.StrokeColor == new PdfColor(0x12, 0x34, 0x56));
+            wave.Contours.Single().Segments.Count.Should().BeGreaterThan(2);
+            ops.OfType<PdfOpacityGroup>().Should().Contain(group => group.Opacity == TableCellBorderVisualPlanner.WaveStrokeOpacity);
+            ops.OfType<PdfPath>().Should().Contain(path => path.StrokeColor == new PdfColor(0x23, 0x45, 0x67)
+                && path.StrokeDash != null);
+            ops.OfType<PdfPath>().Should().Contain(path => path.StrokeColor == new PdfColor(0x34, 0x56, 0x78)
+                && path.StrokeDash != null);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsTableSurfacesToOwningPages() =>
         Session.Dispatch(() =>
         {

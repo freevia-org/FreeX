@@ -4330,15 +4330,41 @@ public sealed partial class DocumentView : Control
 
             foreach (var edge in cellBorderPlan.Edges.Where(edge => edge.IsVisible))
             {
-                AddTableEdge(
-                    ops,
-                    edge.Edge,
-                    edge.ColorHex,
-                    edge.WidthDip,
-                    edge.Style,
-                    sourceRect,
-                    clippedRect,
-                    pageTopDip);
+                var segments = TableCellBorderVisualPlanner.BuildStrokeSegments(edge,
+                    sourceRect.Left, sourceRect.Top, sourceRect.Right, sourceRect.Bottom, -4.0);
+                var color = ParseColor(edge.ColorHex);
+                var width = Math.Max(0.1, edge.WidthDip / PxPerPoint);
+                double Y(double dip) => pageHeightPt - (dip - pageTopDip) / PxPerPoint;
+                PdfPathPoint Point(double x, double y) => new(PdfPageX(x), Y(y));
+
+                if (edge.IsWave || edge.Style is BorderLineStyle.Dashed or BorderLineStyle.Dotted)
+                {
+                    if (segments.Count == 0) continue;
+                    var first = segments[0];
+                    var contour = new PdfPathContour(Point(first.X1Dip, first.Y1Dip),
+                        segments.Select(s => PdfPathSegment.LineTo(Point(s.X2Dip, s.Y2Dip))).ToArray(), false);
+                    PdfDashPattern? dash = edge.Style switch
+                    {
+                        BorderLineStyle.Dashed => new PdfDashPattern([4 * width, 3 * width]),
+                        BorderLineStyle.Dotted => new PdfDashPattern([width, 2 * width]),
+                        _ => null
+                    };
+                    PdfDrawOp stroke = new PdfPath([contour], null, color, width, dash);
+                    if (edge.StrokeOpacity < 1)
+                        stroke = new PdfOpacityGroup(edge.StrokeOpacity, [stroke]);
+                    ops.Add(new PdfClipGroup(0, 0, exportSize.Width, exportSize.Height, [stroke]));
+                }
+                else
+                {
+                    foreach (var segment in segments)
+                    {
+                        var clipped = TableCellBorderVisualPlanner.ClipSegment(segment,
+                            _pageLeft, pageTopDip, pageRightDip, pageBottomDip);
+                        if (clipped is null) continue;
+                        ops.Add(new PdfLine(PdfPageX(clipped.X1Dip), Y(clipped.Y1Dip),
+                            PdfPageX(clipped.X2Dip), Y(clipped.Y2Dip), color, width));
+                    }
+                }
             }
             foreach (var diagonal in cellBorderPlan.Diagonals)
             {
