@@ -48,6 +48,9 @@ xdotool mousemove --window "$window" 400 400 click 1 key --clearmodifiers ctrl+a
 sleep 1
 ibus engine m17n:hi:itrans || true
 sleep 1
+[[ $(ibus engine 2>/dev/null || true) == m17n:hi:itrans ]] || { echo 'IBus engine lost after editor focus'; exit 1; }
+xdotool key --clearmodifiers ctrl+space
+sleep 1
 xdotool type --clearmodifiers --delay 180 namaste
 xdotool key space
 sleep 1

@@ -221,6 +221,9 @@ public sealed record PdfText(
     /// <summary>Horizontal displacement per unit of upward PDF text coordinates.</summary>
     public double HorizontalShear { get; init; }
     public PdfLinearGradient? FillGradient { get; init; }
+    public PdfRadialGradient? FillRadialGradient { get; init; }
+    public PdfLinearGradient? StrokeGradient { get; init; }
+    public PdfRadialGradient? StrokeRadialGradient { get; init; }
     /// <summary>Optional shaped glyphs, positioned in em units with a y-up baseline.</summary>
     public IReadOnlyList<PdfGlyphPlacement>? Glyphs { get; init; }
 }
