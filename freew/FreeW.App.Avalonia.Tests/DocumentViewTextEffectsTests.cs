@@ -1,0 +1,76 @@
+using Avalonia;
+using Avalonia.Media;
+using Free.Shared.Pdf;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+using Xunit;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewTextEffectsTests
+{
+    [Fact]
+    public async Task TextEffects_PaintGlyphGeometryAndExportTheSameEffects()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var effects = ((RunTextEffects?)null)
+                .WithFill(TextFillEffect.LinearGradient(0,
+                    new TextGradientStop(0, TextEffectColor.FromRgb("FF0000")),
+                    new TextGradientStop(100000, TextEffectColor.FromRgb("0000FF"))))
+                .WithOutline(new TextOutlineEffect
+                {
+                    WidthEmu = TextEffectUnits.PointsToEmu(1.5),
+                    Fill = TextFillEffect.Solid(TextEffectColor.FromRgb("00AA00"))
+                })
+                .WithGlow(new TextGlowEffect(TextEffectUnits.PointsToEmu(3), TextEffectColor.FromRgb("FFCC00")))
+                .WithShadow(new TextShadowEffect
+                {
+                    DistanceEmu = TextEffectUnits.PointsToEmu(4),
+                    DirectionAngle = TextEffectUnits.DegreesToAngle(90),
+                    Color = TextEffectColor.FromRgb("222222", 30)
+                })
+                .WithReflection(new TextReflectionEffect { StartOpacity = 50000, EndOpacity = 10000 });
+
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Effect text")
+            {
+                Formatting = RunFormatting.Default with { FontSizePt = 24, TextEffects = effects }
+            });
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open())
+                view.Render(context);
+            static IEnumerable<GeometryDrawing> Geometries(Drawing item)
+            {
+                if (item is GeometryDrawing geometry)
+                    yield return geometry;
+                if (item is DrawingGroup group)
+                    foreach (var child in group.Children)
+                        foreach (var nested in Geometries(child))
+                            yield return nested;
+            }
+            var geometries = Geometries(drawing).ToArray();
+            Assert.Contains(geometries, item => item.Brush is LinearGradientBrush);
+            Assert.Contains(geometries, item => item.Pen is not null);
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Shadow });
+            Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Glow });
+            Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Reflection });
+            var text = Assert.Single(ops.OfType<PdfText>(), op => op.Text == "Effect text");
+            Assert.NotNull(text.FillGradient);
+            Assert.NotNull(text.StrokeColor);
+            Assert.True(text.StrokeWidth > 0);
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+    }
+}
