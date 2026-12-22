@@ -1946,6 +1946,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     // Worksheet structure edits
     public GridRange? ClipboardSourceRange => _workbookClipboardSession.Content?.SourceRange;
+    public bool ClipboardIsCut => _workbookClipboardSession.Content is { IsCut: true };
 
     public WorkbookCellEditResult InsertCopiedCells(KeyboardInsertDeleteDialogChoice choice)
     {

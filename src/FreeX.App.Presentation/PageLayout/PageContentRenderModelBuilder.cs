@@ -83,7 +83,8 @@ public static class PageContentRenderModelBuilder
         DateTime? now = null,
         string workbookDirectory = "",
         int? overridePageNumber = null,
-        int? overrideTotalPages = null)
+        int? overrideTotalPages = null,
+        int? sheetPageNumber = null)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -264,7 +265,7 @@ public static class PageContentRenderModelBuilder
                     measurement, scaleRatio, BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)))
                 .ToArray();
 
-        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(sheet, pageNumber);
+        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(sheet, sheetPageNumber ?? pageIndex + 1);
         var resolvedNow = now ?? DateTime.Now;
         var (headerRuns, footerRuns, headerFooterPictures) = BuildHeaderFooterRuns(
             sheet,
