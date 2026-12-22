@@ -467,8 +467,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             }
         }
 
-        var hlink = HitTestHyperlink(slide, pt.X, pt.Y);
-        Cursor = hlink is not null ? new Cursor(StandardCursorType.Hand) : CursorForPresenterInk();
+        Cursor = _runtime.IsInteractivePointer(CreateCanvasPointer(pt.X, pt.Y)) ? new Cursor(StandardCursorType.Hand) : CursorForPresenterInk();
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)

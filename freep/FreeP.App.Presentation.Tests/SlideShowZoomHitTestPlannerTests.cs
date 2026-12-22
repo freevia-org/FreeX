@@ -98,4 +98,66 @@ public sealed class SlideShowZoomHitTestPlannerTests
         front.IsHidden = false;
         Assert.Equal(SlideShowPointerClickIntentKind.Hyperlink, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck).Kind);
     }
+
+    [Fact]
+    public void ForegroundZoomOrShapeBlocksNativeTextHitBehindIt()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var back = Frame(1, 0, 0, 100, 100, 257);
+        back.Kind = SlideShapeKind.AutoShape;
+        back.Hyperlink = new Hyperlink { Url = "https://example.com" };
+        slide.Shapes.Add(back);
+        var front = Frame(2, 0, 0, 100, 100, 258);
+        slide.Shapes.Add(front);
+        var visited = new List<uint>();
+        Hyperlink? NativeHit(SlideShape shape, SlideShowPoint _) { visited.Add(shape.Id); return shape.Hyperlink; }
+        Assert.Null(SlideShowHostPlanner.HitTestHyperlink(slide, new(50, 50), NativeHit));
+        Assert.Equal(new uint[] { 2 }, visited);
+        front.IsHidden = true;
+        Assert.Same(back.Hyperlink, SlideShowHostPlanner.HitTestHyperlink(slide, new(50, 50), NativeHit));
+    }
+
+    [Fact]
+    public void MediaUsesTransformedVisibleForegroundAndYieldsToTrigger()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var media = Frame(1, 0, 0, 100, 20, 257);
+        media.Kind = SlideShapeKind.Media;
+        media.Media = new MediaInfo { IsVideo = true };
+        media.RotationDeg = 90;
+        slide.Shapes.Add(media);
+        SlideShowMediaClickPlan Click(double x, double y) =>
+            SlideShowMediaInteractionPlanner.PlanClick(slide, 960, 540, 960, 540, x, y);
+        Assert.Equal(1u, Click(50, 45).Media?.ShapeId);
+        Assert.False(Click(5, 10).IsHandled);
+        var front = Frame(2, 40, 35, 20, 20, 258);
+        slide.Shapes.Add(front);
+        Assert.False(Click(50, 45).IsHandled);
+        front.IsHidden = true;
+        Assert.True(Click(50, 45).IsHandled);
+        media.Hyperlink = new Hyperlink { Url = "https://example.com" };
+        Assert.False(Click(50, 45).IsHandled);
+        Assert.Equal(SlideShowPointerClickIntentKind.Hyperlink, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 45), deck).Kind);
+        media.Hyperlink = null;
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 99, TriggerShapeId = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Appear, Trigger = AnimationTrigger.OnClick });
+        Assert.False(Click(50, 45).IsHandled);
+        Assert.Equal(SlideShowPointerClickIntentKind.Trigger, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 45), deck).Kind);
+    }
+
+    [Fact]
+    public void AnimatedGeometryIsBlockedUntilRuntimeVisibilityIsAvailable()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(Frame(1, 0, 0, 100, 100, 257));
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, Trigger = AnimationTrigger.OnClick });
+        var intent = SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck);
+        Assert.Equal(SlideShowPointerClickIntentKind.Blocked, intent.Kind);
+        Assert.True(intent.IsHandled);
+        Assert.Null(SlideShowHostPlanner.HitTestHyperlink(slide, new(50, 50)));
+    }
 }

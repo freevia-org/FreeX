@@ -324,15 +324,21 @@ public static class SlideShowMediaInteractionPlanner
         bool showMediaControls = true,
         bool showNarration = true)
     {
-        foreach (var media in BuildSlidePlan(
-            slide, slideDipW, slideDipH, canvasW, canvasH, showMediaControls, showNarration).Reverse())
-        {
-            if (canvasX >= media.Bounds.Left && canvasX <= media.Bounds.Right &&
-                canvasY >= media.Bounds.Top && canvasY <= media.Bounds.Bottom)
-                return new SlideShowMediaClickPlan(true, true, media);
-        }
+        var scale = canvasW > 0 && canvasH > 0 && slideDipW > 0 && slideDipH > 0
+            ? Math.Min(canvasW / slideDipW, canvasH / slideDipH) : 1.0;
+        var point = new SlideShowPoint((canvasX - (canvasW - slideDipW * scale) / 2) / scale,
+            (canvasY - (canvasH - slideDipH * scale) / 2) / scale);
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, point);
+        if (hit is null || hit.HasUncertainVisibility || hit.Shape.Kind != SlideShapeKind.Media ||
+            hit.Path.Any(shape => shape.Hyperlink is not null) ||
+            SlideShowTriggerHitTestPlanner.HitTest(slide, point) is not null)
+            return SlideShowMediaClickPlan.NotMedia;
 
-        return SlideShowMediaClickPlan.NotMedia;
+        var media = BuildSlidePlan(slide, slideDipW, slideDipH, canvasW, canvasH, showMediaControls, showNarration)
+            .FirstOrDefault(item => item.ShapeId == hit.Shape.Id);
+        return media is null ? SlideShowMediaClickPlan.NotMedia :
+            new SlideShowMediaClickPlan(true, true, media with
+            { Bounds = ComputeMediaBounds(hit.Shape, slideDipW, slideDipH, canvasW, canvasH) });
     }
 
     public static LayoutRect ComputeMediaBounds(

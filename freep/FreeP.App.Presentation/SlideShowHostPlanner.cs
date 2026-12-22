@@ -24,6 +24,7 @@ public enum SlideShowHostCommandKind
 public enum SlideShowPointerClickIntentKind
 {
     NoOp,
+    Blocked,
     Trigger,
     Zoom,
     Hyperlink,
@@ -40,6 +41,7 @@ public sealed record SlideShowPointerClickIntent(
     bool ShowBackground = true)
 {
     public bool IsHandled => Kind is
+        SlideShowPointerClickIntentKind.Blocked or
         SlideShowPointerClickIntentKind.Trigger or
         SlideShowPointerClickIntentKind.Zoom or
         SlideShowPointerClickIntentKind.Hyperlink;
@@ -427,6 +429,9 @@ public static class SlideShowHostPlanner
             return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Advance);
         }
 
+        if (SlideShowPointerShapeHitTest.HitTest(slide, slidePoint)?.HasUncertainVisibility == true)
+            return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Blocked);
+
         var triggerShapeId = HitTestTriggerShape(slide, slidePoint);
         if (triggerShapeId is not null)
         {
@@ -737,7 +742,27 @@ public static class SlideShowHostPlanner
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
 
-        return HitTestHyperlinkInShapes(slide.Shapes, slidePoint, textHitTest);
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint);
+        if (hit is null || hit.HasUncertainVisibility) return null;
+        for (int i = hit.Path.Count - 1; i >= 0; i--)
+        {
+            var shape = hit.Path[i];
+            if (shape.Kind == SlideShapeKind.Group)
+            {
+                if (shape.Hyperlink is not null) return shape.Hyperlink;
+                continue;
+            }
+            if (textHitTest is not null)
+            {
+                var link = textHitTest(shape, slidePoint);
+                if (link is not null) return link;
+            }
+            else if (shape.TextBody is not null && SlideShowPointerShapeHitTest.TryLocalPoint(shape, slidePoint, out var local) &&
+                SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, local) is { } link)
+                return link;
+            if (shape.Hyperlink is not null) return shape.Hyperlink;
+        }
+        return null;
     }
 
     public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint)
@@ -818,73 +843,6 @@ public static class SlideShowHostPlanner
             slide.Id,
             slide.Title,
             slide);
-    }
-
-    private static Hyperlink? HitTestHyperlinkInShapes(
-        IReadOnlyList<SlideShape> shapes,
-        SlideShowPoint slidePoint,
-        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest)
-    {
-        foreach (var shape in shapes.Reverse())
-        {
-            if (textHitTest is not null)
-            {
-                var composedResult = textHitTest(shape, slidePoint);
-                if (composedResult is not null)
-                    return composedResult;
-                continue;
-            }
-            if (!HitTestShape(shape, slidePoint))
-            {
-                continue;
-            }
-
-            if (shape.Children.Count > 0)
-            {
-                var groupResult = HitTestHyperlinkInShapes(shape.Children, slidePoint, textHitTest);
-                if (groupResult is not null)
-                {
-                    return groupResult;
-                }
-            }
-
-            var textResult = shape.TextBody is null ? null : SlideShowTextHyperlinkHitTestPlanner.HitTest(shape, slidePoint);
-            if (textResult is not null)
-            {
-                return textResult;
-            }
-            if (shape.Hyperlink is not null)
-                return shape.Hyperlink;
-        }
-
-        return null;
-    }
-
-    private static SlideShape? FindShape(IEnumerable<SlideShape> shapes, uint shapeId)
-    {
-        foreach (var shape in shapes)
-        {
-            if (shape.Id == shapeId)
-                return shape;
-
-            if (shape.Children.Count > 0 && FindShape(shape.Children, shapeId) is { } child)
-                return child;
-        }
-
-        return null;
-    }
-
-    private static bool HitTestShape(SlideShape shape, SlideShowPoint slidePoint)
-    {
-        var shapeX = shape.OffsetXEmu / EmusPerDip;
-        var shapeY = shape.OffsetYEmu / EmusPerDip;
-        var shapeWidth = shape.ExtentCxEmu / EmusPerDip;
-        var shapeHeight = shape.ExtentCyEmu / EmusPerDip;
-
-        return slidePoint.X >= shapeX
-            && slidePoint.X <= shapeX + shapeWidth
-            && slidePoint.Y >= shapeY
-            && slidePoint.Y <= shapeY + shapeHeight;
     }
 
 }

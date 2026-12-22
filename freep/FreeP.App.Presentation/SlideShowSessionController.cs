@@ -739,6 +739,10 @@ public sealed partial class SlideShowSessionController
         SlideShowHostPlanner.HitTestHyperlink(
             slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide));
 
+    public bool IsInteractivePointer(SlideShowCanvasPointer pointer) => !IsScreenBlank &&
+        PlanPointerClick(pointer).Kind is SlideShowPointerClickIntentKind.Trigger
+            or SlideShowPointerClickIntentKind.Zoom or SlideShowPointerClickIntentKind.Hyperlink;
+
     public SlideShowInkExecutionResult BeginPointerInk(SlideShowCanvasPointer pointer) =>
         IsScreenBlank
             ? new SlideShowInkExecutionResult(InkExecutionState, [], IsHandled: true)
