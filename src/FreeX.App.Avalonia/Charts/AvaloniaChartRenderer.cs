@@ -205,6 +205,15 @@ public sealed class AvaloniaChartRenderer
 
         ClipPlotInk(canvas, deviationInkStart);
 
+        // Trendlines overlay the complete plot, including later opaque series.
+        foreach (var series in layout.Series)
+        {
+            if (series.Trendline is { Points.Count: >= 2 } trendline)
+                RenderTrendline(canvas, trendline, series.SeriesIndex);
+            foreach (var additional in series.AdditionalTrendlines)
+                RenderTrendline(canvas, additional, series.SeriesIndex);
+        }
+
         // Whiskers overlay all series, including later stacked or overlapping bars.
         var errorInkStart = canvas.Children.Count;
         foreach (var series in layout.Series)
@@ -517,13 +526,6 @@ public sealed class AvaloniaChartRenderer
         }
 
         ClipPlotInk(canvas, inkStart);
-
-        // Fix 4: Trendlines — draw trendline overlay after the series geometry.
-        if (series.Trendline is { Points.Count: >= 2 } tl)
-            RenderTrendline(canvas, tl, series.SeriesIndex);
-        foreach (var additional in series.AdditionalTrendlines)
-            RenderTrendline(canvas, additional, series.SeriesIndex);
-
     }
 
     // Keep ink in its original parent and paint order. Geometry is already expressed in chart
