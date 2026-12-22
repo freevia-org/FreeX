@@ -4155,7 +4155,11 @@ public sealed partial class DocumentView : Control
             Rect clippedRect,
             double pageTopDip)
         {
-            var size = LayoutPaperSizeAt(PageIndexFromPageSpaceY(pageTopDip + 0.01));
+            var edgePage = PageIndexFromPageSpaceY(pageTopDip + 0.01);
+            var size = LayoutPaperSizeAt(edgePage);
+            var exportSize = ExportPaperSizeAt(edgePage, pageWidthPt, pageHeightPt);
+            size = (Math.Min(size.Width, exportSize.Width * PxPerPoint),
+                Math.Min(size.Height, exportSize.Height * PxPerPoint));
             var edgeIsOnPage = edge switch
             {
                 TableCellBorderVisualEdge.Top => sourceRect.Top >= pageTopDip - 0.01
@@ -4224,10 +4228,15 @@ public sealed partial class DocumentView : Control
             TableCellBorderVisualPlan? cellBorderPlan)
         {
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
-            var pageBottomDip = pageTopDip + LayoutPaperSizeAt(pageIndex).Height;
+            // The editor can enforce a minimum display paper size. PDF surfaces must
+            // still be clipped to the actual exported sheet dimensions.
+            var layoutSize = LayoutPaperSizeAt(pageIndex);
+            var exportSize = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
+            var pageRightDip = _pageLeft + Math.Min(layoutSize.Width, exportSize.Width * PxPerPoint);
+            var pageBottomDip = pageTopDip + Math.Min(layoutSize.Height, exportSize.Height * PxPerPoint);
             var clippedLeft = Math.Max(sourceRect.Left, _pageLeft);
             var clippedTop = Math.Max(sourceRect.Top, pageTopDip);
-            var clippedRight = Math.Min(sourceRect.Right, _pageLeft + LayoutPaperSizeAt(pageIndex).Width);
+            var clippedRight = Math.Min(sourceRect.Right, pageRightDip);
             var clippedBottom = Math.Min(sourceRect.Bottom, pageBottomDip);
             if (clippedRight <= clippedLeft || clippedBottom <= clippedTop)
                 return;
@@ -4254,7 +4263,7 @@ public sealed partial class DocumentView : Control
             if (hasTableBorder)
             {
                 var fullyInsidePage = sourceRect.Left >= _pageLeft - 0.01
-                    && sourceRect.Right <= _pageLeft + LayoutPaperSizeAt(pageIndex).Width + 0.01
+                    && sourceRect.Right <= pageRightDip + 0.01
                     && sourceRect.Top >= pageTopDip - 0.01
                     && sourceRect.Bottom <= pageBottomDip + 0.01;
                 if (fullyInsidePage)
