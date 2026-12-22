@@ -102,6 +102,7 @@ public sealed class DocumentViewTextEffectsTests
                 {
                     DistanceEmu = TextEffectUnits.PointsToEmu(4),
                     DirectionAngle = TextEffectUnits.DegreesToAngle(90),
+                    ScaleX = 80000, ScaleY = 120000, SkewX = TextEffectUnits.DegreesToAngle(10), Alignment = "br",
                     Color = TextEffectColor.FromRgb("222222", 30)
                 })
                 .WithReflection(new TextReflectionEffect { StartOpacity = 50000, EndOpacity = 10000 });
@@ -137,6 +138,8 @@ public sealed class DocumentViewTextEffectsTests
 
             var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
             Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Shadow });
+            var shadow = Assert.Single(ops.OfType<PdfEffectGroup>(), op => op.Kind == PdfEffectKind.Shadow);
+            Assert.Equal(new PdfShadowTransform(0.8, 1.2, 10, 0, 1, 1), shadow.Parameters.ShadowTransform);
             Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Glow });
             Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Reflection });
             var text = Assert.Single(ops.OfType<PdfText>(), op => op.Text == "Effect text");

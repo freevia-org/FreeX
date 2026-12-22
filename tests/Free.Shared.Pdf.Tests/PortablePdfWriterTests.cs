@@ -8,6 +8,24 @@ namespace Free.Shared.Pdf.Tests;
 public sealed class PortablePdfWriterTests
 {
     [Fact]
+    public void ShadowTransform_IsAnchoredAndRenderedByBothPdfWriters()
+    {
+        var text = new PdfText(10, 30, 12, PdfFontFace.Regular, PdfColor.Black, "Shadow");
+        var parameters = new PdfEffectParameters(PdfColor.Black, 1, 0,
+            ShadowTransform: new PdfShadowTransform(0.5, 1.5, 0, 0, 1, 1));
+        var shadow = new PdfEffectGroup(PdfEffectKind.Shadow, 10, 20, 40, 30, parameters, [text]);
+        var m = PdfRenderGeometry.GetShadowTransform(shadow, parameters.ShadowTransform!);
+        (m.A * 50 + m.C * 20 + m.E).Should().Be(50);
+        (m.B * 50 + m.D * 20 + m.F).Should().Be(20);
+        var document = new PdfContentDocument([new PdfContentPage(100, 80, [shadow])]);
+        Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(document)).Should().Contain("0.5 0 0 1.5 25 -10 cm");
+        var scaled = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(document).Single();
+        var unscaled = new PdfContentDocument([new PdfContentPage(100, 80,
+            [shadow with { Parameters = parameters with { ShadowTransform = null } }])]);
+        scaled.SequenceEqual(Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(unscaled).Single()).Should().BeFalse();
+    }
+
+    [Fact]
     public void TextStrokeStyle_IsWrittenAndScaledWithPagePlacement()
     {
         var text = new PdfText(10, 40, 20, PdfFontFace.Regular, PdfColor.Black, "Outline")

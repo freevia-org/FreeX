@@ -80,7 +80,9 @@ public sealed partial class DocumentView
         if (plan.Shadow is { } shadow)
             ops.Add(new PdfEffectGroup(PdfEffectKind.Shadow, text.X, bottom, width, height,
                 new PdfEffectParameters(Color(shadow.Color), Opacity(shadow.Color), shadow.BlurDip / PxPerPoint,
-                    shadow.OffsetXDip / PxPerPoint, -shadow.OffsetYDip / PxPerPoint), [silhouette]));
+                    shadow.OffsetXDip / PxPerPoint, -shadow.OffsetYDip / PxPerPoint,
+                    ShadowTransform: new PdfShadowTransform(shadow.ScaleX, shadow.ScaleY, shadow.SkewXDegrees,
+                        shadow.SkewYDegrees, shadow.AnchorX, shadow.AnchorY)), [silhouette]));
         if (plan.Glow is { } glow)
             ops.Add(new PdfEffectGroup(PdfEffectKind.Glow, text.X, bottom, width, height,
                 new PdfEffectParameters(Color(glow.Color), Opacity(glow.Color), glow.RadiusDip / PxPerPoint),
@@ -241,9 +243,8 @@ public sealed partial class DocumentView
 
         if (plan.Shadow is { } shadow)
         {
-            var transform = Matrix.CreateTranslation(-bounds.Center.X, -bounds.Center.Y)
-                * Matrix.CreateScale(shadow.Scale, shadow.Scale)
-                * Matrix.CreateTranslation(bounds.Center.X + shadow.OffsetXDip, bounds.Center.Y + shadow.OffsetYDip);
+            var m = shadow.Transform(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            var transform = new Matrix(m.A, m.B, m.C, m.D, m.E, m.F);
             using (context.PushTransform(transform))
                 Halo(new SolidColorBrush(EffectColor(shadow.Color)), shadow.BlurDip);
         }
