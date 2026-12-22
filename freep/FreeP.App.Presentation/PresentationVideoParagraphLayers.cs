@@ -69,7 +69,7 @@ public static class PresentationVideoParagraphLayerPlanner
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(ranges);
 
-        if (shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 ||
+        if (shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || !double.IsFinite(shape.RotationDeg) ||
             shape.FlipH || shape.FlipV || shape.Effects?.Scene3d is not null ||
             shape.TextBody is not { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } body ||
             body.Paragraphs.Count == 0 || body.Paragraphs.Any(p => p.BulletKind == BulletKind.Image ||
