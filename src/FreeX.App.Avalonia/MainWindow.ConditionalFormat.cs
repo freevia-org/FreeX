@@ -156,10 +156,7 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var range = _session.SelectedRange;
-        RunConditionalFormatCommand(ConditionalFormatCommandPlanner.PlanClear(
-            _session.GetCurrentGroupedEditSheetIds(),
-            ResolveConditionalFormatSelectionRanges(range)));
+        RunRepeatableConditionalFormatClear(entireSheet: false);
     }
 
     /// <summary>Clears every conditional-format rule on the active sheet (one undo step).</summary>
@@ -168,10 +165,31 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var sheetId = _session.SelectedRange.Start.Sheet;
-        RunConditionalFormatCommand(ConditionalFormatCommandPlanner.PlanClear(
-            _session.GetCurrentGroupedEditSheetIds(),
-            [new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, CellAddress.MaxRow, CellAddress.MaxCol))]));
+        RunRepeatableConditionalFormatClear(entireSheet: true);
+    }
+
+    private void RunRepeatableConditionalFormatClear(bool entireSheet)
+    {
+        ConditionalFormatCommandExecutionPlan CreatePlan()
+        {
+            var range = _session.SelectedRange;
+            var sheetId = _session.ActiveSheet.Id;
+            return ConditionalFormatCommandPlanner.PlanClear(
+                _session.GetCurrentGroupedEditSheetIds(),
+                entireSheet
+                    ? [new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, CellAddress.MaxRow, CellAddress.MaxCol))]
+                    : ResolveConditionalFormatSelectionRanges(range));
+        }
+
+        var plan = CreatePlan();
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() => CreatePlan().Command);
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get(plan.FailureResourceKey));
+            return;
+        }
+
+        ApplyConditionalFormatRefresh(plan.RefreshPolicy, ResolveConditionalFormatStatus(plan.SuccessStatus));
     }
 
     private IReadOnlyList<GridRange> ResolveConditionalFormatSelectionRanges(GridRange fallbackRange)
