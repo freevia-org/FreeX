@@ -2126,6 +2126,12 @@ public sealed partial class FormulaEvaluator
         if (node.Arguments.Count > 4) matchArgs.Add(node.Arguments[4]);
         if (node.Arguments.Count > 5) matchArgs.Add(node.Arguments[5]);
         var match = EvaluateNode(new FunctionCallNode("XMATCH", matchArgs), context);
+        if (match == ErrorValue.NA && node.Arguments.Count >= 4 && node.Arguments[3] is not OmittedArgumentNode)
+        {
+            // A lookup-value error propagates; only a missing match selects if_not_found.
+            if (EvaluateNode(node.Arguments[0], context) is ErrorValue valueError) return valueError;
+            return EvaluateXlookupFallbackReference(node.Arguments[3], context);
+        }
         if (match is ErrorValue) return match;
         if (match is not NumberValue index) return ErrorValue.Value;
         var indexNode = new NumberNode(index.Value);
@@ -2134,6 +2140,26 @@ public sealed partial class FormulaEvaluator
             : [node.Arguments[2], new NumberNode(0), indexNode];
         // For a single-column/row return, INDEX's zero axis retains the chosen cell.
         return EvaluateIndexAsReference(new FunctionCallNode("INDEX", indexArgs), context);
+    }
+
+    private ScalarValue EvaluateXlookupFallbackReference(FormulaNode node, IEvalContext context)
+    {
+        if (node is FunctionCallNode { FunctionName: "IF" } conditional && conditional.Arguments.Count is 2 or 3)
+        {
+            var condition = EvaluateNode(conditional.Arguments[0], context);
+            if (condition is ErrorValue error) return error;
+            var taken = TryCoerceCondition(condition);
+            if (taken is null) return ErrorValue.Value;
+            return taken.Value
+                ? EvaluateXlookupFallbackReference(conditional.Arguments[1], context)
+                : conditional.Arguments.Count == 3
+                    ? EvaluateXlookupFallbackReference(conditional.Arguments[2], context)
+                    : FalseValue;
+        }
+        if (node is CellRefNode or RangeRefNode or NamedRangeNode or FullColumnRangeRefNode or FullRowRangeRefNode ||
+            node is FunctionCallNode { FunctionName: "INDEX" or "OFFSET" or "INDIRECT" or "CHOOSE" or "XLOOKUP" })
+            return EvaluateChooseAsReference(new FunctionCallNode("CHOOSE", [new NumberNode(1), node]), context);
+        return EvaluateNode(node, context);
     }
 
     private ScalarValue EvaluateReferenceReturningFunction(FunctionCallNode node, IEvalContext context)
