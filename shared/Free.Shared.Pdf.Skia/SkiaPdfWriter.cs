@@ -897,9 +897,22 @@ public static class SkiaPdfWriter
         switch (group.Kind)
         {
             case PdfEffectKind.Shadow:
+                canvas.Save();
+                canvas.Translate((float)parameters.OffsetX, (float)-parameters.OffsetY);
+                if (parameters.ShadowTransform is { } transform)
+                {
+                    var x = (float)(group.BoundsX + group.BoundsWidth * transform.AnchorX);
+                    var y = (float)(pageHeight - group.BoundsY - group.BoundsHeight * (1 - transform.AnchorY));
+                    canvas.Translate(x, y);
+                    canvas.Skew((float)Math.Tan(transform.SkewXDegrees * Math.PI / 180),
+                        (float)Math.Tan(transform.SkewYDegrees * Math.PI / 180));
+                    canvas.Scale((float)transform.ScaleX, (float)transform.ScaleY);
+                    canvas.Translate(-x, -y);
+                }
                 RenderEffectPass(canvas, group.Ops, parameters.Color, opacity,
-                    parameters.OffsetX, parameters.OffsetY, parameters.Radius * 0.5,
+                    0, 0, parameters.Radius * 0.5,
                     pageHeight, typefaces, fillPaint, strokePaint, textPaint, textRenderer, imageDiagnostics);
+                canvas.Restore();
                 break;
             case PdfEffectKind.Glow:
                 RenderEffectPass(canvas, group.Ops, parameters.Color, opacity * 0.72,
