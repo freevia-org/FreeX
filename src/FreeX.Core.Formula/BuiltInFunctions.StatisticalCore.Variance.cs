@@ -124,7 +124,12 @@ public static partial class BuiltInFunctions
         foreach (var arg in args)
         {
             if (arg is ErrorValue e) return e;
-            if (arg is RangeValue rv)
+            if (arg is ReferencedScalarValue referenced)
+            {
+                if (TryReferencedNumber(referenced, out double value, out var error)) nums.Add(value);
+                else if (error is not null) return error;
+            }
+            else if (arg is RangeValue rv)
             {
                 var (rangeNums, rangeError) = CollectRangeNumbers(rv);
                 if (rangeError is not null) return rangeError;
@@ -136,6 +141,11 @@ public static partial class BuiltInFunctions
             else if (arg is DirectTextLiteralValue direct)
             {
                 if (!TryDirectTextNumber(direct, out double value)) return ErrorValue.Value;
+                nums.Add(value);
+            }
+            else if (arg is TextValue text)
+            {
+                if (!ExcelTextNumberParser.TryParse(text.Value, out double value)) return ErrorValue.Value;
                 nums.Add(value);
             }
         }

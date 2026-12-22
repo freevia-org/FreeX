@@ -894,7 +894,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaAggregateContrastLocations("MINA($E1:$E3)=0", "B1", "B2");
         AssertFormulaAggregateContrastLocations("MAXA($E1:$E3)=1", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("AVERAGEA(\"25\",$A1,125)=75", "B1", "B3");
-        AssertFormulaAggregateContrastLocations("AVERAGEA(\"\",$D5:$D6)=0", "B1", "B2", "B3", "B4");
+        AssertFormulaAggregateContrastLocations("AVERAGEA(0,$D5:$D6)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("MINA($D5:$D6)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("MAXA($D5:$D6)=0", "B1", "B2", "B3", "B4");
     }
@@ -1200,7 +1200,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaAggregateContrastLocations("STDEVPA($E1:$E3)=0.5", "B1", "B2");
         AssertFormulaAggregateContrastLocations("VARA($D1:$D3)=72", "B1", "B2");
         AssertFormulaAggregateContrastLocations("VARPA($E1:$E3)=0.25", "B1", "B2");
-        AssertFormulaAggregateContrastLocations("VARA(\"5\",TRUE,\"\")=7", "B1", "B2", "B3", "B4");
+        AssertFormulaAggregateContrastLocations("VARA(\"5\",TRUE,0)=7", "B1", "B2", "B3", "B4");
     }
 
     [Fact]

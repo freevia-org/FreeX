@@ -7958,11 +7958,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textSlotHeight = Math.Max(0, rowHeight - (gridlineInset * 2));
             var textSlotOffset = verticalAlignment switch
             {
-                CellVAlign.Top => materialization.BaselineOffset,
-                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2) + materialization.BaselineOffset / 2,
+                CellVAlign.Top => 0,
+                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2),
                 _ => Math.Max(0, textSlotHeight - textHeight),
             };
-            var textTop = top + gridlineInset + textSlotOffset;
+            var textTop = top + gridlineInset + textSlotOffset + materialization.BaselineOffset;
 
             var cellRight = left + colWidth;
             var spillLeft = textLeft;
@@ -10475,7 +10475,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double fontSize,
         TextDecorationCollection? textDecorations,
         bool selected,
-        CellAddress address,
+        CellAddress displayAddress,
         double indentPadding = 0,
         int textRotation = 0,
         CellStyle? style = null,
@@ -10498,6 +10498,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool trackActiveCell = true,
         bool renderOnly = false)
     {
+        // The visible border may stand in for a merged cell whose anchor is offscreen.
+        // Content and commands belong to the anchor even when the border occupies another slot.
+        var address = mergeRegion?.Start ?? displayAddress;
         var applySelectionFill = selected &&
             address != _session.ActiveCell &&
             mergeRegion?.Contains(_session.ActiveCell) != true;
@@ -10538,7 +10541,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             richRuns: richRuns,
             flowDirection: flowDirection,
             commentDisplay: commentDisplay,
-            errorIndicator: HasErrorIndicatorAt(address),
+            errorIndicator: HasErrorIndicatorAt(displayAddress),
             fontFamily: fontFamily,
             suppressDefaultGridlines: CellSurfaceGridlinePlanner.HasVisibleFill(
                 style,
@@ -10594,8 +10597,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain available through the persistent worksheet automation surface.
         var representsActiveCell = trackActiveCell && (address == _session.ActiveCell ||
             mergeRegion?.Contains(_session.ActiveCell) == true);
-        var contentAddress = mergeRegion?.Start ?? address;
-        var automationAddress = representsActiveCell ? _session.ActiveCell : contentAddress;
+        var automationAddress = representsActiveCell ? _session.ActiveCell : address;
         accessibleCell.SetAutomationOwner(_sheetGridHost, automationAddress.Row, automationAddress.Col);
 
         // The active cell (not just any selected cell) is made a REAL focusable/focus-tracked
@@ -10624,7 +10626,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
             if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
-                RecordBorderDrawPress(border, address, args);
+                RecordBorderDrawPress(border, displayAddress, args);
             if (point.Properties.IsLeftButtonPressed &&
                 _formulaRangeEditingSession.ShouldAppendDisjointReference(
                     FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers)) &&
@@ -10652,7 +10654,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 // Right-click selects the clicked cell (so the menu commands target it) and then
                 // opens the worksheet cell context menu, built from the shared neutral plan.
-                if (!IsSelectedCell(address))
+                if (!IsSelectedCell(address, mergeRegion))
                     SelectCell(address);
                 OpenWorksheetCellContextMenu((Control?)_activeCellBorder ?? _sheetGridHost, clickedCell: address);
                 args.Handled = true;
@@ -10696,7 +10698,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // selection-drag so the drag extent becomes the range that gets bordered.
             if (!IsBorderDrawModeActive &&
                 (TryBeginAutofillDrag(args, border, address) ||
-                 TryBeginSelectionMoveDrag(args, border, address)))
+                 TryBeginSelectionMoveDrag(args, border, displayAddress)))
             {
                 args.Handled = true;
                 return;
@@ -13430,7 +13432,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
-        var textMarginTop = superSubOffsetDip;  // negative = up (superscript), positive = down (subscript)
+        // Oriented text keeps its existing margin-based layout. Unrotated text is shifted
+        // after alignment so the full baseline offset applies for every vertical alignment.
+        var textMarginTop = CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation) ? superSubOffsetDip : 0;
         // Fill alignment and vertical (rotation 255) text always render left-anchored regardless of
         // the cell's configured alignment (see the TextAlignment assignment just below).
         var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left : textAlignment;
@@ -13517,7 +13521,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 distributedText: horizontalAlignment == CellHAlign.Distributed,
                 textContentWidth: Math.Max(1, cellWidth - 2 * scaledBorderThickness),
                 textContentHeight: Math.Max(1, cellHeight - 2 * scaledBorderThickness),
-                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment);
+                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment,
+                baselineOffset: superSubOffsetDip);
 
         if (isWorksheetCell && style is { AccountingUnderline: true } && !string.IsNullOrEmpty(text) &&
             conditionalDataBar is not { ShowValue: false } && conditionalIcon is not { ShowValue: false })
@@ -13610,7 +13615,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool distributedText = false,
         double textContentWidth = 80,
         double textContentHeight = 20,
-        CellVAlign? verticalTextAlignment = null)
+        CellVAlign? verticalTextAlignment = null,
+        double baselineOffset = 0)
     {
         var content = new AvaloniaGrid { ClipToBounds = true };
 
@@ -13662,9 +13668,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (conditionalDataBar is not { ShowValue: false } &&
             conditionalIcon is not { ShowValue: false } &&
             (conditionalIcon is null || cellWidth > conditionalIcon.Value.TextGutter * zoomFactor && cellHeight > 0))
-            content.Children.Add(distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
+        {
+            var textContent = distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
                 ? DistributedCellText.Create(textBlock, textContentWidth, textContentHeight, distributedText, verticalTextAlignment)
-                : textBlock);
+                : textBlock;
+            if (baselineOffset != 0)
+                textContent.RenderTransform = new TranslateTransform(0, baselineOffset);
+            content.Children.Add(textContent);
+        }
 
         if (conditionalIcon is { } iconGlyph)
             content.Children.Add(CreateConditionalIconLayer(iconGlyph, zoomFactor, isRightToLeft));

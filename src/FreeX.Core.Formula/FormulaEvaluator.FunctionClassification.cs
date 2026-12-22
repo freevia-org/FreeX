@@ -54,7 +54,7 @@ public sealed partial class FormulaEvaluator
         "STDEV", "STDEV.S", "STDEVP", "STDEV.P", "STDEVA", "STDEVPA",
         "VAR", "VAR.S", "VAR.P", "VARP", "VARA", "VARPA",
         "MEDIAN",
-        "GEOMEAN", "HARMEAN", "AVEDEV", "SKEW", "SKEW.P", "KURT",
+        "GEOMEAN", "HARMEAN", "AVEDEV", "DEVSQ", "SKEW", "SKEW.P", "KURT",
         "COVAR", "COVARIANCE.P", "COVARIANCE.S", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX",
         // R84-formula-stat-regression-5-1: CORREL/PEARSON are literally the same computation
         // (Pearson just calls Correl) and FORECAST(.LINEAR) shares the same paired-source

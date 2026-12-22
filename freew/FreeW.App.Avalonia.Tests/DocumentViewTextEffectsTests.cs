@@ -11,6 +11,49 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewTextEffectsTests
 {
     [Fact]
+    public async Task BidiTextEffects_PaintShapedRunsWithoutReplacingPlainText()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("plain "));
+            paragraph.Runs.Add(new Run("\u05d0\u05d1\u05d2")
+            {
+                Formatting = RunFormatting.Default with
+                {
+                    TextEffects = ((RunTextEffects?)null).WithFill(TextFillEffect.LinearGradient(0,
+                        new TextGradientStop(0, TextEffectColor.FromRgb("FF0000")),
+                        new TextGradientStop(100000, TextEffectColor.FromRgb("0000FF"))))
+                }
+            });
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open())
+                view.Render(context);
+
+            static IEnumerable<Drawing> Descendants(Drawing item)
+            {
+                yield return item;
+                if (item is DrawingGroup group)
+                foreach (var child in group.Children)
+                    foreach (var nested in Descendants(child))
+                        yield return nested;
+            }
+            var drawings = Descendants(drawing).ToArray();
+            Assert.True(drawings.OfType<GeometryDrawing>().Any(d => d.Brush is LinearGradientBrush),
+                string.Join(", ", drawings.GroupBy(d => d.GetType().Name).Select(g => $"{g.Key}: {g.Count()}")));
+            Assert.Contains(drawings.OfType<GlyphRunDrawing>(), d => d.GlyphRun is not null);
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+    }
+
+    [Fact]
     public async Task TextEffects_PaintGlyphGeometryAndExportTheSameEffects()
     {
         var ran = await HeadlessUiThread.Run(() =>

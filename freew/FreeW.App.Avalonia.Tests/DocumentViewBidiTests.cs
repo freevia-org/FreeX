@@ -42,7 +42,7 @@ public sealed class DocumentViewBidiTests
             TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx"),
             "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
         var compact = new string(source.Where(c => !char.IsWhiteSpace(c)).ToArray());
-        compact.Should().Contain("if(pc.BidiLayoutis{}layout){usingvarpaintClip=pc.PaintClipis{}clip?(IDisposable)context.PushClip(newRect(0,pc.Y+clip.Top,Bounds.Width,Math.Max(0,clip.Bottom-clip.Top))):null;layout.Draw(context,newPoint(pc.X+pc.BidiOriginOffset,pc.Y));}");
+        compact.Should().Contain("if(pc.BidiLayoutis{}layout){usingvarpaintClip=pc.PaintClipis{}clip?(IDisposable)context.PushClip(newRect(0,pc.Y+clip.Top,Bounds.Width,Math.Max(0,clip.Bottom-clip.Top))):null;DrawBidiWithEffects(context,layout,newPoint(pc.X+pc.BidiOriginOffset,pc.Y));}");
     }
 
     [Fact]

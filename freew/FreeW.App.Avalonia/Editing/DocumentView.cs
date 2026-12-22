@@ -12793,7 +12793,7 @@ public sealed partial class DocumentView : Control
                         W = k == 0 ? element.Width : 0,
                         IsBidiGlyph = true,
                         IsRightToLeft = element.Rtl,
-                        BidiLayout = element.Start == 0 && k == 0 ? bidiLine.Layout : null,
+                        BidiLayout = element.Start == 0 && k == 0 ? bidiLine : null,
                         BidiOriginOffset = -element.X
                     };
                 }
@@ -13434,7 +13434,7 @@ public sealed partial class DocumentView : Control
                                     {
                                         X = lineOrigin + element.X, W = k == 0 ? element.Width : 0,
                                         IsBidiGlyph = true, IsRightToLeft = element.Rtl,
-                                        BidiLayout = element.Start == 0 && k == 0 ? bidi.Layout : null,
+                                        BidiLayout = element.Start == 0 && k == 0 ? bidi : null,
                                         BidiOriginOffset = -element.X
                                     };
                                 }
@@ -15574,7 +15574,7 @@ public sealed partial class DocumentView : Control
                 using var paintClip = pc.PaintClip is { } clip
                     ? (IDisposable)context.PushClip(new Rect(0, pc.Y + clip.Top, Bounds.Width, Math.Max(0, clip.Bottom - clip.Top)))
                     : null;
-                layout.Draw(context, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
+                DrawBidiWithEffects(context, layout, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
             }
 
         foreach (var glyph in _automaticHyphenGlyphs)
@@ -32090,7 +32090,7 @@ public sealed partial class DocumentView : Control
         bool IsTextElementContinuation = false,
         bool IsBidiGlyph = false,
         bool IsRightToLeft = false,
-        TextLayout? BidiLayout = null,
+        BidiLine? BidiLayout = null,
         double BidiOriginOffset = 0,
         Equation? Equation = null,
         EquationVisualPlan? EquationPlan = null,
