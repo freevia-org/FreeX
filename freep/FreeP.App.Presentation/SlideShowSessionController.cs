@@ -668,10 +668,10 @@ public sealed partial class SlideShowSessionController
         switch (action)
         {
             case HyperlinkActionKind.NextSlide:
-                command = SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, 1);
+                command = PlanRelativeHyperlinkJump(1);
                 return true;
             case HyperlinkActionKind.PreviousSlide:
-                command = SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, -1);
+                command = PlanRelativeHyperlinkJump(-1);
                 return true;
             case HyperlinkActionKind.FirstSlide:
                 command = PlanFirstSlide();
@@ -694,6 +694,11 @@ public sealed partial class SlideShowSessionController
                 return false;
         }
     }
+
+    private SlideShowHostCommand PlanRelativeHyperlinkJump(int direction) =>
+        SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, direction,
+            _revealedHiddenSlideSourceIndex >= 0 ? _revealedHiddenSlideSourceIndex : null,
+            _playbackRoute.SourceSlideIndices);
 
     /// <summary>
     /// Jumps to whichever route slide was on screen immediately before the current one --
@@ -777,6 +782,12 @@ public sealed partial class SlideShowSessionController
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(callbacks);
+
+        if (command.Kind == SlideShowHostCommandKind.None)
+        {
+            if (command.StopAutoAdvance) callbacks.StopAutoAdvance();
+            return;
+        }
 
         // Round-173 F1: RevealHiddenSlide deliberately leaves Controller parked on the
         // underlying route slide (see that method's own doc comment), so a click-step
