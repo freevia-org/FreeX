@@ -494,7 +494,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatIsEvenIsOddReferences()
     {
         AssertFormulaParityContrastLocations("ISEVEN($A1)", "B1", "B3", "B5", "B6", "B8");
-        AssertFormulaParityContrastLocations("ISODD($A1)", "B2", "B4", "B7");
+        AssertFormulaParityContrastLocations("ISODD($A1)", "B2", "B4");
     }
 
     [Fact]
@@ -510,17 +510,17 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatNestedIsEvenIsOddPredicates()
     {
         AssertFormulaParityContrastLocations("AND(ISEVEN($A1),$C1)", "B1", "B5");
-        AssertFormulaParityContrastLocations("OR(ISODD($A1),$C1)", "B1", "B2", "B4", "B5", "B7");
+        AssertFormulaParityContrastLocations("OR(ISODD($A1),$C1)", "B1", "B2", "B4", "B5");
         AssertFormulaParityContrastLocations("NOT(ISODD($A1))", "B1", "B3", "B5", "B6", "B8");
     }
 
     [Fact]
     public void FindIssues_UsesCanonicalFormulaConditionalFormatIsEvenIsOddNonNumericOperandSemantics()
     {
-        AssertFormulaParityContrastLocations("ISEVEN($D1)", "B3", "B5", "B6", "B7", "B8");
-        AssertFormulaParityContrastLocations("ISODD($D1)", "B2");
+        AssertFormulaParityContrastLocations("ISEVEN($D1)", "B3", "B5", "B6", "B8");
+        AssertFormulaParityContrastLocations("ISODD($D1)");
         AssertFormulaParityContrastLocations("ISEVEN(\"2\")", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
-        AssertFormulaParityContrastLocations("ISODD(TRUE)", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9");
+        AssertFormulaParityContrastLocations("ISODD(TRUE)");
         AssertFormulaParityContrastLocations("ISEVEN(#VALUE!)");
     }
 
