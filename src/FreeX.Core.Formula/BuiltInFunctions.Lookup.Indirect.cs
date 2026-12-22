@@ -213,7 +213,12 @@ public static partial class BuiltInFunctions
                 && CompleteIndirectRangeFromNamedFormula(ctx, scopedFormulaRange, out range, out error);
         }
 
-        if (sheetName is null && ctx.TryResolveNamedRange(refText) is { } namedRange)
+        // INDIRECT resolves text in the calling worksheet, even when the text occurs inside
+        // a workbook-defined formula whose ordinary name references use workbook scope.
+        var indirectNameRange = ctx.CurrentWorkbook is { } nameWorkbook && ctx.CurrentSheet is { } nameSheet
+            ? nameWorkbook.TryGetNamedRange(refText, nameSheet.Id, out var hostRange) ? hostRange : (GridRange?)null
+            : ctx.TryResolveNamedRange(refText);
+        if (sheetName is null && indirectNameRange is { } namedRange)
         {
             var namedSheetName = ctx.TryGetSheetName(namedRange.Start.Sheet);
             if (namedSheetName is null)
