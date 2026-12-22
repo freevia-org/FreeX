@@ -65,6 +65,117 @@ public sealed class CustomGeomEffectsTests
             "quadratic Bézier should be elevated to cubic");
     }
 
+    [Theory]
+    [InlineData(360, 4, 170, 70, 110, 90)]
+    [InlineData(-360, 4, 170, 70, 110, 50)]
+    [InlineData(720, 8, 170, 70, 110, 90)]
+    [InlineData(-720, 8, 170, 70, 110, 50)]
+    [InlineData(540, 6, 50, 70, 110, 90)]
+    [InlineData(-540, 6, 50, 70, 110, 50)]
+    [InlineData(450, 5, 110, 90, 110, 90)]
+    public void BuildCustom_FullTurnsAreVisibleAndContinueFromTheirEndpoint(
+        double sweep, int arcCount, double endX, double endY, double firstX, double firstY)
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new CustomSegment(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new CustomSegment(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: 0, SwAng: sweep));
+        path.Segments.Add(new CustomSegment(CustomSegmentKind.LineTo, X: 90, Y: 60));
+
+        var contour = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(10, 20, 200, 100))
+            .Contours.Should().ContainSingle().Subject;
+        var arcs = contour.Segments.Take(arcCount).ToArray();
+        arcs.Should().OnlyContain(s => s.Kind == ShapeSegmentKind.Arc && !s.LargeArc &&
+            s.SweepClockwise == (sweep > 0) && s.RadiusX == 60 && s.RadiusY == 20);
+        arcs[0].End.X.Should().BeApproximately(firstX, 0.0001);
+        arcs[0].End.Y.Should().BeApproximately(firstY, 0.0001);
+        arcs[^1].End.X.Should().BeApproximately(endX, 0.0001);
+        arcs[^1].End.Y.Should().BeApproximately(endY, 0.0001);
+        contour.Segments.Should().HaveCount(arcCount + 1);
+        contour.Segments[^1].Should().Be(ShapeSegment.LineTo(new LayoutPoint(190, 80)));
+    }
+
+    [Fact]
+    public void BuildCustom_SubTurnArcRetainsLargeArcFlag()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new CustomSegment(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new CustomSegment(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: 0, SwAng: 270));
+        var arc = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100))
+            .Contours.Single().Segments.Single();
+        arc.LargeArc.Should().BeTrue();
+        arc.End.X.Should().BeApproximately(50, 0.0001);
+        arc.End.Y.Should().BeApproximately(30, 0.0001);
+    }
+
+    [Fact]
+    public void BuildCustom_EllipseAnglesAreRaysInPathSpace()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: 45, SwAng: 90));
+        var arc = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 200, 100))
+            .Contours.Single().Segments.Single();
+        // The 45-degree ray intersects the ellipse at equal x/y offsets (sqrt(320)).
+        arc.End.X.Should().BeApproximately(160 - 4 * Math.Sqrt(320), 0.0001);
+        arc.End.Y.Should().BeApproximately(50, 0.0001);
+        arc.RadiusX.Should().Be(80);
+        arc.RadiusY.Should().Be(20);
+    }
+
+    [Fact]
+    public void BuildCustom_ArcAfterCloseStartsAtTheClosedFigureOrigin()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.LineTo, X: 10, Y: 10));
+        path.Segments.Add(new(CustomSegmentKind.Close));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var contours = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100)).Contours;
+        contours.Should().HaveCount(2);
+        contours[1].Start.Should().Be(new LayoutPoint(80, 50));
+        contours[1].Segments.Single().End.X.Should().BeApproximately(50, 0.0001);
+        contours[1].Segments.Single().End.Y.Should().BeApproximately(70, 0.0001);
+    }
+
+    [Fact]
+    public void BuildCustom_NonfiniteArcDoesNotPoisonFollowingSegments()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: double.NaN, SwAng: 90));
+        path.Segments.Add(new(CustomSegmentKind.LineTo, X: 60, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var segments = CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100))
+            .Contours.Single().Segments;
+        segments.Should().HaveCount(2);
+        segments[0].Should().Be(ShapeSegment.LineTo(new LayoutPoint(60, 50)));
+        segments[1].End.X.Should().BeApproximately(30, 0.0001);
+        segments[1].End.Y.Should().BeApproximately(70, 0.0001);
+    }
+
+    [Fact]
+    public void FullTurnArc_RoundTripsAsOneDrawingMlArcAndRendersAsFourSegments()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 360));
+        path.Segments.Add(new(CustomSegmentKind.Close));
+        var shape = new SlideShape { Id = 1, Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle, ExtentCxEmu = 914400, ExtentCyEmu = 914400 };
+        shape.CustomGeometry.Add(path);
+        var presentation = PresentationModel.CreateEmpty();
+        presentation.Slides[0].Shapes.Clear();
+        presentation.Slides[0].Shapes.Add(shape);
+        using var stream = new System.IO.MemoryStream();
+        FreeP.Core.IO.PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var loaded = FreeP.Core.IO.PptxPackageReader.Read(stream).Slides[0].Shapes[0].CustomGeometry.Single();
+        loaded.Segments[1].SwAng.Should().Be(360);
+        loaded.Segments.Should().HaveCount(3);
+        CustomGeometryBuilder.BuildCustom([loaded], new LayoutRect(0, 0, 100, 100))
+            .Contours.Single().Segments.Should().HaveCount(4);
+    }
+
     [Fact]
     public void BuildCustom_OffsetBounds_ScalesCorrectly()
     {
@@ -229,6 +340,38 @@ public sealed class CustomGeomEffectsTests
         shapeOp.Effects!.HasOuterShadow.Should().BeTrue();
         shapeOp.Effects.OuterShadowDirDeg.Should().BeApproximately(135.0, 0.1);
         shapeOp.Effects.OuterShadowBlurDip.Should().BeApproximately(63500.0 / 9525.0, 0.1);
+    }
+
+    [Fact]
+    public void Compositor_CustomPaths_PreservesIndependentPaintAndWinding()
+    {
+        static CustomGeometryPath Rectangle(bool reverse, bool fill, bool stroke)
+        {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100, Fill = fill, Stroke = stroke };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            return path;
+        }
+
+        var shape = new SlideShape { Id = 1, Kind = SlideShapeKind.AutoShape,
+            ExtentCxEmu = 952500, ExtentCyEmu = 952500 };
+        shape.CustomGeometry.Add(Rectangle(false, true, false));
+        shape.CustomGeometry.Add(Rectangle(true, true, true));
+        var p = PresentationModel.CreateEmpty();
+        p.Slides[0].Shapes.Clear();
+        p.Slides[0].Shapes.Add(shape);
+
+        var op = SlideCompositor.Compose(p, p.Slides[0]).OfType<DrawOp.Shape>().Single();
+        var paths = op.PathPaints!;
+        paths.Should().HaveCount(2);
+        paths[0].Fill.Should().BeTrue();
+        paths[0].Stroke.Should().BeFalse();
+        paths[1].Stroke.Should().BeTrue();
+        paths[0].Geometry.Contours.Single().Segments[0].End.Should().NotBe(
+            paths[1].Geometry.Contours.Single().Segments[0].End);
     }
 
     [Fact]

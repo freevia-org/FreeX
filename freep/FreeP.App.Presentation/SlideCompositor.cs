@@ -463,11 +463,6 @@ public static class SlideCompositor
         var anchor = PlaceholderResolver.ResolveAnchor(shape, slide, presentation);
         var boundsDip = AnchorToBounds(anchor);
 
-        // Build geometry from the resolved bounds.
-        var geometry = shape.CustomGeometry.Count > 0
-            ? CustomGeometryBuilder.BuildCustom(shape.CustomGeometry, boundsDip)
-            : ShapeGeometryBuilder.Build(shape.AutoShapeKind, boundsDip, shape.PresetGeometryAdjustments);
-
         // Placeholder inheritance source (layout, then master) -- shared by fill/outline/text
         // resolution below. A shape that is itself a placeholder and omits Fill/Outline/TextBody
         // is the normal "inherit from layout/master" authoring pattern (PowerPoint itself omits
@@ -561,10 +556,20 @@ public static class SlideCompositor
             elbowRouteDip = pts;
         }
 
+        // Keep paths separate for painting: opposite winding in distinct a:path
+        // elements must not cancel. The aggregate remains available for bounds.
+        var pathPaints = shape.CustomGeometry.Count > 0
+            ? shape.CustomGeometry.Select(path => new ShapePathPaint(
+                CustomGeometryBuilder.BuildCustom([path], boundsDip), path.Fill, path.Stroke)).ToArray()
+            : null;
+        var geometry = shape.CustomGeometry.Count > 0
+            ? CustomGeometryBuilder.BuildCustom(shape.CustomGeometry, boundsDip)
+            : ShapeGeometryBuilder.Build(shape.AutoShapeKind, boundsDip, shape.PresetGeometryAdjustments);
         ops.Add(new DrawOp.Shape
         {
             ShapeId = shape.Id,
             Geometry = geometry,
+            PathPaints = pathPaints,
             Fill = fill,
             Outline = outline,
             RotationDeg = anchor.RotationDeg,

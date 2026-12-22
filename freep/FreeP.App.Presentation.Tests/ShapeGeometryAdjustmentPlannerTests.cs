@@ -441,6 +441,39 @@ public sealed class ShapeGeometryAdjustmentPlannerTests
     }
 
     [Fact]
+    public void Build_CustomGeometry_SkipsInvalidArcBeforeValidArc()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, StAng: double.NaN, SwAng: 90));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 30, HR: 20, SwAng: 90));
+        var shape = MakeCustomShape(path);
+        var plan = ShapeGeometryAdjustmentPlanner.Build(shape, Bounds);
+        plan.Handles.Select(h => h.Name).Should().NotContain(n => n.StartsWith("arc:0:1:"));
+        plan.Handles.Select(h => h.Name).Should().Contain("arc:0:2:end");
+        var rendered = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single().Segments.Single();
+        plan.Handles.Single(h => h.Name == "arc:0:2:end").PositionDip.X.Should().BeApproximately(rendered.End.X, 0.0001);
+        plan.Handles.Single(h => h.Name == "arc:0:2:end").PositionDip.Y.Should().BeApproximately(rendered.End.Y, 0.0001);
+        ShapeGeometryAdjustmentPlanner.BuildMutationPlan(shape, Bounds, "arc:0:2:end", new LayoutPoint(30, 20))
+            .ArcPoint.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Build_CustomEllipseArc_HandlesMatchPolarRenderedEndpoint()
+    {
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: 45, SwAng: 90));
+        var shape = MakeCustomShape(path);
+        var handle = ShapeGeometryAdjustmentPlanner.Build(shape, Bounds).Handles.Single(h => h.Name == "arc:0:1:end");
+        handle.PositionDip.X.Should().BeApproximately(170 - 4 * Math.Sqrt(320), 0.0001);
+        handle.PositionDip.Y.Should().BeApproximately(70, 0.0001);
+        var arc = CustomGeometryBuilder.BuildCustom([path], Bounds).Contours.Single().Segments.Single();
+        arc.End.X.Should().BeApproximately(handle.PositionDip.X, 0.0001);
+        arc.End.Y.Should().BeApproximately(handle.PositionDip.Y, 0.0001);
+    }
+
+    [Fact]
     public void Build_CustomGeometry_ExposesArcAngleAndRadiusHandles()
     {
         var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
