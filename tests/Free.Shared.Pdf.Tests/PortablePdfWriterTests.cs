@@ -8,6 +8,28 @@ namespace Free.Shared.Pdf.Tests;
 public sealed class PortablePdfWriterTests
 {
     [Fact]
+    public void TextStrokeStyle_IsWrittenAndScaledWithPagePlacement()
+    {
+        var text = new PdfText(10, 40, 20, PdfFontFace.Regular, PdfColor.Black, "Outline")
+        {
+            FillText = false, StrokeColor = PdfColor.Black, StrokeWidth = 2,
+            StrokeDash = new PdfDashPattern([8, 6, 2, 6], 1), StrokeCap = PdfStrokeCap.Square,
+            StrokeJoin = PdfStrokeJoin.Bevel
+        };
+        var page = new PdfContentPage(100, 80, [text]);
+        var pdf = Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(new PdfContentDocument([page])));
+        pdf.Should().Contain("2 J").And.Contain("2 j").And.Contain("[8 6 2 6] 1 d").And.Contain("1 Tr");
+        var mapped = PdfContentPagePlacement.MapOps(page, 0, 0, 200, 160, 160).OfType<PdfText>().Single();
+        mapped.StrokeDash.Should().BeEquivalentTo(new PdfDashPattern([16, 12, 4, 12], 2));
+        mapped.StrokeCap.Should().Be(PdfStrokeCap.Square);
+        mapped.StrokeJoin.Should().Be(PdfStrokeJoin.Bevel);
+        var dashed = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(new PdfContentDocument([page])).Single();
+        var solidPage = new PdfContentPage(100, 80, [text with { StrokeDash = null }]);
+        var solid = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(new PdfContentDocument([solidPage])).Single();
+        dashed.SequenceEqual(solid).Should().BeFalse();
+    }
+
+    [Fact]
     public void Write_EmitsValidPdfWithTextFillAndStroke()
     {
         var page = new PdfContentPage(612, 792, new PdfDrawOp[]

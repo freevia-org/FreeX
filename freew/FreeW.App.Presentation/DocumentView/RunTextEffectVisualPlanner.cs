@@ -30,7 +30,10 @@ public sealed record TextEffectOutlinePlan(
     TextEffectFillPlan Fill,
     IReadOnlyList<double> DashPattern,
     bool RoundCap,
-    TextOutlineJoin Join);
+    TextOutlineJoin Join)
+{
+    public bool SquareCap { get; init; }
+}
 
 /// <summary>A resolved outer shadow: an offset, blurred, tinted copy of the glyphs.</summary>
 public sealed record TextEffectShadowPlan(double OffsetXDip, double OffsetYDip, double BlurDip, double Scale, TextEffectArgb Color);
@@ -133,7 +136,7 @@ public static class RunTextEffectVisualPlanner
             BuildFill(outline.Fill, scheme),
             DashPattern(outline.Dash),
             RoundCap: outline.Cap == "rnd",
-            outline.Join);
+            outline.Join) { SquareCap = outline.Cap == "sq" };
     }
 
     private static TextEffectShadowPlan? BuildShadow(TextShadowEffect? shadow, ThemeColorScheme scheme)
