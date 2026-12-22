@@ -842,6 +842,8 @@ public static class SlideCloner
             Direction     = a.Direction,
             WheelSpokeCount = a.WheelSpokeCount,
             EffectSubtype = a.EffectSubtype,
+            PreservedSpinRotationXml = a.PreservedSpinRotationXml,
+            PreservedSpinDurationMs = a.PreservedSpinDurationMs,
             ScaleBehavior = a.ScaleBehavior?.Clone(),
             PreservedColorBehaviorXml = a.PreservedColorBehaviorXml,
             PreservedNumericBehaviorXml = a.PreservedNumericBehaviorXml,
