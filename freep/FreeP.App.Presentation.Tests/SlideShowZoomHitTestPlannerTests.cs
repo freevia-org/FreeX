@@ -177,6 +177,50 @@ public sealed class SlideShowZoomHitTestPlannerTests
     }
 
     [Fact]
+    public void ExitBeforeEntranceDoesNotMakeInitiallySuppressedShapeClickable()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(Frame(1, 0, 0, 100, 100, 257));
+        var exit = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Exit,
+            Preset = AnimationPreset.Fade, DurationMs = 500, Trigger = AnimationTrigger.OnClick };
+        var entrance = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 500, Trigger = AnimationTrigger.OnClick };
+        slide.Animations.Add(exit);
+        slide.Animations.Add(entrance);
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        var start = DateTimeOffset.UnixEpoch;
+        SlideShowPointerClickIntent Click(int ms) => SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck,
+            visibility: id => timeline.ResolvePointer(slide, id, start.AddMilliseconds(ms), 960 * 9525, 540 * 9525));
+
+        Assert.Equal(SlideShowPointerVisibility.Hidden, timeline.Resolve(slide, 1, start));
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(0).Kind);
+        timeline.Start(slide, new AnimationStep([new(exit, 0)]), start);
+        timeline.Start(slide, new AnimationStep([new(entrance, 0)]), start.AddMilliseconds(600));
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(550).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Blocked, Click(700).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(1100).Kind);
+    }
+
+    [Theory]
+    [InlineData(AnimationKind.Entrance)]
+    [InlineData(AnimationKind.Motion)]
+    public void InitialSuppressionIgnoresOrderButNotTriggerOrTextTargets(AnimationKind kind)
+    {
+        var slide = Deck().Slides[0];
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Exit });
+        var later = new ShapeAnimation { ShapeId = 1, Kind = kind, TriggerShapeId = 9 };
+        slide.Animations.Add(later);
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, DateTimeOffset.UnixEpoch));
+        later.TriggerShapeId = null;
+        later.PreservedTextTargetXml = "<txEl><unknown /></txEl>";
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, DateTimeOffset.UnixEpoch));
+        later.PreservedTextTargetXml = null;
+        Assert.Equal(SlideShowPointerVisibility.Hidden, timeline.Resolve(slide, 1, DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
     public void BackgroundEmphasisAndCompletedMotionDoNotBlockAdvance()
     {
         var deck = Deck();
