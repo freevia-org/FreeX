@@ -67,9 +67,26 @@ public sealed class ExcelParityInformationTests
     [Theory]
     [InlineData("=ISEVEN(\"text\")")]
     [InlineData("=ISODD(\"text\")")]
+    [InlineData("=ISEVEN(TRUE)")]
+    [InlineData("=ISEVEN(FALSE)")]
+    [InlineData("=ISODD(TRUE)")]
+    [InlineData("=ISODD(FALSE)")]
     public void IsEvenAndIsOdd_ReturnValueForNonnumericText(string formula)
     {
         _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+    }
+
+    [Fact]
+    public void IsEvenAndIsOdd_RejectLogicalCellsButAcceptExplicitNumericCoercion()
+    {
+        var sheet = Sheet();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new BoolValue(true));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new BoolValue(false));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(2));
+
+        AssertColumn(_eval.Evaluate("=ISEVEN(A1:A3)", sheet), ErrorValue.Value, ErrorValue.Value, new BoolValue(true));
+        AssertColumn(_eval.Evaluate("=ISODD(A1:A3)", sheet), ErrorValue.Value, ErrorValue.Value, new BoolValue(false));
+        _eval.Evaluate("=ISODD(TRUE+0)", sheet).Should().Be(new BoolValue(true));
     }
 
     [Fact]

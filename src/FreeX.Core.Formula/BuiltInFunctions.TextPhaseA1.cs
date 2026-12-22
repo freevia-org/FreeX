@@ -229,21 +229,24 @@ public static partial class BuiltInFunctions
         if (args.Count == 2 && ToText(args[1]).Length > 0 &&
             ToText(args[1])[..1] == culture.NumberFormat.NumberGroupSeparator)
             grpSep = new TextValue(culture.NumberFormat.NumberDecimalSeparator);
-        return MapTernaryTextArgs(args[0], decSep, grpSep, NumbervalueScalarWithSeparators);
+        bool uses1904 = ctx.Uses1904DateSystem;
+        return MapTernaryTextArgs(args[0], decSep, grpSep,
+            (value, dec, group) => NumbervalueScalarWithSeparators(value, dec, group, uses1904));
     }
 
     private static ScalarValue NumbervalueScalarWithSeparators(
         ScalarValue value,
         ScalarValue decimalSeparator,
-        ScalarValue groupSeparator)
+        ScalarValue groupSeparator,
+        bool uses1904DateSystem)
     {
         if (value is ErrorValue valueError) return valueError;
         if (decimalSeparator is ErrorValue decimalError) return decimalError;
         if (groupSeparator is ErrorValue groupError) return groupError;
-        return NumbervalueScalar(value, ToText(decimalSeparator), ToText(groupSeparator));
+        return NumbervalueScalar(value, ToText(decimalSeparator), ToText(groupSeparator), uses1904DateSystem);
     }
 
-    private static ScalarValue NumbervalueScalar(ScalarValue value, string decSep, string grpSep)
+    private static ScalarValue NumbervalueScalar(ScalarValue value, string decSep, string grpSep, bool uses1904DateSystem)
     {
         // Only ASCII space/tab/CR/LF are ignorable to Excel here; other Unicode whitespace
         // (e.g. NBSP) must NOT be trimmed, or a leading/trailing NBSP would silently parse
@@ -266,16 +269,6 @@ public static partial class BuiltInFunctions
             .Replace("\r", "");
         string whitespaceStripped = text;
 
-        // A literal '.' that is neither the declared decimal_separator nor the declared
-        // group_separator is not a valid character in NUMBERVALUE's input text -- e.g.
-        // NUMBERVALUE("3.5","X","Y") must reject the stray '.' as #VALUE!, not silently
-        // parse it as a decimal point via the later InvariantCulture double.TryParse (which
-        // treats "." as a decimal point regardless of what decSep/grpSep were declared).
-        // Only check when neither separator IS "." -- when either one legitimately uses '.'
-        // the normal group-strip/decSep-substitution below handles it correctly.
-        if (decSep != "." && grpSep != "." && text.Contains('.', StringComparison.Ordinal))
-            return ErrorValue.Value;
-
         var decimalIndex = text.IndexOf(decSep, StringComparison.Ordinal);
         if (decimalIndex >= 0 &&
             text.IndexOf(grpSep, decimalIndex + decSep.Length, StringComparison.Ordinal) >= 0)
@@ -294,11 +287,18 @@ public static partial class BuiltInFunctions
         if (ExcelNumberTextGrammar.TryParseLenient(text, out var v))
             return double.IsFinite(v) ? NumberResult(v) : ErrorValue.Value;
 
-        // Like VALUE, NUMBERVALUE falls back to date/time text ("1/2", "12:30", "1/1/2020") once the
-        // spaces are gone; only meaningful with the default separators.
-        if (decSep == "." && grpSep == "," &&
+        // Excel also accepts ordinary grouped numeric syntax when the supplied separators leave it intact.
+        if (ExcelNumberTextGrammar.TryParseStrict(text, out v))
+            return double.IsFinite(v) ? NumberResult(v) : ErrorValue.Value;
+
+        // Excel also recognizes date/time text with custom separators. A declared decimal
+        // character inside the text has already been interpreted as a numeric separator.
+        if ((decSep == "." || !whitespaceStripped.Contains(decSep, StringComparison.Ordinal)) &&
             ExcelTextDateTimeParser.TryParse(whitespaceStripped, DateTime.Today, out var parsed))
-            return NumberResult(ExcelTextDateTimeParser.ToSerial(parsed, uses1904DateSystem: false));
+        {
+            double serial = ExcelTextDateTimeParser.ToSerial(parsed, uses1904DateSystem);
+            return serial < 0 ? ErrorValue.Value : NumberResult(serial);
+        }
 
         return ErrorValue.Value;
     }

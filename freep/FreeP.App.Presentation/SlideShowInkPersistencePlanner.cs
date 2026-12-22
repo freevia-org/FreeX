@@ -250,15 +250,16 @@ public static class SlideShowInkPersistencePlanner
             preserved.SlideRels[slidePlan.RelationshipId] =
                 (GeneratedInkRelationshipType, slidePlan.InkPartPath);
 
+            InkShapeCoordinates.TryReadContentFrame(slidePlan.ContentPartXml, out var frame);
             presentation.Slides[slidePlan.PresentationSlideIndex].Shapes.Add(new SlideShape
             {
                 Id = slidePlan.ShapeId,
                 Name = slidePlan.ShapeName,
                 Kind = SlideShapeKind.Ink,
-                OffsetXEmu = 0,
-                OffsetYEmu = 0,
-                ExtentCxEmu = Math.Max(1, presentation.SlideSizeCxEmu),
-                ExtentCyEmu = Math.Max(1, presentation.SlideSizeCyEmu),
+                OffsetXEmu = frame.IsValid ? frame.X : 0,
+                OffsetYEmu = frame.IsValid ? frame.Y : 0,
+                ExtentCxEmu = frame.IsValid ? frame.Width : Math.Max(1, presentation.SlideSizeCxEmu),
+                ExtentCyEmu = frame.IsValid ? frame.Height : Math.Max(1, presentation.SlideSizeCyEmu),
                 PreservedObject = preserved,
             });
         }

@@ -2545,6 +2545,9 @@ public static class PptxPackageReader
             ObjectKind          = PreservedObjectKind.Ink,
             RawXml              = contentPartEl.ToString(SaveOptions.DisableFormatting),
             WasAlternateContent = wasAc,
+            AlternateContentFallbackXml = wasAc
+                ? originalEl.Element(MC + "Fallback")?.Elements().FirstOrDefault()?.ToString(SaveOptions.DisableFormatting)
+                : null,
             McRequiresToken     = mcRequiresToken,
             McRequiresNsUri     = mcRequiresNsUri,
         };
@@ -2608,6 +2611,9 @@ public static class PptxPackageReader
             OffsetYEmu      = offY,
             ExtentCxEmu     = extCx,
             ExtentCyEmu     = extCy,
+            RotationDeg     = ParseLong(xfrmEl?.Attribute("rot")?.Value) / 60000.0,
+            FlipH           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipH")?.Value),
+            FlipV           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipV")?.Value),
             Picture         = fallback,
             PreservedObject = info,
         };
@@ -7706,6 +7712,11 @@ public static class PptxPackageReader
         if (!int.TryParse(presetIdStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var presetId)) return null;
 
         var presetSubtype = cTn.Attribute("presetSubtype")?.Value;
+        var spinRotations = presetClass == "emph" && presetId == 8
+            ? buildPar.Descendants(P + "animRot").ToArray() : [];
+        var preservedSpinRotationXml = spinRotations.Length == 0 ? null
+            : new XElement(P + "childTnLst", spinRotations.Select(element => new XElement(element)))
+                .ToString(SaveOptions.DisableFormatting);
         var scaleBehavior = ReadScaleBehavior(
             buildPar.Descendants(P + "animScale").FirstOrDefault());
         var preservedNumericBehaviorXml = presetClass == "emph" && presetId == 4
@@ -7859,6 +7870,8 @@ public static class PptxPackageReader
             Direction      = direction,
             WheelSpokeCount = wheelSpokeCount,
             EffectSubtype  = authoredEffectSubtype,
+            PreservedSpinRotationXml = preservedSpinRotationXml,
+            PreservedSpinDurationMs = preservedSpinRotationXml is null ? null : durationMs,
             ScaleBehavior = scaleBehavior,
             PreservedColorBehaviorXml = preservedColorBehaviorXml,
             PreservedNumericBehaviorXml = preservedNumericBehaviorXml,

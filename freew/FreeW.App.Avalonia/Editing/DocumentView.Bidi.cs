@@ -13,7 +13,8 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
-    private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements);
+    private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
+        Dictionary<IBrush, RunFormatting> Formats);
 
     private static bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
     {
@@ -40,6 +41,15 @@ public sealed partial class DocumentView
             f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
         var typeface = Face(fmt);
+        var formats = new Dictionary<IBrush, RunFormatting>(ReferenceEqualityComparer.Instance);
+        IBrush SpanBrush(RunFormatting formatting)
+        {
+            var brush = new SolidColorBrush(BrushFor(formatting.ColorHex) is ISolidColorBrush solid
+                ? solid.Color : Colors.Black);
+            formats.Add(brush, formatting);
+            return brush;
+        }
+        var baseBrush = SpanBrush(fmt);
         var spans = new List<ValueSpan<TextRunProperties>>();
         for (var index = start; index < end;)
         {
@@ -48,10 +58,10 @@ public sealed partial class DocumentView
             while (next < end && cells[next].Fmt == runFmt) next++;
             if (runFmt != fmt)
                 spans.Add(new ValueSpan<TextRunProperties>(index - start, next - index,
-                    new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: BrushFor(runFmt.ColorHex))));
+                    new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt))));
             index = next;
         }
-        var layout = new TextLayout(text, typeface, FontSizePx(fmt), BrushFor(fmt.ColorHex),
+        var layout = new TextLayout(text, typeface, FontSizePx(fmt), baseBrush,
             global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,
             rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, textStyleOverrides: spans);
         var starts = StringInfo.ParseCombiningCharacters(text);
@@ -65,7 +75,7 @@ public sealed partial class DocumentView
             for (var b = 1; b < bounds.Count; b++) rect = rect.Union(bounds[b].Rectangle);
             elements[i] = new BidiElement(starts[i], length, rect.X, rect.Width, direction);
         }
-        return new BidiLine(layout, elements);
+        return new BidiLine(layout, elements, formats);
     }
 
     private static void MeasureBidiElements(BidiLine line, double[] measured, int start)
@@ -119,7 +129,7 @@ public sealed partial class DocumentView
                         W = k == 0 ? element.Width : 0,
                         IsBidiGlyph = true,
                         IsRightToLeft = element.Rtl,
-                        BidiLayout = element.Start == 0 && k == 0 ? line.Layout : null,
+                        BidiLayout = element.Start == 0 && k == 0 ? line : null,
                         BidiOriginOffset = -element.X
                     };
                 }

@@ -5344,20 +5344,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var zoomFactor = GetActiveZoomFactor();
         var headerOffset = showHeadings ? 1 : 0;
 
-        // Window ▸ Split (viewport.SplitPanes, distinct from Freeze Panes) pins extra rows/columns
-        // ahead of the main scrollable pane, exactly like BuildFrozenAwareRowMetrics/ColMetrics
-        // already pin frozen rows/columns into RowMetrics/ColMetrics themselves. Freeze panes need
-        // no special handling here because they're baked into RowMetrics/ColMetrics upstream; split
-        // panes are NOT (they're kept in the separate SplitPanes.TopRows/LeftColumns/Cells lists so
-        // each pane can eventually scroll independently), so this prepends them into the row/column
-        // sequence actually walked below — producing all four split quadrants (TopLeft/TopRight/
-        // BottomLeft/BottomRight) as one continuous, correctly-ordered grid. This mirrors WPF's
-        // SplitPaneCellLayoutPlanner in spirit (same source metrics/cells), adapted to Avalonia's
-        // single-Grid-of-rows/columns rendering model instead of DrawingContext painting.
+        // Split bands and the scrollable bands can show the same logical rows or columns.
+        // Keep both sets of slots so each pane can paint and receive input independently.
         var rowMetrics = CombineSplitRowMetrics(viewport);
         var colMetrics = CombineSplitColumnMetrics(viewport);
         var splitRowCount = viewport.SplitPanes?.TopRows?.Count ?? 0;
         var splitColCount = viewport.SplitPanes?.LeftColumns?.Count ?? 0;
+        IReadOnlyList<RowMetric> topBandRows = splitRowCount == 0 ? [] : rowMetrics.Take(splitRowCount).ToArray();
+        IReadOnlyList<RowMetric> bottomBandRows = splitRowCount == 0 ? rowMetrics : rowMetrics.Skip(splitRowCount).ToArray();
+        IReadOnlyList<ColMetric> leftBandColumns = splitColCount == 0 ? [] : colMetrics.Take(splitColCount).ToArray();
+        IReadOnlyList<ColMetric> rightBandColumns = splitColCount == 0 ? colMetrics : colMetrics.Skip(splitColCount).ToArray();
 
         var cellsByAddress = viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col));
         if (viewport.SplitPanes?.Cells is { Count: > 0 } splitCells)
@@ -5425,6 +5421,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var colMetric = colMetrics[colIndex];
                 var col = colMetric.Col;
                 var address = new CellAddress(_session.ActiveSheet.Id, row, col);
+                var bandRows = rowIndex < splitRowCount ? topBandRows : bottomBandRows;
+                var bandColumns = colIndex < splitColCount ? leftBandColumns : rightBandColumns;
+                var bandRowIndex = rowIndex < splitRowCount ? rowIndex : rowIndex - splitRowCount;
+                var bandColIndex = colIndex < splitColCount ? colIndex : colIndex - splitColCount;
                 var mergeRegion = _session.ActiveSheet.GetMergeRegion(address);
                 if (mergeRegion is { } merge)
                 {
@@ -5437,7 +5437,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // the topmost/leftmost *visible* member as a substitute anchor in that case, so
                     // the merge still paints (and still carries the true anchor's content/style).
                     var isVisibleAnchor = ViewportGeometryPlanner.IsVisibleMergeFragmentAnchor(
-                        merge, rowIndex, colIndex, rowMetrics, colMetrics,
+                        merge, bandRowIndex, bandColIndex, bandRows, bandColumns,
                         _session.ActiveSheet.IsRowEffectivelyHidden, _session.ActiveSheet.IsColEffectivelyHidden);
                     if (!isVisibleAnchor)
                     {
@@ -5472,10 +5472,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 {
                     var mergeSpan = ViewportGeometryPlanner.CalculateVisibleMergeSpan(
                         anchorMerge,
-                        rowIndex,
-                        colIndex,
-                        rowMetrics,
-                        colMetrics,
+                        bandRowIndex,
+                        bandColIndex,
+                        bandRows,
+                        bandColumns,
                         CreateAvaloniaViewportGeometrySettings(viewport, showHeadings, zoomFactor),
                         _session.ActiveSheet.IsRowEffectivelyHidden,
                         _session.ActiveSheet.IsColEffectivelyHidden);
@@ -5486,7 +5486,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // Frozen and scrolled bands can expose disjoint portions of one merge.
                 // Paint the other fragments with the anchor's formatting and without duplicate content.
                 var isSecondaryMergeFragment = mergeRegion is { } fragmentMerge &&
-                    ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, rowMetrics, colMetrics) is { } primary &&
+                    ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, bandRows, bandColumns) is { } primary &&
                     (primary.Row != row || primary.Col != col);
                 if (isSecondaryMergeFragment)
                 {
@@ -5531,13 +5531,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
-        AddCellTextOverflowOverlayToGrid(
-            grid,
-            cellsByAddress,
-            rowMetrics,
-            colMetrics,
-            showHeadings,
-            zoomFactor);
+        if (splitRowCount == 0 && splitColCount == 0)
+        {
+            AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rowMetrics, colMetrics, showHeadings, zoomFactor);
+        }
+        else
+        {
+            var splitY = topBandRows.Sum(metric => GetDisplayedRowHeight(metric, zoomFactor));
+            var splitX = leftBandColumns.Sum(metric => GetDisplayedColumnWidth(metric, zoomFactor));
+            foreach (var (rows, y) in new[] { (topBandRows, 0.0), (bottomBandRows, splitY) })
+            foreach (var (columns, x, scrolling) in new[] { (leftBandColumns, 0.0, false), (rightBandColumns, splitX, true) })
+                AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rows, columns, showHeadings, zoomFactor,
+                    rowOrigin: y, columnOrigin: x, splitBand: true, scrollingBand: scrolling);
+        }
 
         if (splitRowCount > 0 || splitColCount > 0)
         {
@@ -5762,7 +5768,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private static IReadOnlyList<RowMetric> CombineSplitRowMetrics(ViewportModel viewport)
     {
-        return ViewportGeometryPlanner.ProjectRows(viewport);
+        return ViewportGeometryPlanner.ProjectRows(viewport, includeOverlappingMainMetrics: true);
     }
 
     /// <summary>
@@ -5772,7 +5778,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private static IReadOnlyList<ColMetric> CombineSplitColumnMetrics(ViewportModel viewport)
     {
-        return ViewportGeometryPlanner.ProjectColumns(viewport);
+        return ViewportGeometryPlanner.ProjectColumns(viewport, includeOverlappingMainMetrics: true);
     }
 
     /// <summary>
@@ -7817,7 +7823,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             MinimumDisplayedColumnWidth,
             MinimumDisplayedRowHeight,
             ViewportMetricPlacement.Sequential,
-            ViewportHitTestEdgeBehavior.InclusiveEnd);
+            ViewportHitTestEdgeBehavior.InclusiveEnd,
+            IncludeOverlappingSplitMetrics: true);
 
     private static double GetDisplayedColumnWidth(ColMetric metric, double zoomFactor) =>
         Math.Max(MinimumDisplayedColumnWidth, metric.Width) * zoomFactor;
@@ -7832,14 +7839,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<ColMetric> colMetrics,
         bool showHeadings,
         double zoomFactor,
-        ViewportModel? renderingViewport = null)
+        ViewportModel? renderingViewport = null,
+        double rowOrigin = 0,
+        double columnOrigin = 0,
+        bool splitBand = false,
+        bool scrollingBand = false)
     {
         if (rowMetrics.Count == 0 || colMetrics.Count == 0)
             return;
 
         var overflowViewport = renderingViewport ?? _session.Viewport;
         var rowTopByRow = new Dictionary<uint, double>(rowMetrics.Count);
-        var rowTop = showHeadings ? GetColumnHeaderHeight(overflowViewport, zoomFactor) : 0;
+        var rowTop = rowOrigin + (showHeadings ? GetColumnHeaderHeight(overflowViewport, zoomFactor) : 0);
         foreach (var metric in rowMetrics)
         {
             rowTopByRow[metric.Row] = rowTop;
@@ -7847,8 +7858,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var colLeftByCol = new Dictionary<uint, double>(colMetrics.Count);
-        var colLeft = showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0;
-        var splitColumnCount = overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var colLeft = columnOrigin + (showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0);
+        var splitColumnCount = splitBand ? 0 : overflowViewport.SplitPanes?.LeftColumns.Count ?? 0;
         var splitBoundary = colLeft;
         for (var index = 0; index < Math.Min(splitColumnCount, colMetrics.Count); index++)
             splitBoundary += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
@@ -7866,9 +7877,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(layer, "WorksheetCellTextOverflowOverlay");
 
-        if (renderingViewport is null)
+        if (renderingViewport is null && (!splitBand || scrollingBand))
             AddScrolledCellTextOverflow(layer, cellsByAddress, rowMetrics, colMetrics,
-                rowTopByRow, colLeftByCol, zoomFactor);
+                rowTopByRow, colLeftByCol, zoomFactor, splitBand);
 
         foreach (var cell in cellsByAddress.Values)
         {
@@ -7958,11 +7969,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textSlotHeight = Math.Max(0, rowHeight - (gridlineInset * 2));
             var textSlotOffset = verticalAlignment switch
             {
-                CellVAlign.Top => materialization.BaselineOffset,
-                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2) + materialization.BaselineOffset / 2,
+                CellVAlign.Top => 0,
+                CellVAlign.Center => Math.Max(0, (textSlotHeight - textHeight) / 2),
                 _ => Math.Max(0, textSlotHeight - textHeight),
             };
-            var textTop = top + gridlineInset + textSlotOffset;
+            var textTop = top + gridlineInset + textSlotOffset + materialization.BaselineOffset;
 
             var cellRight = left + colWidth;
             var spillLeft = textLeft;
@@ -10118,7 +10129,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sparklineEntry.OverrideMin,
                 sparklineEntry.OverrideMax,
                 sparklineEntry.OverrideMaxAbs,
-                sparklineEntry.DateAxisPositions)
+                sparklineEntry.DateAxisPositions,
+                zoomFactor)
             : null;
 
         if (!hasCell)
@@ -10474,7 +10486,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double fontSize,
         TextDecorationCollection? textDecorations,
         bool selected,
-        CellAddress address,
+        CellAddress displayAddress,
         double indentPadding = 0,
         int textRotation = 0,
         CellStyle? style = null,
@@ -10497,6 +10509,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool trackActiveCell = true,
         bool renderOnly = false)
     {
+        // The visible border may stand in for a merged cell whose anchor is offscreen.
+        // Content and commands belong to the anchor even when the border occupies another slot.
+        var address = mergeRegion?.Start ?? displayAddress;
         var applySelectionFill = selected &&
             address != _session.ActiveCell &&
             mergeRegion?.Contains(_session.ActiveCell) != true;
@@ -10537,7 +10552,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             richRuns: richRuns,
             flowDirection: flowDirection,
             commentDisplay: commentDisplay,
-            errorIndicator: HasErrorIndicatorAt(address),
+            errorIndicator: HasErrorIndicatorAt(displayAddress),
             fontFamily: fontFamily,
             suppressDefaultGridlines: CellSurfaceGridlinePlanner.HasVisibleFill(
                 style,
@@ -10593,8 +10608,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain available through the persistent worksheet automation surface.
         var representsActiveCell = trackActiveCell && (address == _session.ActiveCell ||
             mergeRegion?.Contains(_session.ActiveCell) == true);
-        var contentAddress = mergeRegion?.Start ?? address;
-        var automationAddress = representsActiveCell ? _session.ActiveCell : contentAddress;
+        var automationAddress = representsActiveCell ? _session.ActiveCell : address;
         accessibleCell.SetAutomationOwner(_sheetGridHost, automationAddress.Row, automationAddress.Col);
 
         // The active cell (not just any selected cell) is made a REAL focusable/focus-tracked
@@ -10623,7 +10637,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
             if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
-                RecordBorderDrawPress(border, address, args);
+                RecordBorderDrawPress(border, displayAddress, args);
             if (point.Properties.IsLeftButtonPressed &&
                 _formulaRangeEditingSession.ShouldAppendDisjointReference(
                     FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers)) &&
@@ -10651,7 +10665,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 // Right-click selects the clicked cell (so the menu commands target it) and then
                 // opens the worksheet cell context menu, built from the shared neutral plan.
-                if (!IsSelectedCell(address))
+                if (!IsSelectedCell(address, mergeRegion))
                     SelectCell(address);
                 OpenWorksheetCellContextMenu((Control?)_activeCellBorder ?? _sheetGridHost, clickedCell: address);
                 args.Handled = true;
@@ -10695,7 +10709,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // selection-drag so the drag extent becomes the range that gets bordered.
             if (!IsBorderDrawModeActive &&
                 (TryBeginAutofillDrag(args, border, address) ||
-                 TryBeginSelectionMoveDrag(args, border, address)))
+                 TryBeginSelectionMoveDrag(args, border, displayAddress)))
             {
                 args.Handled = true;
                 return;
@@ -11870,79 +11884,70 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ? merge
                 : range;
 
-            if (range.Start.Sheet != _session.ActiveSheet.Id ||
-                !TryResolveVisibleSelectionGridSpan(
-                    layoutRange,
-                    rowMetrics,
-                    colMetrics,
-                    out var rowIndex,
-                    out var rowSpan,
-                    out var colIndex,
-                    out var colSpan,
-                    out var hasTopEdge,
-                    out var hasLeftEdge,
-                    out var hasBottomEdge,
-                    out var hasRightEdge))
-            {
+            if (range.Start.Sheet != _session.ActiveSheet.Id)
                 continue;
+
+            foreach (var span in ResolveVisibleSelectionGridSpans(layoutRange, rowMetrics, colMetrics))
+            {
+                var (rowIndex, rowSpan, colIndex, colSpan, hasTopEdge, hasLeftEdge, hasBottomEdge, hasRightEdge) = span;
+
+                var outline = new Border
+                {
+                    BorderBrush = SelectionBorder,
+                    BorderThickness = new Thickness(
+                        hasLeftEdge ? thickness : 0,
+                        hasTopEdge ? thickness : 0,
+                        hasRightEdge ? thickness : 0,
+                        hasBottomEdge ? thickness : 0),
+                    Margin = new Thickness(
+                        hasLeftEdge ? -halfThickness : 0,
+                        hasTopEdge ? -halfThickness : 0,
+                        hasRightEdge ? -halfThickness : 0,
+                        hasBottomEdge ? -halfThickness : 0),
+                    IsHitTestVisible = false,
+                    ClipToBounds = false,
+                    ZIndex = 100,
+                };
+                AutomationProperties.SetAutomationId(outline, "WorksheetSelectionOutline");
+                AvaloniaGrid.SetRow(outline, rowIndex + headerOffset);
+                AvaloniaGrid.SetRowSpan(outline, rowSpan);
+                AvaloniaGrid.SetColumn(outline, colIndex + headerOffset);
+                AvaloniaGrid.SetColumnSpan(outline, colSpan);
+                grid.Children.Add(outline);
+
+                if (!range.Equals(_session.SelectedRange))
+                    continue;
+
+                _activeSelectionOutlineVisual = outline;
+                _activeSelectionHasTopEdge = hasTopEdge;
+                _activeSelectionHasLeftEdge = hasLeftEdge;
+                _activeSelectionHasBottomEdge = hasBottomEdge;
+                _activeSelectionHasRightEdge = hasRightEdge;
+
+                if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
+                    continue;
+
+                var handleSize = Math.Max(AutofillHandleSize, AutofillHandleSize * zoomFactor);
+                var handle = new Border
+                {
+                    Width = handleSize,
+                    Height = handleSize,
+                    // Solid selection-green square centred on the bottom-right corner, like the WPF
+                    // grid's DrawSelectionHandle (whose 2 DIP pen fully covers its 6 DIP white rect).
+                    Background = SelectionBorder,
+                    HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, -(handleSize / 2), -(handleSize / 2)),
+                    IsHitTestVisible = false,
+                    ClipToBounds = false,
+                    ZIndex = 101,
+                };
+                AutomationProperties.SetAutomationId(handle, "WorksheetAutofillHandle");
+                AvaloniaGrid.SetRow(handle, rowIndex + rowSpan - 1 + headerOffset);
+                AvaloniaGrid.SetColumn(handle, colIndex + colSpan - 1 + headerOffset);
+                grid.Children.Add(handle);
+                _autofillHandleVisual = handle;
             }
-
-            var outline = new Border
-            {
-                BorderBrush = SelectionBorder,
-                BorderThickness = new Thickness(
-                    hasLeftEdge ? thickness : 0,
-                    hasTopEdge ? thickness : 0,
-                    hasRightEdge ? thickness : 0,
-                    hasBottomEdge ? thickness : 0),
-                Margin = new Thickness(
-                    hasLeftEdge ? -halfThickness : 0,
-                    hasTopEdge ? -halfThickness : 0,
-                    hasRightEdge ? -halfThickness : 0,
-                    hasBottomEdge ? -halfThickness : 0),
-                IsHitTestVisible = false,
-                ClipToBounds = false,
-                ZIndex = 100,
-            };
-            AutomationProperties.SetAutomationId(outline, "WorksheetSelectionOutline");
-            AvaloniaGrid.SetRow(outline, rowIndex + headerOffset);
-            AvaloniaGrid.SetRowSpan(outline, rowSpan);
-            AvaloniaGrid.SetColumn(outline, colIndex + headerOffset);
-            AvaloniaGrid.SetColumnSpan(outline, colSpan);
-            grid.Children.Add(outline);
-
-            if (!range.Equals(_session.SelectedRange))
-                continue;
-
-            _activeSelectionOutlineVisual = outline;
-            _activeSelectionHasTopEdge = hasTopEdge;
-            _activeSelectionHasLeftEdge = hasLeftEdge;
-            _activeSelectionHasBottomEdge = hasBottomEdge;
-            _activeSelectionHasRightEdge = hasRightEdge;
-
-            if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
-                continue;
-
-            var handleSize = Math.Max(AutofillHandleSize, AutofillHandleSize * zoomFactor);
-            var handle = new Border
-            {
-                Width = handleSize,
-                Height = handleSize,
-                // Solid selection-green square centred on the bottom-right corner, like the WPF
-                // grid's DrawSelectionHandle (whose 2 DIP pen fully covers its 6 DIP white rect).
-                Background = SelectionBorder,
-                HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
-                VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, -(handleSize / 2), -(handleSize / 2)),
-                IsHitTestVisible = false,
-                ClipToBounds = false,
-                ZIndex = 101,
-            };
-            AutomationProperties.SetAutomationId(handle, "WorksheetAutofillHandle");
-            AvaloniaGrid.SetRow(handle, rowIndex + rowSpan - 1 + headerOffset);
-            AvaloniaGrid.SetColumn(handle, colIndex + colSpan - 1 + headerOffset);
-            grid.Children.Add(handle);
-            _autofillHandleVisual = handle;
         }
     }
 
@@ -11966,39 +11971,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var activeCellRange = _session.ActiveSheet.GetMergeRegion(_session.ActiveCell)
             ?? new GridRange(_session.ActiveCell, _session.ActiveCell);
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                activeCellRange,
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out _,
-                out _,
-                out _,
-                out _))
+        foreach (var span in ResolveVisibleSelectionGridSpans(activeCellRange, rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-        var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
-        var halfThickness = thickness / 2;
-        var activeCellBox = new Border
-        {
-            BorderBrush = SelectionBorder,
-            BorderThickness = new Thickness(thickness),
-            Margin = new Thickness(-halfThickness),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 100,
-        };
-        AutomationProperties.SetAutomationId(activeCellBox, "WorksheetActiveCellBox");
-        AvaloniaGrid.SetRow(activeCellBox, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(activeCellBox, rowSpan);
-        AvaloniaGrid.SetColumn(activeCellBox, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(activeCellBox, colSpan);
-        grid.Children.Add(activeCellBox);
+            var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
+            var halfThickness = thickness / 2;
+            var activeCellBox = new Border
+            {
+                BorderBrush = SelectionBorder,
+                BorderThickness = new Thickness(thickness),
+                Margin = new Thickness(-halfThickness),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 100,
+            };
+            AutomationProperties.SetAutomationId(activeCellBox, "WorksheetActiveCellBox");
+            AvaloniaGrid.SetRow(activeCellBox, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(activeCellBox, rowSpan);
+            AvaloniaGrid.SetColumn(activeCellBox, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(activeCellBox, colSpan);
+            grid.Children.Add(activeCellBox);
+        }
     }
 
     private void AddClipboardMarqueeOverlayToGrid(
@@ -12016,36 +12010,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var areas = _clipboardMarqueeAreas.Count > 1 ? _clipboardMarqueeAreas : [range];
         foreach (var area in areas)
         {
-            if (area.Start.Sheet != _session.ActiveSheet.Id || area.End.Sheet != _session.ActiveSheet.Id ||
-                !TryResolveVisibleSelectionGridSpan(area, rowMetrics, colMetrics,
-                    out var rowIndex, out var rowSpan, out var colIndex, out var colSpan,
-                    out _, out _, out _, out _))
+            if (area.Start.Sheet != _session.ActiveSheet.Id || area.End.Sheet != _session.ActiveSheet.Id)
                 continue;
 
-            void AddStroke(IBrush brush, double thickness, string? automationId)
+            foreach (var span in ResolveVisibleSelectionGridSpans(area, rowMetrics, colMetrics))
             {
-                var stroke = new AvaloniaRectangle
-                {
-                    Stroke = brush,
-                    StrokeThickness = Math.Max(1, thickness * zoomFactor),
-                    StrokeDashArray = new AvaloniaList<double>([4, 4]),
-                    StrokeDashOffset = _clipboardMarqueeOffset,
-                    IsHitTestVisible = false,
-                    ClipToBounds = false,
-                    ZIndex = 90,
-                };
-                if (automationId is not null) AutomationProperties.SetAutomationId(stroke, automationId);
-                AvaloniaGrid.SetRow(stroke, rowIndex + headerOffset);
-                AvaloniaGrid.SetRowSpan(stroke, rowSpan);
-                AvaloniaGrid.SetColumn(stroke, colIndex + headerOffset);
-                AvaloniaGrid.SetColumnSpan(stroke, colSpan);
-                grid.Children.Add(stroke);
-                _clipboardMarqueeVisuals.Add(stroke);
-            }
+                var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-            AddStroke(ClipboardMarqueeBrush, 2.5,
-                _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
-            AddStroke(Brushes.White, 1.5, null);
+                void AddStroke(IBrush brush, double thickness, string? automationId)
+                {
+                    var stroke = new AvaloniaRectangle
+                    {
+                        Stroke = brush,
+                        StrokeThickness = Math.Max(1, thickness * zoomFactor),
+                        StrokeDashArray = new AvaloniaList<double>([4, 4]),
+                        StrokeDashOffset = _clipboardMarqueeOffset,
+                        IsHitTestVisible = false,
+                        ClipToBounds = false,
+                        ZIndex = 90,
+                    };
+                    if (automationId is not null) AutomationProperties.SetAutomationId(stroke, automationId);
+                    AvaloniaGrid.SetRow(stroke, rowIndex + headerOffset);
+                    AvaloniaGrid.SetRowSpan(stroke, rowSpan);
+                    AvaloniaGrid.SetColumn(stroke, colIndex + headerOffset);
+                    AvaloniaGrid.SetColumnSpan(stroke, colSpan);
+                    grid.Children.Add(stroke);
+                    _clipboardMarqueeVisuals.Add(stroke);
+                }
+
+                AddStroke(ClipboardMarqueeBrush, 2.5,
+                    _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
+                AddStroke(Brushes.White, 1.5, null);
+            }
         }
     }
 
@@ -12099,39 +12095,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             Math.Max(source.End.Row, target.Row),
             Math.Max(source.End.Col, target.Col));
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                new GridRange(previewStart, previewEnd),
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out _,
-                out _,
-                out _,
-                out _))
+        foreach (var span in ResolveVisibleSelectionGridSpans(new GridRange(previewStart, previewEnd), rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, _, _, _, _) = span;
 
-        var thickness = Math.Max(2.0, 2.0 * zoomFactor);
-        var preview = new AvaloniaRectangle
-        {
-            Stroke = Brushes.Black,
-            StrokeThickness = thickness,
-            StrokeDashArray = new AvaloniaList<double>([4, 4]),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 95,
-        };
-        AutomationProperties.SetAutomationId(preview, "WorksheetAutofillPreview");
-        AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(preview, rowSpan);
-        AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(preview, colSpan);
-        grid.Children.Add(preview);
-        _autofillPreviewVisual = preview;
+            var thickness = Math.Max(2.0, 2.0 * zoomFactor);
+            var preview = new AvaloniaRectangle
+            {
+                Stroke = Brushes.Black,
+                StrokeThickness = thickness,
+                StrokeDashArray = new AvaloniaList<double>([4, 4]),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 95,
+            };
+            AutomationProperties.SetAutomationId(preview, "WorksheetAutofillPreview");
+            AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(preview, rowSpan);
+            AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(preview, colSpan);
+            grid.Children.Add(preview);
+            _autofillPreviewVisual = preview;
+        }
     }
 
     /// <summary>
@@ -12157,47 +12142,67 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (!TryResolveVisibleSelectionGridSpan(
-                previewRange,
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out var hasTopEdge,
-                out var hasLeftEdge,
-                out var hasBottomEdge,
-                out var hasRightEdge))
+        foreach (var span in ResolveVisibleSelectionGridSpans(previewRange, rowMetrics, colMetrics))
         {
-            return;
-        }
+            var (rowIndex, rowSpan, colIndex, colSpan, hasTopEdge, hasLeftEdge, hasBottomEdge, hasRightEdge) = span;
 
-        var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
-        var halfThickness = thickness / 2;
-        var preview = new Border
+            var thickness = Math.Max(SelectionOutlineThickness, SelectionOutlineThickness * zoomFactor);
+            var halfThickness = thickness / 2;
+            var preview = new Border
+            {
+                BorderBrush = SelectionBorder,
+                BorderThickness = new Thickness(
+                    hasLeftEdge ? thickness : 0,
+                    hasTopEdge ? thickness : 0,
+                    hasRightEdge ? thickness : 0,
+                    hasBottomEdge ? thickness : 0),
+                Margin = new Thickness(
+                    hasLeftEdge ? -halfThickness : 0,
+                    hasTopEdge ? -halfThickness : 0,
+                    hasRightEdge ? -halfThickness : 0,
+                    hasBottomEdge ? -halfThickness : 0),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 96,
+            };
+            AutomationProperties.SetAutomationId(preview, "WorksheetSelectionMovePreview");
+            AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(preview, rowSpan);
+            AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(preview, colSpan);
+            grid.Children.Add(preview);
+        }
+    }
+
+    private IEnumerable<(int RowIndex, int RowSpan, int ColIndex, int ColSpan,
+        bool Top, bool Left, bool Bottom, bool Right)> ResolveVisibleSelectionGridSpans(
+        GridRange range, IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns)
+    {
+        var splitRows = Math.Min(_session.Viewport.SplitPanes?.TopRows?.Count ?? 0, rows.Count);
+        var splitColumns = Math.Min(_session.Viewport.SplitPanes?.LeftColumns?.Count ?? 0, columns.Count);
+        var rowBands = splitRows > 0 && splitRows < rows.Count
+            ? new[] { (Start: 0, Count: splitRows), (Start: splitRows, Count: rows.Count - splitRows) }
+            : new[] { (Start: 0, Count: rows.Count) };
+        var columnBands = splitColumns > 0 && splitColumns < columns.Count
+            ? new[] { (Start: 0, Count: splitColumns), (Start: splitColumns, Count: columns.Count - splitColumns) }
+            : new[] { (Start: 0, Count: columns.Count) };
+        foreach (var rowBand in rowBands)
         {
-            BorderBrush = SelectionBorder,
-            BorderThickness = new Thickness(
-                hasLeftEdge ? thickness : 0,
-                hasTopEdge ? thickness : 0,
-                hasRightEdge ? thickness : 0,
-                hasBottomEdge ? thickness : 0),
-            Margin = new Thickness(
-                hasLeftEdge ? -halfThickness : 0,
-                hasTopEdge ? -halfThickness : 0,
-                hasRightEdge ? -halfThickness : 0,
-                hasBottomEdge ? -halfThickness : 0),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 96,
-        };
-        AutomationProperties.SetAutomationId(preview, "WorksheetSelectionMovePreview");
-        AvaloniaGrid.SetRow(preview, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(preview, rowSpan);
-        AvaloniaGrid.SetColumn(preview, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(preview, colSpan);
-        grid.Children.Add(preview);
+            var bandRows = rowBand.Start == 0 && rowBand.Count == rows.Count
+                ? rows : rows.Skip(rowBand.Start).Take(rowBand.Count).ToArray();
+            foreach (var columnBand in columnBands)
+            {
+                var bandColumns = columnBand.Start == 0 && columnBand.Count == columns.Count
+                    ? columns : columns.Skip(columnBand.Start).Take(columnBand.Count).ToArray();
+                if (TryResolveVisibleSelectionGridSpan(range, bandRows, bandColumns,
+                    out var rowIndex, out var rowSpan, out var colIndex, out var colSpan,
+                    out var top, out var left, out var bottom, out var right))
+                {
+                    yield return (rowIndex + rowBand.Start, rowSpan, colIndex + columnBand.Start,
+                        colSpan, top, left, bottom, right);
+                }
+            }
+        }
     }
 
     private static bool TryResolveVisibleSelectionGridSpan(
@@ -13429,7 +13434,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
         }
 
-        var textMarginTop = superSubOffsetDip;  // negative = up (superscript), positive = down (subscript)
+        // Oriented text keeps its existing margin-based layout. Unrotated text is shifted
+        // after alignment so the full baseline offset applies for every vertical alignment.
+        var textMarginTop = CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation) ? superSubOffsetDip : 0;
         // Fill alignment and vertical (rotation 255) text always render left-anchored regardless of
         // the cell's configured alignment (see the TextAlignment assignment just below).
         var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left : textAlignment;
@@ -13516,7 +13523,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 distributedText: horizontalAlignment == CellHAlign.Distributed,
                 textContentWidth: Math.Max(1, cellWidth - 2 * scaledBorderThickness),
                 textContentHeight: Math.Max(1, cellHeight - 2 * scaledBorderThickness),
-                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment);
+                verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment,
+                baselineOffset: superSubOffsetDip);
 
         if (isWorksheetCell && style is { AccountingUnderline: true } && !string.IsNullOrEmpty(text) &&
             conditionalDataBar is not { ShowValue: false } && conditionalIcon is not { ShowValue: false })
@@ -13609,7 +13617,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool distributedText = false,
         double textContentWidth = 80,
         double textContentHeight = 20,
-        CellVAlign? verticalTextAlignment = null)
+        CellVAlign? verticalTextAlignment = null,
+        double baselineOffset = 0)
     {
         var content = new AvaloniaGrid { ClipToBounds = true };
 
@@ -13661,9 +13670,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (conditionalDataBar is not { ShowValue: false } &&
             conditionalIcon is not { ShowValue: false } &&
             (conditionalIcon is null || cellWidth > conditionalIcon.Value.TextGutter * zoomFactor && cellHeight > 0))
-            content.Children.Add(distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
+        {
+            var textContent = distributedText || verticalTextAlignment is CellVAlign.Justify or CellVAlign.Distributed
                 ? DistributedCellText.Create(textBlock, textContentWidth, textContentHeight, distributedText, verticalTextAlignment)
-                : textBlock);
+                : textBlock;
+            if (baselineOffset != 0)
+                textContent.RenderTransform = new TranslateTransform(0, baselineOffset);
+            content.Children.Add(textContent);
+        }
 
         if (conditionalIcon is { } iconGlyph)
             content.Children.Add(CreateConditionalIconLayer(iconGlyph, zoomFactor, isRightToLeft));
@@ -31310,21 +31324,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var scroll = OperatingSystem.IsMacOS()
             ? (horizontalDominant ? horizontal : vertical)
             : (horizontalScroll && horizontal != 0 ? horizontal : vertical);
-        var notches = ResolveWorksheetWheelNotches(scroll, horizontalScroll, zoom: false);
-        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
-        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
-        e.Handled = true;
-        if (notches == 0)
-            return;
-
-        var rowDelta = horizontalScroll ? 0 : -notches;
-        var colDelta = horizontalScroll ? -notches : 0;
-        var visibleSpan = colDelta != 0
-            ? _horizontalWorksheetScrollBar.ViewportSize
-            : _verticalWorksheetScrollBar.ViewportSize;
-        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
-            GetSystemWheelScrollLines(),
-            visibleSpan);
         SplitPanePointerWheelTarget? splitTarget = null;
         if (TryGetSplitPanePointerLayout(out var splitLayout))
         {
@@ -31336,9 +31335,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 splitLayout.Height,
                 splitLayout.RowHeaderWidth,
                 splitLayout.ColumnHeaderHeight,
-                colDelta != 0,
+                horizontalScroll,
                 splitLayout.MetricScale);
         }
+
+        // Scrollbar chrome determines the effective axis even for a vertical wheel gesture.
+        var effectiveHorizontal = splitTarget?.Horizontal ?? horizontalScroll;
+        var notches = ResolveWorksheetWheelNotches(scroll, effectiveHorizontal, zoom: false);
+        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
+        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
+        e.Handled = true;
+        if (notches == 0)
+            return;
+
+        var (rowDelta, colDelta) = ResolveWorksheetWheelDeltas(notches, horizontalScroll, splitTarget);
+        var visibleSpan = effectiveHorizontal
+            ? _horizontalWorksheetScrollBar.ViewportSize
+            : _verticalWorksheetScrollBar.ViewportSize;
+        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
+            GetSystemWheelScrollLines(),
+            visibleSpan);
 
         if (splitTarget is { } target && !CanScrollSplitPane(target.Region, target.Horizontal))
         {
@@ -31367,6 +31383,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         e.Handled = true;
     }
+
+    internal static (int RowDelta, int ColDelta) ResolveWorksheetWheelDeltas(
+        int notches,
+        bool horizontalScroll,
+        SplitPanePointerWheelTarget? splitTarget) =>
+        (splitTarget?.Horizontal ?? horizontalScroll) ? (0, -notches) : (-notches, 0);
 
     internal static bool ShouldRouteWorksheetWheelToChild(object? source, bool zoom)
     {

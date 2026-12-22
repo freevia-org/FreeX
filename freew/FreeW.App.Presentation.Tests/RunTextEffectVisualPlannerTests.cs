@@ -5,6 +5,58 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class RunTextEffectVisualPlannerTests
 {
+    [Fact]
+    public void Reflection_PreservesPlacementAndFadeDirection()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(((RunTextEffects?)null).WithReflection(new TextReflectionEffect
+        {
+            ScaleX = 50000, ScaleY = -75000, SkewX = TextEffectUnits.DegreesToAngle(10),
+            SkewY = TextEffectUnits.DegreesToAngle(-5), Alignment = "br",
+            DistanceEmu = TextEffectUnits.PointsToEmu(6), DirectionAngle = TextEffectUnits.DegreesToAngle(0),
+            FadeDirectionAngle = TextEffectUnits.DegreesToAngle(45)
+        }), Scheme)!.Reflection!;
+        plan.ScaleX.Should().Be(0.5);
+        plan.ScaleY.Should().Be(-0.75);
+        plan.SkewXDegrees.Should().Be(10);
+        plan.SkewYDegrees.Should().Be(-5);
+        plan.FadeDirectionDegrees.Should().Be(45);
+        var m = plan.Transform(10, 20, 40, 30);
+        (m.A * 50 + m.C * 50 + m.E).Should().BeApproximately(58, 1e-8);
+        (m.B * 50 + m.D * 50 + m.F).Should().BeApproximately(50, 1e-8);
+    }
+
+    [Fact]
+    public void Shadow_PreservesIndependentScaleSkewAndAlignment()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(((RunTextEffects?)null).WithShadow(new TextShadowEffect
+        {
+            ScaleX = 50000, ScaleY = 150000, SkewX = TextEffectUnits.DegreesToAngle(15),
+            SkewY = TextEffectUnits.DegreesToAngle(-10), Alignment = "br",
+            Color = TextEffectColor.FromRgb("123456")
+        }), Scheme)!.Shadow!;
+        plan.ScaleX.Should().Be(0.5);
+        plan.ScaleY.Should().Be(1.5);
+        plan.SkewXDegrees.Should().Be(15);
+        plan.SkewYDegrees.Should().Be(-10);
+        plan.AnchorX.Should().Be(1);
+        plan.AnchorY.Should().Be(1);
+        var m = plan.Transform(10, 20, 40, 30);
+        (m.A * 50 + m.C * 50 + m.E).Should().BeApproximately(50, 1e-8);
+        (m.B * 50 + m.D * 50 + m.F).Should().BeApproximately(50, 1e-8);
+    }
+
+    [Fact]
+    public void Outline_PreservesSquareCap()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(
+            ((RunTextEffects?)null).WithOutline(new TextOutlineEffect
+            {
+                Cap = "sq", Fill = TextFillEffect.Solid(TextEffectColor.FromRgb("123456"))
+            }), Scheme);
+        plan!.Outline!.SquareCap.Should().BeTrue();
+        plan.Outline.RoundCap.Should().BeFalse();
+    }
+
     private static readonly ThemeColorScheme Scheme = DocumentTheme.Default.ColorScheme;
     private const double DipPerPoint = 96.0 / 72.0;
 

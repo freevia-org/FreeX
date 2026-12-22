@@ -549,15 +549,40 @@ public static class SkiaPdfWriter
                 {
                     textPaint.Style = SKPaintStyle.Stroke;
                     textPaint.StrokeWidth = (float)text.StrokeWidth;
+                    textPaint.StrokeCap = text.StrokeCap switch
+                    {
+                        PdfStrokeCap.Round => SKStrokeCap.Round,
+                        PdfStrokeCap.Square => SKStrokeCap.Square,
+                        _ => SKStrokeCap.Butt
+                    };
+                    textPaint.StrokeJoin = text.StrokeJoin switch
+                    {
+                        PdfStrokeJoin.Round => SKStrokeJoin.Round,
+                        PdfStrokeJoin.Bevel => SKStrokeJoin.Bevel,
+                        _ => SKStrokeJoin.Miter
+                    };
+                    using var dash = CreateDashEffect(text.StrokeDash);
+                    textPaint.PathEffect = dash;
                     textPaint.Color = ToSkColor(colorOverride ?? outline);
+                    if (colorOverride is null)
+                    {
+                        if (text.StrokeRadialGradient is { } radial) ApplyRadialGradient(textPaint, radial, pageHeight);
+                        else if (text.StrokeGradient is { } linear) ApplyLinearGradient(textPaint, linear, pageHeight, outline);
+                    }
+                    using var strokeShader = textPaint.Shader;
                     textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
+                    textPaint.Shader = null;
+                    textPaint.PathEffect = null;
                     textPaint.Style = SKPaintStyle.Fill;
                     textPaint.Color = ToSkColor(colorOverride ?? text.Color);
                 }
                 if (text.FillText || selectableTextOnly)
                 {
-                    if (!selectableTextOnly && colorOverride is null && text.FillGradient is { } gradient)
-                        ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
+                    if (!selectableTextOnly && colorOverride is null)
+                    {
+                        if (text.FillRadialGradient is { } radial) ApplyRadialGradient(textPaint, radial, pageHeight);
+                        else if (text.FillGradient is { } gradient) ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
+                    }
                     using var shader = textPaint.Shader;
                     textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
                     textPaint.Shader = null;
@@ -872,9 +897,22 @@ public static class SkiaPdfWriter
         switch (group.Kind)
         {
             case PdfEffectKind.Shadow:
+                canvas.Save();
+                canvas.Translate((float)parameters.OffsetX, (float)-parameters.OffsetY);
+                if (parameters.ShadowTransform is { } transform)
+                {
+                    var x = (float)(group.BoundsX + group.BoundsWidth * transform.AnchorX);
+                    var y = (float)(pageHeight - group.BoundsY - group.BoundsHeight * (1 - transform.AnchorY));
+                    canvas.Translate(x, y);
+                    canvas.Skew((float)Math.Tan(transform.SkewXDegrees * Math.PI / 180),
+                        (float)Math.Tan(transform.SkewYDegrees * Math.PI / 180));
+                    canvas.Scale((float)transform.ScaleX, (float)transform.ScaleY);
+                    canvas.Translate(-x, -y);
+                }
                 RenderEffectPass(canvas, group.Ops, parameters.Color, opacity,
-                    parameters.OffsetX, parameters.OffsetY, parameters.Radius * 0.5,
+                    0, 0, parameters.Radius * 0.5,
                     pageHeight, typefaces, fillPaint, strokePaint, textPaint, textRenderer, imageDiagnostics);
+                canvas.Restore();
                 break;
             case PdfEffectKind.Glow:
                 RenderEffectPass(canvas, group.Ops, parameters.Color, opacity * 0.72,
@@ -888,18 +926,52 @@ public static class SkiaPdfWriter
                 break;
             case PdfEffectKind.Reflection:
             {
+                if (parameters.ReflectionPlacement is { } placed)
+                {
+                    using var blur = parameters.Radius > 0
+                        ? SKImageFilter.CreateBlur((float)parameters.Radius * 0.5f, (float)parameters.Radius * 0.5f) : null;
+                    using var layer = new SKPaint { ImageFilter = blur };
+                    canvas.SaveLayer(layer);
+                    canvas.Save();
+                    var t = placed.Transform;
+                    var x = (float)(group.BoundsX + group.BoundsWidth * t.AnchorX);
+                    var y = (float)(pageHeight - group.BoundsY - group.BoundsHeight * (1 - t.AnchorY));
+                    canvas.Translate((float)placed.OffsetX, (float)-placed.OffsetY);
+                    canvas.Translate(x, y);
+                    canvas.Skew(ToSkewFactor(t.SkewXDegrees), ToSkewFactor(t.SkewYDegrees));
+                    canvas.Scale((float)t.ScaleX, (float)t.ScaleY);
+                    canvas.Translate(-x, -y);
+                    foreach (var op in group.Ops)
+                        RenderDrawOp(canvas, op, pageHeight, typefaces, fillPaint, strokePaint, textPaint, textRenderer, parameters.Color, imageDiagnostics);
+                    canvas.Restore();
+                    ApplyPlacedReflectionFade(canvas, group, pageHeight);
+                    canvas.Restore();
+                    break;
+                }
                 canvas.Save();
-                var centerX = (float)group.BoundsX + (float)group.BoundsWidth / 2;
-                var centerY = (float)(pageHeight - group.BoundsY + parameters.ReflectionGap / 2);
-                var axisAngle = (float)(parameters.ReflectionDirectionDegrees - 90);
-                canvas.Translate(centerX, centerY);
-                canvas.RotateDegrees(axisAngle);
-                canvas.Skew(
-                    ToSkewFactor(parameters.ReflectionSkewXDegrees),
-                    ToSkewFactor(parameters.ReflectionSkewYDegrees));
-                canvas.Scale((float)parameters.ReflectionScaleX, (float)parameters.ReflectionScaleY);
-                canvas.RotateDegrees(-axisAngle);
-                canvas.Translate(-centerX, -centerY);
+                if (parameters.ReflectionPlacement is { } placement)
+                {
+                    var t = placement.Transform;
+                    var x = (float)(group.BoundsX + group.BoundsWidth * t.AnchorX);
+                    var y = (float)(pageHeight - group.BoundsY - group.BoundsHeight * (1 - t.AnchorY));
+                    canvas.Translate((float)placement.OffsetX, (float)-placement.OffsetY);
+                    canvas.Translate(x, y);
+                    canvas.Skew(ToSkewFactor(t.SkewXDegrees), ToSkewFactor(t.SkewYDegrees));
+                    canvas.Scale((float)t.ScaleX, (float)t.ScaleY);
+                    canvas.Translate(-x, -y);
+                }
+                else
+                {
+                    var centerX = (float)group.BoundsX + (float)group.BoundsWidth / 2;
+                    var centerY = (float)(pageHeight - group.BoundsY + parameters.ReflectionGap / 2);
+                    var axisAngle = (float)(parameters.ReflectionDirectionDegrees - 90);
+                    canvas.Translate(centerX, centerY);
+                    canvas.RotateDegrees(axisAngle);
+                    canvas.Skew(ToSkewFactor(parameters.ReflectionSkewXDegrees), ToSkewFactor(parameters.ReflectionSkewYDegrees));
+                    canvas.Scale((float)parameters.ReflectionScaleX, (float)parameters.ReflectionScaleY);
+                    canvas.RotateDegrees(-axisAngle);
+                    canvas.Translate(-centerX, -centerY);
+                }
                 using var reflectionFilter = parameters.Radius > 0
                     ? SKImageFilter.CreateBlur((float)parameters.Radius * 0.5f, (float)parameters.Radius * 0.5f)
                     : null;
@@ -1057,6 +1129,26 @@ public static class SkiaPdfWriter
         canvas.DrawRect(new SKRect((float)group.BoundsX, top, (float)group.BoundsX + width, bottom), maskPaint);
     }
 
+    private static void ApplyPlacedReflectionFade(SKCanvas canvas, PdfEffectGroup group, float pageHeight)
+    {
+        var bounds = PdfRenderGeometry.GetPlacedReflectionBounds(group);
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        var rect = new SKRect((float)bounds.X, (float)(pageHeight - bounds.Y - bounds.Height),
+            (float)(bounds.X + bounds.Width), (float)(pageHeight - bounds.Y));
+        var angle = group.Parameters.ReflectionFadeDirectionDegrees * Math.PI / 180;
+        var dx = Math.Cos(angle); var dy = Math.Sin(angle);
+        var extent = Math.Max(0.5, (Math.Abs(dx) * bounds.Width + Math.Abs(dy) * bounds.Height) / 2);
+        var cx = (rect.Left + rect.Right) / 2; var cy = (rect.Top + rect.Bottom) / 2;
+        var positions = new[] { 0d, Math.Clamp(group.Parameters.ReflectionStartPosition, 0, 1),
+            Math.Clamp(group.Parameters.ReflectionEndPosition, 0, 1), 1d }.Distinct().Order().ToArray();
+        using var shader = SKShader.CreateLinearGradient(new SKPoint((float)(cx - dx * extent), (float)(cy - dy * extent)),
+            new SKPoint((float)(cx + dx * extent), (float)(cy + dy * extent)),
+            positions.Select(p => new SKColor(255, 255, 255, ToAlphaByte(PdfRenderGeometry.PlacedReflectionOpacity(group.Parameters, p)))).ToArray(),
+            positions.Select(p => (float)p).ToArray(), SKShaderTileMode.Clamp);
+        using var mask = new SKPaint { Shader = shader, BlendMode = SKBlendMode.DstIn };
+        canvas.DrawRect(rect, mask);
+    }
+
     private static SKPoint Lerp(SKPoint start, SKPoint end, double amount) =>
         new(
             start.X + (end.X - start.X) * (float)amount,
@@ -1163,6 +1255,22 @@ public static class SkiaPdfWriter
             SKShaderTileMode.Clamp);
         if (paint.Shader is null && fallbackColor is null)
             throw new InvalidOperationException("A path gradient must be representable or provide a solid fallback.");
+    }
+
+    private static void ApplyRadialGradient(SKPaint paint, PdfRadialGradient gradient, float pageHeight)
+    {
+        paint.Shader = null;
+        if (!double.IsFinite(gradient.CenterX) || !double.IsFinite(gradient.CenterY) ||
+            !double.IsFinite(gradient.RadiusX) || !double.IsFinite(gradient.RadiusY) ||
+            gradient.RadiusX <= 0 || gradient.RadiusY <= 0 ||
+            !PdfRenderGeometry.TryNormalizeGradient(new PdfLinearGradient(0, 0, 1, 0, gradient.Stops), out var stops))
+            return;
+
+        using var shader = SKShader.CreateRadialGradient(new SKPoint(0, 0), 1,
+            stops.Select(stop => ToSkColor(stop.Color)).ToArray(), stops.Select(stop => (float)stop.Position).ToArray(),
+            SKShaderTileMode.Clamp);
+        paint.Shader = shader?.WithLocalMatrix(SKMatrix.CreateScaleTranslation((float)gradient.RadiusX,
+            (float)gradient.RadiusY, (float)gradient.CenterX, (float)PdfRenderGeometry.ToCanvasY(pageHeight, gradient.CenterY)));
     }
 
     private static void DrawPattern(SKCanvas canvas, SKPaint paint, PdfPatternFill pattern, Action draw)

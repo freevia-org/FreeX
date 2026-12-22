@@ -1343,7 +1343,14 @@ public static class AnimationPanePlanner
                 updated.PreservedNumericBehaviorXml = plan.PreservedNumericBehaviorXml;
         }
         else
+        {
             updated.EffectSubtype = plan.EffectSubtype;
+            if (updated.Preset == AnimationPreset.Spin && current.EffectSubtype != plan.EffectSubtype)
+            {
+                updated.PreservedSpinRotationXml = null;
+                updated.PreservedSpinDurationMs = null;
+            }
+        }
         if (plan.NativeColorToken is not null)
         {
             var rewritten = SlideShowPlaybackPlanner.RewriteNativeColorBehavior(

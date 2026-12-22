@@ -216,11 +216,17 @@ public sealed record PdfText(
 {
     public PdfColor? StrokeColor { get; init; }
     public double StrokeWidth { get; init; }
+    public PdfDashPattern? StrokeDash { get; init; }
+    public PdfStrokeCap? StrokeCap { get; init; }
+    public PdfStrokeJoin? StrokeJoin { get; init; }
     public bool FillText { get; init; } = true;
     public double HorizontalScale { get; init; } = 1;
     /// <summary>Horizontal displacement per unit of upward PDF text coordinates.</summary>
     public double HorizontalShear { get; init; }
     public PdfLinearGradient? FillGradient { get; init; }
+    public PdfRadialGradient? FillRadialGradient { get; init; }
+    public PdfLinearGradient? StrokeGradient { get; init; }
+    public PdfRadialGradient? StrokeRadialGradient { get; init; }
     /// <summary>Optional shaped glyphs, positioned in em units with a y-up baseline.</summary>
     public IReadOnlyList<PdfGlyphPlacement>? Glyphs { get; init; }
 }
@@ -300,6 +306,9 @@ public readonly record struct PdfPathPoint(double X, double Y);
 /// painted and skipped portions, matching DrawingML preset dash semantics after host mapping.
 /// </summary>
 public sealed record PdfDashPattern(IReadOnlyList<double> Segments, double Phase = 0);
+
+public enum PdfStrokeCap { Flat, Round, Square }
+public enum PdfStrokeJoin { Miter, Round, Bevel }
 
 public sealed record PdfPathSegment(
     PdfPathSegmentKind Kind,
@@ -393,6 +402,13 @@ public enum PdfEffectKind
     Bevel,
 }
 
+/// <summary>Scale and screen-clockwise skew about a fractional point in the effect bounds.</summary>
+public sealed record PdfShadowTransform(double ScaleX, double ScaleY, double SkewXDegrees,
+    double SkewYDegrees, double AnchorX, double AnchorY);
+
+/// <summary>Explicit reflection transform and translation in PDF coordinates.</summary>
+public sealed record PdfReflectionPlacement(PdfShadowTransform Transform, double OffsetX, double OffsetY);
+
 /// <summary>
 /// Parameters for a rendered object effect. Bounds are in PDF user space and are used by
 /// reflection to mirror the child operations around the object's lower edge. A null color means
@@ -417,7 +433,9 @@ public sealed record PdfEffectParameters(
     double ReflectionSkewYDegrees = 0,
     double BevelWidth = 0,
     double BevelHeight = 0,
-    double BevelLightDirectionDegrees = 135);
+    double BevelLightDirectionDegrees = 135,
+    PdfShadowTransform? ShadowTransform = null,
+    PdfReflectionPlacement? ReflectionPlacement = null);
 
 /// <summary>
 /// Renders a composable vector layer from the child operations. This is intentionally an

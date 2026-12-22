@@ -3878,14 +3878,14 @@ public sealed partial class DocumentView : Control
                     ParseColor(decorationPlan.BackgroundColorHex)));
             }
 
-            pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
+            AddPdfTextEffects(pagesOps[runPageIndex], new Free.Shared.Pdf.PdfText(
                 Math.Max(0, xPt),
                 yPt,
                 fontSizePt,
                 face,
                 color,
                 runText.ToString(),
-                runFmt.FontFamily));
+                runFmt.FontFamily), runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4690,8 +4690,10 @@ public sealed partial class DocumentView : Control
                 (false, true) => Free.Shared.Pdf.PdfFontFace.Italic,
                 _ => Free.Shared.Pdf.PdfFontFace.Regular,
             };
-            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily));
+            AddPdfTextEffects(pagesOps[pageIndex], new Free.Shared.Pdf.PdfText(
+                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily),
+                fmt, BuildForLayout(text, fmt).WidthIncludingTrailingWhitespace / PxPerPoint,
+                BuildForLayout(text, fmt).Height / PxPerPoint);
         }
 
         void AddEquation(double x, double y, RunFormatting fmt, EquationVisualPlan? plan, EquationVisualElement? element, Rect bounds)
@@ -12791,7 +12793,7 @@ public sealed partial class DocumentView : Control
                         W = k == 0 ? element.Width : 0,
                         IsBidiGlyph = true,
                         IsRightToLeft = element.Rtl,
-                        BidiLayout = element.Start == 0 && k == 0 ? bidiLine.Layout : null,
+                        BidiLayout = element.Start == 0 && k == 0 ? bidiLine : null,
                         BidiOriginOffset = -element.X
                     };
                 }
@@ -13432,7 +13434,7 @@ public sealed partial class DocumentView : Control
                                     {
                                         X = lineOrigin + element.X, W = k == 0 ? element.Width : 0,
                                         IsBidiGlyph = true, IsRightToLeft = element.Rtl,
-                                        BidiLayout = element.Start == 0 && k == 0 ? bidi.Layout : null,
+                                        BidiLayout = element.Start == 0 && k == 0 ? bidi : null,
                                         BidiOriginOffset = -element.X
                                     };
                                 }
@@ -15395,6 +15397,9 @@ public sealed partial class DocumentView : Control
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
+        var effectRuns = new List<TextEffectGlyphRun>();
+        TextEffectGlyphRun? currentEffectRun = null;
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
             var pc = _placed[placedIndex];
@@ -15514,7 +15519,35 @@ public sealed partial class DocumentView : Control
             if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
             if (!pc.IsBidiGlyph)
-                context.DrawText(Build(pc.TextElement ?? pc.Ch.ToString(), drawFmt), new Point(pc.X, drawY));
+            {
+                var text = pc.TextElement ?? pc.Ch.ToString();
+                if (drawFmt.TextEffects is { } effects)
+                {
+                    if (!effectPlans.TryGetValue(effects, out var plan))
+                        effectPlans[effects] = plan = ResolveTextEffectPlan(drawFmt);
+                    if (plan is not null)
+                    {
+                        if (currentEffectRun is null || !ReferenceEquals(currentEffectRun.Plan, plan)
+                            || !ReferenceEquals(currentEffectRun.Source, pc.SourceRun)
+                            || currentEffectRun.Formatting != drawFmt || currentEffectRun.Y != drawY
+                            || currentEffectRun.Clip != pc.PaintClip || Math.Abs(currentEffectRun.Right - pc.X) > 2)
+                        {
+                            currentEffectRun = new TextEffectGlyphRun(plan, BrushFor(drawFmt.ColorHex),
+                                drawFmt, pc.SourceRun, drawY, pc.PaintClip);
+                            effectRuns.Add(currentEffectRun);
+                        }
+                        currentEffectRun.Glyphs.Add((Build(text, drawFmt), new Point(pc.X, drawY)));
+                        currentEffectRun.Right = pc.X + pc.W;
+                    }
+                    else
+                        context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                }
+                else
+                {
+                    currentEffectRun = null;
+                    context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                }
+            }
 
             DrawCharacterBorder(context, placedIndex, pc, decorationPlan);
             if (drawFmt.Underline)
@@ -15532,13 +15565,16 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        foreach (var effectRun in effectRuns)
+            PaintTextEffectRun(context, effectRun);
+
         foreach (var pc in _placed)
             if (pc.BidiLayout is { } layout)
             {
                 using var paintClip = pc.PaintClip is { } clip
                     ? (IDisposable)context.PushClip(new Rect(0, pc.Y + clip.Top, Bounds.Width, Math.Max(0, clip.Bottom - clip.Top)))
                     : null;
-                layout.Draw(context, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
+                DrawBidiWithEffects(context, layout, new Point(pc.X + pc.BidiOriginOffset, pc.Y));
             }
 
         foreach (var glyph in _automaticHyphenGlyphs)
@@ -15717,7 +15753,7 @@ public sealed partial class DocumentView : Control
                             item.LineHeight > 0 ? item.LineHeight : ft.Height));
                 }
 
-                context.DrawText(ft, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
+                DrawTextWithEffects(context, ft, item.Fmt, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
             }
 
             // AV-NOTERENDER: footnote-band separators + footnote/endnote text (pre-computed in
@@ -15743,7 +15779,7 @@ public sealed partial class DocumentView : Control
                     drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-                context.DrawText(Build(note.Text, drawFmt), new Point(note.X, drawY));
+                DrawTextWithEffects(context, Build(note.Text, drawFmt), drawFmt, new Point(note.X, drawY));
             }
 
             // AV-HFEDIT: when the caret is inside a header/footer region, draw a subtle region
@@ -32054,7 +32090,7 @@ public sealed partial class DocumentView : Control
         bool IsTextElementContinuation = false,
         bool IsBidiGlyph = false,
         bool IsRightToLeft = false,
-        TextLayout? BidiLayout = null,
+        BidiLine? BidiLayout = null,
         double BidiOriginOffset = 0,
         Equation? Equation = null,
         EquationVisualPlan? EquationPlan = null,

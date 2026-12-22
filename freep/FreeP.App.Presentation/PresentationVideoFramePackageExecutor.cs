@@ -252,7 +252,7 @@ public static class PresentationVideoFramePackageExecutor
             int durationMs = Math.Max(1, (int)Math.Ceiling(animationWindows[i].TotalMilliseconds));
             var animation = PresentationVideoShapeAnimationPlanner.Plan(slide, durationMs,
                 presentation.SlideSizeCxEmu / 9525d, presentation.SlideSizeCyEmu / 9525d,
-                PresentationVideoShapeAnimationPlanner.MaxSamples);
+                PresentationVideoShapeAnimationPlanner.MaxSamples, presentation);
             if (!animation.CanRender)
             {
                 foreach (var diagnostic in animation.Diagnostics)
@@ -278,45 +278,57 @@ public static class PresentationVideoFramePackageExecutor
                 if (budget < animation.SampleOffsetsMs.Count)
                     animation = PresentationVideoShapeAnimationPlanner.Plan(presentation.Slides[segment.SlideIndex],
                         animation.DurationMs, presentation.SlideSizeCxEmu / 9525d,
-                        presentation.SlideSizeCyEmu / 9525d, budget);
+                        presentation.SlideSizeCyEmu / 9525d, budget, presentation);
                 if (!animation.CanRender)
                 {
                     diagnostics.Add($"Slide {segment.SlideNumber}: shape animation exceeds the package sample budget. Exporting the static slide.");
                 }
                 else
                 {
-                    byte[] RenderState(int ms)
+                    int frameCheckpoint = frames.Count;
+                    long dataCheckpoint = frameData.Position;
+                    try
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        var result = renderShapes!.RenderSlide(presentation, segment.SlideIndex,
-                            storyboard.OutputWidthPx, storyboard.OutputHeightPx, animation.SampleAt(ms));
-                        if (result.Length == 0) throw new InvalidOperationException("Video shape renderer returned no bytes.");
-                        return result;
-                    }
-                    var initial = RenderState(0);
-                    var animatedTransition = transitions[index];
-                    if (transitionWindows[index] > TimeSpan.Zero)
-                    {
-                        var animatedPlayback = SlideShowPlaybackPlanner.PlanTransition(presentation,
-                            presentation.Slides[segment.SlideIndex], animatedTransition!);
-                        var frame = PresentationVideoTransitionFrame.Create(animatedTransition!, animatedPlayback);
-                        foreach (var sample in PresentationVideoFrameTimeline.Plan(animatedTransition, transitionWindows[index], allocated[index]))
+                        byte[] RenderState(int ms)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            var image = sample.TransitionProgress is double progress
-                                ? renderTransition is not null
-                                    ? renderTransition(previous!, initial, frame with { Progress = progress })
-                                    : renderFade!(previous!, initial, progress)
-                                : initial;
-                            AddFrame(image, sample.Offset, sample.Duration);
+                            var result = renderShapes!.RenderSlide(presentation, segment.SlideIndex,
+                                storyboard.OutputWidthPx, storyboard.OutputHeightPx, animation.SampleAt(ms));
+                            if (result.Length == 0) throw new InvalidOperationException("Video shape renderer returned no bytes.");
+                            return result;
                         }
+                        var initial = RenderState(0);
+                        var animatedTransition = transitions[index];
+                        if (transitionWindows[index] > TimeSpan.Zero)
+                        {
+                            var animatedPlayback = SlideShowPlaybackPlanner.PlanTransition(presentation,
+                                presentation.Slides[segment.SlideIndex], animatedTransition!);
+                            var frame = PresentationVideoTransitionFrame.Create(animatedTransition!, animatedPlayback);
+                            foreach (var sample in PresentationVideoFrameTimeline.Plan(animatedTransition, transitionWindows[index], allocated[index]))
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                var image = sample.TransitionProgress is double progress
+                                    ? renderTransition is not null
+                                        ? renderTransition(previous!, initial, frame with { Progress = progress })
+                                        : renderFade!(previous!, initial, progress)
+                                    : initial;
+                                AddFrame(image, sample.Offset, sample.Duration);
+                            }
+                        }
+                        foreach (var sample in PresentationVideoAnimationTimeline.Samples(animation, animationWindows[index]))
+                            AddFrame(sample.Offset == TimeSpan.Zero ? initial : RenderState(
+                                (int)(sample.Offset.Ticks / TimeSpan.TicksPerMillisecond)),
+                                transitionWindows[index] + sample.Offset, sample.Duration);
+                        previous = RenderState(animation.DurationMs);
+                        continue;
                     }
-                    foreach (var sample in PresentationVideoAnimationTimeline.Samples(animation, animationWindows[index]))
-                        AddFrame(sample.Offset == TimeSpan.Zero ? initial : RenderState(
-                            (int)(sample.Offset.Ticks / TimeSpan.TicksPerMillisecond)),
-                            transitionWindows[index] + sample.Offset, sample.Duration);
-                    previous = RenderState(animation.DurationMs);
-                    continue;
+                    catch (PresentationVideoCharacterMeasurementException ex)
+                    {
+                        frames.RemoveRange(frameCheckpoint, frames.Count - frameCheckpoint);
+                        frameData.SetLength(dataCheckpoint);
+                        frameData.Position = dataCheckpoint;
+                        diagnostics.Add($"Slide {segment.SlideNumber}: {ex.Message} Exporting the static slide.");
+                    }
                 }
             }
             var bytes = renderSlideToPng(

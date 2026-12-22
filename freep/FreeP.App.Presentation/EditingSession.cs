@@ -1277,6 +1277,18 @@ public sealed class EditingSession : ICanvasGestureEditingSession
             { Kind: SlideShapeKind.Zoom, PreservedObject.ObjectKind: PreservedObjectKind.Zoom } shape
         && shape.PreservedObject.SummaryZoomTargets.Count == 0;
 
+    /// <summary>Erases one independently editable imported ink trace.</summary>
+    public bool TryEraseInkStroke(uint shapeId, int traceIndex)
+    {
+        var shape = CurrentSlide?.Shapes.FirstOrDefault(s => s.Id == shapeId);
+        if (shape is null || !ImportedInkStrokeEditor.TryCreateErase(_currentSlideIndex, shape, traceIndex, out var command))
+            return false;
+        if (command is DeleteShapeCommand)
+            ClearSelection();
+        Bus.Execute(command!);
+        return true;
+    }
+
     /// <summary>Deletes all currently selected shapes.</summary>
     public void DeleteSelected()
     {

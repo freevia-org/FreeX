@@ -60,6 +60,7 @@ internal sealed class SparklineCellPanel : Panel
     private readonly double? _overrideMin;
     private readonly double? _overrideMax;
     private readonly double? _overrideMaxAbs;
+    private readonly double _zoomFactor;
 
     private Size _lastArrange = new(-1, -1);
 
@@ -68,13 +69,15 @@ internal sealed class SparklineCellPanel : Panel
     /// <param name="overrideMin">Group/custom min override for line sparklines; null = individual.</param>
     /// <param name="overrideMax">Group/custom max override for line sparklines; null = individual.</param>
     /// <param name="overrideMaxAbs">Group/custom maxAbs override for column sparklines; null = individual.</param>
+    /// <param name="zoomFactor">Worksheet zoom applied to the sparkline's logical geometry.</param>
     public SparklineCellPanel(
         IReadOnlyList<double> values,
         SparklineModel sparkline,
         double? overrideMin = null,
         double? overrideMax = null,
         double? overrideMaxAbs = null,
-        IReadOnlyList<double>? dateAxisPositions = null)
+        IReadOnlyList<double>? dateAxisPositions = null,
+        double zoomFactor = 1)
     {
         _values = values;
         _dateAxisPositions = dateAxisPositions;
@@ -82,6 +85,7 @@ internal sealed class SparklineCellPanel : Panel
         _overrideMin = overrideMin;
         _overrideMax = overrideMax;
         _overrideMaxAbs = overrideMaxAbs;
+        _zoomFactor = double.IsFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1;
         IsHitTestVisible = false;
         ClipToBounds = true;
     }
@@ -116,11 +120,13 @@ internal sealed class SparklineCellPanel : Panel
         if (size.Width <= 0 || size.Height <= 0)
             return;
 
+        // Compute in worksheet coordinates, then scale every rendered element. This also
+        // scales the layout engine's minimum bar sizes and the inset at high zoom.
         var rect = new LayoutRect(
             Inset,
             Inset,
-            Math.Max(1, size.Width - (Inset * 2)),
-            Math.Max(1, size.Height - (Inset * 2)));
+            Math.Max(1, (size.Width / _zoomFactor) - (Inset * 2)),
+            Math.Max(1, (size.Height / _zoomFactor) - (Inset * 2)));
         if (rect.Width <= 0 || rect.Height <= 0)
             return;
 
@@ -158,10 +164,10 @@ internal sealed class SparklineCellPanel : Panel
 
         Children.Add(new AvaloniaLine
         {
-            StartPoint = new AvaloniaPoint(rect.Left, axisY),
-            EndPoint   = new AvaloniaPoint(rect.Right, axisY),
+            StartPoint = ScalePoint(rect.Left, axisY),
+            EndPoint   = ScalePoint(rect.Right, axisY),
             Stroke = BrushForColor(axisColor),
-            StrokeThickness = AxisLineThickness,
+            StrokeThickness = AxisLineThickness * _zoomFactor,
             IsHitTestVisible = false,
         });
     }
@@ -170,7 +176,7 @@ internal sealed class SparklineCellPanel : Panel
 
     private void BuildLine(LayoutRect rect, CellColor seriesColor)
     {
-        var lineWeightDip = PointsToDip(_sparkline.LineWeight ?? DefaultLineWeightPt);
+        var lineWeightDip = PointsToDip(_sparkline.LineWeight ?? DefaultLineWeightPt) * _zoomFactor;
         var stroke = BrushForColor(seriesColor);
 
         // R91-meta-2: use the SparklineModel-deriving overload so the group's "Plot Data
@@ -183,10 +189,10 @@ internal sealed class SparklineCellPanel : Panel
             // Single-point: draw a small ellipse (matches WPF AcceptSinglePoint: r=1.5 ellipse)
             Children.Add(new AvaloniaEllipse
             {
-                Width  = 3,
-                Height = 3,
+                Width  = 3 * _zoomFactor,
+                Height = 3 * _zoomFactor,
                 Fill   = stroke,
-                Margin = new Thickness(single.X - 1.5, single.Y - 1.5, 0, 0),
+                Margin = new Thickness((single.X - 1.5) * _zoomFactor, (single.Y - 1.5) * _zoomFactor, 0, 0),
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
                 VerticalAlignment   = AvaloniaVerticalAlignment.Top,
                 IsHitTestVisible    = false,
@@ -197,8 +203,8 @@ internal sealed class SparklineCellPanel : Panel
         {
             Children.Add(new AvaloniaLine
             {
-                StartPoint      = new AvaloniaPoint(segment.Start.X, segment.Start.Y),
-                EndPoint        = new AvaloniaPoint(segment.End.X, segment.End.Y),
+                StartPoint      = ScalePoint(segment.Start.X, segment.Start.Y),
+                EndPoint        = ScalePoint(segment.End.X, segment.End.Y),
                 Stroke          = stroke,
                 StrokeThickness = lineWeightDip,
                 IsHitTestVisible = false,
@@ -232,10 +238,10 @@ internal sealed class SparklineCellPanel : Panel
                 // Draw as a filled ellipse centered on pt.
                 Children.Add(new AvaloniaEllipse
                 {
-                    Width  = MarkerRadius * 2,
-                    Height = MarkerRadius * 2,
+                    Width  = MarkerRadius * 2 * _zoomFactor,
+                    Height = MarkerRadius * 2 * _zoomFactor,
                     Fill   = BrushForColor(markerColor.Value),
-                    Margin = new Thickness(pt.X - MarkerRadius, pt.Y - MarkerRadius, 0, 0),
+                    Margin = new Thickness((pt.X - MarkerRadius) * _zoomFactor, (pt.Y - MarkerRadius) * _zoomFactor, 0, 0),
                     HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
                     VerticalAlignment   = AvaloniaVerticalAlignment.Top,
                     IsHitTestVisible    = false,
@@ -266,10 +272,10 @@ internal sealed class SparklineCellPanel : Panel
             var bar = layout.Bars[index];
             Children.Add(new AvaloniaRectangle
             {
-                Width  = Math.Max(1, bar.Rect.Width),
-                Height = Math.Max(1, bar.Rect.Height),
+                Width  = Math.Max(1, bar.Rect.Width) * _zoomFactor,
+                Height = Math.Max(1, bar.Rect.Height) * _zoomFactor,
                 Fill   = BrushForColor(colors[index]),
-                Margin = new Thickness(bar.Rect.X, bar.Rect.Y, 0, 0),
+                Margin = new Thickness(bar.Rect.X * _zoomFactor, bar.Rect.Y * _zoomFactor, 0, 0),
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
                 VerticalAlignment   = AvaloniaVerticalAlignment.Top,
                 IsHitTestVisible    = false,
@@ -281,6 +287,8 @@ internal sealed class SparklineCellPanel : Panel
 
     private static IBrush BrushForColor(CellColor c) =>
         new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
+
+    private AvaloniaPoint ScalePoint(double x, double y) => new(x * _zoomFactor, y * _zoomFactor);
 
     /// <summary>Converts a point size to Avalonia DIPs (96 dpi / 72 pt per inch).</summary>
     private static double PointsToDip(double pts) => pts * 96.0 / 72.0;
