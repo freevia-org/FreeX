@@ -32,13 +32,13 @@ public sealed class PortablePdfPageRangeNumberingTests
 
         rangePlan.PageRequests.Select(page => page.ExportPageNumber).Should().Equal(1, 2);
         var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, rangePlan);
-        document.Pages[0].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Even page 8 of 4");
-        document.Pages[1].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Odd page 9 of 4");
+        document.Pages[0].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "First page 8 of 4");
+        document.Pages[1].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Even page 9 of 4");
 
         var filteredAgain = PortablePdfExportPlanner.ApplyPageRange(rangePlan, new ExportPageRange(2, 2));
         var finalPage = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, filteredAgain)
             .Pages.Should().ContainSingle().Which;
-        finalPage.Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Odd page 9 of 4");
+        finalPage.Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Even page 9 of 4");
     }
 
     [Fact]
@@ -118,15 +118,15 @@ public sealed class PortablePdfPageRangeNumberingTests
         var pages = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, workflow.PortablePdfPlan!).Pages;
         pages.Should().HaveCount(hasPrinter ? 4 : 2);
         pages[firstDetailPageIndex].Ops.OfType<PdfText>()
-            .Should().Contain(text => text.Text == "Odd page 3 of 4");
+            .Should().Contain(text => text.Text == "First page 3 of 4");
         pages[firstDetailPageIndex + 1].Ops.OfType<PdfText>()
             .Should().Contain(text => text.Text == "Even page 4 of 4");
     }
 
     [Theory]
     [InlineData(1, "First page 4 of 3")]
-    [InlineData(2, "Odd page 5 of 3")]
-    [InlineData(3, "Even page 6 of 3")]
+    [InlineData(2, "Even page 5 of 3")]
+    [InlineData(3, "Odd page 6 of 3")]
     public void PrinterlessPrintRange_PreservesNumberAndFooterVariant(int requestedPage, string expectedFooter)
     {
         var workbook = new Workbook("Budget");
