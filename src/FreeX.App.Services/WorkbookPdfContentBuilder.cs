@@ -1417,7 +1417,8 @@ public static partial class WorkbookPdfContentBuilder
             });
             var size = Math.Max(1, font.FontSize * scaleY);
             textOps.Add(new PdfText(left * scaleX, pageHeight - ((top + index * lineHeight) * scaleY + size),
-                size, ToPdfFontFace(font.Bold, font.Italic), ToPdfColor(font.Color), line, font.FontFamily));
+                size, ToPdfFontFace(font.Bold, font.Italic),
+                box.ForceBlackText ? PdfColor.Black : ToPdfColor(font.Color), line, font.FontFamily));
         }
         if (Math.Abs(box.RotationDegrees) > 0.0001)
         {

@@ -415,6 +415,20 @@ public sealed class PrintPreviewInstructionBuilderTests
         boxText.Font.Should().Be(textBoxFont);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_TextBoxHonorsBlackAndWhitePrinting(bool forceBlack)
+    {
+        var font = new PageTextFont("Cambria", 18, true, true, new PresentationRgb(12, 34, 56));
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new LayoutRect(60, 70, 96, 42),
+            new LayoutRect(64, 74, 88, 34), "Box", null, 255, null, 0, font)
+            { ForceBlackText = forceBlack };
+        var text = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { TextBoxes = [box] })
+            .Instructions.Single(i => i.Kind == PrintPreviewPaintKind.Text && i.Text == "Box");
+        text.Font.Should().Be(forceBlack ? font with { Color = new PresentationRgb(0, 0, 0) } : font);
+    }
+
     [Fact]
     public void Build_RotatedChartFallbackText_PreservesRotationAndAnchor()
     {
