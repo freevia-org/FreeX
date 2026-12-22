@@ -82,23 +82,30 @@ internal static class TextEffectsPainter
             var reflectionBrush = glyphBrush ?? Brushes.Black;
             foreach (var line in lines)
             {
-                var height = Math.Max(1, line.Bottom - line.Top);
+                var box = line.Geometry.Bounds;
+                var m = reflection.Transform(box.X, box.Y, box.Width, box.Height);
+                var transform = new MatrixTransform(new Matrix(m.A, m.B, m.C, m.D, m.E, m.F));
+                var reflectedBox = transform.TransformBounds(box);
+                var radians = reflection.FadeDirectionDegrees * Math.PI / 180;
+                var dx = Math.Cos(radians);
+                var dy = Math.Sin(radians);
+                var extent = Math.Max(0.5, (Math.Abs(dx) * reflectedBox.Width + Math.Abs(dy) * reflectedBox.Height) / 2);
+                var center = new Point(reflectedBox.X + reflectedBox.Width / 2, reflectedBox.Y + reflectedBox.Height / 2);
                 var mask = new LinearGradientBrush(
                     new GradientStopCollection
                     {
                         new(Color.FromArgb(ToAlpha(reflection.StartOpacity), 0, 0, 0), reflection.StartOffset),
                         new(Color.FromArgb(ToAlpha(reflection.EndOpacity), 0, 0, 0), Math.Max(reflection.StartOffset, reflection.EndOffset)),
-                        new(Color.FromArgb(0, 0, 0, 0), Math.Min(1, Math.Max(reflection.StartOffset, reflection.EndOffset) + 0.0001)),
+                        new(Color.FromArgb(0, 0, 0, 0), 1),
                     },
-                    new Point(0, 0),
-                    new Point(0, 1));
+                    new Point(center.X - dx * extent, center.Y - dy * extent),
+                    new Point(center.X + dx * extent, center.Y + dy * extent)) { MappingMode = BrushMappingMode.Absolute };
                 mask.Freeze();
-                var mirrorAxis = line.Bottom + reflection.DistanceDip / 2;
                 var geometry = line.Geometry;
                 addLayer(BlurredLayer(reflection.BlurDip, context =>
                 {
-                    context.PushOpacityMask(MaskBelow(mask, line, mirrorAxis, height));
-                    context.PushTransform(new ScaleTransform(1, -1, 0, mirrorAxis));
+                    context.PushOpacityMask(mask);
+                    context.PushTransform(transform);
                     context.DrawGeometry(reflectionBrush, null, geometry);
                     context.Pop();
                     context.Pop();
@@ -173,17 +180,6 @@ internal static class TextEffectsPainter
         if (blurDip > 0.5)
             visual.Effect = new BlurEffect { Radius = blurDip, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
         return visual;
-    }
-
-    // The reflection fades with distance below its line: the mask spans one line height under the axis.
-    private static Brush MaskBelow(LinearGradientBrush mask, GlyphLine line, double axis, double height)
-    {
-        var brush = mask.CloneCurrentValue();
-        brush.MappingMode = BrushMappingMode.Absolute;
-        brush.StartPoint = new Point(line.Left, axis);
-        brush.EndPoint = new Point(line.Left, axis + height);
-        brush.Freeze();
-        return brush;
     }
 
     private static byte ToAlpha(double opacity) => (byte)Math.Round(Math.Clamp(opacity, 0, 1) * 255);

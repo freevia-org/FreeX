@@ -93,7 +93,11 @@ public sealed partial class DocumentView
                     ReflectionGap: reflection.DistanceDip / PxPerPoint,
                     ReflectionEndOpacity: reflection.EndOpacity,
                     ReflectionStartPosition: reflection.StartOffset,
-                    ReflectionEndPosition: reflection.EndOffset), [painted]));
+                    ReflectionEndPosition: reflection.EndOffset,
+                    ReflectionFadeDirectionDegrees: reflection.FadeDirectionDegrees,
+                    ReflectionPlacement: new PdfReflectionPlacement(new PdfShadowTransform(reflection.ScaleX, reflection.ScaleY,
+                        reflection.SkewXDegrees, reflection.SkewYDegrees, reflection.AnchorX, reflection.AnchorY),
+                        reflection.OffsetXDip / PxPerPoint, -reflection.OffsetYDip / PxPerPoint)), [painted]));
         if (plan.Outline is { Fill.IsNone: false } outline)
         {
             var outlineColor = outline.Fill.Solid ?? outline.Fill.Stops.FirstOrDefault()?.Color;
@@ -252,20 +256,30 @@ public sealed partial class DocumentView
             Halo(new SolidColorBrush(EffectColor(glow.Color)), glow.RadiusDip);
         if (plan.Reflection is { } reflection && !((plan.Fill?.IsNone) ?? false))
         {
-            var axis = bounds.Bottom + reflection.DistanceDip / 2;
-            var reflectedBounds = new Rect(bounds.X, 2 * axis - bounds.Bottom, bounds.Width, bounds.Height);
+            var m = reflection.Transform(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            var b = TextEffectAffine.Bounds(m, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            var reflectedBounds = new Rect(b.X, b.Y, Math.Max(0.01, b.Width), Math.Max(0.01, b.Height));
+            var angle = reflection.FadeDirectionDegrees * Math.PI / 180;
+            var dx = Math.Cos(angle);
+            var dy = Math.Sin(angle);
+            var extent = Math.Max(0.5, (Math.Abs(dx) * reflectedBounds.Width + Math.Abs(dy) * reflectedBounds.Height) / 2);
+            RelativePoint Relative(double x, double y) => new(
+                (x - reflectedBounds.X) / reflectedBounds.Width, (y - reflectedBounds.Y) / reflectedBounds.Height, RelativeUnit.Relative);
             var mask = new LinearGradientBrush
             {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative)
+                StartPoint = Relative(reflectedBounds.Center.X - dx * extent, reflectedBounds.Center.Y - dy * extent),
+                EndPoint = Relative(reflectedBounds.Center.X + dx * extent, reflectedBounds.Center.Y + dy * extent)
             };
             static byte Alpha(double value) => (byte)Math.Round(Math.Clamp(value, 0, 1) * 255);
             mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.StartOpacity), 0, 0, 0), 0));
             mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.StartOpacity), 0, 0, 0), Math.Clamp(reflection.StartOffset, 0, 1)));
             mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.EndOpacity), 0, 0, 0), Math.Clamp(reflection.EndOffset, 0, 1)));
             mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(0, 0, 0, 0), 1));
+            var blurBounds = new Rect(reflectedBounds.X - reflection.BlurDip * 2, reflectedBounds.Y - reflection.BlurDip * 2,
+                reflectedBounds.Width + reflection.BlurDip * 4, reflectedBounds.Height + reflection.BlurDip * 4);
+            using (reflection.BlurDip > 0.5 ? (IDisposable)context.PushEffect(new BlurEffect { Radius = reflection.BlurDip }, blurBounds) : null)
             using (context.PushOpacityMask(mask, reflectedBounds))
-            using (context.PushTransform(Matrix.CreateScale(1, -1) * Matrix.CreateTranslation(0, 2 * axis)))
+            using (context.PushTransform(new Matrix(m.A, m.B, m.C, m.D, m.E, m.F)))
                 context.DrawGeometry(fill, null, geometry);
         }
         context.DrawGeometry(fill, null, geometry);

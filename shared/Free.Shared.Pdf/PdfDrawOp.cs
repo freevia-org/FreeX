@@ -406,6 +406,9 @@ public enum PdfEffectKind
 public sealed record PdfShadowTransform(double ScaleX, double ScaleY, double SkewXDegrees,
     double SkewYDegrees, double AnchorX, double AnchorY);
 
+/// <summary>Explicit reflection transform and translation in PDF coordinates.</summary>
+public sealed record PdfReflectionPlacement(PdfShadowTransform Transform, double OffsetX, double OffsetY);
+
 /// <summary>
 /// Parameters for a rendered object effect. Bounds are in PDF user space and are used by
 /// reflection to mirror the child operations around the object's lower edge. A null color means
@@ -431,7 +434,8 @@ public sealed record PdfEffectParameters(
     double BevelWidth = 0,
     double BevelHeight = 0,
     double BevelLightDirectionDegrees = 135,
-    PdfShadowTransform? ShadowTransform = null);
+    PdfShadowTransform? ShadowTransform = null,
+    PdfReflectionPlacement? ReflectionPlacement = null);
 
 /// <summary>
 /// Renders a composable vector layer from the child operations. This is intentionally an
