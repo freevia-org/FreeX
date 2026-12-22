@@ -584,6 +584,12 @@ public sealed partial class WorkbookSession : IDisposable
     /// </remarks>
     public void ReconcileViewStateForSave()
     {
+        // Sibling windows share the workbook, but each has its own active sheet. Save
+        // the sheet shown by this window, including for single-sheet CSV/TXT exports.
+        var activeSheetIndex = Workbook.IndexOfSheet(ActiveSheet.Id);
+        if (activeSheetIndex >= 0)
+            Workbook.ActiveSheetIndex = activeSheetIndex;
+
         RememberActiveWorksheetSelection();
         foreach (var (sheetId, snapshot) in _worksheetSelections.Snapshots)
         {

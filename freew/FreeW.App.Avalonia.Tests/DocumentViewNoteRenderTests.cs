@@ -27,6 +27,47 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContinuedNotes_UseThePhysicalPagesMirroredMargins(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, string.Empty) : DocWithFootnote(1, string.Empty);
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 108;
+            doc.Page.MarginRightPt = 36;
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            for (var index = 0; index < 150; index++)
+                content.Add(new Paragraph($"NoteLine{index}")
+                {
+                    Formatting = new ParagraphFormatting
+                    {
+                        SpaceBeforePt = 24, SpaceBeforeIsSet = true,
+                        LineRule = LineSpacingRule.Exact, LineHeightPt = 24, LineSpacingIsSet = true
+                    }
+                });
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pageCount = view.BuildPdfContent().Pages.Count;
+            var origins = Enumerable.Range(0, pageCount).Select(view.RenderedPageOriginForTest).ToArray();
+            var lines = view.NoteRenderItems.Where(item => item.Text.StartsWith("NoteLine", StringComparison.Ordinal))
+                .Select(item => (item.X, Page: Enumerable.Range(0, pageCount).Last(p => origins[p].Y <= item.Y)))
+                .GroupBy(item => item.Page).OrderBy(group => group.Key).ToArray();
+
+            Assert.True(lines.Length >= 3, "The note must span at least three physical pages.");
+            foreach (var group in lines.Skip(1))
+            {
+                var expected = PageLayout.MarginsDip(doc.Page, group.Key).Left;
+                Assert.InRange(Math.Abs(group.Min(item => item.X) - origins[group.Key].X - expected), 0, 0.1);
+            }
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+    }
+
+    [Theory]
     [InlineData(false, TabStopAlignment.Left)]
     [InlineData(false, TabStopAlignment.Center)]
     [InlineData(true, TabStopAlignment.Right)]
