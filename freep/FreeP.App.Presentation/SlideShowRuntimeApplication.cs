@@ -439,6 +439,9 @@ public sealed class SlideShowRuntimeApplication
     public Hyperlink? HitTestHyperlink(Slide slide, SlideShowCanvasPointer pointer) =>
         _session.HitTestHyperlink(slide, pointer);
 
+    public bool IsInteractivePointer(SlideShowCanvasPointer pointer) => _session.IsInteractivePointer(pointer);
+    public Func<uint, SlideShowPointerState> PointerVisibility(Slide slide) => _session.PointerVisibility(slide);
+
     public SlideShowRuntimeDisplayPlan BuildDisplayPlan(
         bool animated,
         int? zoomTransitionDurationMs = null,
