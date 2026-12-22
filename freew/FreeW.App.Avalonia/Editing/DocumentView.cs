@@ -13174,12 +13174,10 @@ public sealed partial class DocumentView : Control
             && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
             && table.Rows.Select((row, index) => (row, index)).Any(item =>
                 rowHeights[item.index] > CurrentSectionTextHeight
-                && item.row.HeightRule != TableRowHeightRule.Exact
-                && item.row.Cells.All(cell => OrderedCellTables(cell).Count == 0));
+                && item.row.HeightRule != TableRowHeightRule.Exact);
         bool CanFragmentRow(int index) => !tableLayoutPlan.HasVerticalMerges
             && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
-            && table.Rows[index].HeightRule != TableRowHeightRule.Exact
-            && table.Rows[index].Cells.All(cell => OrderedCellTables(cell).Count == 0);
+            && table.Rows[index].HeightRule != TableRowHeightRule.Exact;
 
         bool IsHeaderRow(int index) => table.Rows[index].IsRepeatingHeader
             || (index == 0 && table.Formatting.RepeatHeaderRow);
@@ -13301,6 +13299,7 @@ public sealed partial class DocumentView : Control
 
             TableRowFragmentPlan? fragments = null;
             var fragmentStarts = new List<double>();
+            var nestedFlows = new List<Dictionary<int, NestedTableFlow>>();
             var currentSlot = _layoutTextAreaHeight > 0 ? SlotAt(_layoutContentY) : 0;
             var currentBand = _footnoteBandHeightByPage.TryGetValue(currentSlot / _layoutSlotsPerPage, out var bandHeight)
                 ? bandHeight : 0;
@@ -13315,10 +13314,31 @@ public sealed partial class DocumentView : Control
                 var cells = measured.Select(cell =>
                 {
                     var margins = ResolveCellMargins(cell.Cell);
-                    var heights = cell.CellParas.SelectMany((lines, index) => lines.Select((line, lineIndex) =>
-                        Math.Max(0.01, line.Height
+                    var width = Math.Max(10, colWidths.Skip(cell.StartCol).Take(cell.Span).Sum()
+                        - (margins.LeftPt + margins.RightPt) * PxPerPoint);
+                    var tables = OrderedCellTables(cell.Cell);
+                    var flows = tables.ToDictionary(item => item.Index,
+                        item => MeasureNestedTableFlow(item.Table, blockIndex, width));
+                    nestedFlows.Add(flows);
+                    var heights = new List<double>();
+                    var nestedIndex = 0;
+                    void AddNestedThrough(int paragraphIndex)
+                    {
+                        while (nestedIndex < tables.Count && tables[nestedIndex].Offset <= paragraphIndex)
+                        {
+                            var nested = tables[nestedIndex++];
+                            heights.AddRange(flows[nested.Index].Groups.Select(group => group.Height));
+                        }
+                    }
+                    for (var index = 0; index < cell.CellParas.Count; index++)
+                    {
+                        AddNestedThrough(index);
+                        var lines = cell.CellParas[index];
+                        heights.AddRange(lines.Select((line, lineIndex) => Math.Max(0.01, line.Height
                             + (lineIndex == 0 ? cell.ParagraphSpacings[index].Before : 0)
-                            + (lineIndex == lines.Count - 1 ? cell.ParagraphSpacings[index].After : 0)))).ToArray();
+                            + (lineIndex == lines.Count - 1 ? cell.ParagraphSpacings[index].After : 0))));
+                    }
+                    AddNestedThrough(int.MaxValue);
                     return new TableRowFragmentCell(heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint);
                 }).ToArray();
                 var headers = Enumerable.Range(0, r)
@@ -13501,6 +13521,29 @@ public sealed partial class DocumentView : Control
                     return (ContentYToPageSpaceY(fragmentStarts[item.FragmentIndex]) + item.OffsetY,
                         ColumnLeftFor(fragmentStarts[item.FragmentIndex]) - ColumnLeftFor(rowContentY));
                 }
+                double PaintNested((int Offset, Table Table, int Index) nested, double y)
+                {
+                    IReadOnlyList<(double XShift, double Y)>? positions = null;
+                    if (fragments is not null)
+                    {
+                        var flow = nestedFlows[measuredIndex][nested.Index];
+                        var rowPositions = new (double XShift, double Y)[flow.RowHeights.Count];
+                        foreach (var group in flow.Groups)
+                        {
+                            var position = PaintPosition(itemIndex++, y);
+                            var rowY = position.Y;
+                            for (var index = group.Start; index <= group.End; index++)
+                            {
+                                rowPositions[index] = (position.XShift, rowY);
+                                rowY += flow.RowHeights[index];
+                            }
+                        }
+                        positions = rowPositions;
+                    }
+                    return LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, y, nestedWidth,
+                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)],
+                        rowPositions: positions);
+                }
                 // BE2+BE1: iterate paragraphs independently — each paragraph's wrapped lines render
                 // on their own visual Y band, so multi-paragraph cells never collapse to one line.
                 // BE1: emit one sentinel PlacedChar per paragraph so the caret is findable at the
@@ -13510,8 +13553,7 @@ public sealed partial class DocumentView : Control
                     while (nestedIndex < nestedTables.Count && nestedTables[nestedIndex].Offset <= pIdx)
                     {
                         var nested = nestedTables[nestedIndex++];
-                        ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
-                            paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
+                        ty += PaintNested(nested, ty);
                     }
                     var paraLines = cellParas[pIdx];
                     var paraCharOffset = 0;
@@ -13659,8 +13701,7 @@ public sealed partial class DocumentView : Control
                 while (nestedIndex < nestedTables.Count)
                 {
                     var nested = nestedTables[nestedIndex++];
-                    ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
-                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
+                    ty += PaintNested(nested, ty);
                 }
                 if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
                 {

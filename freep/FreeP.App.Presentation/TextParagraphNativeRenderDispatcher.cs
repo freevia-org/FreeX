@@ -18,7 +18,8 @@ public static class TextParagraphNativeRenderDispatcher
 {
     public static void Render<TArtifact>(
         TextMeasuredBlockLayoutPlan<TArtifact> plan,
-        TextParagraphNativeRenderCallbacks<TArtifact> callbacks)
+        TextParagraphNativeRenderCallbacks<TArtifact> callbacks,
+        Action<double, Action>? drawWithOpacity = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(callbacks);
@@ -27,27 +28,23 @@ public static class TextParagraphNativeRenderDispatcher
         {
             var paragraph = plan.RenderText.Paragraphs[placement.ParagraphIndex];
             var artifact = plan.Artifacts[placement.ParagraphIndex];
-            if (placement.Bullet is { } bullet)
-                callbacks.DrawBullet(bullet);
-
-            switch (placement.RenderRoute)
+            if (paragraph.RenderOpacity <= 0) continue;
+            void Draw()
             {
-                case TextParagraphRenderRoute.Math:
-                    callbacks.DrawMath(paragraph, placement);
-                    break;
-                case TextParagraphRenderRoute.Effects:
-                    callbacks.DrawEffects(paragraph, placement);
-                    break;
-                case TextParagraphRenderRoute.Tabs:
-                    callbacks.DrawTabs(paragraph, placement);
-                    break;
-                case TextParagraphRenderRoute.Baseline:
-                    callbacks.DrawBaseline(paragraph, placement);
-                    break;
-                default:
-                    callbacks.DrawPlain(paragraph, artifact, placement);
-                    break;
+                if (placement.Bullet is { } bullet)
+                    callbacks.DrawBullet(bullet);
+                switch (placement.RenderRoute)
+                {
+                    case TextParagraphRenderRoute.Math: callbacks.DrawMath(paragraph, placement); break;
+                    case TextParagraphRenderRoute.Effects: callbacks.DrawEffects(paragraph, placement); break;
+                    case TextParagraphRenderRoute.Tabs: callbacks.DrawTabs(paragraph, placement); break;
+                    case TextParagraphRenderRoute.Baseline: callbacks.DrawBaseline(paragraph, placement); break;
+                    default: callbacks.DrawPlain(paragraph, artifact, placement); break;
+                }
             }
+            if (paragraph.RenderOpacity < 1)
+                (drawWithOpacity ?? throw new InvalidOperationException("Paragraph opacity requires a native paint scope."))(paragraph.RenderOpacity, Draw);
+            else Draw();
         }
     }
 
