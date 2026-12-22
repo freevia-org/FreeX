@@ -47,7 +47,7 @@ public sealed partial class DocumentView
         {
             var start = NormalizedSelection()?.Start ?? _caret;
             if (_nestedCaret is { } nested)
-                return new ProofingReviewPosition(nested.Block, _nestedAnchor, nested.Address);
+                return new ProofingReviewPosition(nested.Block, _nestedAnchor, NormalizeProofingAddress(nested.Address));
             if (_cellCaret is { } cell)
             {
                 var position = _cellAnchor ?? cell;
@@ -126,6 +126,11 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private static TableParagraphAddress NormalizeProofingAddress(TableParagraphAddress address) =>
+        address.NestedParagraph is { } child
+            ? address with { ParagraphIndex = -1, NestedParagraph = NormalizeProofingAddress(child) }
+            : address;
+
     private void PlaceProofingTableSelection(int block, TableParagraphAddress address, int offset, int length)
     {
         if (!TryResolveProofingParagraph(block, address, out var paragraph))
@@ -134,7 +139,7 @@ public sealed partial class DocumentView
         var end = Math.Clamp(start + length, start, paragraph.PlainText.Length);
         if (address.NestedTableIndex is not null)
         {
-            var stop = _nestedCaretStops.FirstOrDefault(s => s.Block == block && s.Address == address)
+            var stop = _nestedCaretStops.FirstOrDefault(s => s.Block == block && NormalizeProofingAddress(s.Address) == address)
                 ?? new NestedCaretStop(block, address, paragraph, end, default, default);
             _nestedCaret = stop with { Offset = end };
             _nestedBlockAnchor = null;

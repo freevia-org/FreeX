@@ -25569,7 +25569,7 @@ public sealed partial class DocumentView : Control
             if (start.Block != end.Block || start.Address != end.Address || start.Caret.Y != end.Caret.Y
                 || end.Offset <= start.Offset || end.Caret.X <= start.Caret.X)
                 continue;
-            var matches = nested[(start.Block, start.Address)]
+            var matches = nested[(start.Block, NormalizeProofingAddress(start.Address))]
                 .Where(d => d.ParagraphOffset < end.Offset && start.Offset < d.ParagraphOffset + d.Length)
                 .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
                 .ToArray();
