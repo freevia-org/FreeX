@@ -46,15 +46,38 @@ public sealed record TextEffectShadowPlan(double OffsetXDip, double OffsetYDip, 
 
     /// <summary>Affine transform in screen coordinates, anchored to the glyph bounds.</summary>
     public (double A, double B, double C, double D, double E, double F) Transform(
-        double left, double top, double width, double height)
+        double left, double top, double width, double height) => TextEffectAffine.Calculate(
+            left, top, width, height, AnchorX, AnchorY, ScaleX, ScaleY, SkewXDegrees, SkewYDegrees, OffsetXDip, OffsetYDip);
+}
+
+public static class TextEffectAffine
+{
+    public static (double A, double B, double C, double D, double E, double F) Calculate(
+        double left, double top, double width, double height, double anchorX, double anchorY,
+        double scaleX, double scaleY, double skewX, double skewY, double offsetX, double offsetY)
     {
-        var x = left + width * AnchorX;
-        var y = top + height * AnchorY;
-        var a = ScaleX;
-        var b = Math.Tan(SkewYDegrees * Math.PI / 180) * ScaleX;
-        var c = Math.Tan(SkewXDegrees * Math.PI / 180) * ScaleY;
-        var d = ScaleY;
-        return (a, b, c, d, x - a * x - c * y + OffsetXDip, y - b * x - d * y + OffsetYDip);
+        var x = left + width * anchorX;
+        var y = top + height * anchorY;
+        var a = scaleX;
+        var b = Math.Tan(skewY * Math.PI / 180) * scaleX;
+        var c = Math.Tan(skewX * Math.PI / 180) * scaleY;
+        var d = scaleY;
+        return (a, b, c, d, x - a * x - c * y + offsetX, y - b * x - d * y + offsetY);
+    }
+
+    public static (double X, double Y) Anchor(string? alignment) =>
+        (alignment is "tl" or "l" or "bl" ? 0 : alignment is "tr" or "r" or "br" ? 1 : 0.5,
+         alignment is "tl" or "t" or "tr" ? 0 : alignment is "bl" or "b" or "br" ? 1 : 0.5);
+
+    public static (double X, double Y, double Width, double Height) Bounds(
+        (double A, double B, double C, double D, double E, double F) m,
+        double x, double y, double width, double height)
+    {
+        var xs = new[] { m.A * x + m.C * y + m.E, m.A * (x + width) + m.C * y + m.E,
+            m.A * x + m.C * (y + height) + m.E, m.A * (x + width) + m.C * (y + height) + m.E };
+        var ys = new[] { m.B * x + m.D * y + m.F, m.B * (x + width) + m.D * y + m.F,
+            m.B * x + m.D * (y + height) + m.F, m.B * (x + width) + m.D * (y + height) + m.F };
+        return (xs.Min(), ys.Min(), xs.Max() - xs.Min(), ys.Max() - ys.Min());
     }
 }
 
@@ -72,7 +95,22 @@ public sealed record TextEffectReflectionPlan(
     double StartOpacity,
     double StartOffset,
     double EndOpacity,
-    double EndOffset);
+    double EndOffset)
+{
+    public double ScaleX { get; init; } = 1;
+    public double ScaleY { get; init; } = -1;
+    public double SkewXDegrees { get; init; }
+    public double SkewYDegrees { get; init; }
+    public double AnchorX { get; init; }
+    public double AnchorY { get; init; } = 1;
+    public double OffsetXDip { get; init; }
+    public double OffsetYDip { get; init; }
+    public double FadeDirectionDegrees { get; init; } = 90;
+
+    public (double A, double B, double C, double D, double E, double F) Transform(
+        double left, double top, double width, double height) => TextEffectAffine.Calculate(
+            left, top, width, height, AnchorX, AnchorY, ScaleX, ScaleY, SkewXDegrees, SkewYDegrees, OffsetXDip, OffsetYDip);
+}
 
 /// <summary>
 /// Everything a renderer needs to draw a body run's text effects, with theme colours resolved and
@@ -201,13 +239,25 @@ public static class RunTextEffectVisualPlanner
         if (reflection is null || (reflection.StartOpacity <= 0 && reflection.EndOpacity <= 0))
             return null;
 
+        var direction = reflection.DirectionAngle / TextEffectUnits.AngleUnitsPerDegree * Math.PI / 180;
+        var distance = Math.Min(reflection.DistancePt * DipPerPoint, MaxExtentDip);
+        var anchor = TextEffectAffine.Anchor(reflection.Alignment);
         return new TextEffectReflectionPlan(
             Math.Min(reflection.BlurRadiusPt * DipPerPoint, MaxExtentDip),
             Math.Min(reflection.DistancePt * DipPerPoint, MaxExtentDip),
             reflection.StartOpacity / 100000.0,
             reflection.StartPosition / 100000.0,
             reflection.EndOpacity / 100000.0,
-            Math.Max(reflection.EndPosition, reflection.StartPosition) / 100000.0);
+            Math.Max(reflection.EndPosition, reflection.StartPosition) / 100000.0)
+        {
+            ScaleX = Math.Clamp(reflection.ScaleX / 100000.0, -4, 4),
+            ScaleY = Math.Clamp(reflection.ScaleY / 100000.0, -4, 4),
+            SkewXDegrees = Math.Clamp(reflection.SkewX / TextEffectUnits.AngleUnitsPerDegree, -89, 89),
+            SkewYDegrees = Math.Clamp(reflection.SkewY / TextEffectUnits.AngleUnitsPerDegree, -89, 89),
+            AnchorX = anchor.X, AnchorY = anchor.Y,
+            OffsetXDip = Round(distance * Math.Cos(direction)), OffsetYDip = Round(distance * Math.Sin(direction)),
+            FadeDirectionDegrees = reflection.FadeDirectionAngle / TextEffectUnits.AngleUnitsPerDegree
+        };
     }
 
     /// <summary>Preset dash tokens as on/off lengths in multiples of the pen width (empty = solid).</summary>
