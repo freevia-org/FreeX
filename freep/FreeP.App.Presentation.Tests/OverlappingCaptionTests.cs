@@ -51,6 +51,32 @@ public sealed class OverlappingCaptionTests
             .Select(item => item.Index).Should().Equal(2, 3, 1, 0);
     }
 
+    [Theory]
+    [InlineData(PresentationMediaTranscriptCueAlignment.Left, 0)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.Start, 0)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.Center, 300)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.Right, 600)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.End, 600)]
+    public void Placement_AutoPositionUsesAlignmentButPreservesExplicitPosition(
+        PresentationMediaTranscriptCueAlignment alignment, double expectedX)
+    {
+        var cue = new PresentationMediaTranscriptCueDescriptor(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Hello")
+            { Alignment = alignment, SizePercent = 40 };
+        var placement = PresentationMediaTranscriptPlanner.ComputeCaptionPlacement(cue, 1000, 500, 40);
+        placement.X.Should().Be(expectedX);
+        placement.Width.Should().Be(400);
+
+        var vertical = PresentationMediaTranscriptPlanner.ComputeCaptionPlacement(cue with
+            { WritingMode = PresentationMediaTranscriptCueWritingMode.VerticalRightToLeft }, 1000, 500, 40);
+        vertical.Y.Should().Be(expectedX / 2);
+        vertical.Height.Should().Be(200);
+
+        var explicitPosition = PresentationMediaTranscriptPlanner.ComputeCaptionPlacement(cue with
+            { PositionPercent = 50 }, 1000, 500, 40);
+        explicitPosition.X.Should().Be(alignment is PresentationMediaTranscriptCueAlignment.Left or PresentationMediaTranscriptCueAlignment.Start
+            ? 500 : alignment is PresentationMediaTranscriptCueAlignment.Right or PresentationMediaTranscriptCueAlignment.End ? 100 : 300);
+    }
+
     [Fact]
     public void DisplayState_RetainsActivePositionsAndResetsOnSeekOrTrackChange()
     {

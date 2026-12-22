@@ -397,7 +397,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
         var slide = new Slide();
         slide.Shapes.Add(new SlideShape
         {
-            Id = 42, Kind = SlideShapeKind.Media, ExtentCxEmu = 9144000, ExtentCyEmu = 6858000,
+            Id = 42, Kind = SlideShapeKind.Media, ExtentCxEmu = 9144000, ExtentCyEmu = 40 * 9525,
             Media = new MediaInfo { IsVideo = true, PlaybackStartMode = MediaPlaybackStartMode.Automatically,
                 Bytes = [1, 2, 3], ContentType = "video/mp4" }
         });
@@ -405,7 +405,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
             "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
             [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
              new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
-             { Spans = [new("Second", Bold: true)], LinePercent = 20, Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
+             { Spans = [new("Second", Bold: true)], Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
         controller.EnterSlide(slide, 960, 720, 960, 720, [track]);
         var session = factory.Backend.Sessions[0];
         session.Seek(TimeSpan.FromSeconds(1));
@@ -417,10 +417,17 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
         views[1].TextAlignment.Should().Be(global::Avalonia.Media.TextAlignment.Right);
         var hosts = overlay.Children.OfType<Border>().ToArray();
         hosts.Should().HaveCount(2);
-        Canvas.GetTop(hosts[0]).Should().NotBe(Canvas.GetTop(hosts[1]));
+        Canvas.GetTop(hosts[0]).Should().Be(Canvas.GetTop(hosts[1]));
         session.Seek(TimeSpan.FromSeconds(2));
         controller.RefreshCaptionsForTest();
         controller.CaptionViewsForTest(42).Should().ContainSingle();
+        session.Seek(TimeSpan.FromSeconds(1)); // Reinsert the earlier cue after the later one.
+        controller.RefreshCaptionsForTest();
+        views = controller.CaptionViewsForTest(42);
+        var reordered = overlay.Children.OfType<Border>().ToArray();
+        var firstHost = reordered.Single(host => ReferenceEquals(host.Child, views[0]));
+        var secondHost = reordered.Single(host => ReferenceEquals(host.Child, views[1]));
+        firstHost.ZIndex.Should().BeLessThan(secondHost.ZIndex);
         session.Seek(TimeSpan.FromSeconds(3));
         controller.RefreshCaptionsForTest();
         overlay.Children.OfType<Border>().Should().BeEmpty();

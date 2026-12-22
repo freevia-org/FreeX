@@ -404,14 +404,16 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 _overlay.Children.Remove(slot.CaptionViews[index].Host);
                 slot.CaptionViews.Remove(index);
             }
-            foreach (var view in projection.Views)
+            for (var order = 0; order < projection.Views.Count; order++)
             {
+                var view = projection.Views[order];
                 if (!slot.CaptionViews.TryGetValue(view.CueIndex, out var controls))
                 {
                     controls = CreateCaptionView(view.Placement.MediaBounds);
                     slot.CaptionViews.Add(view.CueIndex, controls);
                     ApplyCaptionText(controls.Text, view.Cue);
                 }
+                controls.Host.ZIndex = 10 + order;
                 ApplyCaptionPlacement(controls.Host, controls.Text, view.Placement);
             }
         }

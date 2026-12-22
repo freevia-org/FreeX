@@ -676,6 +676,18 @@ public static class PresentationMediaTranscriptPlanner
             : PresentationMediaTranscriptCueAlignment.Right;
     }
 
+    private static double ResolvePositionPercent(PresentationMediaTranscriptCueDescriptor? cue)
+    {
+        if (cue?.PositionPercent is { } position)
+            return Math.Clamp(position, 0, 100);
+        return cue is null ? 50 : ResolveTextAlignment(cue) switch
+        {
+            PresentationMediaTranscriptCueAlignment.Left => 0,
+            PresentationMediaTranscriptCueAlignment.Right => 100,
+            _ => 50
+        };
+    }
+
     public static PresentationMediaCaptionPlacement ComputeCaptionPlacement(
         PresentationMediaTranscriptCueDescriptor? cue,
         double mediaWidth,
@@ -697,14 +709,12 @@ public static class PresentationMediaTranscriptPlanner
         var widthPercent = Math.Clamp(cue?.SizePercent ?? 100, 1, 100);
         var width = Math.Max(1, mediaWidth * widthPercent / 100);
         var height = Math.Max(1, defaultHeight);
-        var positionPercent = Math.Clamp(cue?.PositionPercent ?? 50, 0, 100);
+        var positionPercent = ResolvePositionPercent(cue);
         var anchorX = mediaWidth * positionPercent / 100;
-        var alignment = cue?.Alignment ?? PresentationMediaTranscriptCueAlignment.Center;
-        var x = alignment is PresentationMediaTranscriptCueAlignment.Start
-            or PresentationMediaTranscriptCueAlignment.Left
+        var alignment = cue is null ? PresentationMediaTranscriptCueAlignment.Center : ResolveTextAlignment(cue);
+        var x = alignment is PresentationMediaTranscriptCueAlignment.Left
             ? anchorX
-            : alignment is PresentationMediaTranscriptCueAlignment.End
-                or PresentationMediaTranscriptCueAlignment.Right
+            : alignment is PresentationMediaTranscriptCueAlignment.Right
                     ? anchorX - width
                     : anchorX - width / 2;
         x = Math.Clamp(x, 0, Math.Max(0, mediaWidth - width));
@@ -788,14 +798,12 @@ public static class PresentationMediaTranscriptPlanner
     {
         var height = Math.Max(1, mediaHeight * Math.Clamp(cue?.SizePercent ?? 100, 1, 100) / 100);
         var width = Math.Max(1, defaultHeight);
-        var positionPercent = Math.Clamp(cue?.PositionPercent ?? 50, 0, 100);
+        var positionPercent = ResolvePositionPercent(cue);
         var anchorY = mediaHeight * positionPercent / 100;
-        var alignment = cue?.Alignment ?? PresentationMediaTranscriptCueAlignment.Center;
-        var y = alignment is PresentationMediaTranscriptCueAlignment.Start
-            or PresentationMediaTranscriptCueAlignment.Left
+        var alignment = cue is null ? PresentationMediaTranscriptCueAlignment.Center : ResolveTextAlignment(cue);
+        var y = alignment is PresentationMediaTranscriptCueAlignment.Left
             ? anchorY
-            : alignment is PresentationMediaTranscriptCueAlignment.End
-                or PresentationMediaTranscriptCueAlignment.Right
+            : alignment is PresentationMediaTranscriptCueAlignment.Right
                     ? anchorY - height
                     : anchorY - height / 2;
         y = Math.Clamp(y, 0, Math.Max(0, mediaHeight - height));

@@ -2229,8 +2229,8 @@ public sealed class SlideShowMediaControllerTests
             "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
             [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
              new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
-             { Spans = [new("Second", Bold: true)], LinePercent = 20, Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
-        ctrl.EnterSlide(SlideWithMedia(MakeMediaShape()), 960, 720, 960, 720, [track]);
+             { Spans = [new("Second", Bold: true)], Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
+        ctrl.EnterSlide(SlideWithMedia(MakeMediaShape(cy: 40 * 9525)), 960, 720, 960, 720, [track]);
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1));
         var views = ctrl.CaptionViewsForTest(1);
         views.Should().HaveCount(2);
@@ -2239,9 +2239,15 @@ public sealed class SlideShowMediaControllerTests
         views[1].TextAlignment.Should().Be(System.Windows.TextAlignment.Right);
         var hosts = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
         hosts.Should().HaveCount(2);
-        System.Windows.Controls.Canvas.GetTop(hosts[0]).Should().NotBe(System.Windows.Controls.Canvas.GetTop(hosts[1]));
+        System.Windows.Controls.Canvas.GetTop(hosts[0]).Should().Be(System.Windows.Controls.Canvas.GetTop(hosts[1]));
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(2));
         ctrl.CaptionViewsForTest(1).Should().ContainSingle();
+        ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1)); // Reinsert the earlier cue after the later one.
+        views = ctrl.CaptionViewsForTest(1);
+        var reordered = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
+        var firstHost = reordered.Single(host => ReferenceEquals(host.Child, views[0]));
+        var secondHost = reordered.Single(host => ReferenceEquals(host.Child, views[1]));
+        System.Windows.Controls.Panel.GetZIndex(firstHost).Should().BeLessThan(System.Windows.Controls.Panel.GetZIndex(secondHost));
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(3));
         overlay.Children.OfType<System.Windows.Controls.Border>().Should().BeEmpty();
         ctrl.Teardown();
