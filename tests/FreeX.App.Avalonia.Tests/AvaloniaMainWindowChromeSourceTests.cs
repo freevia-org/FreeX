@@ -816,7 +816,9 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         insertObjectsSource.Should().Contain("foreach (var group in DrawingInsertionPlanner.ShapeGroups)");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildShapeCommand(");
         insertObjectsSource.Should().Contain("DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(");
-        insertObjectsSource.Should().Contain("BeginTextBoxInlineEdit(command.TextBoxId);");
+        insertObjectsSource.Should().Contain("BeginTextBoxInlineEdit(commands[0].TextBoxId);");
+        insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands)");
+        insertObjectsSource.Should().Contain("new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands)");
         insertObjectsSource.Should().Contain("DrawingObjectActionPlanner.InsertShapeSuccess(");
         insertObjectsSource.Should().Contain("DrawingObjectActionPlanner.InsertTextBoxSuccess(");
         mainSource.Should().Contain("InsertShape = InsertShapeAtActiveCell");

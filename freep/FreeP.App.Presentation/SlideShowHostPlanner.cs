@@ -538,6 +538,39 @@ public static class SlideShowHostPlanner
         return PlanJump(controller, slides, targetIndex, animateSlide: false, stopAutoAdvance: true);
     }
 
+    /// <summary>Action buttons jump to a slide rather than advancing the current animation build.</summary>
+    public static SlideShowHostCommand PlanRelativeSlideJump(
+        SlideShowController controller, IReadOnlyList<Slide> slides, int direction,
+        int? displayedSourceIndex = null, IReadOnlyList<int>? sourceIndices = null)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(slides);
+        int target = controller.CurrentSlideIndex + Math.Sign(direction);
+        if (displayedSourceIndex is int displayed && sourceIndices is not null)
+        {
+            if (sourceIndices.Count != slides.Count)
+                return SlideShowHostCommand.HandledNoOp(stopAutoAdvance: true);
+            // A revealed hidden slide is not in the route. Find its adjacent route
+            // member in presentation order, not relative to the parked controller.
+            target = -1;
+            int bestDistance = int.MaxValue;
+            for (int i = 0; i < sourceIndices.Count; i++)
+            {
+                long distance = ((long)sourceIndices[i] - displayed) * Math.Sign(direction);
+                if (distance > 0 && distance < bestDistance)
+                {
+                    target = i;
+                    bestDistance = (int)distance;
+                }
+            }
+        }
+        if (direction == 0 || target < 0 || target >= slides.Count)
+            return SlideShowHostCommand.HandledNoOp(stopAutoAdvance: true);
+
+        return PlanJump(controller, slides, target, animateSlide: controller.ShowWithAnimation, stopAutoAdvance: true)
+            with { IsForwardAdvance = direction > 0 };
+    }
+
     public static SlideShowHostCommand PlanSlideNumberJump(
         SlideShowController controller,
         IReadOnlyList<Slide> slides,

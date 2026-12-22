@@ -26,6 +26,20 @@ internal static class AvaloniaChartVisualFactory
         if (dataTable is not null)
         {
             var bottomAxisGutter = ChartDataTableLayoutPlanner.ResolveBottomAxisGutter(chart, layout, request.TextMeasurer);
+            var bottomTitle = AvaloniaChartDataTablePlan.FindAutomaticBottomTitle(chart, layout);
+            if (bottomTitle is not null)
+            {
+                var fontSize = ChartAxisTitleStyle.FontSize(chart, horizontal: true,
+                    secondary: ReferenceEquals(bottomTitle, layout.SecondaryValueAxis));
+                var size = request.TextMeasurer.Measure(bottomTitle.Title!, null, fontSize, false, false);
+                var rotation = ChartAxisTitleStyle.Rotation(chart, true,
+                    ReferenceEquals(bottomTitle, layout.SecondaryValueAxis)) ?? 0;
+                var radians = rotation * Math.PI / 180;
+                var titleHeight = Math.Abs(size.Width * Math.Sin(radians)) + Math.Abs(size.Height * Math.Cos(radians)) + 4;
+                // Move the table up to leave room for the title underneath it.
+                dataTable = dataTable with { Top = dataTable.Top - titleHeight };
+                bottomAxisGutter = Math.Max(0, bottomAxisGutter - (size.Height + 2));
+            }
             request = request.WithPlotArea(new PlotRect(
                 request.PlotArea.X,
                 request.PlotArea.Y,
