@@ -1420,7 +1420,7 @@ public static class PortablePdfWriter
             case PdfEffectKind.Shadow:
                 AppendEffectPass(content, group.Ops, parameters.Color, opacity,
                     parameters.OffsetX, parameters.OffsetY, parameters.Radius * 0.18,
-                    imageResources, opacityResources, patternResources);
+                    imageResources, opacityResources, patternResources, group);
                 break;
 
             case PdfEffectKind.Glow:
@@ -1499,7 +1499,8 @@ public static class PortablePdfWriter
         double spread,
         IReadOnlyDictionary<PdfImage, PdfImageResource> imageResources,
         IReadOnlyDictionary<double, PdfOpacityResource> opacityResources,
-        PatternResourceSet patternResources)
+        PatternResourceSet patternResources,
+        PdfEffectGroup? shadow = null)
     {
         // PDF has no portable vector blur primitive. A symmetric weighted stamp kernel is a
         // deterministic approximation that keeps the blur centered instead of drifting along a
@@ -1519,6 +1520,11 @@ public static class PortablePdfWriter
             var stampOffsetY = offsetY + (spread * stamp.Y);
             if (stampOffsetX != 0 || stampOffsetY != 0)
                 content.AppendLine($"1 0 0 1 {FormatNumber(stampOffsetX)} {FormatNumber(stampOffsetY)} cm");
+            if (shadow?.Parameters.ShadowTransform is { } transform)
+            {
+                var m = PdfRenderGeometry.GetShadowTransform(shadow, transform);
+                content.AppendLine($"{FormatNumber(m.A)} {FormatNumber(m.B)} {FormatNumber(m.C)} {FormatNumber(m.D)} {FormatNumber(m.E)} {FormatNumber(m.F)} cm");
+            }
             foreach (var op in ops)
                 AppendDrawOp(content, op, imageResources, opacityResources, patternResources, color);
             content.AppendLine("Q");

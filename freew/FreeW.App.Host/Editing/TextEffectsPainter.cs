@@ -56,14 +56,9 @@ internal static class TextEffectsPainter
 
         if (plan.Shadow is { } shadow)
         {
-            var transform = new TransformGroup();
-            if (Math.Abs(shadow.Scale - 1) > 0.001)
-            {
-                var box = all.Bounds;
-                transform.Children.Add(new ScaleTransform(shadow.Scale, shadow.Scale, box.X + box.Width / 2, box.Y + box.Height / 2));
-            }
-
-            transform.Children.Add(new TranslateTransform(shadow.OffsetXDip, shadow.OffsetYDip));
+            var box = all.Bounds;
+            var m = shadow.Transform(box.X, box.Y, box.Width, box.Height);
+            var transform = new MatrixTransform(new Matrix(m.A, m.B, m.C, m.D, m.E, m.F));
             transform.Freeze();
             var shadowBrush = Frozen(new SolidColorBrush(ToWpfColor(shadow.Color)));
             addLayer(BlurredLayer(shadow.BlurDip, context =>

@@ -402,6 +402,10 @@ public enum PdfEffectKind
     Bevel,
 }
 
+/// <summary>Scale and screen-clockwise skew about a fractional point in the effect bounds.</summary>
+public sealed record PdfShadowTransform(double ScaleX, double ScaleY, double SkewXDegrees,
+    double SkewYDegrees, double AnchorX, double AnchorY);
+
 /// <summary>
 /// Parameters for a rendered object effect. Bounds are in PDF user space and are used by
 /// reflection to mirror the child operations around the object's lower edge. A null color means
@@ -426,7 +430,8 @@ public sealed record PdfEffectParameters(
     double ReflectionSkewYDegrees = 0,
     double BevelWidth = 0,
     double BevelHeight = 0,
-    double BevelLightDirectionDegrees = 135);
+    double BevelLightDirectionDegrees = 135,
+    PdfShadowTransform? ShadowTransform = null);
 
 /// <summary>
 /// Renders a composable vector layer from the child operations. This is intentionally an
