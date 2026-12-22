@@ -257,6 +257,27 @@ public sealed class DocumentTableEditingCoordinatorTests
     }
 
     [Fact]
+    public void RectangularMergeCarriesEveryCellInReadingOrderAndUndoRestoresIt()
+    {
+        var table = Table.Create(2, 2);
+        table.Rows[0].Cells[0] = new TableCell("A");
+        table.Rows[0].Cells[1] = new TableCell("B");
+        table.Rows[1].Cells[0] = new TableCell("C");
+        table.Rows[1].Cells[1] = new TableCell("D");
+        var session = SessionWith(table);
+
+        session.Tables.MergeCells(new DocumentTableCellAddress(0, 0, 0), new DocumentTableCellAddress(0, 1, 1))
+            .Applied.Should().BeTrue();
+        table.Rows[0].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal("A", "B", "C", "D");
+        table.Rows[1].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal(string.Empty);
+        session.Commands.Undo().Should().BeTrue();
+        table.Rows[0].Cells.Select(c => c.Paragraphs[0].PlainText).Should().Equal("A", "B");
+        table.Rows[1].Cells.Select(c => c.Paragraphs[0].PlainText).Should().Equal("C", "D");
+        session.Commands.Redo().Should().BeTrue();
+        table.Rows[0].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal("A", "B", "C", "D");
+    }
+
+    [Fact]
     public void MergeCellsOnASingleColumnSelectionStillOnlyMergesVertically()
     {
         // Sibling no-regression test: a selection confined to one column (multiple rows, single
