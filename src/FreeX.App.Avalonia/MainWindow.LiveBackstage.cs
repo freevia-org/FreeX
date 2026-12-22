@@ -111,6 +111,11 @@ public sealed partial class MainWindow
             _backstageOverlay,
             UiText.CreateAutomationName(UiText.Get("MainWindow_Header_File")));
         _backstageOverlay.Closed += RestoreFocusAfterBackstageDismissal;
+        _backstageOverlay.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == Visual.IsVisibleProperty)
+                ScheduleNativeEditMenuRefresh();
+        };
 
         // R140-backstage-shortcuts-leak-to-worksheet: AvaloniaBackstageFrame's own constructor
         // already registers a Tunnel+Bubble KeyDown handler on itself (handledEventsToo: true) that
