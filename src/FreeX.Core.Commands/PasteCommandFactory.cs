@@ -438,6 +438,11 @@ public static class PasteCommandFactory
                 if (options.SkipBlanks && IsBlank(sourceCell))
                     continue;
 
+                // Excel skips error results in a Values + arithmetic paste. An All paste
+                // can instead retain the source formula, including one that evaluates to an error.
+                if (options.Operation != PasteSpecialOperation.None && mode == PasteCellsMode.Values && sourceCell.Value is ErrorValue)
+                    continue;
+
                 Cell pastedCell;
                 if (options.Operation != PasteSpecialOperation.None)
                 {
@@ -1082,6 +1087,9 @@ public static class PasteCommandFactory
                 options.Transpose))
             {
                 if (!sourceLookup.TryGetValue(sourceAddress, out var sourceCell))
+                    continue;
+
+                if (mode == PasteCellsMode.Values && sourceCell.Value is ErrorValue)
                     continue;
 
                 tiledPairs.Add((sourceAddress, destinationAddress));
