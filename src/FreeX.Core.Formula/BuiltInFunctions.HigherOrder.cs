@@ -65,7 +65,7 @@ public static partial class BuiltInFunctions
                 if (missing) { result[r, c] = ErrorValue.NA; continue; }
                 var value = ctx.InvokeLambda(lambda, invokeArgs);
                 if (!TryUnwrapLambdaCell(ref value)) return ErrorValue.Calc;
-                result[r, c] = value;
+                result[r, c] = value is LambdaValue ? ErrorValue.Calc : value;
             }
         return new RangeValue(result);
     }
@@ -141,6 +141,7 @@ public static partial class BuiltInFunctions
                 {
                     acc = ctx.InvokeLambda(lambda, [acc, flat[flatIndex]]);
                     if (!TryUnwrapLambdaCell(ref acc)) return ErrorValue.Calc;
+                    if (acc is LambdaValue) acc = ErrorValue.Calc;
                     result[r, c] = acc;
                 }
                 flatIndex++;
