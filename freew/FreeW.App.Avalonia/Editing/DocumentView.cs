@@ -10029,13 +10029,37 @@ public sealed partial class DocumentView : Control
                 if (hyphen)
                     AddItem("-", lastFormat, itemX, itemY);
             }
-            var nextWordStart = 0;
-            var words = visibleText.Split(' ');
-            for (var wi = 0; wi < words.Length; wi++)
+            IEnumerable<(int Start, string Text, bool IsBreak)> NoteWords()
             {
-                var word = wi == words.Length - 1 ? words[wi] : words[wi] + " ";
-                var wordStart = nextWordStart;
-                nextWordStart += word.Length;
+                for (var start = 0; start < visibleText.Length;)
+                {
+                    var end = start;
+                    if (visibleText[end] is '\r' or '\n')
+                    {
+                        end += visibleText[end] == '\r' && end + 1 < visibleText.Length
+                            && visibleText[end + 1] == '\n' ? 2 : 1;
+                        yield return (start, visibleText[start..end], true);
+                    }
+                    else
+                    {
+                        while (end < visibleText.Length && visibleText[end] is not (' ' or '\r' or '\n'))
+                            end++;
+                        if (end < visibleText.Length && visibleText[end] == ' ')
+                            end++;
+                        yield return (start, visibleText[start..end], false);
+                    }
+                    start = end;
+                }
+            }
+
+            foreach (var (wordStart, word, isBreak) in NoteWords())
+            {
+                if (isBreak)
+                {
+                    NextLine();
+                    consecutiveAutomaticHyphenLines = 0;
+                    continue;
+                }
                 if (word.Length == 0) continue;
 
                 var coreLength = word.TrimEnd(' ').Length;
@@ -10781,21 +10805,15 @@ public sealed partial class DocumentView : Control
                     }
                     else
                     {
-                        var parts = span.Text.Split('\n');
-                        for (var index = 0; index < parts.Length; index++)
+                        if (span.Text == "\n" && paragraphsByNote[fragment.NoteId].Any(p => p.Start == cursor + 1))
                         {
-                            if (index > 0)
-                            {
-                                paragraphResult = CopyParagraph(cursor);
-                                paragraphs.Add(paragraphResult);
-                            }
-                            if (parts[index].Length > 0)
-                                paragraphResult.Runs.Add(new Run(parts[index], span.Format));
-                            cursor += parts[index].Length + (index < parts.Length - 1 ? 1 : 0);
+                            paragraphResult = CopyParagraph(cursor + 1);
+                            paragraphs.Add(paragraphResult);
                         }
+                        else if (span.Text.Length > 0)
+                            paragraphResult.Runs.Add(new Run(span.Text, span.Format));
                     }
-                    if (span.Equation is not null)
-                        cursor += span.Text.Length;
+                    cursor += span.Text.Length;
                 }
             }
             else
