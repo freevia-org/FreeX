@@ -227,12 +227,23 @@ public static class DocumentNoteRegionPlanner
         double contentWidthDip,
         Func<NoteRowLayout, string, double>? measureText = null)
     {
+        ArgumentNullException.ThrowIfNull(pages);
+        return BuildSequentialFootnoteBands(document, pages.Select(page =>
+            (page.FootnoteIds, page.BandHeightDip, page.PageNumber, ContentWidthDip: contentWidthDip)).ToArray(), measureText);
+    }
+
+    /// <summary>Composes bands using each physical page's content width, including across section changes.</summary>
+    public static IReadOnlyList<DocumentFootnoteContinuationPagePlan> BuildSequentialFootnoteBands(
+        TextDocument document,
+        IReadOnlyList<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber, double ContentWidthDip)> pages,
+        Func<NoteRowLayout, string, double>? measureText = null)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
 
         var result = new List<DocumentFootnoteContinuationPagePlan>(pages.Count);
         var carried = new List<FootnoteFragmentState>();
-        foreach (var (ids, bandHeightDip, pageNumber) in pages)
+        foreach (var (ids, bandHeightDip, pageNumber, contentWidthDip) in pages)
         {
             var metrics = ResolveFootnoteTextMetrics(document, ids.Count > 0 ? ids : carried.Select(s => s.Row.NoteId).ToList());
             var queue = carried
