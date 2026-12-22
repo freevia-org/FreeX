@@ -7865,6 +7865,7 @@ public static class PptxPackageReader
             WheelSpokeCount = wheelSpokeCount,
             EffectSubtype  = authoredEffectSubtype,
             PreservedSpinRotationXml = preservedSpinRotationXml,
+            PreservedSpinDurationMs = preservedSpinRotationXml is null ? null : durationMs,
             ScaleBehavior = scaleBehavior,
             PreservedColorBehaviorXml = preservedColorBehaviorXml,
             PreservedNumericBehaviorXml = preservedNumericBehaviorXml,

@@ -132,7 +132,7 @@ public static class PresentationVideoShapeAnimationPlanner
                 : animation.Kind == AnimationKind.Motion
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
                 : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin
-                    ? !IsRepresentableSpin(animation) ? "Native Spin rotation cannot be represented by its preset option." : null
+                    ? !IsRepresentableSpin(animation) ? "Native Spin rotation or timing cannot be represented by its preset option." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
                     ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
@@ -216,6 +216,10 @@ public static class PresentationVideoShapeAnimationPlanner
                         "Spin cannot be sampled at the available time resolution or sample budget."));
                     return Finish([]);
                 }
+                if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Spin &&
+                    !track.Playback.AutoReverse && passEnd < track.EndMs &&
+                    passEnd == start + track.Playback.DurationMs)
+                    required.Add((int)passEnd - 1);
                 if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Appear)
                     required.Add((int)start + 1);
                 else
@@ -259,6 +263,23 @@ public static class PresentationVideoShapeAnimationPlanner
                 targets.Length != 1 || behavior.Element(p + "tgtEl")?.Element(p + "spTgt") != targets[0] ||
                 targets[0].Attribute("spid")?.Value != animation.ShapeId.ToString(CultureInfo.InvariantCulture) ||
                 !int.TryParse(rotation.Attribute("by")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int by))
+                return false;
+            var timings = behavior.Elements(p + "cTn").ToArray();
+            if (timings.Length != 1) return false;
+            var timing = timings[0];
+            int nativeDuration = animation.PreservedSpinDurationMs ?? animation.DurationMs;
+            if (animation.DurationMs < SlideShowPlaybackPlanner.MinShapeAnimationDurationMs ||
+                !int.TryParse(timing.Attribute("dur")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int duration) ||
+                duration != nativeDuration ||
+                timing.Attributes().Any(a => !a.IsNamespaceDeclaration && a.Name != "id" && a.Name != "dur" &&
+                    a.Name != "fill" && a.Name != "autoRev") ||
+                (timing.Attribute("fill") is { } fill && fill.Value != "hold") ||
+                (timing.Attribute("autoRev") is { } reverse &&
+                    (reverse.Value is not ("0" or "1" or "false" or "true") ||
+                     (reverse.Value is "1" or "true") != animation.AutoReverse)) ||
+                timing.Elements().Any(e => e.Name != p + "stCondLst" ||
+                    e.Elements().Any(c => c.Name != p + "cond" || c.HasElements ||
+                        c.Attributes().Any(a => a.Name != "delay") || c.Attribute("delay")?.Value != "0")))
                 return false;
             double degrees = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0).RotationDegrees;
             return by == degrees * 60000;

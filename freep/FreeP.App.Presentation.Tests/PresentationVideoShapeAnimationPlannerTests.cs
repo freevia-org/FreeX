@@ -204,7 +204,7 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     public void NativeSpinMustMatchTheModeledOption()
     {
         const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
-        string Rotation(string by) => $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"{by}\"><p:cBhvr><p:tgtEl><p:spTgt spid=\"1\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
+        string Rotation(string by, string duration = "500", string timing = "") => $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"{by}\"><p:cBhvr><p:cTn id=\"3\" dur=\"{duration}\" {timing}/><p:tgtEl><p:spTgt spid=\"1\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
         var slide = SlideWithShapes(1);
         var animation = new ShapeAnimation
         {
@@ -217,8 +217,36 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
         Assert.False(Plan(slide).CanRender);
         animation.PreservedSpinRotationXml = Rotation("5400000");
         Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", "250");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", timing: "repeatCount=\"2000\"");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", timing: "autoRev=\"1\"");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000");
+        animation.PreservedSpinDurationMs = 500;
+        animation.DurationMs = 1000;
+        Assert.True(Plan(slide).CanRender);
         animation.PreservedSpinRotationXml = "<broken";
         Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void RepeatedNonReversingSpinSamplesBeforeReset()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", DurationMs = 50, RepeatCount = 2
+        });
+        var plan = Plan(slide, budget: 20);
+        Assert.True(plan.CanRender);
+        Assert.Contains(49, plan.SampleOffsetsMs);
+        Assert.Contains(50, plan.SampleOffsetsMs);
+        Assert.Equal(176.4, State(plan, 49, 1).RotationDegrees, 3);
+        Assert.Equal(0, State(plan, 50, 1).RotationDegrees, 3);
+        Assert.False(Plan(slide, budget: plan.SampleOffsetsMs.Count - 1).CanRender);
     }
 
     [Fact]

@@ -908,6 +908,7 @@ public sealed class AnimationPresetRoundTripTests
         Assert.Contains("-10800000", animation.PreservedSpinRotationXml);
         Assert.False(PresentationVideoShapeAnimationPlanner.Plan(clone, 1000, 960, 540, 20).CanRender);
 
+        imported.Slides[0].Animations.Single().DurationMs = 1200;
         using var second = new MemoryStream();
         PptxPackageWriter.Write(imported, second);
         using var archive = new ZipArchive(new MemoryStream(second.ToArray()), ZipArchiveMode.Read);
@@ -916,6 +917,7 @@ public sealed class AnimationPresetRoundTripTests
         XNamespace p = ns;
         var rotation = Assert.Single(xml.Descendants(p + "animRot"));
         Assert.Equal("-10800000", rotation.Attribute("by")?.Value);
+        Assert.Equal("1200", rotation.Descendants(p + "cTn").Single().Attribute("dur")?.Value);
         Assert.Equal("7", rotation.Descendants(p + "spTgt").Single().Attribute("spid")?.Value);
     }
 

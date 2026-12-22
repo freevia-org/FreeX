@@ -3045,6 +3045,9 @@ public static class PptxPackageWriter
                 var copy = new XElement(rotation);
                 foreach (var timing in copy.Descendants(P + "cTn"))
                     timing.SetAttributeValue("id", nodeId++);
+                // A duration edit applies to the native rotation as well as its parent.
+                if (anim.PreservedSpinDurationMs is int original && original != anim.DurationMs)
+                    copy.Element(P + "cBhvr")?.Element(P + "cTn")?.SetAttributeValue("dur", anim.DurationMs);
                 foreach (var target in copy.Descendants(P + "spTgt"))
                     target.SetAttributeValue("spid", anim.ShapeId);
                 childTimingItems.Add(copy);
