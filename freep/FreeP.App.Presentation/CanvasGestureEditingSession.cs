@@ -27,6 +27,7 @@ public interface ICanvasGestureEditingSession
     void RotateShape(uint shapeId, double newRotationDeg);
     bool ApplySelectedTransforms(IEnumerable<CanvasShapeTransform> transforms);
     void DeleteSelected();
+    bool TryEraseInkStroke(uint shapeId, int traceIndex) => false;
 
     bool BeginFormatPainter();
     void CancelFormatPainter();

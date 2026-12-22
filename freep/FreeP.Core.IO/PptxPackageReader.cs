@@ -2545,6 +2545,9 @@ public static class PptxPackageReader
             ObjectKind          = PreservedObjectKind.Ink,
             RawXml              = contentPartEl.ToString(SaveOptions.DisableFormatting),
             WasAlternateContent = wasAc,
+            AlternateContentFallbackXml = wasAc
+                ? originalEl.Element(MC + "Fallback")?.Elements().FirstOrDefault()?.ToString(SaveOptions.DisableFormatting)
+                : null,
             McRequiresToken     = mcRequiresToken,
             McRequiresNsUri     = mcRequiresNsUri,
         };
@@ -2608,6 +2611,9 @@ public static class PptxPackageReader
             OffsetYEmu      = offY,
             ExtentCxEmu     = extCx,
             ExtentCyEmu     = extCy,
+            RotationDeg     = ParseLong(xfrmEl?.Attribute("rot")?.Value) / 60000.0,
+            FlipH           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipH")?.Value),
+            FlipV           = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipV")?.Value),
             Picture         = fallback,
             PreservedObject = info,
         };

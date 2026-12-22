@@ -6817,8 +6817,16 @@ public static class PptxPackageWriter
                 if (!writtenPaths.Contains(freshPath))
                 {
                     var entry = archive.CreateEntry(freshPath, CompressionLevel.Optimal);
+                    var bytes = shape.Kind == SlideShapeKind.Ink
+                        && (info.PartContentTypes.TryGetValue(origPath, out var type)
+                            && type.Contains("inkml", StringComparison.OrdinalIgnoreCase)
+                            || info.SlideRels.Values.Any(rel =>
+                                string.Equals(rel.TargetPath, origPath, StringComparison.OrdinalIgnoreCase)
+                                && rel.RelType.Contains("ink", StringComparison.OrdinalIgnoreCase)))
+                        ? InkShapeCoordinates.PreparePartForWrite(shape, kv.Value)
+                        : kv.Value;
                     using (var s = entry.Open())
-                        s.Write(kv.Value, 0, kv.Value.Length);
+                        s.Write(bytes, 0, bytes.Length);
                     writtenPaths.Add(freshPath);
                 }
                 pathRemap[origPath] = freshPath;
@@ -6991,6 +6999,12 @@ public static class PptxPackageWriter
             {
                 clone = new XElement(el);
             }
+            if (shape.Kind == SlideShapeKind.Ink && prvRelIdByShapeAndOldId is not null
+                && prvRelIdByShapeAndOldId.TryGetValue((shape.Id, $"__img__{shape.Id}"), out var previewId))
+            {
+                foreach (var embed in clone.DescendantsAndSelf().Attributes(R + "embed"))
+                    embed.SetValue(previewId);
+            }
             SynchronizePreservedTransform(clone, shape);
             SynchronizePreservedNonVisualProperties(clone, shape);
             return new XElement(MC + "AlternateContent",
@@ -7068,9 +7082,11 @@ public static class PptxPackageWriter
 
     private static void SynchronizePreservedTransform(XElement root, SlideShape shape)
     {
-        XElement? xfrm = root.Name == P + "graphicFrame"
+        XElement? xfrm = shape.Kind == SlideShapeKind.Ink && root.Name == P + "contentPart"
+            ? root.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm")
+            : root.Name == P + "graphicFrame"
             ? root.Element(P + "xfrm")
-            : root.Name == P + "sp"
+            : root.Name == P + "sp" || (shape.Kind == SlideShapeKind.Ink && root.Name == P + "pic")
                 ? root.Element(P + "spPr")?.Element(A + "xfrm")
                 : null;
         if (xfrm is null)
