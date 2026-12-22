@@ -97,9 +97,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        // A modeless dialog can also focus a button or list. Its menu must not edit the
-        // worksheet underneath simply because there is no text editor at that instant.
-        if (IsNativeEditMenuFocusedInOwnedDialog())
+        // A dialog or the File screen can focus a button or list. Its menu must not edit
+        // the worksheet underneath simply because there is no text editor at that instant.
+        if (IsNativeEditMenuBlockedForWorksheet())
             return;
 
         switch (command)
@@ -133,7 +133,7 @@ public sealed partial class MainWindow
         ObserveNativeEditMenuEditor(editor);
         if (editor is null)
         {
-            if (IsNativeEditMenuFocusedInOwnedDialog())
+            if (IsNativeEditMenuBlockedForWorksheet())
             {
                 foreach (var item in new[] { _undoMenuItem, _redoMenuItem, _cutMenuItem,
                              _copyMenuItem, _pasteMenuItem, _selectAllMenuItem })
@@ -162,6 +162,12 @@ public sealed partial class MainWindow
         if (editor is null || TopLevel.GetTopLevel(editor) is not Window editorWindow)
             return null;
 
+        // Focus can remain on the formula bar while the File screen opens. Only editors
+        // inside that screen or an owned dialog should receive its native Edit commands.
+        if (IsKeyForOpenBackstage() && ReferenceEquals(editorWindow, this) &&
+            !editor.GetVisualAncestors().Contains(_backstageOverlay))
+            return null;
+
         // The focus manager is shared across windows. Modeless Find/Replace and other owned
         // dialogs use their owner's native menu, but an unrelated workbook's editor is not ours.
         return IsNativeEditMenuWindow(this, editorWindow) ? editor : null;
@@ -171,6 +177,9 @@ public sealed partial class MainWindow
         FocusManager?.GetFocusedElement() is global::Avalonia.Visual focused &&
         TopLevel.GetTopLevel(focused) is Window focusedWindow &&
         !ReferenceEquals(this, focusedWindow) && IsNativeEditMenuWindow(this, focusedWindow);
+
+    private bool IsNativeEditMenuBlockedForWorksheet() =>
+        IsKeyForOpenBackstage() || IsNativeEditMenuFocusedInOwnedDialog();
 
     private static bool IsNativeEditMenuWindow(Window owner, Window target) =>
         ReferenceEquals(owner, target) ||
