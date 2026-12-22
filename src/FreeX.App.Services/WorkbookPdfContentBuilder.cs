@@ -1846,7 +1846,14 @@ public static partial class WorkbookPdfContentBuilder
                         line, shape.TextFont.FontFamily);
                     if (hasGlyphs && scaleY > 0 && scaleX > 0)
                         textOp = PositionPdfGlyphs(textOp, clusters, shape.TextFont.FontSize, scaleX / scaleY);
-                    textOps.Add(ApplyWordArt(textOp));
+                    textOp = ApplyWordArt(textOp);
+                    textOps.Add(textOp);
+                    if (shape.TextUnderline && lineWidth > 0)
+                    {
+                        var underlineY = textOp.Y - fontSize * 0.1;
+                        textOps.Add(new PdfLine(left * scaleX, underlineY, (left + lineWidth) * scaleX, underlineY,
+                            textOp.Color, Math.Max(0.25, fontSize / 16)));
+                    }
                 }
             }
             var clip = new PdfClipGroup(shape.Bounds.Left * scaleX, pageHeight - shape.Bounds.Bottom * scaleY,

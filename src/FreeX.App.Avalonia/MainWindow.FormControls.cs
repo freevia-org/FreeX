@@ -256,7 +256,7 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
             _control,
             ToLayoutRect(rect),
             new LayoutPoint(point.X, point.Y),
-            rect.Width,
+            _control.Kind == FormControlKind.Spinner ? GetSpinnerButtonLayout(rect).FirstButton.Width : 0,
             _zoom,
             _listFirstIndex);
         if (_control.Kind == FormControlKind.ListBox &&
@@ -349,9 +349,14 @@ internal sealed class FormControlVisual : Control, IWorksheetWheelScrollOwner
         DrawCaption(context, rect, box.Right + 4);
     }
 
+    private FormControlButtonPairLayout GetSpinnerButtonLayout(Rect rect)
+        => FormControlRenderPlanner.GetSpinnerButtonLayout(ToLayoutRect(rect), 17 * _zoom);
+
     private void DrawSpinner(DrawingContext context, Rect rect)
     {
-        var layout = FormControlRenderPlanner.GetSpinnerButtonLayout(ToLayoutRect(rect), 17 * _zoom);
+        // Include the control's full bounds in hit testing, as on the worksheet renderer.
+        context.DrawRectangle(Brushes.Transparent, null, rect);
+        var layout = GetSpinnerButtonLayout(rect);
         var up = ToAvaloniaRect(layout.FirstButton);
         var down = ToAvaloniaRect(layout.SecondButton);
         DrawRaisedButton(context, up);

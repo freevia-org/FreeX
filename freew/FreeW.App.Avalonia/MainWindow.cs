@@ -4489,8 +4489,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ToggleReadAloud()
+    private void ToggleReadAloud() => ToggleReadAloud(() =>
     {
+        using var probe = new AvaloniaSpeechEngine();
+        return probe.IsBackendAvailable;
+    });
+
+    private void ToggleReadAloud(Func<bool> backendAvailable)
+    {
+        if (!IsReadAloudActive() && !backendAvailable())
+        {
+            _status.Text = UiText.Get("ReadAloud_BackendUnavailable_Status");
+            return;
+        }
+
         EnsureReadAloudSession().ToggleStartStop();
         RefreshRibbonCommandStates();
     }
