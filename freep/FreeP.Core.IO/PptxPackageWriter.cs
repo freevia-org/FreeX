@@ -5983,8 +5983,8 @@ public static class PptxPackageWriter
     private static XElement? BuildFieldRPr(FieldRun fld)
     {
         var rPr = new XElement(A + "rPr", BuildFieldRPrAttrs(fld));
-        if (fld.Color is { } color)
-            rPr.Add(new XElement(A + "solidFill", BuildColorEl(new ThemeAwareColor(color))));
+        if (fld.ThemeColor is { } color)
+            rPr.Add(new XElement(A + "solidFill", BuildColorEl(color)));
         if (!string.IsNullOrWhiteSpace(fld.FontFamily))
             rPr.Add(new XElement(A + "latin", new XAttribute("typeface", fld.FontFamily)));
         if (!string.IsNullOrWhiteSpace(fld.EastAsiaFontFamily))

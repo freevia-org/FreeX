@@ -96,10 +96,41 @@ public sealed class ChartPlotClippingVisualTests
         var label = canvas.Children.OfType<Canvas>().Single(c =>
             c.Children.OfType<TextBlock>().Any(t => t.Text == "Outside label"));
         annotation.Clip.Should().BeNull("trendline text can be positioned separately from its stroke");
-        label.Clip.Should().BeNull("outside-end data labels are not plot ink");
+        label.Clip.Should().BeOfType<RectangleGeometry>("Cartesian data labels are bounded by the plot");
         canvas.Children.IndexOf(stroke).Should().BeGreaterThan(canvas.Children.IndexOf(bar));
         canvas.Children.IndexOf(annotation).Should().BeGreaterThan(canvas.Children.IndexOf(stroke));
         canvas.Children.IndexOf(label).Should().BeGreaterThan(canvas.Children.IndexOf(annotation));
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(ChartType.Column, false, 0, true)]
+    [InlineData(ChartType.Column, false, 45, true)]
+    [InlineData(ChartType.Column, true, 45, false)]
+    [InlineData(ChartType.Pie, false, 45, false)]
+    public Task DataLabelClipping_RespectsRotationAndOverflowSetting(
+        ChartType type, bool allowOverflow, double angle, bool expectClip) => Session.Dispatch(() =>
+    {
+        var chart = new ChartModel { Type = type, ShowDataLabelsOverMaximum = allowOverflow, DataLabelAngle = angle };
+        var layout = new ChartLayout
+        {
+            Type = type, PlotArea = new LayoutRect(40, 40, 140, 100), Series = [],
+            DataLabels = [new DataLabelBox(0, 0, "Boundary", new(100, 42), new(75, 32, 50, 20))]
+        };
+        var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 240, 200);
+        var label = canvas.Children.OfType<Canvas>().Single(c =>
+            c.Children.OfType<TextBlock>().Any(t => t.Text == "Boundary"));
+        if (!expectClip)
+            label.Clip.Should().BeNull();
+        else
+        {
+            var clip = label.Clip.Should().BeAssignableTo<Geometry>().Subject;
+            clip.FillContains(new global::Avalonia.Point(25, 10)).Should().BeTrue();
+            // Map a point ten pixels above the anchor into the rotated label's coordinates.
+            var radians = -angle * Math.PI / 180;
+            clip.FillContains(new global::Avalonia.Point(
+                25 + 10 * Math.Sin(radians), 10 - 10 * Math.Cos(radians))).Should().BeFalse();
+        }
         return true;
     }, CancellationToken.None);
 

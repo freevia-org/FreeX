@@ -11,6 +11,13 @@ namespace FreeX.App.Presentation.Charts;
 /// </summary>
 public static class ChartDataLabelTextPlanner
 {
+    /// <summary>Families that support Excel's option to display labels beyond axis bounds.</summary>
+    public static bool SupportsAxisBoundedLabels(ChartType type) =>
+        type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
+            or ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar
+            or ChartType.Line or ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea
+            or ChartType.Scatter or ChartType.Bubble;
+
     public static bool ShouldRenderPercentageLabels(ChartModel chart)
     {
         ArgumentNullException.ThrowIfNull(chart);
