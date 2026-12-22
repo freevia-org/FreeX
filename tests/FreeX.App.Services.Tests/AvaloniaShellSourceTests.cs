@@ -876,7 +876,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_selectAllMenuItem.Click += (_, _) => RunGuarded(() => ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll));");
         var focusedEditBlock = ExtractSourceBlock(nativeEditSource,
             "if (GetNativeTextEditMenuTarget() is { } editor)",
-            "// A modeless dialog");
+            "if (IsNativeEditMenuBlockedForWorksheet())");
         focusedEditBlock.Should().Contain("!editor.IsReadOnly");
         focusedEditBlock.Should().Contain("editor.Undo();");
         focusedEditBlock.Should().Contain("editor.Redo();");
@@ -890,7 +890,7 @@ public sealed class AvaloniaShellSourceTests
         focusedEditBlock.Should().NotContain("UndoLastEdit");
         focusedEditBlock.Should().NotContain("RedoLastEdit");
         var workbookEditBlock = ExtractSourceBlock(nativeEditSource,
-            "if (IsNativeEditMenuFocusedInOwnedDialog())",
+            "if (IsNativeEditMenuBlockedForWorksheet())",
             "internal void RefreshNativeTextEditMenuAvailability()");
         workbookEditBlock.Should().Contain("return;");
         workbookEditBlock.Should().Contain("UndoLastEdit();");
