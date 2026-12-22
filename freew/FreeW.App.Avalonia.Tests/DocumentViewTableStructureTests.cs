@@ -223,6 +223,38 @@ public sealed class DocumentViewTableStructureTests
     }
 
     [Fact]
+    public async Task SplitCell_KeepLinesTogetherMovesParagraphToNextPage()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 360;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph(string.Join("\n", Enumerable.Range(0, 15).Select(i => $"First {i:D2}"))));
+            cell.Paragraphs.Add(new Paragraph(string.Join("\n", Enumerable.Range(0, 10).Select(i => $"Kept {i:D2}")))
+            {
+                Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
+            });
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            var pages = view.GetPlacedForBlock(0).Where(g => g.Ch != '\0')
+                .GroupBy(g => PageIndexFromPageSpaceY(doc, g.Y))
+                .ToDictionary(group => group.Key, group => string.Concat(group.Select(g => g.Ch)));
+            pages.Should().ContainKey(1);
+            pages[1].Should().Contain("Kept 00").And.Contain("Kept 09");
+            pages[0].Should().NotContain("Kept");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task VerticalMergeAcrossPages_UsesPageLocalSurfacesAndText()
     {
         var ran = await OnUiThread(() =>
