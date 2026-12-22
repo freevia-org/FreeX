@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -32,7 +33,11 @@ internal sealed class PrintPreviewDialog : Window
     private readonly Button _previous = new() { Content = "\u2039" };
     private readonly Button _next = new() { Content = "\u203A" };
     private readonly TextBlock _zoomLabel = new();
+    private readonly ToggleButton _fitPage = new();
+    private readonly ToggleButton _fitWidth = new();
     private double _scale = ZoomLevels.Default;
+    private PreviewFitMode _fitMode;
+    private Size _lastViewport;
     private double? _navigationOffset;
     private int _currentPage;
     private readonly TextBlock _actionStatus = new()
@@ -102,7 +107,15 @@ internal sealed class PrintPreviewDialog : Window
 
         Content = BuildShell(state);
         Opened += (_, _) => UpdatePageCount();
-        _scroll.ScrollChanged += (_, _) => UpdateScrollPage();
+        _scroll.ScrollChanged += (_, _) =>
+        {
+            UpdateScrollPage();
+            if (_lastViewport != _scroll.Viewport)
+            {
+                _lastViewport = _scroll.Viewport;
+                Dispatcher.UIThread.Post(RefreshFit, DispatcherPriority.Loaded);
+            }
+        };
         KeyDown += OnKeyDown;
     }
 
@@ -179,8 +192,8 @@ internal sealed class PrintPreviewDialog : Window
         bar.Children.Add(_next);
         foreach (var (symbol, label, step) in new (string, string, Func<double, double>)[]
         {
-            ("\u2212", "Shell_ZoomOut_Label", ZoomLevels.StepDown),
-            ("+", "Shell_ZoomIn_Label", ZoomLevels.StepUp),
+            ("\u2212", "Shell_ZoomOut_Label", value => value - ZoomLevels.Step),
+            ("+", "Shell_ZoomIn_Label", value => value + ZoomLevels.Step),
         })
         {
             var button = new Button { Content = symbol };
@@ -191,12 +204,28 @@ internal sealed class PrintPreviewDialog : Window
         }
         _zoomLabel.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(_zoomLabel);
+        _fitPage.Content = UiText.Get("PrintPreview_FitPage_Label");
+        _fitWidth.Content = UiText.Get("PrintPreview_FitWidth_Label");
+        _fitPage.Click += (_, _) => SetFitMode(PreviewFitMode.Page);
+        _fitWidth.Click += (_, _) => SetFitMode(PreviewFitMode.Width);
+        bar.Children.Add(_fitPage);
+        bar.Children.Add(_fitWidth);
         return new Border { Background = Brushes.White, Child = bar };
     }
 
     internal void GoToPage(int pageIndex)
     {
         _currentPage = Math.Clamp(pageIndex, 0, Math.Max(0, _preview.PageCount - 1));
+        if (ApplyFitScale())
+        {
+            Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+            return;
+        }
+        ScrollToCurrentPage();
+    }
+
+    private void ScrollToCurrentPage()
+    {
         var y = _currentPage == 0 ? 0 : _preview.PreviewPageTopDip(_currentPage) * _scale + 24;
         var max = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
         _navigationOffset = Math.Min(y, max);
@@ -209,12 +238,50 @@ internal sealed class PrintPreviewDialog : Window
 
     internal void SetZoom(double scale)
     {
-        var page = _currentPage;
-        _scale = ZoomLevels.Clamp(Math.Round(scale, 2));
+        _fitMode = PreviewFitMode.None;
+        ApplyScale(double.IsFinite(scale) ? Math.Clamp(Math.Round(scale, 2), 0.05, ZoomLevels.Max) : ZoomLevels.Default);
+        Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+    }
+
+    internal void SetFitMode(PreviewFitMode mode)
+    {
+        _fitMode = mode;
+        RefreshFit();
+        UpdateNavigation();
+    }
+
+    private void RefreshFit()
+    {
+        if (ApplyFitScale())
+            Dispatcher.UIThread.Post(ScrollToCurrentPage, DispatcherPriority.Loaded);
+    }
+
+    private bool ApplyFitScale()
+    {
+        if (_fitMode == PreviewFitMode.None || _scroll.Viewport.Width <= 0 || _scroll.Viewport.Height <= 0)
+            return false;
+        var paper = _preview.PreviewPageSizeDip(_currentPage);
+        var scale = ResolveFitScale(_fitMode, paper.Width, paper.Height, _scroll.Viewport);
+        if (Math.Abs(scale - _scale) < 0.001)
+            return false;
+        ApplyScale(scale);
+        return true;
+    }
+
+    internal static double ResolveFitScale(PreviewFitMode mode, double width, double height, Size viewport)
+    {
+        // Include the preview border padding and the document's desk around the paper.
+        var horizontal = Math.Max(1, viewport.Width - 72) / Math.Max(1, width + 48);
+        var vertical = Math.Max(1, viewport.Height - 48) / Math.Max(1, height + 48);
+        return Math.Clamp(mode == PreviewFitMode.Page ? Math.Min(horizontal, vertical) : horizontal, 0.05, ZoomLevels.Max);
+    }
+
+    private void ApplyScale(double scale)
+    {
+        _scale = scale;
         _zoom.ScaleX = _scale;
         _zoom.ScaleY = _scale;
         UpdateNavigation();
-        Dispatcher.UIThread.Post(() => GoToPage(page), DispatcherPriority.Loaded);
     }
 
     private void UpdateScrollPage()
@@ -223,7 +290,12 @@ internal sealed class PrintPreviewDialog : Window
         if (_navigationOffset is { } requested && Math.Abs(y - requested) < 0.5)
             return;
         _navigationOffset = null;
-        _currentPage = _preview.PreviewPageAtDip(Math.Max(0, y - 24) / _scale);
+        var page = _preview.PreviewPageAtDip(Math.Max(0, y - 24) / _scale);
+        if (page != _currentPage)
+        {
+            _currentPage = page;
+            RefreshFit();
+        }
         UpdateNavigation();
     }
 
@@ -232,7 +304,9 @@ internal sealed class PrintPreviewDialog : Window
         _pageNumber.Text = (_currentPage + 1).ToString();
         _previous.IsEnabled = _currentPage > 0;
         _next.IsEnabled = _currentPage + 1 < _preview.PageCount;
-        _zoomLabel.Text = ZoomLevels.FormatPercent(_scale);
+        _zoomLabel.Text = $"{Math.Round(_scale * 100):0}%";
+        _fitPage.IsChecked = _fitMode == PreviewFitMode.Page;
+        _fitWidth.IsChecked = _fitMode == PreviewFitMode.Width;
     }
 
     private Control BuildToolbar()
@@ -371,3 +445,5 @@ internal sealed class PrintPreviewDialog : Window
         UpdateNavigation();
     }
 }
+
+internal enum PreviewFitMode { None, Page, Width }

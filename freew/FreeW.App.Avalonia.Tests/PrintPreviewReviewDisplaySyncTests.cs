@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -71,14 +72,31 @@ public sealed class PrintPreviewReviewDisplaySyncTests
             preview.PreviewPageAtDip(secondTop).Should().Be(1);
             dialog.GoToPage(1);
             dialog.CurrentPageIndex.Should().Be(1);
+            dialog.SetFitMode(PreviewFitMode.Page);
+            dialog.ZoomScale.Should().BeInRange(0.05, ZoomLevels.Max);
+            dialog.SetFitMode(PreviewFitMode.Width);
+            dialog.ZoomScale.Should().BeInRange(0.05, ZoomLevels.Max);
             dialog.SetZoom(10);
             dialog.ZoomScale.Should().Be(ZoomLevels.Max);
             dialog.SetZoom(0);
-            dialog.ZoomScale.Should().Be(ZoomLevels.Min);
+            dialog.ZoomScale.Should().Be(0.05);
             dialog.GoToPage(-1);
             dialog.CurrentPageIndex.Should().Be(0);
             dialog.Close();
         }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(true, 596, 472, 1000, 800, 0.5)]
+    [InlineData(false, 596, 472, 1000, 800, 0.5)]
+    [InlineData(true, 1120, 467.2, 800, 1000, 0.4)]
+    [InlineData(false, 3120, 2000, 1000, 800, 2)]
+    public void PrintPreviewFit_UsesPaperAndViewportDimensions(
+        bool fitPage, double viewportWidth, double viewportHeight, double width, double height, double expected)
+    {
+        PrintPreviewDialog.ResolveFitScale(fitPage ? PreviewFitMode.Page : PreviewFitMode.Width,
+                width, height, new Size(viewportWidth, viewportHeight))
+            .Should().BeApproximately(expected, 0.0001);
+    }
 
     // ── The defect: preview must honour the live editor's No Markup setting, not All Markup ────
 
