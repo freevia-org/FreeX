@@ -5058,6 +5058,45 @@ public sealed partial class DocumentView : Control
         var firstNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
         var lastNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
         var firstNoteByComment = new Dictionary<int, NoteRenderItem>();
+        var headerByRun = new Dictionary<Run, List<(int Page, double Y)>>(ReferenceEqualityComparer.Instance);
+        var headerByComment = new Dictionary<int, List<(int Page, double Y)>>();
+        var headerByParagraph = new Dictionary<Paragraph, List<(int Page, double Y)>>(ReferenceEqualityComparer.Instance);
+        var headerOccurrences = _headerFooterItems
+            .Where(item => item.OwnerTarget is not null)
+            .Select(item => (Item: item, Page: RenderedPageIndexForPoint(item.X, item.Y)))
+            .Where(item => item.Page >= 0 && item.Page < pageCount)
+            .GroupBy(item => (Target: item.Item.OwnerTarget!.Value, item.Page));
+        foreach (var occurrence in headerOccurrences)
+        {
+            if (GetHfParagraph(occurrence.Key.Target) is not { } paragraph)
+                continue;
+            var items = occurrence.Select(item => item.Item).OrderBy(item => item.ModelStartOffset).ToList();
+            var page = occurrence.Key.Page;
+            double Position(HfRenderItem item) =>
+                (item.Y + item.LineHeight / 2 - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+            var offset = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                var item = items.LastOrDefault(candidate => candidate.ModelStartOffset <= offset);
+                if (item is not null && run.Text.Length > 0
+                    && !IsTextHiddenInCurrentView(ResolveRunFmt(run, paragraph)))
+                {
+                    if (!headerByRun.TryGetValue(run, out var positions))
+                        headerByRun[run] = positions = [];
+                    positions.Add((page, Position(item)));
+                    if (run.CommentId is { } commentId)
+                    {
+                        if (!headerByComment.TryGetValue(commentId, out var comments))
+                            headerByComment[commentId] = comments = [];
+                        comments.Add((page, Position(item)));
+                    }
+                }
+                offset += run.Text.Length;
+            }
+            if (!headerByParagraph.TryGetValue(paragraph, out var paragraphs))
+                headerByParagraph[paragraph] = paragraphs = [];
+            paragraphs.Add((page, Position(items[^1])));
+        }
         foreach (var item in _noteItems)
         {
             if (item.SourceRun is not { } run)
@@ -5082,6 +5121,12 @@ public sealed partial class DocumentView : Control
 
         var totalBlocks = Math.Max(1, _doc.Blocks.Count);
         var byPage = new Dictionary<int, List<(ReviewBalloonSource Source, double? Y)>>();
+        void AddBalloon(int page, ReviewBalloonSource source, double? y)
+        {
+            if (!byPage.TryGetValue(page, out var list))
+                byPage[page] = list = [];
+            list.Add((source, y));
+        }
         foreach (var source in sources)
         {
             PlacedChar? anchor = null;
@@ -5121,6 +5166,23 @@ public sealed partial class DocumentView : Control
                 }
             }
 
+            if (anchor is null && noteAnchor is null)
+            {
+                List<(int Page, double Y)>? positions = null;
+                if (source.CommentId is { } headerComment)
+                    headerByComment.TryGetValue(headerComment, out positions);
+                else if (source.AnchorRun is { } headerRun)
+                    headerByRun.TryGetValue(headerRun, out positions);
+                else if (source.AnchorParagraph is { } headerParagraph)
+                    headerByParagraph.TryGetValue(headerParagraph, out positions);
+                if (positions is not null)
+                {
+                    foreach (var position in positions.DistinctBy(position => position.Page))
+                        AddBalloon(position.Page, source, position.Y);
+                    continue;
+                }
+            }
+
             var pageIndex = anchor is { } placed
                 ? Math.Clamp(RenderedPageIndexForPoint(placed.X, placed.Y), 0, pageCount - 1)
                 : noteAnchor is { } note
@@ -5131,9 +5193,7 @@ public sealed partial class DocumentView : Control
                 : noteAnchor is { } notePoint
                     ? (notePoint.Y + Build("Ag", notePoint.Fmt).Height / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
                 : null;
-            if (!byPage.TryGetValue(pageIndex, out var list))
-                byPage[pageIndex] = list = [];
-            list.Add((source, y));
+            AddBalloon(pageIndex, source, y);
         }
 
         var options = new ReviewBalloonLayoutOptions(
@@ -8153,7 +8213,8 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteItems.Count; i++)
+        // Note geometry already uses the physical page's binding edge.
+        for (var i = 0; !mirroredMargins && i < _noteItems.Count; i++)
         {
             var item = _noteItems[i];
             var point = Move(item.X, item.Y);
@@ -8161,7 +8222,7 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteSeparators.Count; i++)
+        for (var i = 0; !mirroredMargins && i < _noteSeparators.Count; i++)
         {
             var item = _noteSeparators[i];
             var first = Move(item.X1, item.Y);
@@ -10339,7 +10400,7 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage)
         {
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             var textHeight = _surfacePlan.PageStack is null ? _layoutTextAreaHeight
                 : Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
                     geometry.Height - geometry.Top - geometry.Bottom);
@@ -10447,7 +10508,7 @@ public sealed partial class DocumentView : Control
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
             var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
             // sequence-1 group under EachPage; Continuous/EachSection ignore the page grouping and
@@ -10542,6 +10603,7 @@ public sealed partial class DocumentView : Control
         if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight, top, bottomMargin))
         {
             page++;
+            (left, width, top, bottomMargin) = EndnotePageGeometry(page);
             separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
@@ -10573,7 +10635,7 @@ public sealed partial class DocumentView : Control
             ? _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings
             : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, _doc.Page.MirrorMargins ? 0 : page,
+            settings, page,
             mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSizeAt(page).Width - left - right), top, bottom);
@@ -10728,16 +10790,22 @@ public sealed partial class DocumentView : Control
     }
 
     private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
-        FootnotePageGeometry(int logicalPage)
+        FootnotePageGeometry(int logicalPage, int physicalPage)
     {
         const double defaultFooterDistancePt = 36;
-        if (_surfacePlan.PageStack is null || !_slotBodySections.TryGetValue(logicalPage, out var section))
-            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
+        if (_surfacePlan.PageStack is null)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, 0);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, physicalPage);
+            var offset = _surfacePlan.IsPrintLayout ? pageLeft - baseLeft : 0;
+            return (_contentLeft + offset, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
                 (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+        }
 
-        var settings = _layoutSections[section].Page;
+        var settings = _slotBodySections.TryGetValue(logicalPage, out var section)
+            ? _layoutSections[section].Page : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+            settings, physicalPage, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         var size = LayoutPaperSize(settings);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
                 size.Width - left - right), top, bottom, size.Height,
@@ -10947,12 +11015,12 @@ public sealed partial class DocumentView : Control
         var fragmentParagraphs = CreateNoteFragmentProjector();
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
-            var geometry = FootnotePageGeometry(logicalBodyPage);
-            var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
             for (var fragmentPageIndex = 0; fragmentPageIndex < continuation.Pages.Count; fragmentPageIndex++)
             {
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
+                var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
+                var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
