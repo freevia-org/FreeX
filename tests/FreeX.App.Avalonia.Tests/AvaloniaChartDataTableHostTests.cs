@@ -18,6 +18,32 @@ public sealed class AvaloniaChartDataTableHostTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Bar)]
+    public Task AutomaticBottomTitle_AppearsBelowDataTable(ChartType type) =>
+        Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = type, ShowLegend = false, XAxisTitle = "Horizontal title",
+                DataTable = new ChartDataTableModel(),
+                EmbeddedSeriesData = [new ChartEmbeddedSeriesData(0, "Sales", ["Q1", "Q2"], [4, 5])],
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1))
+            };
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 360, 240),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer())!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 400, 280);
+            var title = visual.Canvas.Children.OfType<TextBlock>().Single(label => label.Text == "Horizontal title");
+            var tableValue = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == "Q2");
+            title.Measure(global::Avalonia.Size.Infinity);
+            (Canvas.GetTop(title)).Should().BeGreaterThan(Canvas.GetTop(tableValue) + tableValue.DesiredSize.Height);
+            return true;
+        }, CancellationToken.None);
+
     [Fact]
     public Task NarrowChartTable_FitsLongHeadersWithinFinalPlotWidth() =>
         Session.Dispatch(() =>

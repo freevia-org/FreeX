@@ -1986,7 +1986,7 @@ public static class PptxPackageReader
         string? slideDir = null,
         IReadOnlyDictionary<string, string>? slidePartPathToId = null)
     {
-        if (hlinkEl is null || slideRels is null) return null;
+        if (hlinkEl is null) return null;
 
         var rId     = hlinkEl.Attribute(R + "id")?.Value;
         var action  = hlinkEl.Attribute("action")?.Value;
@@ -1998,6 +1998,7 @@ public static class PptxPackageReader
 
         if (!string.IsNullOrEmpty(rId))
         {
+            if (slideRels is null) return null;
             var rel = slideRels.FirstOrDefault(r => r.Id == rId);
             if (rel == default) return null;
 
@@ -2078,6 +2079,12 @@ public static class PptxPackageReader
 
         return action.ToLowerInvariant() switch
         {
+            "ppaction://hlinkshowjump?jump=nextslide" => HyperlinkActionKind.NextSlide,
+            "ppaction://hlinkshowjump?jump=previousslide" => HyperlinkActionKind.PreviousSlide,
+            "ppaction://hlinkshowjump?jump=firstslide" => HyperlinkActionKind.FirstSlide,
+            "ppaction://hlinkshowjump?jump=lastslideviewed" => HyperlinkActionKind.LastSlideViewed,
+            "ppaction://hlinkshowjump?jump=lastslide" => HyperlinkActionKind.LastSlide,
+            "ppaction://hlinkshowjump?jump=endshow" => HyperlinkActionKind.EndShow,
             "ppaction://hlinknextslide" => HyperlinkActionKind.NextSlide,
             "ppaction://hlinkprevslide" => HyperlinkActionKind.PreviousSlide,
             "ppaction://hlinkfirstslide" => HyperlinkActionKind.FirstSlide,
@@ -7006,7 +7013,7 @@ public static class PptxPackageReader
             if (solidFill is not null)
             {
                 var tac = PptxColorReader.TryReadColor(solidFill, scheme);
-                if (tac is not null) fld.Color = tac.Resolved;
+                if (tac is not null) fld.ThemeColor = tac;
             }
         }
 

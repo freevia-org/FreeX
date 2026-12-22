@@ -28,6 +28,20 @@ internal sealed record AvaloniaChartDataTablePlan(
     IReadOnlyDictionary<int, int> LegendKeySeries,
     bool SeriesRows = false)
 {
+    public static AxisLayout? FindAutomaticBottomTitle(ChartModel chart, ChartLayout layout)
+    {
+        var axis = new[] { layout.CategoryAxis, layout.ValueAxis, layout.SecondaryValueAxis }
+            .FirstOrDefault(candidate => candidate?.Side == AxisSide.Bottom);
+        if (axis is null || string.IsNullOrWhiteSpace(axis.Title))
+            return null;
+
+        var manual = ReferenceEquals(axis, layout.SecondaryValueAxis)
+            ? chart.SecondaryAxisTitleLayout
+            : chart.XAxisTitleLayout;
+        // Explicit title positions remain in the author's chosen location.
+        return manual is null ? axis : null;
+    }
+
     public AvaloniaChartDataTablePlan AlignToPlotArea(double left, double width, ITextMeasurer measurer)
     {
         var alignedWidth = Math.Max(1, width);

@@ -71,7 +71,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
 
         // Footnote bands of the pages laid out under a footnote reserve, composed in page order so a long
         // note that overflows its band continues at the top of the next page's band.
-        var bandPages = new List<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber)>();
+        var bandPages = new List<(IReadOnlyList<int> FootnoteIds, double BandHeightDip, int PageNumber, double ContentWidthDip)>();
         var bandPageIndexes = new List<int>();
         for (var i = 0; i < _pageBoxes.Count; i++)
         {
@@ -82,13 +82,13 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             var ids = body.Segment.PageFootnoteIds is { } reserved
                 ? (body.LocalPage == 0 ? reserved : Array.Empty<int>())
                 : _pageBoxes[i].FootnoteIds;
-            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber));
+            var (bandWidth, _) = PageLayout.ContentAreaDip(_pageBoxes[i].PageGeometry);
+            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber, bandWidth));
             bandPageIndexes.Add(i);
         }
         if (bandPages.Count > 0)
         {
-            var (bandWidth, _) = PageLayout.ContentAreaDip(_model.Page);
-            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, bandWidth, WpfNoteTextMeasure.Measure);
+            var bands = DocumentNoteRegionPlanner.BuildSequentialFootnoteBands(_model, bandPages, WpfNoteTextMeasure.Measure);
             for (var k = 0; k < bands.Count && k < bandPageIndexes.Count; k++)
                 _footnoteBands[bandPageIndexes[k]] = bands[k];
         }

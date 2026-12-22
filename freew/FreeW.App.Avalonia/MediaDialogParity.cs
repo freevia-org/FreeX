@@ -483,6 +483,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     {
         public required TextBox Category { get; init; }
         public required IReadOnlyList<TextBox> Values { get; init; }
+        public required IReadOnlyList<TextBox> BubbleSizes { get; init; }
         public required Grid View { get; init; }
     }
 
@@ -521,7 +522,9 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         AvaloniaCompactDialogChrome.ApplyValidationStatus(_status, Chrome.Style, new Thickness(0, 6, 0, 0));
         BuildTableHeader();
         foreach (var row in state.Rows)
-            AddRow(row.Category, row.SeriesValues);
+            AddRow(row.Category, row.SeriesValues, row.BubbleSizes);
+        UpdateBubbleColumns();
+        _kind.SelectionChanged += (_, _) => UpdateBubbleColumns();
 
         var scroll = new ScrollViewer
         {
@@ -580,14 +583,18 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         };
         for (var i = 0; i < _seriesNames.Count; i++)
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = SeriesColumnWidth() });
+        for (var i = 0; i < _seriesNames.Count; i++)
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         AddHeaderCell(header, _text.CategoryColumnHeader, 0);
         for (var i = 0; i < _seriesNames.Count; i++)
             AddHeaderCell(header, _seriesNames[i], i + 1);
+        for (var i = 0; i < _seriesNames.Count; i++)
+            AddHeaderCell(header, InsertChartDialogPlanner.BubbleSizeHeader(_seriesNames[i], UiText.Get), 1 + _seriesNames.Count + i);
         _rowsPanel.Children.Add(header);
     }
 
-    private void AddRow(string category, IReadOnlyList<string> values)
+    private void AddRow(string category, IReadOnlyList<string> values, IReadOnlyList<string>? sizes = null)
     {
         var row = new Grid
         {
@@ -597,6 +604,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         };
         for (var i = 0; i < _seriesNames.Count; i++)
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = SeriesColumnWidth() });
+        for (var i = 0; i < _seriesNames.Count; i++)
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var categoryBox = CellBox(category);
         AvaloniaLabeledFormRow.Place(row, categoryBox, 0, 0);
@@ -607,11 +616,19 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             boxes.Add(box);
             AvaloniaLabeledFormRow.Place(row, box, 0, i + 1);
         }
-        var controls = new RowControls { Category = categoryBox, Values = boxes, View = row };
+        var sizeBoxes = new List<TextBox>();
+        for (var i = 0; i < _seriesNames.Count; i++)
+        {
+            var box = CellBox(sizes is not null && i < sizes.Count ? sizes[i] : string.Empty);
+            sizeBoxes.Add(box);
+            AvaloniaLabeledFormRow.Place(row, box, 0, 1 + _seriesNames.Count + i);
+        }
+        var controls = new RowControls { Category = categoryBox, Values = boxes, BubbleSizes = sizeBoxes, View = row };
         _rows.Add(controls);
         _rowsPanel.Children.Add(row);
+        UpdateBubbleColumns();
         ApplyRowContextMenu(controls);
-        foreach (var box in new[] { categoryBox }.Concat(boxes))
+        foreach (var box in new[] { categoryBox }.Concat(boxes).Concat(sizeBoxes))
         {
             box.KeyDown += (_, e) =>
             {
@@ -626,6 +643,26 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
                     e.Handled = true;
                 }
             };
+        }
+    }
+
+    private void UpdateBubbleColumns()
+    {
+        var bubble = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex).Kind == ChartKind.Bubble;
+        var count = _seriesNames.Count;
+        foreach (var grid in _rowsPanel.Children.OfType<Grid>())
+        {
+            for (var i = 0; i < count; i++)
+            {
+                grid.ColumnDefinitions[1 + i].Width = bubble ? new GridLength(1, GridUnitType.Star) : SeriesColumnWidth();
+                grid.ColumnDefinitions[1 + count + i].Width = bubble ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            }
+            grid.ColumnDefinitions[1 + 2 * count].Width = bubble ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            foreach (var child in grid.Children)
+            {
+                var column = Grid.GetColumn(child);
+                if (column > count && column <= 2 * count) child.IsVisible = bubble;
+            }
         }
     }
 
@@ -652,7 +689,10 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
     private void Accept()
     {
         var chartType = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex, UiText.Get);
-        var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty, row.Values.Select(box => box.Text ?? string.Empty).ToArray()));
+        var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty, row.Values.Select(box => box.Text ?? string.Empty).ToArray())
+        {
+            BubbleSizes = row.BubbleSizes.Select(box => box.Text ?? string.Empty).ToArray()
+        });
         if (InsertChartDialogPlanner.TryBuildResult(
                 chartType.Kind,
                 chartType.Grouping,
@@ -723,7 +763,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
 
     private static bool IsEmpty(RowControls row) =>
         string.IsNullOrWhiteSpace(row.Category.Text)
-        && row.Values.All(box => string.IsNullOrWhiteSpace(box.Text));
+        && row.Values.All(box => string.IsNullOrWhiteSpace(box.Text))
+        && row.BubbleSizes.All(box => string.IsNullOrWhiteSpace(box.Text));
 
     private static string ResolveShellButtonLabel(string label) =>
         label.Equals("OK", StringComparison.OrdinalIgnoreCase)

@@ -102,7 +102,7 @@ public static class SkiaTextClusterShaper
                 x += position.XAdvance;
                 y += position.YAdvance;
             }
-            clusters.Add(new(text[index..endIndex], x / units * size, glyphs));
+            clusters.Add(new(text[index..endIndex], x / units * size, glyphs) { TextOffset = index });
             start = end;
         }
         return clusters;
