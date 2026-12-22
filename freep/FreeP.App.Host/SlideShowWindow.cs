@@ -2342,6 +2342,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         var overlayPlan = _runtime.AnimationRendererSession.PlanOverlay(slide);
         if (overlayPlan.Shapes.Count == 0) return;
+        foreach (var diagnostic in overlayPlan.BrushDiagnostics) ReportBrushDiagnostic(diagnostic);
 
         // Render the whole slide to get per-shape bitmaps via a temporary canvas.
         // We create one overlay Image per entrance-animated shape.
@@ -2353,7 +2354,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _animOverlay.Width  = w;
         _animOverlay.Height = h;
 
-        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0)
+        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0 || p.BrushUnderline is not null)
             ? SlideCanvas.CreateCharacterRangeMeasure(_presentation, slide) : null;
         SlideShowAnimationOverlayMaterializer.Materialize<FrameworkElement, BitmapSource>(
             overlayPlan,
@@ -2378,10 +2379,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 Canvas.SetTop(child, 0);
                 ((Canvas)group).Children.Add(child);
             },
-            characters is null ? null : characters.Measure);
+            characters is null ? null : characters.Measure, ReportBrushDiagnostic);
 
         _slideCanvas.Refresh();
     }
+
+    private static void ReportBrushDiagnostic(SlideShowBrushUnderlineDiagnostic diagnostic) =>
+        System.Diagnostics.Trace.TraceWarning("Brush underline shape {0}: {1}", diagnostic.ShapeId, diagnostic.Reason);
 
     private FrameworkElement CreateAnimationOverlayElement(
         BitmapSource bitmap,
@@ -2422,16 +2426,19 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 geometry.Children.Add(new RectangleGeometry(new Rect(r.X * width / sw, r.Y * height / sh,
                     r.Width * width / sw, r.Height * height / sh)));
             image.Clip = geometry;
-            // Bake the range into the source so effect clips cannot replace the range clip.
-            image.Opacity = 1;
-            image.Measure(new Size(width, height));
-            image.Arrange(new Rect(0, 0, width, height));
-            var clipped = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
-            clipped.Render(image);
-            clipped.Freeze();
-            image.Source = clipped;
-            image.Clip = null;
-            image.Opacity = plan.InitialOpacity;
+            if (!plan.KeepClip)
+            {
+                // Other effects can replace the clip, so bake those ranges into the source.
+                image.Opacity = 1;
+                image.Measure(new Size(width, height));
+                image.Arrange(new Rect(0, 0, width, height));
+                var clipped = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+                clipped.Render(image);
+                clipped.Freeze();
+                image.Source = clipped;
+                image.Clip = null;
+                image.Opacity = plan.InitialOpacity;
+            }
         }
         return image;
     }
@@ -3928,8 +3935,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     {
         var opacity = new DoubleAnimation
         {
-            From = 0,
-            To = 1,
+            From = plan.BrushUnderlineHideOriginal ? 1 : 0,
+            To = plan.BrushUnderlineHideOriginal ? 0 : 1,
             BeginTime = TimeSpan.FromMilliseconds(Math.Max(0, plan.DelayMs)),
             Duration = TimeSpan.FromMilliseconds(1),
         };

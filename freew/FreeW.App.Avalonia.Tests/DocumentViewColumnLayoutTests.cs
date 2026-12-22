@@ -429,8 +429,11 @@ public sealed class DocumentViewColumnLayoutTests
         explicitOnY.Should().Equal(omittedY);
     }
 
-    [Fact]
-    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(18)]
+    [InlineData(-18)]
+    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(double firstLineIndent)
     {
         // Word's default widow/orphan control (omitted w:widowControl) never leaves one line of a
         // paragraph alone at the bottom (orphan) or top (widow) of a page. Sweep the amount of filler
@@ -475,14 +478,18 @@ public sealed class DocumentViewColumnLayoutTests
                 return [.. groups];
             }
 
-            var widowOff = ParagraphFormatting.Default with { WidowControl = false, WidowControlIsSet = true };
+            var formatting = ParagraphFormatting.Default with
+            {
+                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent
+            };
+            var widowOff = formatting with { WidowControl = false, WidowControlIsSet = true };
             for (var fillerCount = 1; fillerCount < 16; fillerCount++)
             {
                 var offPages = LinesPerPage(fillerCount, widowOff);
                 if (offPages.Length == 2 && (offPages[0] == 1 || offPages[1] == 1))
                 {
                     strandedWithoutWidowControl = true;
-                    defaultLinesPerPage = LinesPerPage(fillerCount, ParagraphFormatting.Default);
+                    defaultLinesPerPage = LinesPerPage(fillerCount, formatting);
                     break;
                 }
             }

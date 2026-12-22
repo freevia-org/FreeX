@@ -290,7 +290,7 @@ public sealed class SlideShowController
                 // Preview starts at the selected animation, not at the original click boundary.
                 var trimmedSteps = new List<AnimationStep>(triggerSteps.Count - stepIndex)
                 {
-                    TrimPreviewStep(step, entryIndex)
+                    TrimPreviewStep(step, entryIndex, slide)
                 };
                 trimmedSteps.AddRange(triggerSteps.Skip(stepIndex + 1));
                 _currentSteps = trimmedSteps;
@@ -320,7 +320,7 @@ public sealed class SlideShowController
 
             var trimmedSteps = new List<AnimationStep>(_currentSteps.Count - stepIndex)
             {
-                TrimPreviewStep(step, entryIndex)
+                TrimPreviewStep(step, entryIndex, slide)
             };
             trimmedSteps.AddRange(_currentSteps.Skip(stepIndex + 1));
             _currentSteps = trimmedSteps;
@@ -332,11 +332,11 @@ public sealed class SlideShowController
         return false;
     }
 
-    private static AnimationStep TrimPreviewStep(AnimationStep step, int entryIndex)
+    private static AnimationStep TrimPreviewStep(AnimationStep step, int entryIndex, Slide slide)
     {
         var selected = step.Entries[entryIndex];
         var entries = new List<AnimationEntry> { selected with { StartDelayMs = 0 } };
-        var accumulatedEndMs = ResolveChainEndMs(0, selected.Animation);
+        var accumulatedEndMs = ResolveChainEndMs(0, selected.Animation, slide);
         foreach (var entry in step.Entries.Skip(entryIndex + 1))
         {
             var animation = entry.Animation;
@@ -352,7 +352,7 @@ public sealed class SlideShowController
             {
                 var start = ResolveAfterPreviousStartDelay(accumulatedEndMs, animation);
                 entries.Add(entry with { StartDelayMs = start });
-                accumulatedEndMs = ResolveChainEndMs(start, animation);
+                accumulatedEndMs = ResolveChainEndMs(start, animation, slide);
             }
         }
         return new AnimationStep(entries, selected.Animation.Trigger == AnimationTrigger.OnClick);
@@ -428,8 +428,8 @@ public sealed class SlideShowController
                 // The AfterPrevious chain resets: any subsequent AfterPrevious waits for
                 // this animation to finish (startDelay + its full repeated duration).
                 if (preserveSpine)
-                    accumulatedEndMs = Math.Max(accumulatedEndMs, ResolveChainEndMs(startDelay, anim));
-                else accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
+                    accumulatedEndMs = Math.Max(accumulatedEndMs, ResolveChainEndMs(startDelay, anim, slide));
+                else accumulatedEndMs = ResolveChainEndMs(startDelay, anim, slide);
             }
             else if (anim.Trigger == AnimationTrigger.WithPrevious)
             {
@@ -453,7 +453,7 @@ public sealed class SlideShowController
                 current.Add(new AnimationEntry(anim, startDelay));
                 // Advance the chain end: this animation ends at startDelay + its full
                 // repeated duration (or never, if it repeats indefinitely itself).
-                accumulatedEndMs = ResolveChainEndMs(startDelay, anim);
+                accumulatedEndMs = ResolveChainEndMs(startDelay, anim, slide);
             }
         }
         return steps;
@@ -495,13 +495,20 @@ public sealed class SlideShowController
     /// times before the effect is done); <see cref="ShapeAnimation.RepeatIndefinitely"/> — or
     /// an already-frozen incoming chain — freezes the chain via <see cref="NeverAutoStartsMs"/>.
     /// </summary>
-    private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim)
+    private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim, Slide? slide = null)
     {
         if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
-        long endMs = (long)startDelayMs + SlideShowRepeatTiming.DurationMs(
-            Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs), anim.RepeatCount);
+        int duration = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs);
+        // The chain follows authored iterator timing even when a host cannot measure the
+        // text and uses the style fallback. Geometry must not change click sequencing.
+        if (slide is not null && anim.PreservedIterationXml is not null &&
+            slide.Animations.Count(a => a.ShapeId == anim.ShapeId) == 1 &&
+            slide.Shapes.FirstOrDefault(s => s.Id == anim.ShapeId) is { } shape &&
+            SlideShowBrushUnderlinePlanner.TryPlanTiming(shape, anim, out var brush) && brush is not null)
+            duration = Math.Max(duration, brush.DurationMs);
+        long endMs = (long)startDelayMs + SlideShowRepeatTiming.DurationMs(duration, anim.RepeatCount);
         return endMs >= NeverAutoStartsMs ? NeverAutoStartsMs : (int)endMs;
     }
 
