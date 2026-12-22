@@ -1,5 +1,22 @@
 # Third-Party Notices
 
+## FreeP spelling dictionaries
+
+The embedded US and British English word lists are from English Speller Database
+(SCOWL), release 2026.02.25, size 60:
+https://github.com/en-wl/wordlist-diff/tree/rel-2026.02.25
+
+The upstream copyright and permission notice is included in
+`third_party/freep-spelling/2026.02.25/Copyright` and embedded in FreeP.
+Copyright 2000-2026 by Kevin Atkinson
+
+Permission to use, copy, modify, distribute, and sell any part of SCOWLv2, or
+word lists created from it, is hereby granted without fee, provided that the
+above copyright notice appears in all copies and that both the above
+copyright notice and this notice appear in supporting documentation.  Kevin
+Atkinson makes no representations about the suitability of this database for
+any purpose.  It is provided "as is" without express or implied warranty.
+
 This file summarizes third-party NuGet packages referenced by the FreeX
 solution after restore on 2026-12-17. Each package remains governed by its own
 license. This notice does not change those license terms.

@@ -125,7 +125,7 @@ public static class ImportedInkStrokeEditor
         try
         {
             using var stream = new MemoryStream(bytes, writable: false);
-            using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            using var reader = XmlReader.Create(stream, Free.Shared.Opc.SecureXmlReaderSettings.Create());
             document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         }
         catch (XmlException)

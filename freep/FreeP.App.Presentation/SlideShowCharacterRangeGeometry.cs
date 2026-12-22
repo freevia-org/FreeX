@@ -17,20 +17,24 @@ public static class SlideShowCharacterRangeGeometry
     // Partition the slide into horizontal bands so overlapping native bidi rectangles
     // are subtracted as a union, not as alternating holes.
     public static IReadOnlyList<LayoutRect> Complement(IReadOnlyList<LayoutRect> rects, double width, double height)
+        => Complement(rects, new LayoutRect(0, 0, width, height));
+
+    public static IReadOnlyList<LayoutRect> Complement(IReadOnlyList<LayoutRect> rects, LayoutRect bounds)
     {
         var result = new List<LayoutRect>();
-        var ys = rects.SelectMany(r => new[] { Math.Clamp(r.Y, 0, height), Math.Clamp(r.Y + r.Height, 0, height) })
-            .Append(0).Append(height).Distinct().Order().ToArray();
+        double rightEdge = bounds.X + bounds.Width, bottomEdge = bounds.Y + bounds.Height;
+        var ys = rects.SelectMany(r => new[] { Math.Clamp(r.Y, bounds.Y, bottomEdge), Math.Clamp(r.Y + r.Height, bounds.Y, bottomEdge) })
+            .Append(bounds.Y).Append(bottomEdge).Distinct().Order().ToArray();
         for (int i = 1; i < ys.Length; i++)
         {
-            double top = ys[i - 1], bottom = ys[i], x = 0;
+            double top = ys[i - 1], bottom = ys[i], x = bounds.X;
             foreach (var r in rects.Where(r => r.Y < bottom && r.Y + r.Height > top).OrderBy(r => r.X))
             {
-                double left = Math.Clamp(r.X, 0, width), right = Math.Clamp(r.X + r.Width, 0, width);
+                double left = Math.Clamp(r.X, bounds.X, rightEdge), right = Math.Clamp(r.X + r.Width, bounds.X, rightEdge);
                 if (left > x) result.Add(new(x, top, left - x, bottom - top));
                 x = Math.Max(x, right);
             }
-            if (x < width) result.Add(new(x, top, width - x, bottom - top));
+            if (x < rightEdge) result.Add(new(x, top, rightEdge - x, bottom - top));
         }
         return result;
     }

@@ -160,7 +160,7 @@ jobs:
           file "$published/FreeW" | tee -a "$evidence_path"
 
           # Exercise the native X11 input method and verify the saved DOCX, not just headless events.
-          timeout 120 xvfb-run -a dbus-run-session -- bash freew/tests/linux-ime-smoke.sh "$published/FreeW"
+          bash freew/tests/run-linux-ime-smoke.sh "$published/FreeW"
           echo "native_ibus_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
