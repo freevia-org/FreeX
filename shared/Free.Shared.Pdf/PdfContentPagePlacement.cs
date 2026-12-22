@@ -371,6 +371,8 @@ public static class PdfContentPagePlacement
                 OffsetX = MapLength(parameters.OffsetX),
                 OffsetY = MapLength(parameters.OffsetY),
                 ReflectionGap = MapLength(parameters.ReflectionGap),
+                ReflectionPlacement = parameters.ReflectionPlacement is { } placement ? placement with
+                { OffsetX = MapLength(placement.OffsetX), OffsetY = MapLength(placement.OffsetY) } : null,
                 BevelWidth = MapLength(parameters.BevelWidth),
                 BevelHeight = MapLength(parameters.BevelHeight),
             };

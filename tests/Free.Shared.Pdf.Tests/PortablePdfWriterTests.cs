@@ -8,6 +8,32 @@ namespace Free.Shared.Pdf.Tests;
 public sealed class PortablePdfWriterTests
 {
     [Fact]
+    public void PlacedReflection_TransformsFadesAndScalesWithPagePlacement()
+    {
+        var text = new PdfText(10, 40, 16, PdfFontFace.Regular, PdfColor.Black, "Reflection");
+        var placement = new PdfReflectionPlacement(new PdfShadowTransform(0.8, -0.75, 10, 0, 0, 1), 5, -3);
+        var parameters = new PdfEffectParameters(null, 0.8, 0, ReflectionEndOpacity: 0.1,
+            ReflectionFadeDirectionDegrees: 45, ReflectionPlacement: placement);
+        var reflection = new PdfEffectGroup(PdfEffectKind.Reflection, 10, 30, 70, 18, parameters, [text]);
+        var m = PdfRenderGeometry.GetPlacedReflectionTransform(reflection);
+        (m.A * 10 + m.C * 30 + m.E).Should().BeApproximately(15, 1e-8);
+        (m.B * 10 + m.D * 30 + m.F).Should().BeApproximately(27, 1e-8);
+        PdfRenderGeometry.GetReflectionFadeBand(reflection, 0, 0.5).Count.Should().BeGreaterThanOrEqualTo(3);
+        PdfRenderGeometry.PlacedReflectionOpacity(parameters, 0.5).Should().BeApproximately(0.45, 1e-8);
+        var page = new PdfContentPage(100, 80, [reflection]);
+        var document = new PdfContentDocument([page]);
+        Encoding.ASCII.GetString(PortablePdfWriter.WriteToBytes(document)).Should().Contain(" W n");
+        var png = Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(document).Single();
+        using var bitmap = SkiaSharp.SKBitmap.Decode(png);
+        bitmap.Pixels.Should().Contain(c => c.Red < 240 && c.Green < 240 && c.Blue < 240);
+        var otherDirection = reflection with { Parameters = parameters with { ReflectionFadeDirectionDegrees = 135 } };
+        var other = new PdfContentDocument([new PdfContentPage(100, 80, [otherDirection])]);
+        png.SequenceEqual(Free.Shared.Pdf.Skia.SkiaPdfWriter.RenderPagesToPng(other).Single()).Should().BeFalse();
+        var mapped = PdfContentPagePlacement.MapOps(page, 0, 0, 200, 160, 160).OfType<PdfEffectGroup>().Single();
+        mapped.Parameters.ReflectionPlacement.Should().Be(placement with { OffsetX = 10, OffsetY = -6 });
+    }
+
+    [Fact]
     public void ShadowTransform_IsAnchoredAndRenderedByBothPdfWriters()
     {
         var text = new PdfText(10, 30, 12, PdfFontFace.Regular, PdfColor.Black, "Shadow");

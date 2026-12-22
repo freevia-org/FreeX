@@ -105,7 +105,10 @@ public sealed class DocumentViewTextEffectsTests
                     ScaleX = 80000, ScaleY = 120000, SkewX = TextEffectUnits.DegreesToAngle(10), Alignment = "br",
                     Color = TextEffectColor.FromRgb("222222", 30)
                 })
-                .WithReflection(new TextReflectionEffect { StartOpacity = 50000, EndOpacity = 10000 });
+                .WithReflection(new TextReflectionEffect { StartOpacity = 50000, EndOpacity = 10000,
+                    ScaleX = 80000, ScaleY = -90000, SkewX = TextEffectUnits.DegreesToAngle(10), Alignment = "br",
+                    DistanceEmu = TextEffectUnits.PointsToEmu(3), DirectionAngle = TextEffectUnits.DegreesToAngle(0),
+                    FadeDirectionAngle = TextEffectUnits.DegreesToAngle(45) });
 
             var doc = TextDocument.CreateEmpty();
             doc.Blocks.Clear();
@@ -142,6 +145,9 @@ public sealed class DocumentViewTextEffectsTests
             Assert.Equal(new PdfShadowTransform(0.8, 1.2, 10, 0, 1, 1), shadow.Parameters.ShadowTransform);
             Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Glow });
             Assert.Contains(ops, op => op is PdfEffectGroup { Kind: PdfEffectKind.Reflection });
+            var reflection = Assert.Single(ops.OfType<PdfEffectGroup>(), op => op.Kind == PdfEffectKind.Reflection);
+            Assert.Equal(new PdfShadowTransform(0.8, -0.9, 10, 0, 1, 1), reflection.Parameters.ReflectionPlacement!.Transform);
+            Assert.Equal(45, reflection.Parameters.ReflectionFadeDirectionDegrees);
             var text = Assert.Single(ops.OfType<PdfText>(), op => op.Text == "Effect text");
             Assert.NotNull(text.FillGradient);
             Assert.NotNull(text.StrokeColor);
