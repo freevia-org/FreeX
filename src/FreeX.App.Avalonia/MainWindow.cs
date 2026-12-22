@@ -5540,9 +5540,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var splitY = topBandRows.Sum(metric => GetDisplayedRowHeight(metric, zoomFactor));
             var splitX = leftBandColumns.Sum(metric => GetDisplayedColumnWidth(metric, zoomFactor));
             foreach (var (rows, y) in new[] { (topBandRows, 0.0), (bottomBandRows, splitY) })
-            foreach (var (columns, x) in new[] { (leftBandColumns, 0.0), (rightBandColumns, splitX) })
+            foreach (var (columns, x, scrolling) in new[] { (leftBandColumns, 0.0, false), (rightBandColumns, splitX, true) })
                 AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rows, columns, showHeadings, zoomFactor,
-                    rowOrigin: y, columnOrigin: x, splitBand: true);
+                    rowOrigin: y, columnOrigin: x, splitBand: true, scrollingBand: scrolling);
         }
 
         if (splitRowCount > 0 || splitColCount > 0)
@@ -7842,7 +7842,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ViewportModel? renderingViewport = null,
         double rowOrigin = 0,
         double columnOrigin = 0,
-        bool splitBand = false)
+        bool splitBand = false,
+        bool scrollingBand = false)
     {
         if (rowMetrics.Count == 0 || colMetrics.Count == 0)
             return;
@@ -7876,9 +7877,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(layer, "WorksheetCellTextOverflowOverlay");
 
-        if (renderingViewport is null && !splitBand)
+        if (renderingViewport is null && (!splitBand || scrollingBand))
             AddScrolledCellTextOverflow(layer, cellsByAddress, rowMetrics, colMetrics,
-                rowTopByRow, colLeftByCol, zoomFactor);
+                rowTopByRow, colLeftByCol, zoomFactor, splitBand);
 
         foreach (var cell in cellsByAddress.Values)
         {
