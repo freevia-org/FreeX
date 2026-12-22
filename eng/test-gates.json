@@ -347,7 +347,7 @@
     },
     {
       "id": "freex-avalonia-macos",
-      "costHintMinutes": 9,
+      "costHintMinutes": 18,
       "app": "FreeX",
       "gate": "release",
       "requiresFullHistory": true,
