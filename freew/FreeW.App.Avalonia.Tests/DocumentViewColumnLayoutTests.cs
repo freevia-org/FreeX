@@ -445,7 +445,7 @@ public sealed class DocumentViewColumnLayoutTests
         int[] defaultLinesPerPage = [];
         var ran = await OnUiThread(() =>
         {
-            int[] LinesPerPage(int fillerCount, ParagraphFormatting formatting)
+            int[] LinesPerPage(int fillerCount, int extraSpacing, ParagraphFormatting formatting)
             {
                 var doc = TextDocument.CreateEmpty();
                 doc.Blocks.Clear();
@@ -457,7 +457,12 @@ public sealed class DocumentViewColumnLayoutTests
                 doc.Page.MarginBottomPt = 36;
 
                 for (var index = 0; index < fillerCount; index++)
-                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
+                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}.")
+                    {
+                        Formatting = index == fillerCount - 1
+                            ? ParagraphFormatting.Default with { SpaceAfterPt = extraSpacing, SpaceAfterIsSet = true }
+                            : ParagraphFormatting.Default
+                    });
 
                 var sample = tabbed
                     ? "Widow\t12.34\t56.78 and orphan control keeps two lines together on both sides of a break."
@@ -490,13 +495,17 @@ public sealed class DocumentViewColumnLayoutTests
             var widowOff = formatting with { WidowControl = false, WidowControlIsSet = true };
             for (var fillerCount = 1; fillerCount < 16; fillerCount++)
             {
-                var offPages = LinesPerPage(fillerCount, widowOff);
-                if (offPages.Length == 2 && (offPages[0] == 1 || offPages[1] == 1))
+                for (var spacing = 0; spacing < (tabbed ? 14 : 1); spacing += 2)
                 {
-                    strandedWithoutWidowControl = true;
-                    defaultLinesPerPage = LinesPerPage(fillerCount, formatting);
-                    break;
+                    var offPages = LinesPerPage(fillerCount, spacing, widowOff);
+                    if (offPages.Length >= 2 && offPages.Any(lines => lines == 1))
+                    {
+                        strandedWithoutWidowControl = true;
+                        defaultLinesPerPage = LinesPerPage(fillerCount, spacing, formatting);
+                        break;
+                    }
                 }
+                if (strandedWithoutWidowControl) break;
             }
         });
 
