@@ -60,12 +60,7 @@ public sealed class PresentationVideoShapeAnimationPlan
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
             var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
-            if (spin is not null)
-            {
-                var frame = Sample(spin, elapsedMs);
-                result.Add(new(group.Key, 1, 0, 0, 1, 1) { RotationDegrees = frame.RotationDegrees });
-                continue;
-            }
+            double rotation = spin is null ? 0 : Sample(spin, elapsedMs).RotationDegrees;
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
                 .GroupBy(track => (track.Playback.Animation.CharacterRangeStart!.Value, track.Playback.Animation.CharacterRangeEnd!.Value))
                 .OrderBy(range => range.Key.Item1).ToArray();
@@ -73,12 +68,13 @@ public sealed class PresentationVideoShapeAnimationPlan
             {
                 result.Add(new(group.Key, 1, 0, 0, 1, 1)
                 {
+                    RotationDegrees = rotation,
                     CharacterRanges = ranges.Select(range => new PresentationVideoCharacterState(
                         range.Key.Item1, range.Key.Item2, SampleVisibility(range, elapsedMs))).ToArray()
                 });
                 continue;
             }
-            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+            var visibility = group.Where(track => track.Playback.Animation.Kind is not (AnimationKind.Motion or AnimationKind.Emphasis))
                 .OrderBy(track => track.StartMs).ToArray();
             var motion = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Motion);
             var visibleTrack = visibility.LastOrDefault(track => track.StartMs <= elapsedMs)
@@ -87,7 +83,7 @@ public sealed class PresentationVideoShapeAnimationPlan
             var transform = motion is not null && elapsedMs >= motion.StartMs ? Sample(motion, elapsedMs) : visual;
             result.Add(new(group.Key, visual?.Opacity ?? 1,
                 transform?.TranslateXDip ?? 0, transform?.TranslateYDip ?? 0,
-                transform?.ScaleX ?? 1, transform?.ScaleY ?? 1));
+                transform?.ScaleX ?? 1, transform?.ScaleY ?? 1) { RotationDegrees = rotation });
         }
         return result;
     }
@@ -117,7 +113,7 @@ public static class PresentationVideoShapeAnimationPlanner
     /// <summary>
     /// Supports whole top-level shapes and nonoverlapping character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
-    /// Standalone whole-shape Spin emphasis is also supported.
+    /// One whole-shape Spin can compose with visibility, translation or character fades.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -211,10 +207,10 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
-            if (group.Any(track => track.Playback.Animation.Kind == AnimationKind.Emphasis))
+            int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
+            if (spins > 1 || (spins > 0 && group.Any(track => track.Playback.Animation.Preset == AnimationPreset.Zoom)))
             {
-                if (group.Count() != 1)
-                    diagnostics.Add(new(group.Key, "Spin cannot be composed with other tracks on the same shape."));
+                diagnostics.Add(new(group.Key, "Multiple Spins or Spin with Zoom cannot be composed by the video sampler."));
                 continue;
             }
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
@@ -222,13 +218,13 @@ public static class PresentationVideoShapeAnimationPlanner
                 .OrderBy(range => range.Key.Start).ToArray();
             if (ranges.Length > 0)
             {
-                if (group.Any(track => !track.Playback.Animation.HasCharacterRange) ||
+                if (group.Any(track => !track.Playback.Animation.HasCharacterRange && track.Playback.Animation.Kind != AnimationKind.Emphasis) ||
                     ranges.Where((range, i) => i > 0 && range.Key.Start <= ranges[i - 1].Key.End).Any() ||
                     ranges.Any(range => !ValidVisibility(range)))
                     diagnostics.Add(new(group.Key, "Conflicting character-range tracks cannot be composed by the video sampler."));
                 continue;
             }
-            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+            var visibility = group.Where(track => track.Playback.Animation.Kind is not (AnimationKind.Motion or AnimationKind.Emphasis))
                 .OrderBy(track => track.StartMs).ToArray();
             var motions = group.Where(track => track.Playback.Animation.Kind == AnimationKind.Motion).ToArray();
             if (motions.Length > 1 || visibility.Length > 2 ||
