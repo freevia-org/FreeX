@@ -56,6 +56,31 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
     }
 
     [Fact]
+    public void FootnoteRegion_UsesCharacterStyleSizeEvenWhenItMatchesTheDocumentDefault()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.DefaultRun = document.DefaultRun with { FontSizePt = 11 };
+        document.Styles["NoteSize"] = new DocumentStyle
+        {
+            Id = "NoteSize", Name = "Note size", Run = new RunFormatting { FontSizePt = 11 }
+        };
+        document.Styles["Derived"] = new DocumentStyle
+        {
+            Id = "Derived", Name = "Derived", BasedOnStyleId = "NoteSize"
+        };
+        var note = new Footnote(1);
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Styled") { StyleId = "Derived" });
+        note.Content.Add(paragraph);
+        document.Footnotes[1] = note;
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [1], 1, 600);
+
+        plan.TextFontSizePt.Should().Be(11);
+        plan.Rows.Single().Layout.FontSizePt.Should().Be(11);
+    }
+
+    [Fact]
     public void FootnoteRegion_WithoutAFootnoteStyle_KeepsTheHistoricalEstimate()
     {
         var document = TextDocument.CreateEmpty();

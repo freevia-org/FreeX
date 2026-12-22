@@ -38,6 +38,35 @@ public sealed class FormControlListPickerTests
     }, CancellationToken.None);
 
     [Theory]
+    [InlineData(0.5, 5, 10, FormControlGesture.StepUp)]
+    [InlineData(0.5, 5, 40, FormControlGesture.StepDown)]
+    [InlineData(0.5, 12, 10, FormControlGesture.StepDown)]
+    [InlineData(2.0, 25, 10, FormControlGesture.StepUp)]
+    [InlineData(2.0, 25, 40, FormControlGesture.StepDown)]
+    [InlineData(2.0, 40, 10, FormControlGesture.StepDown)]
+    public Task SpinnerClicksUseTheRenderedButtonWidth(double zoom, double x, double y, FormControlGesture expected) => Session.Dispatch(() =>
+    {
+        FormControlGesture? gesture = null;
+        var visual = new FormControlVisual(new FormControlModel { Kind = FormControlKind.Spinner }, zoom,
+            (_, interaction) => gesture = interaction.Gesture) { Width = 100, Height = 60 };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 120, Height = 80, Content = canvas };
+        window.Show();
+        try
+        {
+            window.MouseDown(new Point(x, y), MouseButton.Left);
+            window.MouseUp(new Point(x, y), MouseButton.Left);
+            Assert.Equal(expected, gesture);
+            return true;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(0, Key.Down, 1)]
     [InlineData(2, Key.Down, 3)]
     [InlineData(3, Key.Down, 3)]

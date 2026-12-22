@@ -1456,4 +1456,5 @@
   <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Suppress author</value></data>
   <data name="CitationOptions_SuppressYear_Label" xml:space="preserve"><value>Suppress year</value></data>
   <data name="CitationOptions_SuppressTitle_Label" xml:space="preserve"><value>Suppress title</value></data>
+  <data name="ReadAloud_BackendUnavailable_Status" xml:space="preserve"><value>Read Aloud requires an installed system speech engine.</value></data>
 </root>

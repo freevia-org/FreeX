@@ -214,15 +214,21 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void DateAndTime_MismatchedRangeArgumentShapes_ReturnValueError()
+    public void DateAndTime_OrthogonalRangeArguments_CrossBroadcast()
     {
         var sheet = MakeSheet(
             (1, 1, new NumberValue(2024)), (2, 1, new NumberValue(2025)),
             (1, 2, new NumberValue(1)),    (1, 3, new NumberValue(2)),
             (1, 4, new NumberValue(15)),   (2, 4, new NumberValue(20)));
 
-        _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
+        var dates = _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        dates.Cells[0, 0].Should().Be(new NumberValue(new DateTime(2024, 1, 15).ToOADate()));
+        dates.Cells[0, 1].Should().Be(new NumberValue(new DateTime(2024, 2, 15).ToOADate()));
+        dates.Cells[1, 0].Should().Be(new NumberValue(new DateTime(2025, 1, 20).ToOADate()));
+        dates.Cells[1, 1].Should().Be(new NumberValue(new DateTime(2025, 2, 20).ToOADate()));
+        var times = _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        ((NumberValue)times.Cells[0, 0]).Value.Should().BeApproximately(new TimeSpan(8, 1, 15).TotalDays, 1e-12);
+        ((NumberValue)times.Cells[1, 1]).Value.Should().BeApproximately(new TimeSpan(9, 2, 20).TotalDays, 1e-12);
     }
 
     [Fact]

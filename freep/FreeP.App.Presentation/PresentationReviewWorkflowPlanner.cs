@@ -1150,7 +1150,8 @@ public static class PresentationReviewWorkflowPlanner
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex, EmptyCommentMessage);
         }
 
-        if (!current.CanEditModernTextBody && normalizedText != current.Text)
+        if (normalizedText != current.Text &&
+            (!current.CanEditModernTextBody || !FreeP.Core.IO.ModernCommentTextCodec.CanRewrite(current.ModernTextBodyXml, normalizedText)))
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex,
                 "This comment contains native rich text that cannot be edited safely.");
 
@@ -1165,6 +1166,7 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = current.ResolvedDateTime,
             ResolvedBy = current.ResolvedBy,
             UsesModernCommentSchema = current.UsesModernCommentSchema,
+            NativeMetadata = current.NativeMetadata,
             ModernCommentId = current.ModernCommentId,
             ModernAuthorId = current.ModernAuthorId,
             ModernAuthorUserId = current.ModernAuthorUserId,
@@ -4195,6 +4197,7 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = comment.ResolvedDateTime,
             ResolvedBy = comment.ResolvedBy,
             UsesModernCommentSchema = comment.UsesModernCommentSchema,
+            NativeMetadata = comment.NativeMetadata,
             ModernCommentId = comment.ModernCommentId,
             ModernAuthorId = comment.ModernAuthorId,
             ModernAuthorUserId = comment.ModernAuthorUserId,
@@ -4264,6 +4267,7 @@ public static class PresentationReviewWorkflowPlanner
             target.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                NativeMetadata = reply.NativeMetadata,
                 ModernReplyId = reply.ModernReplyId,
                 ModernAuthorId = reply.ModernAuthorId,
                 ModernAuthorUserId = reply.ModernAuthorUserId,

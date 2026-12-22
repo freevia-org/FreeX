@@ -126,6 +126,25 @@ public sealed class ReadAloudParityTests
     }
 
     [Fact]
+    public async Task Window_reports_missing_speech_engine_without_starting()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            try
+            {
+                window.ToggleReadAloudForTests(() => false);
+                window.IsReadAloudActiveForTests.Should().BeFalse();
+                window.CountsStatusForTests.Should().Be(FreeW.App.Localization.Loc.Get("ReadAloud_BackendUnavailable_Status"));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void Avalonia_process_engine_without_tool_completes_asynchronously_and_does_not_stall()
     {
         var posted = new Queue<Action>();

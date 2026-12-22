@@ -752,6 +752,7 @@ public static class SlideCloner
             ResolvedDateTime = c.ResolvedDateTime,
             ResolvedBy       = c.ResolvedBy,
             UsesModernCommentSchema = c.UsesModernCommentSchema,
+            NativeMetadata = c.NativeMetadata,
             ModernCommentId = mintFreshModernIds && !string.IsNullOrWhiteSpace(c.ModernCommentId)
                 ? NewModernId()
                 : c.ModernCommentId,
@@ -774,6 +775,7 @@ public static class SlideCloner
             clone.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                NativeMetadata = reply.NativeMetadata,
                 ModernTextBodyXml = reply.ModernTextBodyXml,
                 CanEditModernTextBody = reply.CanEditModernTextBody,
                 ModernReplyId = mintFreshModernIds && !string.IsNullOrWhiteSpace(reply.ModernReplyId)

@@ -10040,7 +10040,8 @@ public sealed partial class DocumentView : Control
             if (text.Length == 0)
                 continue;
             var format = ResolveRunFmt(run, paragraph);
-            if (run.Formatting.FontSizePt is null && format.FontSizePt == _doc.DefaultRun.FontSizePt)
+            if (!DocumentRunFormattingResolver.HasAuthoredFontSize(_doc, paragraph, run)
+                && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
             spans.Add((text, format, run.Equation, _noteProjectedRunSources.GetValueOrDefault(run, run)));
         }
@@ -11363,16 +11364,14 @@ public sealed partial class DocumentView : Control
             return 0.0;
 
         var nextPf = ResolveParagraphFmt(nextParagraph);
-        var nextIndentFirst = nextPf.FirstLineIndentPt * PxPerPoint;
 
         var nextRawCells = IsEditable(nextParagraph)
             ? ParaCells(nextParagraph, includeFlowBreaks: true)
             : DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
         var nextCells = nextRawCells.Select(c => c with { Fmt = ResolveRunFmt(c.Fmt, nextParagraph, c.StyleId) }).ToList();
-        var nextSupportsCompleteParagraphPlanning = nextIndentFirst == 0
-            && _wrapExclusions.Count == 0
+        var nextSupportsCompleteParagraphPlanning = _wrapExclusions.Count == 0
             && nextCells.All(cell =>
-                !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
+                !cell.IsPageBreak && !cell.IsColumnBreak);
 
         continues = nextPf.KeepWithNext && nextSupportsCompleteParagraphPlanning
             && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is Paragraph;
@@ -11394,13 +11393,20 @@ public sealed partial class DocumentView : Control
             for (var c = 0; c < nextCells.Count; c++)
             {
                 var decision = reviewPolicy.RevisionDecision(nextCells[c].Revision);
-                if (!decision.IsTextVisible) continue;
+                if (!decision.IsTextVisible || nextCells[c].Ch == '\t') continue;
+                if (nextCells[c].EquationElement is { } equation)
+                {
+                    var size = MeasureEquationVisualElement(equation, nextCells[c].Fmt);
+                    nextMeasured[c] = size.Width;
+                    nextHeights[c] = size.Height;
+                    continue;
+                }
                 var ft = BuildForLayout(nextCells[c].Ch.ToString(), nextCells[c].Fmt);
                 nextMeasured[c] = ft.WidthIncludingTrailingWhitespace;
                 nextHeights[c] = ft.Height;
             }
             var nextAutomaticHyphenationText = new string(nextCells.Select(cell =>
-                !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
+                cell.EquationElement is null && !IsTextHiddenInCurrentView(cell.Fmt) && reviewPolicy.RevisionDecision(cell.Revision).IsTextVisible
                     ? cell.Ch
                     : ' ').ToArray());
             var nextAutomaticHyphenWidths = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(
@@ -11413,7 +11419,9 @@ public sealed partial class DocumentView : Control
 
             var nextLineHeights = MeasurePlainParagraphLineHeights(
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
-                nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths);
+                nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths,
+                Math.Max(0, nextPf.FirstLineIndentPt * PxPerPoint),
+                Math.Max(0, -nextPf.FirstLineIndentPt * PxPerPoint), nextIndentLeft);
             // Keep-lines needs the whole paragraph; widow control needs the lines the planner would keep
             // with the boundary: all of a paragraph of up to three lines, otherwise its first two lines.
             var reservedLines = nextKeepsTogether
@@ -11430,11 +11438,12 @@ public sealed partial class DocumentView : Control
         var sawVisibleText = false;
         foreach (var cell in nextCells)
         {
-            if (cell.EquationElement is not null) continue;
             if (IsTextHiddenInCurrentView(cell.Fmt)) continue;
             if (!CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible) continue;
             sawVisibleText = true;
-            var h = BuildForLayout(cell.Ch.ToString(), cell.Fmt).Height;
+            var h = cell.EquationElement is { } equation
+                ? MeasureEquationVisualElement(equation, cell.Fmt).Height
+                : BuildForLayout(cell.Ch.ToString(), cell.Fmt).Height;
             if (h > firstLineNaturalH) firstLineNaturalH = h;
         }
         if (!sawVisibleText && nextCells.Count > 0)
@@ -11453,10 +11462,14 @@ public sealed partial class DocumentView : Control
         PageSettings page,
         double naturalLineHeightScale,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths) =>
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        double firstLineInset = 0,
+        double continuationInset = 0,
+        double paragraphLeftInset = 0) =>
         MeasurePlainParagraphLineHeights(
             cells, measured, heights, availableWidth, pf, page,
-            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths).Sum();
+            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+            firstLineInset, continuationInset, paragraphLeftInset).Sum();
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
@@ -11471,16 +11484,36 @@ public sealed partial class DocumentView : Control
         PageSettings page,
         double naturalLineHeightScale,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths)
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        double firstLineInset = 0,
+        double continuationInset = 0,
+        double paragraphLeftInset = 0)
     {
         if (cells.Count == 0)
             return [ApplyLineSpacing(DefaultFontSizePt * PxPerPoint * 1.3 * naturalLineHeightScale, pf)];
 
         var lineHeights = new List<double>();
+        var advances = measured.ToArray();
         var lineStart = 0;
         var lineWidth = 0.0;
         var lastBreak = -1;
         var consecutiveAutomaticHyphenLines = 0;
+
+        double Advance(int index, double pen, double inset)
+        {
+            if (cells[index].Ch != '\t')
+                return advances[index];
+
+            var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                index + 1, cells.Count, k => cells[k].Ch, k => advances[k],
+                k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
+            var absolutePen = pen + paragraphLeftInset + inset;
+            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                absolutePen, following.WidthDip, pf.TabStops, Math.Max(1, page.DefaultTabStopPt),
+                PxPerPoint, following.DecimalOffsetDip);
+            return ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                plan, absolutePen, following.WidthDip, availableWidth + paragraphLeftInset).AdvanceDip;
+        }
 
         void AddLine(int from, int to)
         {
@@ -11495,20 +11528,23 @@ public sealed partial class DocumentView : Control
             if (cells[index].Ch == ' ')
                 lastBreak = index;
 
-            if (lineWidth + measured[index] > availableWidth && index > lineStart)
+            var inset = lineHeights.Count == 0 ? firstLineInset : continuationInset;
+            var lineAvailable = Math.Max(20, availableWidth - inset);
+            advances[index] = Advance(index, lineWidth, inset);
+            if (lineWidth + advances[index] > lineAvailable && index > lineStart)
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
-                    lineStart, index, availableWidth, measured, automaticHyphenWidths);
+                    lineStart, index, lineAvailable, advances, automaticHyphenWidths);
                 var useAutomaticHyphen = ShouldUseAutomaticHyphenBreak(
                     page,
                     consecutiveAutomaticHyphenLines,
                     automaticHyphenationText,
-                    measured,
+                    advances,
                     lineStart,
                     spaceBreakAt,
                     automaticBreak.BreakAt,
-                    availableWidth);
+                    lineAvailable);
                 var breakAt = useAutomaticHyphen
                     ? automaticBreak.BreakAt
                     : spaceBreakAt > lineStart ? spaceBreakAt : index;
@@ -11523,11 +11559,13 @@ public sealed partial class DocumentView : Control
                 {
                     if (cells[carried].Ch == ' ')
                         lastBreak = carried;
-                    lineWidth += measured[carried];
+                    advances[carried] = Advance(carried, lineWidth, continuationInset);
+                    lineWidth += advances[carried];
                 }
+                advances[index] = Advance(index, lineWidth, continuationInset);
             }
 
-            lineWidth += measured[index];
+            lineWidth += advances[index];
         }
 
         AddLine(lineStart, cells.Count);
@@ -12020,15 +12058,17 @@ public sealed partial class DocumentView : Control
         // also require room for the space-after gap and at least the first line of the next paragraph;
         // if that combined block does not fit, the whole heading paragraph moves to the next page.
         var keepWithNext = pf.KeepWithNext;
-        var supportsCompleteParagraphPlanning = indentFirst == 0 && firstMarkerTextInset == 0
-            && dropCapPlan is null
+        var firstLinePlanningInset = firstMarkerTextInset > 0 ? firstMarkerTextInset : Math.Max(0, indentFirst);
+        var continuationPlanningInset = Math.Max(0, -indentFirst);
+        var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.Count == 0
-            && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
+            && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset);
             if (keepWithNext)
             {
                 var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
@@ -12041,7 +12081,8 @@ public sealed partial class DocumentView : Control
         {
             widowLineHeights = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
 
@@ -15754,7 +15795,9 @@ public sealed partial class DocumentView : Control
 
         var selection = NormalizedSelection();
         DrawNestedSelection(context);
-        var proofingOffsets = BuildProofingOffsetSet();
+        var visibleProofing = BuildVisibleProofingDiagnostics();
+        var proofingOffsets = BuildProofingOffsetSet(visibleProofing);
+        var cellProofingOffsets = BuildCellProofingOffsetSet(visibleProofing);
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
         var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
@@ -15931,7 +15974,10 @@ public sealed partial class DocumentView : Control
             DrawRevisionDecoration(context, positionedPc, revisionDecision, revisionColorHex);
             if (formatRevisionHighlighted)
                 DrawFormatRevisionDecoration(context, positionedPc, ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, pc.FormatRevisionAuthor));
-            if (!pc.IsCell && proofingOffsets.TryGetValue((pc.Block, pc.Offset), out var proofingKind))
+            var hasProofing = pc.IsCell
+                ? cellProofingOffsets.TryGetValue((pc.Block, pc.CellRow, pc.CellCol, pc.CellParaIdx, pc.CellParaOffset), out var proofingKind)
+                : proofingOffsets.TryGetValue((pc.Block, pc.Offset), out proofingKind);
+            if (hasProofing)
             {
                 if (proofingKind == ProofingDiagnosticKind.Grammar)
                     DrawGrammarUnderline(context, positionedPc);
@@ -16045,6 +16091,8 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+
+        DrawNestedProofingIndicators(context, visibleProofing);
 
         foreach (var visual in _nestedEquationVisuals)
         {
@@ -21373,9 +21421,11 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
-        if (_hfCaret is not null || !TryHitTest(point, out var position))
+        if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
         if (_cellCaret is not null)
         {
             _cellAnchor = _cellCaret;
@@ -25445,12 +25495,15 @@ public sealed partial class DocumentView : Control
         NormalizeProofingWord(word) is { } normalized && _customDictionary.Contains(normalized);
 
     public string? CurrentProofingWord =>
-        NormalizeProofingWord(SelectedText) ?? WordAtCaret();
+        CurrentProofingDiagnostic?.Word ?? NormalizeProofingWord(SelectedText) ?? WordAtCaret();
 
     public bool CanReplaceCurrentProofingWord(string replacement)
     {
-        if (string.IsNullOrWhiteSpace(replacement) || IsEditingLocked || _hfCaret is not null || _cellCaret is not null)
+        if (string.IsNullOrWhiteSpace(replacement) || IsEditingLocked || _hfCaret is not null)
             return false;
+
+        if (_cellCaret is not null || _nestedCaret is not null)
+            return CurrentProofingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling };
 
         if (NormalizedSelection() is { } selection
             && selection.Start.Block == selection.End.Block
@@ -25465,6 +25518,10 @@ public sealed partial class DocumentView : Control
     {
         if (!CanReplaceCurrentProofingWord(replacement))
             return false;
+
+        if (CurrentProofingDiagnostic is { TableParagraph: { } address } diagnostic)
+            return ApplyProofingReviewReplacements([new ProofingReviewReplacement(
+                diagnostic.BlockIndex, diagnostic.ParagraphOffset, diagnostic.Length, replacement, address)]);
 
         if (NormalizedSelection() is { } selection
             && selection.Start.Block == selection.End.Block
@@ -25487,22 +25544,28 @@ public sealed partial class DocumentView : Control
     public ProofingDiagnostic? CurrentProofingDiagnostic => CurrentProofingDiagnosticAtCaret();
 
     private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
+        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider, includeTables: true)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
     internal IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
+        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider, includeTables: true)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
     // Each flagged character and the indicator it gets. A misspelling inside a grammar range keeps its
     // red squiggle; the rest of the range gets the blue double underline.
-    private Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet()
+    private Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet() =>
+        BuildProofingOffsetSet(BuildVisibleProofingDiagnostics());
+
+    private static Dictionary<(int Block, int Offset), ProofingDiagnosticKind> BuildProofingOffsetSet(
+        IReadOnlyList<ProofingDiagnostic> diagnostics)
     {
         var offsets = new Dictionary<(int Block, int Offset), ProofingDiagnosticKind>();
-        foreach (var diagnostic in BuildVisibleProofingDiagnostics())
+        foreach (var diagnostic in diagnostics)
         {
+            if (diagnostic.TableParagraph is not null)
+                continue;
             for (var offset = diagnostic.ParagraphOffset; offset < diagnostic.ParagraphOffset + diagnostic.Length; offset++)
             {
                 var key = (diagnostic.BlockIndex, offset);
@@ -25513,18 +25576,69 @@ public sealed partial class DocumentView : Control
         return offsets;
     }
 
+    private Dictionary<(int Block, int Row, int Col, int Paragraph, int Offset), ProofingDiagnosticKind> BuildCellProofingOffsetSet(
+        IReadOnlyList<ProofingDiagnostic> diagnostics)
+    {
+        var offsets = new Dictionary<(int, int, int, int, int), ProofingDiagnosticKind>();
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.TableParagraph is not { NestedTableIndex: null } address
+                || _doc.Blocks[diagnostic.BlockIndex] is not Table table)
+                continue;
+            var col = TableGridProjection.StartColumn(table.Rows[address.RowIndex], address.CellIndex);
+            for (var offset = diagnostic.ParagraphOffset; offset < diagnostic.ParagraphOffset + diagnostic.Length; offset++)
+            {
+                var key = (diagnostic.BlockIndex, address.RowIndex, col, address.ParagraphIndex, offset);
+                if (diagnostic.Kind == ProofingDiagnosticKind.Spelling || !offsets.ContainsKey(key))
+                    offsets[key] = diagnostic.Kind;
+            }
+        }
+        return offsets;
+    }
+
+    private void DrawNestedProofingIndicators(DrawingContext context, IReadOnlyList<ProofingDiagnostic> diagnostics)
+    {
+        var nested = diagnostics.Where(d => d.TableParagraph?.NestedTableIndex is not null)
+            .ToLookup(d => (d.BlockIndex, d.TableParagraph));
+        if (nested.Count == 0)
+            return;
+
+        for (var i = 0; i + 1 < _nestedCaretStops.Count; i++)
+        {
+            var start = _nestedCaretStops[i];
+            var end = _nestedCaretStops[i + 1];
+            if (start.Block != end.Block || start.Address != end.Address || start.Caret.Y != end.Caret.Y
+                || end.Offset <= start.Offset || end.Caret.X <= start.Caret.X)
+                continue;
+            var matches = nested[(start.Block, NormalizeProofingAddress(start.Address))]
+                .Where(d => d.ParagraphOffset < end.Offset && start.Offset < d.ParagraphOffset + d.Length)
+                .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
+                .ToArray();
+            if (matches.Length == 0)
+                continue;
+            var glyph = new PlacedChar(start.Block, start.Offset, start.Caret.X, start.Caret.Y,
+                end.Caret.X - start.Caret.X, start.Caret.Height, RunFormatting.Default, '\0', false);
+            using var clip = context.PushClip(start.Cell);
+            if (matches[0].Kind == ProofingDiagnosticKind.Grammar)
+                DrawGrammarUnderline(context, glyph);
+            else
+                DrawProofingSquiggle(context, glyph);
+        }
+    }
+
     private ProofingDiagnostic? CurrentProofingDiagnosticAtCaret()
     {
-        if (!SpellCheckEnabled || _cellCaret is not null || _hfCaret is not null)
+        if (!SpellCheckEnabled || _hfCaret is not null)
             return null;
 
-        var caretOffset = Math.Clamp(_caret.Offset, 0, BlockLength(_caret.Block));
+        var position = ProofingReviewCaretPosition;
         // A misspelling wins over a grammar issue covering the same caret, so its suggestions stay reachable.
         return BuildProofingDiagnostics()
             .Where(d =>
-                d.BlockIndex == _caret.Block
-                && caretOffset >= d.ParagraphOffset
-                && caretOffset <= d.ParagraphOffset + d.Length)
+                d.BlockIndex == position.BlockIndex
+                && d.TableParagraph == position.TableParagraph
+                && position.Offset >= d.ParagraphOffset
+                && position.Offset <= d.ParagraphOffset + d.Length)
             .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
             .FirstOrDefault();
     }

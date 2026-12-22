@@ -29,11 +29,12 @@ public static class BibliographyRegionPlanner
         {
             var owner = group.Key;
             var members = group.ToArray();
-            if (owner.IsLocked || members.Any(item => Citations.IsBibliographyStyleId(item.Paragraph!.StyleId)))
+            if (members.Any(item => Citations.IsBibliographyStyleId(item.Paragraph!.StyleId))
+                || !Citations.TryBuildBibliographyField(document, owner, out var fieldParagraphs))
                 continue;
 
             var original = members[0].Paragraph!;
-            var entries = Citations.BuildBibliography(document, document.BibliographyStyle).Skip(1).ToArray();
+            var entries = fieldParagraphs.Skip(1).ToArray();
             for (var index = 0; index < entries.Length; index++)
             {
                 var entry = entries[index];
@@ -95,7 +96,13 @@ public static class BibliographyRegionPlanner
 
         existingIndices.Reverse();
 
-        var paragraphs = BuildBibliographyRegionParagraphs(document, resolvedStyle, out var control);
+        var owner = existingIndices.AsEnumerable().Reverse()
+            .Select(index => (document.Blocks[index] as Paragraph)?.SpanningFieldOwner)
+            .FirstOrDefault(field => field is { Keyword: "BIBLIOGRAPHY" });
+        if (owner is not null && !Citations.TryBuildBibliographyField(document, owner, out _, resolvedStyle))
+            return new BibliographyRegionPlan([], insertAt, []);
+
+        var paragraphs = BuildBibliographyRegionParagraphs(document, resolvedStyle, out var control, owner);
 
         return new BibliographyRegionPlan(
             DeleteIndicesDescending: existingIndices,
@@ -109,10 +116,29 @@ public static class BibliographyRegionPlanner
     private static IReadOnlyList<Paragraph> BuildBibliographyRegionParagraphs(
         TextDocument document,
         CitationStyle style,
-        out BlockContentControl control)
+        out BlockContentControl control,
+        ComplexField? owner = null)
     {
         control = BlockContentControl.BibliographyRegion();
-        var paragraphs = Citations.BuildBibliography(document, style);
+        IReadOnlyList<Paragraph> paragraphs;
+        if (owner is not null && Citations.TryBuildBibliographyField(document, owner, out var selected, style))
+        {
+            paragraphs = selected;
+            for (var index = 1; index < paragraphs.Count; index++)
+            {
+                var paragraph = paragraphs[index];
+                if (paragraph.SpanningFieldOwner is null)
+                {
+                    if (paragraph.Runs.Count == 1 && paragraph.Runs[0].ComplexField is not null)
+                        paragraph.Runs[0].ComplexField = owner;
+                    continue;
+                }
+                paragraph.SpanningFieldOwner = owner;
+                paragraph.SpanningFieldStart = index == 1 ? owner : null;
+            }
+        }
+        else
+            paragraphs = Citations.BuildBibliography(document, style);
         foreach (var paragraph in paragraphs)
             paragraph.BlockContentControl = control;
         return paragraphs;
