@@ -258,7 +258,7 @@ public static class ShapeHitTester
     /// explicitly hidden placeholder had a large, invisible, fully clickable rectangle sitting at
     /// the inherited layout position, stealing clicks and marquee hits from the shapes under it.
     /// </summary>
-    private static bool IsHiddenForHitTest(SlideShape shape) =>
+    internal static bool IsHiddenForHitTest(SlideShape shape) =>
         shape.IsHidden ||
         (shape.HasExplicitZeroExtentTransform && shape.Placeholder is not null);
 
