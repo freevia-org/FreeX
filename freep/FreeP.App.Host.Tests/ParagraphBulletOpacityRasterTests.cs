@@ -11,14 +11,46 @@ namespace FreeP.App.Host.Tests;
 public sealed class ParagraphBulletOpacityRasterTests
 {
     [StaFact]
-    public void ParagraphMasksHideBulletsAndPreserveVisibleMarkerOpacity()
+    public void VideoParagraphOpacityIncludesBulletWithoutFadingOtherParagraphs()
     {
         var deck = Presentation.CreateEmpty();
         var slide = deck.Slides[0];
+        slide.Shapes.Clear();
         var shape = new SlideShape
         {
             Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
             ExtentCxEmu = 600 * 9525, ExtentCyEmu = 240 * 9525,
+            Fill = new ShapeFill.Solid(new SrgbColor(80, 80, 80)),
+            Outline = ShapeOutline.None.Instance,
+            TextBody = new TextBody { Paragraphs = {
+                Marker(BulletKind.Char, new SrgbColor(255, 0, 0)),
+                Marker(BulletKind.Auto, new SrgbColor(0, 180, 0)) } }
+        };
+        slide.Shapes.Add(shape);
+        byte[] Render(double opacity) => Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false,
+            [new(7, 1, 0, 0, 1, 1) { ParagraphRanges = [new(0, 0, opacity)] }]));
+        var shown = Render(1);
+        var hidden = Render(0);
+        Assert.True(RedStrength(shown) > 200);
+        Assert.InRange(RedStrength(Render(0.5)), 1, 150);
+        shape.TextBody!.Paragraphs[0].BulletColor = new ThemeAwareColor(new SrgbColor(0, 0, 255));
+        Assert.Equal(hidden, Render(0));
+        shape.TextBody.Paragraphs[0].BulletColor = new ThemeAwareColor(new SrgbColor(255, 0, 0));
+        Assert.True(GreenStrength(hidden) > 30);
+        Assert.Equal(Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false)), shown);
+    }
+
+    [StaFact]
+    public void ParagraphMasksHideBulletsAndPreserveVisibleMarkerOpacity()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var shape = new SlideShape
+        {
+            Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+            ExtentCxEmu = 600 * 9525, ExtentCyEmu = 240 * 9525,
+            Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
             TextBody = new TextBody
             {
                 Paragraphs =
@@ -33,11 +65,21 @@ public sealed class ParagraphBulletOpacityRasterTests
         var full = Render();
         shape.TextBody!.Paragraphs[0].BulletColor = new ThemeAwareColor(new SrgbColor(255, 0, 0), 128);
         var half = Render();
-        slide.Shapes[0] = SlideShowAnimationBuildPlanner.MaskParagraphs(shape, i => i != 0);
+        int index = slide.Shapes.IndexOf(shape);
+        var maskedShape = SlideShowAnimationBuildPlanner.MaskParagraphs(shape, i => i != 0);
+        slide.Shapes[index] = maskedShape;
+        var op = Assert.Single(SlideCompositor.Compose(deck, slide, includeBackground: false, includeTemplateShapes: false)
+            .OfType<DrawOp.Shape>(), s => s.ShapeId == 7);
+        Assert.Equal((byte)0, op.Text!.Paragraphs[0].BulletAlpha);
+        Assert.Equal(SrgbColor.Black, op.Text.Paragraphs[0].BulletColor);
         var masked = Render();
+        var blankMarker = SlideCloner.CloneShape(maskedShape);
+        blankMarker.TextBody!.Paragraphs[0].BulletChar = " ";
+        slide.Shapes[index] = blankMarker;
+        var reference = Render();
         Assert.True(RedStrength(full) > 200);
         Assert.InRange(RedStrength(half), 1, 150);
-        Assert.Equal(0, RedStrength(masked));
+        Assert.Equal(reference, masked);
         Assert.True(GreenStrength(masked) > 30);
     }
 

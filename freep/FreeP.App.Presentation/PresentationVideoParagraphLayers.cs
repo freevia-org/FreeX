@@ -1,4 +1,5 @@
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor;
 
@@ -22,7 +23,47 @@ public sealed record PresentationVideoParagraphLayers(
 /// </summary>
 public static class PresentationVideoParagraphLayerPlanner
 {
+    /// <summary>Applies sampled visibility to the already resolved layout, preserving inherited styles.</summary>
+    public static ResolvedTextLayout PlanTextLayout(Slide slide, DrawOp.Shape op,
+        IReadOnlyList<PresentationVideoParagraphRangeState> ranges)
+    {
+        var matches = slide.Shapes.Where(s => s.Id == op.ShapeId).ToArray();
+        if (matches.Length != 1 || op.Text is null)
+            throw new InvalidOperationException($"Cannot resolve paragraph target {op.ShapeId}.");
+        var opacities = PlanOpacities(matches[0], ranges);
+        return op.Text.WithParagraphOpacities(opacities);
+    }
+
     public static PresentationVideoParagraphLayers Plan(
+        SlideShape shape, IReadOnlyList<PresentationVideoParagraphRangeState> ranges)
+    {
+        var opacities = PlanOpacities(shape, ranges);
+        var bodyShape = SlideCloner.CloneShape(shape);
+        bodyShape.TextBody = null;
+        var layers = new List<PresentationVideoParagraphTextLayer>();
+        var ordered = ranges.OrderBy(r => r.Start).ToArray();
+        bool Covered(int index) => ordered.Any(r => r.Start <= (uint)index && r.End >= (uint)index);
+        if (Enumerable.Range(0, opacities.Count).Any(i => !Covered(i)))
+            layers.Add(new(TextMask(i => !Covered(i)), 1));
+        foreach (var range in ordered)
+            layers.Add(new(TextMask(i => range.Start <= (uint)i && range.End >= (uint)i), range.Opacity));
+        return new(bodyShape, layers);
+
+        SlideShape TextMask(Func<int, bool> visible)
+        {
+            var copy = SlideShowAnimationBuildPlanner.MaskParagraphs(shape, visible);
+            copy.Fill = null;
+            copy.Outline = null;
+            copy.Effects = null;
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// Resolves visibility without changing layout. Native renderers can apply these values
+    /// around each paragraph's complete paint operation, including its bullet.
+    /// </summary>
+    public static IReadOnlyList<double> PlanOpacities(
         SlideShape shape, IReadOnlyList<PresentationVideoParagraphRangeState> ranges)
     {
         ArgumentNullException.ThrowIfNull(shape);
@@ -47,24 +88,10 @@ public static class PresentationVideoParagraphLayerPlanner
                 throw new ArgumentException("Paragraph ranges must be valid, disjoint, and have finite unit opacity.", nameof(ranges));
         }
 
-        var bodyShape = SlideCloner.CloneShape(shape);
-        bodyShape.TextBody = null;
-        var layers = new List<PresentationVideoParagraphTextLayer>();
-        bool Covered(int index) => ordered.Any(r => r.Start <= (uint)index && r.End >= (uint)index);
-        if (Enumerable.Range(0, body.Paragraphs.Count).Any(i => !Covered(i)))
-            layers.Add(new(TextMask(i => !Covered(i)), 1));
+        var opacities = Enumerable.Repeat(1d, body.Paragraphs.Count).ToArray();
         foreach (var range in ordered)
-            layers.Add(new(TextMask(i => range.Start <= (uint)i && range.End >= (uint)i), range.Opacity));
-        return new(bodyShape, layers);
-
-        SlideShape TextMask(Func<int, bool> visible)
-        {
-            // Keep every paragraph and run in the layout, including numbering and spacing.
-            var copy = SlideShowAnimationBuildPlanner.MaskParagraphs(shape, visible);
-            copy.Fill = null;
-            copy.Outline = null;
-            copy.Effects = null;
-            return copy;
-        }
+            for (int i = (int)range.Start; i <= (int)range.End; i++)
+                opacities[i] = range.Opacity;
+        return opacities;
     }
 }

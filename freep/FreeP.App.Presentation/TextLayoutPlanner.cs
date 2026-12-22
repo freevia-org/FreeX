@@ -622,6 +622,7 @@ public static class TextLayoutPlanner
         double spaceScale = plan.FontScale * baselineFontScale;
         return new ResolvedParagraph
         {
+            RenderOpacity = paragraph.RenderOpacity,
             Runs = paragraph.Runs.Select(run => new ResolvedRun
             {
                 Text = run.Text,
@@ -742,6 +743,7 @@ public static class TextLayoutPlanner
 
         return new ResolvedParagraph
         {
+            RenderOpacity = paragraph.RenderOpacity,
             Runs = new[]
             {
                 new ResolvedRun
