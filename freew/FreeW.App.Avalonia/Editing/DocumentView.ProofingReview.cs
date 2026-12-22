@@ -156,6 +156,8 @@ public sealed partial class DocumentView
             var col = TableGridProjection.StartColumn(row, address.CellIndex);
             if (col < 0)
                 return;
+            _nestedCaret = null;
+            _nestedBlockAnchor = null;
             PlaceFindReplaceSelection(new FindReplaceMatch(block, start, end - start,
                 address.RowIndex, col, address.ParagraphIndex));
         }
