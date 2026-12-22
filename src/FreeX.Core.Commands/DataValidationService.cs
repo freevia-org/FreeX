@@ -507,15 +507,15 @@ public static partial class DataValidationService
     }
 
     /// <summary>
-    /// Renders a scalar value the way it would appear if typed into the cell, for LEN()-style
-    /// text-length validation. Returns null only for values that have no meaningful entry text
+    /// Renders a scalar using Excel's text coercion for text-length validation.
+    /// Returns null only for values that have no meaningful entry text
     /// (used to fall back to the "must be text" error).
     /// </summary>
     private static string? RenderValueForLengthCheck(ScalarValue value) => value switch
     {
         TextValue tv      => tv.Value,
-        NumberValue nv    => nv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeValue dtv => dtv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        NumberValue nv    => BuiltInFunctions.NumberToExcelText(nv.Value),
+        DateTimeValue dtv => BuiltInFunctions.NumberToExcelText(dtv.Value),
         BoolValue b       => b.Value ? "TRUE" : "FALSE",
         _                 => null
     };

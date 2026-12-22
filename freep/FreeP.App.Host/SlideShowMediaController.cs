@@ -152,9 +152,12 @@ public sealed partial class SlideShowMediaController
         IMediaPlaybackSession? Session,
         LayoutRect AuthoredBounds,
         SlideShowMediaPlaybackHandle? Playback = null,
-        PresentationMediaTranscriptTrackDescriptor? CaptionTrack = null,
-        Border? CaptionHost = null,
-        TextBlock? CaptionText = null);
+        PresentationMediaTranscriptTrackDescriptor? CaptionTrack = null)
+    {
+        public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
+        public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
+        public TimeSpan? CaptionPosition { get; set; }
+    }
     private readonly List<MediaSlot> _slots = new();
     private readonly DispatcherTimer _captionTimer;
 
@@ -224,12 +227,9 @@ public sealed partial class SlideShowMediaController
             var slot = CreateSlot(entry.ShapeId, entry.Media, bounds);
             if (entry.CaptionTrack is not null)
             {
-                var caption = CreateCaptionView(bounds);
                 slot = slot with
                 {
                     CaptionTrack = entry.CaptionTrack,
-                    CaptionHost = caption.Host,
-                    CaptionText = caption.Text,
                 };
             }
             _slots.Add(slot);
@@ -274,9 +274,8 @@ public sealed partial class SlideShowMediaController
 
             if (slot.Element is not null)
                 ApplyRect(slot.Element, placement.MediaBounds);
-            if (slot.CaptionHost is not null && slot.CaptionText is not null)
-                ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, placement);
         }
+        UpdateCaptions(useLastPosition: true);
     }
 
     /// <summary>
@@ -305,13 +304,10 @@ public sealed partial class SlideShowMediaController
                 continue;
             }
 
-            if (slot.CaptionHost is not null)
-                _overlay.Children.Remove(slot.CaptionHost);
+            ClearCaptionViews(slot);
             _slots[i] = slot with
             {
                 CaptionTrack = null,
-                CaptionHost = null,
-                CaptionText = null,
             };
         }
     }
@@ -329,8 +325,15 @@ public sealed partial class SlideShowMediaController
             catch { /* ignore */ }
         }
 
-        if (slot.CaptionHost is not null)
-            _overlay.Children.Remove(slot.CaptionHost);
+        ClearCaptionViews(slot);
+    }
+
+    private void ClearCaptionViews(MediaSlot slot)
+    {
+        foreach (var view in slot.CaptionViews.Values)
+            _overlay.Children.Remove(view.Host);
+        slot.CaptionViews.Clear();
+        slot.CaptionDisplay.Reset();
     }
 
     /// <summary>
@@ -376,7 +379,7 @@ public sealed partial class SlideShowMediaController
             Background = Brushes.Black,
             Opacity = 0.82,
             Child = text,
-            Visibility = Visibility.Collapsed,
+            Visibility = Visibility.Visible,
             IsHitTestVisible = false,
         };
         ApplyCaptionPlacement(
@@ -410,33 +413,45 @@ public sealed partial class SlideShowMediaController
         Canvas.SetTop(host, placement.CaptionBounds.Y);
     }
 
-    private void UpdateCaptions(TimeSpan? testPlaybackPosition = null)
+    private void UpdateCaptions(TimeSpan? testPlaybackPosition = null, bool useLastPosition = false)
     {
         foreach (var slot in _slots)
         {
-            if (slot.CaptionHost is null || slot.CaptionText is null)
+            if (slot.CaptionTrack is null)
                 continue;
 
             var useFullScreen = slot.Playback is { } playback
                 && PlaybackSession.Snapshot(playback).UseFullScreen;
+            slot.CaptionPosition = useLastPosition ? slot.CaptionPosition : testPlaybackPosition ?? slot.Playback?.Port.Position;
             var projection = SlideShowMediaInteractionPlanner.PlanCaptionProjection(
                 _interaction.ActiveSlide,
                 slot.ShapeId,
                 slot.CaptionTrack,
-                testPlaybackPosition ?? slot.Playback?.Port.Position,
+                slot.CaptionPosition,
                 useFullScreen,
                 _interaction.SlideWidthDip,
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
-                _interaction.CanvasHeight);
-            ApplyCaptionText(slot.CaptionText, projection.Cue);
-            if (projection.Placement is { } placement)
+                _interaction.CanvasHeight,
+                slot.CaptionDisplay);
+            var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
+            foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
-                ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, placement);
+                _overlay.Children.Remove(slot.CaptionViews[index].Host);
+                slot.CaptionViews.Remove(index);
             }
-            slot.CaptionHost.Visibility = projection.Cue is null
-                ? Visibility.Collapsed
-                : Visibility.Visible;
+            for (var order = 0; order < projection.Views.Count; order++)
+            {
+                var view = projection.Views[order];
+                if (!slot.CaptionViews.TryGetValue(view.CueIndex, out var controls))
+                {
+                    controls = CreateCaptionView(view.Placement.MediaBounds);
+                    slot.CaptionViews.Add(view.CueIndex, controls);
+                    ApplyCaptionText(controls.Text, view.Cue);
+                }
+                Panel.SetZIndex(controls.Host, 10 + order);
+                ApplyCaptionPlacement(controls.Host, controls.Text, view.Placement);
+            }
         }
     }
 
@@ -445,6 +460,13 @@ public sealed partial class SlideShowMediaController
         PresentationMediaTranscriptCueDescriptor? cue)
     {
         text.Inlines.Clear();
+        text.TextAlignment = cue is null ? TextAlignment.Center :
+            PresentationMediaTranscriptPlanner.ResolveTextAlignment(cue) switch
+            {
+                PresentationMediaTranscriptCueAlignment.Left => TextAlignment.Left,
+                PresentationMediaTranscriptCueAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Center
+            };
         if (cue is null)
         {
             text.Text = string.Empty;
@@ -577,11 +599,18 @@ public sealed partial class SlideShowMediaController
 
     /// <summary>Seeks an active media element, matching the Avalonia playback controller.</summary>
     public bool TrySeek(uint shapeId, TimeSpan position) =>
-        _playback.TrySeek(shapeId, position);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
 
     /// <summary>Seeks an active media element to a named authored bookmark.</summary>
     public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        _playback.TrySeekToBookmark(shapeId, bookmarkName);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+
+    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    {
+        if (succeeded)
+            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
+        return succeeded;
+    }
 
     /// <summary>Sets the active media volume using the shared 0-100 volume convention.</summary>
     public bool TrySetVolume(uint shapeId, int volume) =>
@@ -619,8 +648,6 @@ public sealed partial class SlideShowMediaController
             _interaction.CanvasHeight,
             snapshot);
         ApplyRect(element, projection.Placement.MediaBounds);
-        if (slot.CaptionHost is not null && slot.CaptionText is not null)
-            ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, projection.Placement);
         element.Visibility = projection.ShowVisual ? Visibility.Visible : Visibility.Collapsed;
     }
 
