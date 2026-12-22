@@ -36,6 +36,27 @@ public sealed class TableRowFragmentPlannerTests
     }
 
     [Fact]
+    public void PlaceWithinSegments_MovesKeepLinesParagraphAndProtectsWidows()
+    {
+        TableRowFragmentPlanner.PlaceWithinSegments([10, 10, 10, 10], [25, 40], 10,
+            [new(0, 4, WidowControl: true, KeepLinesTogether: true)])
+            .Should().Equal(new TableRowItemPlacement[] { new(1, 0), new(1, 10), new(1, 20), new(1, 30) });
+
+        TableRowFragmentPlanner.PlaceWithinSegments([10, 10, 10, 10, 10], [40, 30], 0,
+            [new(0, 5, WidowControl: true, KeepLinesTogether: false)])
+            .Should().Equal(new TableRowItemPlacement[] { new(0, 0), new(0, 10), new(0, 20), new(1, 0), new(1, 10) });
+    }
+
+    [Fact]
+    public void PlaceWithinSegments_ReturnsNullWhenPolicyCannotFitFixedRegions()
+    {
+        TableRowFragmentPlanner.PlaceWithinSegments([10, 10, 10], [20, 10], 0,
+            [new(0, 3, WidowControl: true, KeepLinesTogether: true)]).Should().BeNull();
+        TableRowFragmentPlanner.PlaceWithinSegments([10], [20], 0,
+            [new(0, 2, WidowControl: true, KeepLinesTogether: false)]).Should().BeNull();
+    }
+
+    [Fact]
     public void Plan_PacksCellsIndependentlyWithoutSplittingLines()
     {
         var plan = TableRowFragmentPlanner.Plan(

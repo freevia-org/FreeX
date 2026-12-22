@@ -13579,7 +13579,9 @@ public sealed partial class DocumentView : Control
                 {
                     var flow = MeasureCellFlow(cellModel, startCol, span, cellParas, paragraphSpacings);
                     var segmentHeights = mergedSegments.Select(segment => segment.Height).ToArray();
-                    cellItems = TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad + vAlignOffset)
+                    cellItems = TableRowFragmentPlanner.PlaceWithinSegments(
+                            flow.Heights, segmentHeights, topPad + vAlignOffset, flow.Paragraphs)
+                        ?? TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad, flow.Paragraphs)
                         ?? TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad);
                     if (cellItems is not null)
                     {
