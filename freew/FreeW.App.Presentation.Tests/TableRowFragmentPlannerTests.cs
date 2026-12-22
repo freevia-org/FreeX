@@ -1,0 +1,34 @@
+using FreeW.App.Presentation.DocumentView;
+
+namespace FreeW.App.Presentation.Tests;
+
+public sealed class TableRowFragmentPlannerTests
+{
+    [Fact]
+    public void Plan_PacksCellsIndependentlyWithoutSplittingLines()
+    {
+        var plan = TableRowFragmentPlanner.Plan(
+            [new([30, 30, 30, 30, 30], 5, 5), new([45, 45, 45], 2, 3)],
+            _ => 75);
+
+        plan.Should().NotBeNull();
+        plan!.FragmentHeights.Should().Equal(70, 70, 50);
+        plan.CellItems[0].Should().Equal(new TableRowItemPlacement[] { new(0, 5), new(0, 35), new(1, 5), new(1, 35), new(2, 5) });
+        plan.CellItems[1].Should().Equal(new TableRowItemPlacement[] { new(0, 2), new(1, 2), new(2, 2) });
+    }
+
+    [Fact]
+    public void Plan_UsesVariablePageCapacities()
+    {
+        var plan = TableRowFragmentPlanner.Plan([new([20, 20, 20, 20], 0, 0)], i => i == 0 ? 25 : 60);
+        plan!.FragmentHeights.Should().Equal(20, 60);
+        plan.CellItems[0].Should().Equal(new TableRowItemPlacement[] { new(0, 0), new(1, 0), new(1, 20), new(1, 40) });
+    }
+
+    [Fact]
+    public void Plan_RejectsAnUnplaceableLineInsteadOfLosingContent()
+    {
+        TableRowFragmentPlanner.Plan([new([20, 100], 5, 5)], _ => 60).Should().BeNull();
+        TableRowFragmentPlanner.Plan([new([double.NaN], 0, 0)], _ => 60).Should().BeNull();
+    }
+}

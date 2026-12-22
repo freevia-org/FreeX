@@ -13161,9 +13161,16 @@ public sealed partial class DocumentView : Control
         // WPF suppresses synthetic table page segments when a vertical merge is present. The
         // shared layout plan already records that eligibility fact, so use it as the cross-platform
         // authority instead of repeating headers across a merge boundary.
+        var hasFragmentableOversizedRow = !tableLayoutPlan.HasVerticalMerges
+            && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
+            && table.Rows.Select((row, index) => (row, index)).Any(item =>
+                rowHeights[item.index] > CurrentSectionTextHeight
+                && item.row.HeightRule != TableRowHeightRule.Exact
+                && item.row.Cells.All(cell => OrderedCellTables(cell).Count == 0));
         var shouldRenderPlannedTablePages = _viewMode == DocumentViewMode.PrintLayout
             && tableLayoutPlan.Pagination.Pages.Count > 1
-            && !tableLayoutPlan.HasVerticalMerges;
+            && !tableLayoutPlan.HasVerticalMerges
+            && !hasFragmentableOversizedRow;
         var plannedPagesByFirstSourceRow = shouldRenderPlannedTablePages
             ? tableLayoutPlan.Pagination.Pages
                 .Where(page => page.PageNumber > 1 && page.SourceRowIndexes.Count > 0)
@@ -13241,8 +13248,70 @@ public sealed partial class DocumentView : Control
 
             rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation;
 
-            // Treat the row as a unit: reserve space on the current page (or push to next).
-            var rowContentY = reservedContentY ?? ReserveContentY(rowHeight);
+            TableRowFragmentPlan? fragments = null;
+            var fragmentStarts = new List<double>();
+            if (reservedContentY is null && _viewMode == DocumentViewMode.PrintLayout
+                && _layoutTextAreaHeight > 0
+                && row.HeightRule != TableRowHeightRule.Exact && rowHeight > CurrentSectionTextHeight
+                && !tableLayoutPlan.HasVerticalMerges && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
+                && measured.All(cell => OrderedCellTables(cell.Cell).Count == 0))
+            {
+                var cells = measured.Select(cell =>
+                {
+                    var margins = ResolveCellMargins(cell.Cell);
+                    var heights = cell.CellParas.SelectMany((lines, index) => lines.Select((line, lineIndex) =>
+                        Math.Max(0.01, line.Height
+                            + (lineIndex == 0 ? cell.ParagraphSpacings[index].Before : 0)
+                            + (lineIndex == lines.Count - 1 ? cell.ParagraphSpacings[index].After : 0)))).ToArray();
+                    return new TableRowFragmentCell(heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint);
+                }).ToArray();
+                var headers = Enumerable.Range(0, r)
+                    .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
+                    .ToArray();
+                var headerHeight = headers.Sum(index => rowHeights[index]);
+                var savedY = _layoutContentY;
+                // A cantSplit row taller than a page starts on a fresh page, then must flow.
+                if (!row.AllowBreakAcrossPages && _layoutContentY % _layoutTextAreaHeight > 0.0001)
+                    _layoutContentY = NextColumnContentY(_layoutContentY);
+                var firstLineHeight = cells.Where(cell => cell.ItemHeights.Count > 0)
+                    .Select(cell => cell.TopPadding + cell.ItemHeights[0] + cell.BottomPadding).DefaultIfEmpty(1).Max();
+                fragmentStarts.Add(ReserveContentY(firstLineHeight));
+                var repeatFirstHeader = headerHeight > 0
+                    && Math.Floor(fragmentStarts[0] / _layoutTextAreaHeight) > Math.Floor(savedY / _layoutTextAreaHeight);
+                if (repeatFirstHeader)
+                    fragmentStarts[0] += headerHeight;
+                fragments = TableRowFragmentPlanner.Plan(cells, index =>
+                {
+                    if (index > 0)
+                        fragmentStarts.Add(NextColumnContentY(fragmentStarts[^1]) + headerHeight);
+                    var start = fragmentStarts[index];
+                    var slot = (int)(start / _layoutTextAreaHeight);
+                    var page = slot / _layoutSlotsPerPage;
+                    var band = _footnoteBandHeightByPage.TryGetValue(page, out var value) ? value : 0;
+                    return CurrentSectionTextHeight - band - start % _layoutTextAreaHeight;
+                });
+                if (fragments is null || fragments.FragmentHeights.Count < 2)
+                {
+                    fragments = null;
+                    fragmentStarts.Clear();
+                    _layoutContentY = savedY;
+                }
+                else
+                {
+                    for (var index = repeatFirstHeader ? 0 : 1; index < fragments.FragmentHeights.Count; index++)
+                    {
+                        var headerY = fragmentStarts[index] - headerHeight;
+                        foreach (var header in headers)
+                        {
+                            RenderTableRow(header, headerY);
+                            headerY += rowHeights[header];
+                        }
+                    }
+                }
+            }
+
+            // Ordinary rows reserve a unit; oversized rows use their line-fragment schedule.
+            var rowContentY = fragments is not null ? fragmentStarts[0] : reservedContentY ?? ReserveContentY(rowHeight);
             var rowPageSpaceY = ContentYToPageSpaceY(rowContentY);
             if (floatingPlacement is not null)
             {
@@ -13253,8 +13322,9 @@ public sealed partial class DocumentView : Control
             // AV-COL-NONTXT AG1: use the column band that this row's content-Y falls in.
             var rowColLeft = floatingPlacement?.XDip ?? (ColumnLeftFor(rowContentY) + tableInlineOffsetDip);
 
-            foreach (var (cellModel, cellIndex, startCol, span, cellParas, paragraphSpacings, markerInsets, fmt) in measured)
+            for (var measuredIndex = 0; measuredIndex < measured.Count; measuredIndex++)
             {
+                var (cellModel, cellIndex, startCol, span, cellParas, paragraphSpacings, markerInsets, fmt) = measured[measuredIndex];
                 // Word absorbs a vMerge continuation into its restart cell: it has no surface,
                 // border, text, or independent hit target. The restart below paints the whole
                 // combined region so the shared table layout is visually continuous.
@@ -13282,9 +13352,24 @@ public sealed partial class DocumentView : Control
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
-                _rects.Add((rect, fill, borders,
-                    cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
-                _cellHits.Add((rect, blockIndex, r, startCol));
+                if (fragments is null)
+                {
+                    _rects.Add((rect, fill, borders,
+                        cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                    _cellHits.Add((rect, blockIndex, r, startCol));
+                }
+                else
+                {
+                    for (var index = 0; index < fragments.FragmentHeights.Count; index++)
+                    {
+                        var fragmentRect = new Rect(
+                            cellX + ColumnLeftFor(fragmentStarts[index]) - ColumnLeftFor(rowContentY),
+                            ContentYToPageSpaceY(fragmentStarts[index]), cellWidth, fragments.FragmentHeights[index]);
+                        _rects.Add((fragmentRect, fill, borders,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _cellHits.Add((fragmentRect, blockIndex, r, startCol));
+                    }
+                }
 
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
                 // above) drives both the vertical-alignment free-space math and the content origin.
@@ -13309,12 +13394,8 @@ public sealed partial class DocumentView : Control
                 // (span 1) is unaffected — cellAvailableHeight still reduces to rowHeight minus the
                 // cell's top+bottom margin.
                 //
-                // Paginated cells (content split across pages): ReserveContentY treats the row as a
-                // unit so the whole row lands on one page; no per-page split of a single row occurs,
-                // so the vAlign offset is safe to apply without extra pagination logic. If a merged
-                // span crosses a page break, the span-height sum still uses each row's full measured
-                // height (best-effort — matches the existing per-row pagination behavior rather than
-                // clipping the merged region further).
+                // Fragmented cells are positioned by their line schedule instead of this offset.
+                // A merged span still uses the sum of its measured row heights.
                 var cellLines = cellParas.SelectMany(pl => pl).ToList();
                 var contentHeight = cellLines.Sum(l => l.Height)
                     + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After)
@@ -13333,6 +13414,16 @@ public sealed partial class DocumentView : Control
                 var nestedTables = OrderedCellTables(cellModel);
                 var nestedIndex = 0;
                 var nestedWidth = Math.Max(10, cellWidth - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint);
+                var itemIndex = 0;
+                var lastPaintY = contentTopY;
+                (double Y, double XShift) PaintPosition(int index, double fallbackY)
+                {
+                    if (fragments is null || index >= fragments.CellItems[measuredIndex].Count)
+                        return (fallbackY, 0);
+                    var item = fragments.CellItems[measuredIndex][index];
+                    return (ContentYToPageSpaceY(fragmentStarts[item.FragmentIndex]) + item.OffsetY,
+                        ColumnLeftFor(fragmentStarts[item.FragmentIndex]) - ColumnLeftFor(rowContentY));
+                }
                 // BE2+BE1: iterate paragraphs independently — each paragraph's wrapped lines render
                 // on their own visual Y band, so multi-paragraph cells never collapse to one line.
                 // BE1: emit one sentinel PlacedChar per paragraph so the caret is findable at the
@@ -13355,16 +13446,22 @@ public sealed partial class DocumentView : Control
                     {
                         // Markers are visual chrome, so they reserve the first-line leading space but
                         // are not added to editable table-cell character offsets.
-                        _markers.Add((rect.Left + leftPad, ty, preservedMarker.Text, fmt));
+                        var markerPosition = PaintPosition(itemIndex, ty);
+                        _markers.Add((rect.Left + leftPad + markerPosition.XShift,
+                            markerPosition.Y + (fragments is null ? 0 : paragraphSpacing.Before), preservedMarker.Text, fmt));
                     }
 
                     var lastLineEndX = rect.Left + leftPad + markerInset;
                     var cellParagraphFormat = cellModel.Paragraphs.Count > pIdx
                         ? ResolveParagraphFmt(cellModel.Paragraphs[pIdx]) : ParagraphFormatting.Default;
-                    foreach (var line in paraLines)
+                    for (var lineIndex = 0; lineIndex < paraLines.Count; lineIndex++)
                     {
+                        var line = paraLines[lineIndex];
+                        var position = PaintPosition(itemIndex++, ty);
+                        var paintY = position.Y + (fragments is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
+                        lastPaintY = paintY;
                         var lineHeight = line.Height;
-                        var tx = rect.Left + leftPad + markerInset;
+                        var tx = rect.Left + leftPad + markerInset + position.XShift;
                         var bidi = line.AutomaticHyphenWidth == 0
                             ? ShapeCellBidiLine(line.Items, fmt, cellParagraphFormat.Rtl) : null;
                         if (bidi is not null)
@@ -13381,7 +13478,7 @@ public sealed partial class DocumentView : Control
                         {
                             if (item.EmbeddedObject is { } embeddedObject)
                             {
-                                var objectY = ty + Math.Max(0, lineHeight - item.Height);
+                                var objectY = paintY + Math.Max(0, lineHeight - item.Height);
                                 var objectRect = new Rect(tx, objectY, item.Width, item.Height);
                                 _inlineEmbeddedObjects.Add(new InlineEmbeddedObjectData(
                                     objectRect,
@@ -13408,7 +13505,7 @@ public sealed partial class DocumentView : Control
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
-                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
+                            _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 Link: sourceRun is not null && (!string.IsNullOrEmpty(sourceRun.HyperlinkUrl)
                                     || !string.IsNullOrEmpty(sourceRun.HyperlinkAnchor))
@@ -13452,7 +13549,7 @@ public sealed partial class DocumentView : Control
                                 blockIndex,
                                 glyphOffset,
                                 tx,
-                                ty,
+                                paintY,
                                 line.AutomaticHyphenWidth,
                                 lineHeight,
                                 fmt,
@@ -13471,7 +13568,7 @@ public sealed partial class DocumentView : Control
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
                     var sentinelX = lastLineEndX;
-                    var sentinelY = lastParaLine.HasValue
+                    var sentinelY = fragments is not null && lastParaLine.HasValue ? lastPaintY : lastParaLine.HasValue
                         ? ty - paragraphSpacing.After - lastParaLine.Value.Height
                         : contentTopY;
                     var sentinelH = lastParaLine.HasValue ? lastParaLine.Value.Height : Build("A", fmt).Height;
@@ -13519,9 +13616,12 @@ public sealed partial class DocumentView : Control
                 }
             }
 
-            _layoutContentY = rowContentY + rowHeight;
+            _layoutContentY = fragments is null ? rowContentY + rowHeight
+                : fragmentStarts[^1] + fragments.FragmentHeights[^1];
         }
 
+        var lastTableSlot = -1;
+        int SlotAt(double y) => Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
         for (var r = 0; r < table.Rows.Count; r++)
         {
             if (plannedPagesByFirstSourceRow.TryGetValue(r, out var plannedPage))
@@ -13546,7 +13646,31 @@ public sealed partial class DocumentView : Control
                 }
             }
 
+            if (hasFragmentableOversizedRow && _viewMode == DocumentViewMode.PrintLayout
+                && _layoutTextAreaHeight > 0 && rowHeights[r] <= CurrentSectionTextHeight)
+            {
+                var headerRows = Enumerable.Range(0, r)
+                    .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
+                    .ToArray();
+                var headerHeight = headerRows.Sum(index => rowHeights[index]);
+                var reserved = ReserveContentY(rowHeights[r]);
+                if (headerHeight > 0 && headerHeight + rowHeights[r] <= CurrentSectionTextHeight
+                    && lastTableSlot >= 0 && SlotAt(reserved) > lastTableSlot)
+                {
+                    var headerY = ReserveContentY(headerHeight + rowHeights[r]);
+                    foreach (var header in headerRows)
+                    {
+                        RenderTableRow(header, headerY);
+                        headerY += rowHeights[header];
+                    }
+                    RenderTableRow(r, headerY);
+                    lastTableSlot = SlotAt(_layoutContentY - 0.000001);
+                    continue;
+                }
+            }
             RenderTableRow(r);
+            if (_layoutTextAreaHeight > 0)
+                lastTableSlot = SlotAt(_layoutContentY - 0.000001);
         }
 
         if (floatingVisualYOffsetDip is > 0)

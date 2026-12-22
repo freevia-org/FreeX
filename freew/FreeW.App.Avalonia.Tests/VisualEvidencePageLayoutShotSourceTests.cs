@@ -519,7 +519,7 @@ public sealed class VisualEvidencePageLayoutShotSourceTests
         // origin still derives from the cell-spacing-aware `rect` from SurfaceRectFor -- that is what
         // this test actually guards, so the pinned literals follow the rename.
         source.Should().Contain("var contentTopY = rect.Top + topPad + vAlignOffset;");
-        source.Should().Contain("var tx = rect.Left + leftPad + markerInset;");
+        source.Should().Contain("var tx = rect.Left + leftPad + markerInset + position.XShift;");
     }
 
     [Fact]
