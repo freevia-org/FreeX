@@ -54,12 +54,10 @@ public sealed class R261_MergeCellsNoOpTests
     }
 
     /// <summary>
-    /// The comment half of the decision, which no cell comparison can see: every covered cell is
-    /// already blank, so only the migration of the note onto the anchor distinguishes this from a
-    /// no-op.
+    /// Covered annotations can change even when every cell is already blank.
     /// </summary>
     [Fact]
-    public void MergeCells_ThatMigratesACommentOntoTheAnchorIsNotANoOp()
+    public void MergeCells_ThatDiscardsACoveredCommentIsNotANoOp()
     {
         var (sheet, ctx) = SetUp();
         var range = Range(sheet, "A1", "C1");
@@ -70,8 +68,8 @@ public sealed class R261_MergeCellsNoOpTests
         sheet.Comments[Addr(sheet, "B1")] = "check this";
 
         new MergeCellsCommand(sheet.Id, range).Apply(ctx)
-            .IsNoOp.Should().BeFalse("the note moves from B1 onto the anchor A1");
-        sheet.Comments.ContainsKey(Addr(sheet, "A1")).Should().BeTrue();
+            .IsNoOp.Should().BeFalse("the covered note is discarded");
+        sheet.Comments.ContainsKey(Addr(sheet, "A1")).Should().BeFalse();
         sheet.Comments.ContainsKey(Addr(sheet, "B1")).Should().BeFalse();
     }
 }
