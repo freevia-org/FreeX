@@ -20,6 +20,103 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewPdfExportTests
 {
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, true)]
+    public Task ParagraphSpacing_SuppressesOnlyContextualOrAutomaticListGaps(
+        bool contextual, bool sameStyle, bool autoList, bool suppressed) => Session.Dispatch(() =>
+    {
+        double Gap(bool withSpacing)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var format = ParagraphFormatting.Default with
+            {
+                ListKind = autoList ? ListKind.Bullet : ListKind.None,
+                ContextualSpacing = contextual,
+                SpaceBeforeIsSet = true, SpaceAfterIsSet = true,
+                SpaceBeforePt = withSpacing ? 24 : 0, SpaceAfterPt = withSpacing ? 18 : 0,
+                BeforeAutoSpacing = autoList, AfterAutoSpacing = autoList
+            };
+            doc.Blocks.Add(new Paragraph("A") { StyleId = "StyleA", Formatting = format });
+            doc.Blocks.Add(new Paragraph("B") { StyleId = sameStyle ? "StyleA" : "StyleB", Formatting = format });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
+        }
+
+        (Gap(true) - Gap(false)).Should().BeApproximately(suppressed ? 0 : 42, 0.5);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ImportedList_UsesNumberingIndentAndHangingMarkerStop() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("X")
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ListKind = ListKind.Number, ListLevelIndentLeftPt = 72,
+                ListLevelFirstLineIndentPt = -54
+            }
+        });
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+        var marker = text.Single(item => item.Text == "1.");
+        var body = text.Single(item => item.Text == "X");
+        (body.X - marker.X).Should().BeApproximately(54, 0.5);
+        body.X.Should().BeApproximately(doc.Page.MarginLeftPt + 72, 0.5);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task DeletedListParagraph_CollapsesOnlyInFinalView() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var deleted = new Paragraph { MarkRevision = RevisionKind.Deleted };
+        deleted.Runs.Add(new Run("Deleted") { Revision = RevisionKind.Deleted });
+        deleted.Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number };
+        doc.Blocks.Add(deleted);
+        doc.Blocks.Add(new Paragraph("X"));
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        var finalY = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y;
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+            .Single(item => item.Text == "X").Y.Should().BeLessThan(finalY);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_RendersPreservedDrawingPreviewWithoutReplacingTheDrawing() =>
+        Session.Dispatch(() =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            var drawing = new PreservedDrawing("<w:drawing />", []);
+            var run = Run.FromPreservedDrawing(drawing);
+            run.PreservedDrawingPreview = new InlineImage(png, 144, 72);
+            var paragraph = new Paragraph { Runs = { new Run("Before"), run, new Run("After") } };
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).ToArray();
+            var image = ops.OfType<PdfImage>().Should().ContainSingle().Subject;
+            image.Width.Should().BeApproximately(144, 0.1);
+            image.Height.Should().BeApproximately(72, 0.1);
+            ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Before").And.Contain("After");
+            run.PreservedDrawing.Should().BeSameAs(drawing);
+            run.Image.Should().BeNull();
+        }, CancellationToken.None);
+
     [Fact]
     public Task NestedTableLinks_AreStyledHitTestedAndExported() =>
         Session.Dispatch(() =>

@@ -8431,6 +8431,13 @@ public sealed partial class DocumentView : Control
                 textWidth = ColumnWidthFor(PeekFirstLineContentY());
             if (block is Paragraph paragraph)
             {
+                if (DocumentParagraphPaginationPlanner.IsFullyDeletedParagraphCollapsedInFinalView(
+                        paragraph, CurrentReviewDisplayPolicy.IsRevisionTextVisible(RevisionKind.Deleted))
+                    || DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_doc, paragraph))
+                {
+                    FinishParagraph(paragraph);
+                    continue;
+                }
                 if (paragraph.Formatting.PageBreakBefore)
                 {
                     AdvanceToNextPageBoundary(forceAdvance: false);
@@ -8443,6 +8450,7 @@ public sealed partial class DocumentView : Control
                 // paragraphs so that the anchor content-Y is tracked; their images are collected
                 // into _floatingImages by CollectFloatingObjects() called from within each layout method.
                 var hasInlineImage = false;
+                var hasInlineDrawingPreview = false;
                 var hasInlineShape = false;
                 var hasInlineChart = false;
                 var hasInlineWordArt = false;
@@ -8451,6 +8459,8 @@ public sealed partial class DocumentView : Control
                 var hasAnyImage = false;
                 foreach (var run in paragraph.Runs)
                 {
+                    hasInlineDrawingPreview |= run.PreservedDrawing is not null
+                        && run.PreservedDrawingPreview is { IsFloating: false };
                     if (run.Image is { } image)
                     {
                         hasAnyImage = true;
@@ -8463,7 +8473,7 @@ public sealed partial class DocumentView : Control
                     hasEmbeddedObject |= run.EmbeddedObject is not null;
                 }
                 if (hasAnyImage && !hasInlineShape && !hasInlineChart && !hasInlineWordArt && !hasInlineSmArt
-                    && !hasEmbeddedObject)
+                    && !hasEmbeddedObject && !hasInlineDrawingPreview)
                 {
                     // Always collect floating images from this paragraph (done inside each layout path).
                     if (hasInlineImage)
@@ -8481,7 +8491,8 @@ public sealed partial class DocumentView : Control
                 }
 
                 // FO4: route mixed inline drawing objects through the shared flow owner.
-                if (hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt || hasEmbeddedObject)
+                if (hasInlineShape || hasInlineChart || hasInlineWordArt || hasInlineSmArt || hasEmbeddedObject
+                    || hasInlineDrawingPreview)
                 {
                     // Non-list paragraph: reset all counters (list run ended).
                     listMarkerSequence.Reset();
@@ -8496,7 +8507,7 @@ public sealed partial class DocumentView : Control
                 if (kind != ListKind.None)
                 {
                     var markerPlan = listMarkerSequence.Advance(paragraph);
-                    inset = ListIndentStep * (markerPlan.Level + 1);
+                    inset = ListInset(paragraph, markerPlan.Level);
                     marker = markerPlan.MarkerText;
                 }
                 else if (preservedNumberingMarkers.TryGetValue(blockIndex, out var preservedMarker))
@@ -8507,7 +8518,7 @@ public sealed partial class DocumentView : Control
                     // paragraph, it does not interrupt a native list's numbering -- Word continues the
                     // numbering across intervening non-list content unless a later Number/MultiLevel
                     // paragraph carries an explicit restart override (handled above).
-                    inset = ListIndentStep * (preservedMarker.Level + 1);
+                    inset = ListInset(paragraph, preservedMarker.Level);
                     marker = preservedMarker.Text;
                 }
                 else
@@ -8518,7 +8529,11 @@ public sealed partial class DocumentView : Control
                     // The shared sequence is intentionally left untouched here.
                 }
 
-                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker);
+                var suppressBefore = SpacingNeighbor(blockIndex, -1) is { } previous
+                    && SuppressParagraphSpacing(previous, paragraph);
+                var suppressAfter = SpacingNeighbor(blockIndex, 1) is { } next
+                    && SuppressParagraphSpacing(paragraph, next);
+                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker, suppressBefore, suppressAfter);
 
                 FinishParagraph(paragraph);
             }
@@ -9275,7 +9290,7 @@ public sealed partial class DocumentView : Control
                     segModelStart = modelOffset;
                     continue;
                 }
-                if (run.Image is { } image)
+                if (InlineDisplayImage(run) is { } image)
                 {
                     FlushText();
                     var width = Math.Max(1, PageLayout.PointsToDip(Math.Max(0, image.WidthPt)));
@@ -9849,51 +9864,95 @@ public sealed partial class DocumentView : Control
         double x,
         double y,
         double availWidth,
-        bool emitItems)
+        bool emitItems,
+        Func<double, double, (double Y, double XOffset)>? placeLine = null)
     {
         var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
-        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
-        foreach (var paragraph in content)
-            foreach (var span in NoteSpans(paragraph))
-                lineH = Math.Max(lineH, span.Equation is { } equation
-                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
-                    : Build("Ag", span.Format).Height);
-        var right = x + availWidth;
-
+        var xOffset = 0.0;
         void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX, Y = itemY });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY });
         }
 
-        // Emit the number marker first (superscript), then the text flows after it on the same line.
+        double PlaceLine(double lineY, double height)
+        {
+            if (placeLine is null) return lineY;
+            var placement = placeLine(lineY, height);
+            xOffset = placement.XOffset;
+            return placement.Y;
+        }
+
         var numText = string.IsNullOrEmpty(number) ? string.Empty : number + " ";
         var numWidth = BuildForLayout(numText, numFmt).WidthIncludingTrailingWhitespace;
-        AddItem(numText, numFmt, x, y);
-
-        var textLeft = x + numWidth;
-        var penX = textLeft;
-        var lineVisibleRight = textLeft;
         var lineY = y;
-        var lineHasContent = false;
-
-        // Flatten the note's paragraphs into a single wrapped flow (note content is usually one paragraph).
         var first = true;
+        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
+        var previousAfter = 0.0;
         foreach (var para in content)
         {
-            if (!first)
+            var pf = ResolveParagraphFmt(para);
+            var naturalHeight = Math.Max(1, Build("Ag", noteFmt).Height);
+            var spans = NoteSpans(para);
+            foreach (var span in spans)
+                naturalHeight = Math.Max(naturalHeight, span.Equation is { } equation
+                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
+                    : Build("Ag", span.Format).Height);
+            lineH = ApplyLineSpacing(naturalHeight, pf);
+            var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
+            lineY += Math.Max(previousAfter, before);
+            lineY = PlaceLine(lineY, lineH);
+            var textLeft = x + pf.IndentLeftPt * PxPerPoint;
+            var firstLeft = textLeft + pf.FirstLineIndentPt * PxPerPoint;
+            var right = Math.Max(textLeft + 1, x + availWidth - pf.IndentRightPt * PxPerPoint);
+            var penX = firstLeft;
+            var lineVisibleRight = penX;
+            var lineHasContent = false;
+            var firstItem = _noteItems.Count;
+            var lineStart = penX;
+            var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
+
+            void AlignLine(bool isLast)
             {
-                // New paragraph in the note: break to a fresh line at the text-left indent.
+                var shift = AlignmentOffset(alignment, right - lineStart, lineVisibleRight - lineStart, isLast);
+                if (emitItems && shift > 0)
+                    for (var index = firstItem; index < _noteItems.Count; index++)
+                        _noteItems[index].X += shift;
+                if (!emitItems || isLast || alignment != TextAlignment.Justify || lineVisibleRight >= right)
+                    return;
+                var text = string.Concat(_noteItems.Skip(firstItem).Select(item => item.Text)).TrimEnd();
+                var spaces = text.Count(character => character == ' ');
+                if (spaces == 0) return;
+                var extra = (right - lineVisibleRight) / spaces;
+                var consumed = 0;
+                for (var index = firstItem; index < _noteItems.Count; index++)
+                {
+                    _noteItems[index].X += consumed * extra;
+                    consumed += _noteItems[index].Text.Count(character => character == ' ');
+                }
+            }
+
+            void NextLine()
+            {
+                AlignLine(isLast: false);
                 lineY += lineH;
+                lineY = PlaceLine(lineY, lineH);
                 penX = textLeft;
+                lineStart = textLeft;
                 lineVisibleRight = textLeft;
                 lineHasContent = false;
+                firstItem = _noteItems.Count;
+            }
+
+            if (first)
+            {
+                AddItem(numText, numFmt, penX, lineY);
+                penX += numWidth;
+                lineVisibleRight = penX;
             }
             first = false;
             var consecutiveAutomaticHyphenLines = 0;
-
-            var spans = NoteSpans(para);
             var visibleText = string.Concat(spans.Select(span => span.Text));
             double SpanWidth((string Text, RunFormatting Format, Equation? Equation) span) =>
                 span.Equation is { } equation
@@ -9912,7 +9971,7 @@ public sealed partial class DocumentView : Control
                             _noteItems.Add(new NoteRenderItem
                             {
                                 EquationPlan = EquationVisualPlanner.Build(equation),
-                                Fmt = span.Format, X = itemX, Y = itemY,
+                                Fmt = span.Format, X = itemX + xOffset, Y = itemY,
                             });
                     }
                     else
@@ -9974,10 +10033,9 @@ public sealed partial class DocumentView : Control
                         if (useAutomaticHyphen)
                         {
                             AddRange(wordStart + segmentStart, automaticBreakAt - segmentStart, penX, lineY, hyphen: true);
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            lineVisibleRight = penX + MeasureRange(wordStart + segmentStart, automaticBreakAt - segmentStart)
+                                + Build("-", noteFmt).WidthIncludingTrailingWhitespace;
+                            NextLine();
                             segmentStart = automaticBreakAt;
                             consecutiveAutomaticHyphenLines++;
                             continue;
@@ -9985,32 +10043,28 @@ public sealed partial class DocumentView : Control
 
                         if (lineHasContent)
                         {
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            NextLine();
                             consecutiveAutomaticHyphenLines = 0;
                             continue;
                         }
 
-                        // An overlong first word still needs a non-hyphenated line when the consecutive
-                        // limit rejects the next candidate. This mirrors the body wrapper's hard fallback.
+                        // Split an overlong word even when automatic hyphenation is disabled.
+                        // Keep Unicode text elements intact, including surrogate pairs and combining marks.
                         var hardBreakAt = segmentStart;
-                        if (automaticOffsets.Any(offset => offset > segmentStart))
+                        var elements = System.Globalization.StringInfo.ParseCombiningCharacters(core[segmentStart..]);
+                        for (var element = 0; element < elements.Length; element++)
                         {
-                            for (var offset = segmentStart + 1; offset <= core.Length; offset++)
-                            {
-                                if (MeasureRange(wordStart + segmentStart, offset - segmentStart) <= available)
-                                    hardBreakAt = offset;
-                            }
+                            var offset = segmentStart + (element + 1 < elements.Length
+                                ? elements[element + 1] : core.Length - segmentStart);
+                            if (element > 0 && MeasureRange(wordStart + segmentStart, offset - segmentStart) > available)
+                                break;
+                            hardBreakAt = offset;
                         }
                         if (hardBreakAt > segmentStart && hardBreakAt < core.Length)
                         {
                             AddRange(wordStart + segmentStart, hardBreakAt - segmentStart, penX, lineY);
-                            lineY += lineH;
-                            penX = textLeft;
-                            lineVisibleRight = textLeft;
-                            lineHasContent = false;
+                            lineVisibleRight = penX + MeasureRange(wordStart + segmentStart, hardBreakAt - segmentStart);
+                            NextLine();
                             segmentStart = hardBreakAt;
                             consecutiveAutomaticHyphenLines = 0;
                             continue;
@@ -10028,9 +10082,12 @@ public sealed partial class DocumentView : Control
                     break;
                 }
             }
+            AlignLine(isLast: true);
+            lineY += lineH;
+            previousAfter = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
         }
 
-        return lineY + lineH;
+        return lineY + previousAfter;
     }
 
     /// <summary>
@@ -10101,6 +10158,7 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
         if (_doc.Footnotes.Count == 0) return;
+        var projectFragment = CreateNoteFragmentProjector();
 
         // Group footnote ids by the page hosting their reference (using first-pass placed positions).
         var byPage = new Dictionary<int, List<int>>();
@@ -10139,7 +10197,9 @@ public sealed partial class DocumentView : Control
                 {
                     FontSizePt = layout.FontSizePt,
                     FontFamily = layout.FontFamily
-                }).WidthIncludingTrailingWhitespace);
+                }).WidthIncludingTrailingWhitespace,
+                measureFragment: fragment => LayoutNoteContentCore(
+                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false));
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -10320,43 +10380,36 @@ public sealed partial class DocumentView : Control
             separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
-        var firstTextItem = _noteItems.Count;
-        var textStart = separatorY + EndnoteSeparatorToTextGap;
-        LayoutEndnoteRegion(separatorY, left, width);
-
-        // Move whole lines together; continuation pages do not repeat number markers.
-        var sourceTop = textStart;
-        var targetTop = textStart;
+        // Place each shaped line using its actual height and the current page's binding edge.
+        var firstLeft = left;
         var bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
-        for (var index = firstTextItem; index < _noteItems.Count; index++)
+        (double Y, double XOffset) PlaceLine(double y, double height)
         {
-            var item = _noteItems[index];
-            var sourceY = item.Y;
-            var targetY = targetTop + sourceY - sourceTop;
-            if (targetY + lineHeight > bottom)
+            if (y + height > bottom)
             {
                 page++;
-                sourceTop = sourceY;
-                var pageTop = _surfacePlan.PageTopDip(page) + top;
-                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
-                _noteSeparators.Add((left, left + separator, pageTop));
-                targetTop = pageTop + EndnoteSeparatorToTextGap;
-                bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - bottomMargin;
-                targetY = targetTop;
+                var geometry = EndnotePageGeometry(page);
+                var pageTop = _surfacePlan.PageTopDip(page) + geometry.Top;
+                var separator = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
+                _noteSeparators.Add((geometry.Left, geometry.Left + separator, pageTop));
+                bottom = _surfacePlan.PageTopDip(page) + LayoutPaperSizeAt(page).Height - geometry.Bottom;
+                y = pageTop + EndnoteSeparatorToTextGap;
+                left = geometry.Left;
             }
-            item.Y = targetY;
+            return (y, left - firstLeft);
         }
+        LayoutEndnoteRegion(separatorY, firstLeft, width, PlaceLine);
         _pageCount = Math.Max(_pageCount, page + 1);
     }
 
     private (double Left, double Width, double Top, double Bottom) EndnotePageGeometry(int page)
     {
-        if (_surfacePlan.PageStack is null || _pageSectionPlans.Count == 0)
-            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip);
-
-        var settings = _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings;
+        var settings = _surfacePlan.PageStack is not null && _pageSectionPlans.Count > 0
+            ? _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings
+            : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+            settings, _doc.Page.MirrorMargins ? 0 : page,
+            mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSizeAt(page).Width - left - right), top, bottom);
     }
@@ -10380,7 +10433,8 @@ public sealed partial class DocumentView : Control
     }
 
 
-    private void LayoutEndnoteRegion(double separatorY, double left, double width)
+    private void LayoutEndnoteRegion(double separatorY, double left, double width,
+        Func<double, double, (double Y, double XOffset)> placeLine)
     {
         var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, width);
         _noteSeparators.Add((left, left + separatorWidth, separatorY));
@@ -10400,7 +10454,7 @@ public sealed partial class DocumentView : Control
             var displayNumber = note.HasAutomaticReferenceMark
                 ? ComputeNoteDisplayNumber(sequence, options)
                 : string.Empty;
-            y = LayoutNoteContent(displayNumber, content, left, y, width);
+            y = LayoutNoteContentCore(displayNumber, content, left, y, width, emitItems: true, placeLine);
             if (index < ids.Count - 1)
                 y += EndnoteInterNoteSpacing;
         }
@@ -10617,34 +10671,58 @@ public sealed partial class DocumentView : Control
         return _surfacePlan.PageIndexFromPageSpaceY(pageSpaceY);
     }
 
-    private void BuildFootnoteContinuationItems()
+    private Func<DocumentFootnoteContinuationFragment, IReadOnlyList<Paragraph>> CreateNoteFragmentProjector()
     {
         var sourceByNote = new Dictionary<int, List<(string Text, RunFormatting Format, Equation? Equation)>>();
+        var paragraphsByNote = new Dictionary<int, List<(int Start, Paragraph Paragraph)>>();
 
         IReadOnlyList<Paragraph> FragmentParagraphs(DocumentFootnoteContinuationFragment fragment)
         {
             if (!sourceByNote.TryGetValue(fragment.NoteId, out var spans))
             {
                 spans = [];
+                var paragraphStarts = new List<(int, Paragraph)>();
+                var sourceOffset = 0;
                 if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
                 {
                     var first = true;
                     foreach (var paragraph in note.Content)
                     {
                         if (!first)
+                        {
                             spans.Add(("\n", RunFormatting.Default, null));
+                            sourceOffset++;
+                        }
                         first = false;
+                        paragraphStarts.Add((sourceOffset, paragraph));
                         foreach (var span in NoteSpans(paragraph))
-                            spans.Add((span.Text.ReplaceLineEndings("\n"), span.Format, span.Equation));
+                        {
+                            var text = span.Text.ReplaceLineEndings("\n");
+                            spans.Add((text, span.Format, span.Equation));
+                            sourceOffset += text.Length;
+                        }
                     }
                 }
                 sourceByNote[fragment.NoteId] = spans;
+                paragraphsByNote[fragment.NoteId] = paragraphStarts;
             }
 
-            var paragraphs = new List<Paragraph> { new() };
+            Paragraph CopyParagraph(int offset)
+            {
+                var source = paragraphsByNote[fragment.NoteId].LastOrDefault(item => item.Start <= offset);
+                if (source.Paragraph is null) return new Paragraph();
+                var format = source.Paragraph.Formatting;
+                if (offset > source.Start)
+                    format = format with { FirstLineIndentPt = 0, FirstLineIndentIsSet = true,
+                        SpaceBeforePt = 0, SpaceBeforeIsSet = true };
+                return new Paragraph { StyleId = source.Paragraph.StyleId, Formatting = format };
+            }
+
+            var paragraphs = new List<Paragraph> { CopyParagraph(fragment.SourceOffset) };
             var slices = SliceNoteSpans(spans, fragment.SourceOffset, fragment.Text.Length).ToList();
             if (string.Concat(slices.Select(span => span.Text)) == fragment.Text)
             {
+                var cursor = fragment.SourceOffset;
                 foreach (var span in slices)
                 {
                     var paragraphResult = paragraphs[^1];
@@ -10661,13 +10739,16 @@ public sealed partial class DocumentView : Control
                         {
                             if (index > 0)
                             {
-                                paragraphResult = new Paragraph();
+                                paragraphResult = CopyParagraph(cursor);
                                 paragraphs.Add(paragraphResult);
                             }
                             if (parts[index].Length > 0)
                                 paragraphResult.Runs.Add(new Run(parts[index], span.Format));
+                            cursor += parts[index].Length + (index < parts.Length - 1 ? 1 : 0);
                         }
                     }
+                    if (span.Equation is not null)
+                        cursor += span.Text.Length;
                 }
             }
             else
@@ -10684,9 +10765,20 @@ public sealed partial class DocumentView : Control
                 var format = runs.Count > 0 ? runs[^1].Formatting : RunFormatting.Default;
                 runs.Add(new Run(fragment.BoundarySeparator, format));
             }
+            if (!fragment.EndsNote && fragment.BoundarySeparator != "\n")
+                paragraphs[^1].Formatting = paragraphs[^1].Formatting with
+                {
+                    SpaceAfterPt = 0, SpaceAfterIsSet = true
+                };
             return paragraphs;
         }
 
+        return FragmentParagraphs;
+    }
+
+    private void BuildFootnoteContinuationItems()
+    {
+        var fragmentParagraphs = CreateNoteFragmentProjector();
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
             var geometry = FootnotePageGeometry(logicalBodyPage);
@@ -10709,7 +10801,7 @@ public sealed partial class DocumentView : Control
                 {
                     y = LayoutNoteContent(
                         fragment.Label ?? string.Empty,
-                        FragmentParagraphs(fragment),
+                        fragmentParagraphs(fragment),
                         geometry.Left,
                         y,
                         geometry.Width);
@@ -11332,7 +11424,47 @@ public sealed partial class DocumentView : Control
             _layoutContentY = plan.PlannedContentYDip;
     }
 
-    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0, string? marker = null)
+    private Paragraph? SpacingNeighbor(int blockIndex, int direction)
+    {
+        for (var index = blockIndex + direction; index >= 0 && index < _doc.Blocks.Count; index += direction)
+        {
+            if (_doc.Blocks[index] is not Paragraph paragraph) return null;
+            if (DocumentParagraphPaginationPlanner.IsFullyDeletedParagraphCollapsedInFinalView(
+                    paragraph, CurrentReviewDisplayPolicy.IsRevisionTextVisible(RevisionKind.Deleted))
+                || DocumentParagraphPaginationPlanner.IsCollapsedHiddenMarkParagraph(_doc, paragraph))
+                continue;
+            if (paragraph.Runs.Any(run => run.Image is { IsFloating: false }
+                    || run.Shape is { IsFloating: false } || run.Chart is { IsFloating: false }
+                    || run.WordArt is { IsFloating: false } || run.SmartArt is { IsFloating: false }
+                    || run.EmbeddedObject is not null
+                    || (run.PreservedDrawing is not null && run.PreservedDrawingPreview is { IsFloating: false })))
+                return null;
+            return paragraph;
+        }
+        return null;
+    }
+
+    private bool SuppressParagraphSpacing(Paragraph previous, Paragraph current)
+    {
+        if (previous.SectionBreak is not null || current.Formatting.PageBreakBefore) return false;
+        var prior = ResolveParagraphFmt(previous);
+        var next = ResolveParagraphFmt(current);
+        return (string.Equals(previous.StyleId, current.StyleId, StringComparison.OrdinalIgnoreCase)
+                && next.ContextualSpacing == true)
+            || (prior.ListKind != ListKind.None && next.ListKind != ListKind.None
+                && prior.AfterAutoSpacing && next.BeforeAutoSpacing);
+    }
+
+    private double ListInset(Paragraph paragraph, int level)
+    {
+        var direct = paragraph.Formatting;
+        var resolved = ResolveParagraphFmt(paragraph);
+        return direct.IndentLeftIsSet || direct.ListLevelIndentLeftPt is not null || resolved.IndentLeftPt != 0
+            ? 0 : ListIndentStep * (level + 1);
+    }
+
+    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
+        string? marker = null, bool suppressBefore = false, bool suppressAfter = false)
     {
         var rawCells = IsEditable(paragraph)
             ? ParaCells(paragraph, includeFlowBreaks: true)
@@ -11355,7 +11487,7 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveParagraphFmt(paragraph);
         var alignment = pf.Rtl && !pf.AlignmentIsSet ? TextAlignment.Right : pf.Alignment;
-        var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
+        var spaceAfter = suppressAfter ? 0 : pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
             .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
             ? ImportedWordApplicationLineHeightScale
@@ -11364,7 +11496,8 @@ public sealed partial class DocumentView : Control
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
         var indentLeft  = pf.IndentLeftPt  * PxPerPoint;
         var indentRight = pf.IndentRightPt * PxPerPoint;
-        var indentFirst = pf.FirstLineIndentPt * PxPerPoint; // positive = first-line, negative = hanging
+        var hangingMarker = marker is not null && pf.FirstLineIndentPt < 0;
+        var indentFirst = hangingMarker ? 0 : pf.FirstLineIndentPt * PxPerPoint;
 
         // Total left offset = list inset (already in leftInset) + paragraph indent.
         var paraLeftInset = leftInset + indentLeft;
@@ -11373,7 +11506,8 @@ public sealed partial class DocumentView : Control
             (_columnPlan.WidthsDip is null ? textWidth : ColumnWidthFor(y)) - leftInset - indentLeft - indentRight);
         var availableWidth = AvailableWidthAt(_layoutContentY);
 
-        _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
+        if (!suppressBefore)
+            _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
         // Collect floating images AND shapes AFTER the SpaceBeforePt advance, using the post-break
         // first-line content Y so that VerticalAnchor.Paragraph floats are anchored to where the
@@ -11462,17 +11596,32 @@ public sealed partial class DocumentView : Control
                 ? dropCapPlan.BodyTextLeftInsetDip
                 : 0.0;
 
+        var firstMarkerTextInset = 0.0;
         if (marker is not null)
         {
-            var markerFmt = paragraph.Runs.Count > 0 ? paragraph.Runs[0].Formatting : RunFormatting.Default;
+            var markerFmt = paragraph.Runs.Count > 0
+                ? ResolveRunFmt(paragraph.Runs[0], paragraph) : ResolveRunFmt(new Run(string.Empty), paragraph);
+            if (SymbolMarkerFontPlanner.ResolveMarkerFont(_doc, marker) is { } font)
+                markerFmt = markerFmt with { FontFamily = font };
+            if (SymbolMarkerFontPlanner.ResolveMarkerFontSizePt(_doc, marker) is { } size)
+                markerFmt = markerFmt with { FontSizePt = size };
             var markerWidth = Build(marker, markerFmt).WidthIncludingTrailingWhitespace;
             // Place the marker at the current content-space Y converted to page-space.
-            var markerY = ContentYToPageSpaceY(_layoutContentY);
+            var markerY = ContentYToPageSpaceY(anchorContentY);
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
-            var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
+            var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(anchorContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = FlowColumn(markerSlot);
             var markerColLeft  = _columnPlan.LeftDip(_contentLeft, markerColIndex);
-            _markers.Add((markerColLeft + anchorLeftInset - markerWidth - 6, markerY, marker, markerFmt));
+            var markerX = anchorLeftInset - markerWidth - 6;
+            if (hangingMarker)
+            {
+                markerX = anchorLeftInset + pf.FirstLineIndentPt * PxPerPoint;
+                var pen = markerX + markerWidth;
+                var stop = ParagraphTabStopLayoutPlanner.ResolveNextStop(pen,
+                    pf.TabStops.Append(new TabStop(pf.IndentLeftPt)), _doc.Page.DefaultTabStopPt, PxPerPoint);
+                firstMarkerTextInset = Math.Max(0, stop.StopPositionDip - anchorLeftInset);
+            }
+            _markers.Add((markerColLeft + markerX, markerY, marker, markerFmt));
         }
 
         // Break the cell stream into wrapped lines.
@@ -11578,7 +11727,7 @@ public sealed partial class DocumentView : Control
         // also require room for the space-after gap and at least the first line of the next paragraph;
         // if that combined block does not fit, the whole heading paragraph moves to the next page.
         var keepWithNext = pf.KeepWithNext;
-        var supportsCompleteParagraphPlanning = indentFirst == 0
+        var supportsCompleteParagraphPlanning = indentFirst == 0 && firstMarkerTextInset == 0
             && dropCapPlan is null
             && _wrapExclusions.Count == 0
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak && cell.Ch != '\t' && cell.EquationElement is null);
@@ -11660,7 +11809,8 @@ public sealed partial class DocumentView : Control
             {
                 if (i > lineStart)
                 {
-                    var breakLineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+                    var breakLineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                              (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                               (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
                     breakLineExtraInset += DropCapLineInset(lineIndex);
                     var breakLineAlignWidth = Math.Max(20, availableWidth - breakLineExtraInset);
@@ -11718,7 +11868,8 @@ public sealed partial class DocumentView : Control
             //   • everything else                      → 0
             // BP1 fix: moved BEFORE the tab check so the full margin-relative pen offset
             // (lineWidth + paraLeftInset + lineExtraInset) is available for ComputeTabMeasuredWidth.
-            var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+            var lineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                 (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
 
@@ -11796,7 +11947,8 @@ public sealed partial class DocumentView : Control
                 // AV-TAB: recompute tab widths in the partial accumulation so they use the
                 // new line's pen position (tabs reset to a fresh pen at the new lineStart).
                 // BP1 fix: the new lineIndex may change lineExtraInset — recompute it now.
-                var newLineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+                var newLineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                       (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                        (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
                 newLineExtraInset += DropCapLineInset(lineIndex);
                 for (var k = lineStart; k < i; k++)
@@ -11826,7 +11978,8 @@ public sealed partial class DocumentView : Control
                     natural = Math.Max(natural, heights[c]);
                 availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
             }
-            var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
+            var lineExtraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                                 (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
             var lineAlignWidth = Math.Max(20, availableWidth - lineExtraInset);
@@ -13162,6 +13315,10 @@ public sealed partial class DocumentView : Control
         _layoutContentY += 8;
     }
 
+    private static InlineImage? InlineDisplayImage(Run run) =>
+        run.Image ?? (run.PreservedDrawing is not null && run.PreservedDrawingPreview is { IsFloating: false } preview
+            ? preview : null);
+
     private void LayoutImageParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth)
     {
         const double gap = 6;
@@ -13275,7 +13432,7 @@ public sealed partial class DocumentView : Control
                 firstObjHeight = height;
                 break;
             }
-            if (run.Image is { IsFloating: false } firstImg)
+            if (InlineDisplayImage(run) is { IsFloating: false } firstImg)
             {
                 firstObjHeight = firstImg.HeightPt > 0 ? firstImg.HeightPt * PxPerPoint : 80;
                 break;
@@ -13302,7 +13459,7 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            if (run.Image is { IsFloating: false } image)
+            if (InlineDisplayImage(run) is { IsFloating: false } image)
             {
                 var width = image.WidthPt > 0 ? image.WidthPt * PxPerPoint : 120;
                 var height = image.HeightPt > 0 ? image.HeightPt * PxPerPoint : 80;

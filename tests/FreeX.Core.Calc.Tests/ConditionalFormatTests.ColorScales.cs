@@ -55,13 +55,11 @@ public partial class ConditionalFormatTests
         // Act
         var vp = GetViewport(wb, sheet);
 
-        // Assert: mid-range cell (50 out of 0–100) should have roughly yellow (~128, ~128, 0)
+        // Excel truncates each signed channel delta before adding it to the start color.
         var a2 = GetCell(vp, 2, 1);
         a2.Style!.FillColor.Should().NotBeNull("color scale should set a fill");
         var fill = a2.Style!.FillColor!.Value;
-        // Interpolation: R = 0 + 0.5*(255-0) = 127, G = 255 + 0.5*(0-255) = 127, B = 0
-        fill.R.Should().BeCloseTo(127, 2, "R interpolated from 0→255 at t=0.5");
-        fill.G.Should().BeCloseTo(127, 2, "G interpolated from 255→0 at t=0.5");
+        fill.Should().Be(new CellColor(127, 128, 0));
     }
 
     [Fact]

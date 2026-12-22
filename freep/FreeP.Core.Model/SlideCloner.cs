@@ -582,6 +582,7 @@ public static class SlideCloner
         var copy = new SmartArtShape
         {
             Data = source.Data is null ? null : CloneSmartArtData(source.Data),
+            PreferPreservedDrawing = source.PreferPreservedDrawing,
             QuickStyle = source.QuickStyle is null ? null : CloneSmartArtQuickStyle(source.QuickStyle),
             Colors = source.Colors is null ? null : CloneSmartArtColors(source.Colors),
             DrawingPartPath = source.DrawingPartPath,
@@ -619,6 +620,7 @@ public static class SlideCloner
     {
         var copy = CloneSmartArt(source);
         target.Data = copy.Data;
+        target.PreferPreservedDrawing = copy.PreferPreservedDrawing;
         target.QuickStyle = copy.QuickStyle;
         target.Colors = copy.Colors;
         target.DrawingPartPath = copy.DrawingPartPath;
@@ -758,16 +760,22 @@ public static class SlideCloner
             ModernAuthorProviderId = c.ModernAuthorProviderId,
             ModernAnchorKind = c.ModernAnchorKind,
             ModernAnchorXml = c.ModernAnchorXml,
+            ModernTextBodyXml = c.ModernTextBodyXml,
+            CanEditModernTextBody = c.CanEditModernTextBody,
             Xemu     = c.Xemu,
             Yemu     = c.Yemu,
             Idx      = c.Idx,
         };
+
+        clone.Mentions.AddRange(c.Mentions);
 
         foreach (var reply in c.Replies)
         {
             clone.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                ModernTextBodyXml = reply.ModernTextBodyXml,
+                CanEditModernTextBody = reply.CanEditModernTextBody,
                 ModernReplyId = mintFreshModernIds && !string.IsNullOrWhiteSpace(reply.ModernReplyId)
                     ? NewModernId()
                     : reply.ModernReplyId,
@@ -779,6 +787,7 @@ public static class SlideCloner
                 Text = reply.Text,
                 DateTime = reply.DateTime,
             });
+            clone.Replies[^1].Mentions.AddRange(reply.Mentions);
         }
 
         return clone;

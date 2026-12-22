@@ -57,7 +57,8 @@ public static partial class BuiltInFunctions
         DateTime cursor = start;
         while (cursor < end)
         {
-            DateTime yearEnd = new DateTime(cursor.Year + 1, 1, 1);
+            // The final representable year has no following January 1.
+            DateTime yearEnd = cursor.Year == 9999 ? end : new DateTime(cursor.Year + 1, 1, 1);
             DateTime segmentEnd = yearEnd < end ? yearEnd : end;
             double yearLength = DateTime.IsLeapYear(cursor.Year) ? 366.0 : 365.0;
             total += (segmentEnd - cursor).TotalDays / yearLength;

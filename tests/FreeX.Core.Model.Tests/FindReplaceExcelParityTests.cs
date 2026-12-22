@@ -63,6 +63,18 @@ public class FindReplaceExcelParityTests
     public void A_tilde_that_escapes_nothing_matches_nothing() =>
         ReplaceInText("x~y", "~", "T").Should().Be("x~y");
 
+    [Theory]
+    [InlineData("x~y", "~", "x~y")]
+    [InlineData("a~a", "~a", "T~T")]
+    [InlineData("a~a", "a~", "T~T")]
+    [InlineData("a~a", "~~", "aTa")]
+    public void Replace_tilde_escapes_follow_Excel_find_replace_rules(string text, string find, string expected) =>
+        ReplaceInText(text, find, "T").Should().Be(expected);
+
+    [Fact]
+    public void A_lone_tilde_does_not_replace_a_whole_cell() =>
+        ReplaceInText("x~y", "~", "T", whole: true).Should().Be("x~y");
+
     [Fact]
     public void Escaped_wildcards_still_match_literally() =>
         ReplaceInText("a*b a?b", "a~*b", "#").Should().Be("# a?b");
