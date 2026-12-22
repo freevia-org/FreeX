@@ -96,7 +96,22 @@ public sealed partial class DocumentView
         {
             var outlineColor = outline.Fill.Solid ?? outline.Fill.Stops.FirstOrDefault()?.Color;
             if (outlineColor is { } color)
-                painted = painted with { StrokeColor = Color(color), StrokeWidth = outline.WidthDip / PxPerPoint };
+            {
+                var strokeWidth = Math.Max(0.25, outline.WidthDip) / PxPerPoint;
+                painted = painted with
+                {
+                    StrokeColor = Color(color), StrokeWidth = strokeWidth,
+                    StrokeDash = outline.DashPattern.Count > 0
+                        ? new PdfDashPattern(outline.DashPattern.Select(segment => segment * strokeWidth).ToArray()) : null,
+                    StrokeCap = outline.RoundCap ? PdfStrokeCap.Round : outline.SquareCap ? PdfStrokeCap.Square : PdfStrokeCap.Flat,
+                    StrokeJoin = outline.Join switch
+                    {
+                        TextOutlineJoin.Miter => PdfStrokeJoin.Miter,
+                        TextOutlineJoin.Bevel => PdfStrokeJoin.Bevel,
+                        _ => PdfStrokeJoin.Round
+                    }
+                };
+            }
             if (outline.Fill.Stops.Count >= 2)
             {
                 var gradient = Gradient(outline.Fill);
@@ -257,7 +272,7 @@ public sealed partial class DocumentView
         {
             var pen = new Pen(EffectBrush(outline.Fill), Math.Max(0.25, outline.WidthDip),
                 outline.DashPattern.Count > 0 ? new DashStyle(outline.DashPattern, 0) : null,
-                outline.RoundCap ? PenLineCap.Round : PenLineCap.Flat,
+                outline.RoundCap ? PenLineCap.Round : outline.SquareCap ? PenLineCap.Square : PenLineCap.Flat,
                 outline.Join switch
                 {
                     TextOutlineJoin.Miter => PenLineJoin.Miter,

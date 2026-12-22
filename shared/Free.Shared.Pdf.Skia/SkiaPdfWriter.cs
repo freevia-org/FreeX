@@ -549,6 +549,20 @@ public static class SkiaPdfWriter
                 {
                     textPaint.Style = SKPaintStyle.Stroke;
                     textPaint.StrokeWidth = (float)text.StrokeWidth;
+                    textPaint.StrokeCap = text.StrokeCap switch
+                    {
+                        PdfStrokeCap.Round => SKStrokeCap.Round,
+                        PdfStrokeCap.Square => SKStrokeCap.Square,
+                        _ => SKStrokeCap.Butt
+                    };
+                    textPaint.StrokeJoin = text.StrokeJoin switch
+                    {
+                        PdfStrokeJoin.Round => SKStrokeJoin.Round,
+                        PdfStrokeJoin.Bevel => SKStrokeJoin.Bevel,
+                        _ => SKStrokeJoin.Miter
+                    };
+                    using var dash = CreateDashEffect(text.StrokeDash);
+                    textPaint.PathEffect = dash;
                     textPaint.Color = ToSkColor(colorOverride ?? outline);
                     if (colorOverride is null)
                     {
@@ -558,6 +572,7 @@ public static class SkiaPdfWriter
                     using var strokeShader = textPaint.Shader;
                     textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint, text.Glyphs);
                     textPaint.Shader = null;
+                    textPaint.PathEffect = null;
                     textPaint.Style = SKPaintStyle.Fill;
                     textPaint.Color = ToSkColor(colorOverride ?? text.Color);
                 }

@@ -136,6 +136,7 @@ public static class PdfContentPagePlacement
                         Y = MapY(text.Y),
                         FontSize = MapLength(text.FontSize),
                         StrokeWidth = MapLength(text.StrokeWidth),
+                        StrokeDash = MapDash(text.StrokeDash),
                         FillGradient = text.FillGradient is { } gradient ? MapGradient(gradient) : null,
                         StrokeGradient = text.StrokeGradient is { } textStroke ? MapGradient(textStroke) : null,
                         FillRadialGradient = text.FillRadialGradient is { } radial ? MapRadial(radial) : null,

@@ -125,9 +125,9 @@ internal static class TextEffectsPainter
                     TextOutlineJoin.Bevel => PenLineJoin.Bevel,
                     _ => PenLineJoin.Round,
                 },
-                StartLineCap = outline.RoundCap ? PenLineCap.Round : PenLineCap.Flat,
-                EndLineCap = outline.RoundCap ? PenLineCap.Round : PenLineCap.Flat,
-                DashCap = outline.RoundCap ? PenLineCap.Round : PenLineCap.Flat,
+                StartLineCap = outline.RoundCap ? PenLineCap.Round : outline.SquareCap ? PenLineCap.Square : PenLineCap.Flat,
+                EndLineCap = outline.RoundCap ? PenLineCap.Round : outline.SquareCap ? PenLineCap.Square : PenLineCap.Flat,
+                DashCap = outline.RoundCap ? PenLineCap.Round : outline.SquareCap ? PenLineCap.Square : PenLineCap.Flat,
             };
             if (outline.DashPattern.Count > 0)
                 pen.DashStyle = new DashStyle(outline.DashPattern, 0);

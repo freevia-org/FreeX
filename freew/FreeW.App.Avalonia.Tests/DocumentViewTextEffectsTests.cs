@@ -94,7 +94,8 @@ public sealed class DocumentViewTextEffectsTests
                 .WithOutline(new TextOutlineEffect
                 {
                     WidthEmu = TextEffectUnits.PointsToEmu(1.5),
-                    Fill = TextFillEffect.Solid(TextEffectColor.FromRgb("00AA00"))
+                    Fill = TextFillEffect.Solid(TextEffectColor.FromRgb("00AA00")),
+                    Dash = "dashDot", Cap = "rnd", Join = TextOutlineJoin.Bevel
                 })
                 .WithGlow(new TextGlowEffect(TextEffectUnits.PointsToEmu(3), TextEffectColor.FromRgb("FFCC00")))
                 .WithShadow(new TextShadowEffect
@@ -142,6 +143,10 @@ public sealed class DocumentViewTextEffectsTests
             Assert.NotNull(text.FillGradient);
             Assert.NotNull(text.StrokeColor);
             Assert.True(text.StrokeWidth > 0);
+            Assert.Equal(PdfStrokeCap.Round, text.StrokeCap);
+            Assert.Equal(PdfStrokeJoin.Bevel, text.StrokeJoin);
+            Assert.Equal(new[] { 4 * text.StrokeWidth, 3 * text.StrokeWidth, text.StrokeWidth, 3 * text.StrokeWidth },
+                text.StrokeDash!.Segments);
         });
         Assert.True(ran, "The headless drawing backend must be available.");
     }
