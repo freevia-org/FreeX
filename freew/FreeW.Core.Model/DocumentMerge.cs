@@ -671,10 +671,15 @@ public static class DocumentMerge
 
         foreach (var run in paragraphs.SelectMany(paragraph => paragraph.Runs))
         {
-            if (run.ComplexField is not { Keyword: "CITATION" } field)
+            if (run.ComplexField is not { } field)
                 continue;
 
-            var instruction = ComplexFieldEngine.RewriteCitationTags(field.Instruction, ResolveTag);
+            var instruction = field.Keyword switch
+            {
+                "CITATION" => ComplexFieldEngine.RewriteCitationTags(field.Instruction, ResolveTag),
+                "BIBLIOGRAPHY" => ComplexFieldEngine.RewriteBibliographyTags(field.Instruction, ResolveTag),
+                _ => field.Instruction
+            };
             if (instruction != field.Instruction)
                 run.ComplexField = field with { Instruction = instruction };
         }
