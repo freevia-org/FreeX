@@ -6,6 +6,48 @@ namespace FreeX.Core.Formula.Tests;
 public sealed class DescriptiveStatisticsCoercionTests
 {
     [Theory]
+    [InlineData("AVERAGEA")]
+    [InlineData("MINA")]
+    [InlineData("MAXA")]
+    [InlineData("VARA")]
+    [InlineData("VARPA")]
+    [InlineData("STDEVA")]
+    [InlineData("STDEVPA")]
+    public void AStatistics_RejectDirectNonNumericTextButCountReferencedText(string function)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var evaluator = new FormulaEvaluator();
+        foreach (var argument in new[] { "\"\"", "\"abc\"", "IF(TRUE,\"\",\"x\")", "IF(TRUE,\"abc\",\"x\")" })
+            evaluator.Evaluate($"={function}(2,4,8,{argument})", sheet, workbook).Should().Be(ErrorValue.Value);
+
+        var referenced = evaluator.Evaluate($"={function}(2,4,8,A7)", sheet, workbook);
+        var zero = evaluator.Evaluate($"={function}(2,4,8,0)", sheet, workbook);
+        referenced.Should().Be(zero);
+    }
+
+    [Theory]
+    [InlineData("=DEVSQ(A1:A7)", 14.75)]
+    [InlineData("=DEVSQ(A1,A2,A3,A5,A6,A7)", 8)]
+    [InlineData("=DEVSQ(2,4,8,\"5\")", 18.75)]
+    [InlineData("=DEVSQ(2,4,8,IF(TRUE,\"5\",\"x\"))", 18.75)]
+    public void Devsq_SeparatesReferencedValuesFromDirectArguments(string formula, double expected)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        new FormulaEvaluator().Evaluate(formula, sheet, workbook)
+            .Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(expected, 1e-12);
+    }
+
+    [Theory]
+    [InlineData("=DEVSQ(A5,A6,A7)")]
+    [InlineData("=DEVSQ(2,4,8,IF(TRUE,\"abc\",\"x\"))")]
+    public void Devsq_HandlesNonNumericReferencesAndDirectText(string formula)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var expected = formula.StartsWith("=DEVSQ(A", StringComparison.Ordinal) ? ErrorValue.Num : ErrorValue.Value;
+        new FormulaEvaluator().Evaluate(formula, sheet, workbook).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("=SKEW(A1:A7)", 0.48156304844927)]
     [InlineData("=SKEW.P(A1:A7)", 0.278030555653963)]
     [InlineData("=KURT(A1:A7)", -1.69951163458776)]
