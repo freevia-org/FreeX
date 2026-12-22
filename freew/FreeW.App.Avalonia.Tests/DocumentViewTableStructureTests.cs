@@ -173,6 +173,139 @@ public sealed class DocumentViewTableStructureTests
 
     // ── row insert below ──────────────────────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryRow_RespectsBreakSettingAtPageBoundary(bool allowBreak)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(3, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            table.Rows[0].Cells[0] = new TableCell("Header");
+            table.Rows[2].AllowBreakAcrossPages = allowBreak;
+            for (var row = 1; row <= 2; row++)
+            {
+                var cell = table.Rows[row].Cells[0];
+                cell.Paragraphs.Clear();
+                for (var line = 0; line < (row == 1 ? 12 : 15); line++)
+                    cell.Paragraphs.Add(new Paragraph($"R{row} line {line:D2}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var hits = GetTableCellHits(view);
+            var pages = hits.Where(hit => hit.Row == 2)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
+            if (allowBreak)
+            {
+                pages.Should().Contain(0);
+                pages.Should().Contain(1);
+            }
+            else
+                pages.Should().ContainSingle().Which.Should().BeGreaterThan(0);
+            foreach (var page in pages)
+                hits.Where(hit => hit.Row == 0)
+                    .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Should().Contain(page);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            for (var line = 0; line < 15; line++)
+                pdfText.Should().Contain($"R2 line {line:D2}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OversizedHeader_ContinuesAcrossPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var line = 0; line < 40; line++)
+                cell.Paragraphs.Add(new Paragraph($"Header line {line:D2}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            GetTableCellHits(view).Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y))
+                .Distinct().Count().Should().BeGreaterThan(1);
+            string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text)).Should().Contain("Header line 39");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OversizedRow_ContinuesTextAndRepeatsHeaderOnPhysicalPages(bool allowBreak)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var table = Table.Create(70, 2);
+            table.Rows[0].IsRepeatingHeader = true;
+            table.Rows[1].AllowBreakAcrossPages = allowBreak;
+            table.Rows[0].Cells[0] = new TableCell("Header");
+            var cell = table.Rows[1].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var i = 0; i < 100; i++)
+                cell.Paragraphs.Add(new Paragraph($"Line {i:D3}"));
+            table.Rows[1].Cells[1] = new TableCell("Short cell");
+            for (var row = 2; row < table.Rows.Count; row++)
+                table.Rows[row].Cells[0] = new TableCell($"Following row {row}");
+            doc.Blocks.Add(table);
+
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 6000));
+            var hits = GetTableCellHits(view);
+            var bodyPages = hits.Where(hit => hit.Row > 0)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
+            bodyPages.Length.Should().BeGreaterThan(1);
+            if (!allowBreak)
+                bodyPages[0].Should().BeGreaterThan(0);
+            hits.Where(hit => hit.Row == 0)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct()
+                .Should().Contain(bodyPages);
+            var text = view.GetPlacedForBlock(0).Where(g => g.Ch != '\0')
+                .GroupBy(g => PageIndexFromPageSpaceY(doc, g.Y))
+                .ToDictionary(g => g.Key, g => string.Concat(g.Select(x => x.Ch)));
+            foreach (var page in bodyPages)
+                text[page].Should().Contain("Header");
+            var all = string.Concat(text.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+            for (var i = 0; i < 100; i++)
+                all.Should().Contain($"Line {i:D3}");
+            all.Should().Contain("Short cell");
+            var last = view.GetPlacedForBlock(0).OrderBy(g => g.Y).ThenBy(g => g.X).Last();
+            var hit = view.HitTextOffsetForTest(new Point(last.X + last.W / 2, last.Y + last.LineHeight / 2));
+            hit.Should().NotBeNull();
+            hit!.Value.CellOffset.Should().NotBeNull();
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var pdfText = string.Concat(pdf.Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            pdfText.Should().Contain("Line 099");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task TablePageCompositionStress_UsesSharedPlanForThreeRenderedPages()
     {

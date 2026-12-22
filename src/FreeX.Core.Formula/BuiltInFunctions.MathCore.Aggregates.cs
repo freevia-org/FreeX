@@ -9,20 +9,26 @@ public static partial class BuiltInFunctions
     {
         var arrays = new List<IReadOnlyList<ScalarValue>>();
         int firstRows = -1, firstCols = -1;
+        bool shapeMismatch = false;
         foreach (var a in args)
         {
             var value = a is ReferencedScalarValue reference ? reference.Value : a;
             if (value is ErrorValue e) return e;
             if (value is RangeValue rv)
             {
+                // Excel propagates errors in array arguments even when their
+                // dimensions differ. Check the contents before shape validation.
+                foreach (var cell in rv.Cells)
+                    if (cell is ErrorValue cellError) return cellError;
                 if (firstRows == -1) { firstRows = rv.RowCount; firstCols = rv.ColCount; }
-                else if (rv.RowCount != firstRows || rv.ColCount != firstCols) return ErrorValue.Value;
+                else if (rv.RowCount != firstRows || rv.ColCount != firstCols) shapeMismatch = true;
                 arrays.Add(rv.Flatten());
             }
             // SUMPRODUCT treats nonnumeric entries as zero, including direct
             // logical arguments and single-cell references.
             else arrays.Add([value]);
         }
+        if (shapeMismatch) return ErrorValue.Value;
         if (arrays.Count == 0) return new NumberValue(0);
         int len = arrays[0].Count;
         for (int k = 1; k < arrays.Count; k++)
