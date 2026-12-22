@@ -8108,14 +8108,28 @@ public static partial class DocxWriter
             if (!string.IsNullOrEmpty(name))
                 headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ColumnLetter(c + 1)}1", name));
         }
+        if (chart.Kind == ChartKind.Bubble)
+            for (var c = 0; c < chart.Series.Count; c++)
+            {
+                var name = chart.Series[c].Name;
+                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{BubbleSizeColumn(chart, c)}1",
+                    $"{(string.IsNullOrEmpty(name) ? $"Series {c + 1}" : name)} Size"));
+            }
         if (headerRow.HasElements)
             sheetData.Add(headerRow);
 
-        for (var rowIdx = 0; rowIdx < chart.Categories.Count; rowIdx++)
+        var rowCount = Math.Max(chart.Categories.Count, chart.Series.Select(series => series.Values.Count).DefaultIfEmpty().Max());
+        for (var rowIdx = 0; rowIdx < rowCount; rowIdx++)
         {
             var rowNumber = rowIdx + 2; // data starts on row 2
             var row = new XElement(s + "row", new XAttribute("r", rowNumber));
-            row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"A{rowNumber}", chart.Categories[rowIdx]));
+            if (rowIdx < chart.Categories.Count)
+            {
+                if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble)
+                    row.Add(ChartNumberCell(s, $"A{rowNumber}", ChartXValue(chart.Categories[rowIdx], rowIdx)));
+                else
+                    row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"A{rowNumber}", chart.Categories[rowIdx]));
+            }
             for (var c = 0; c < chart.Series.Count; c++)
             {
                 var values = chart.Series[c].Values;
@@ -8124,6 +8138,11 @@ public static partial class DocxWriter
                         new XAttribute("r", $"{ColumnLetter(c + 1)}{rowNumber}"),
                         new XElement(s + "v", values[rowIdx].ToString(System.Globalization.CultureInfo.InvariantCulture))));
             }
+            if (chart.Kind == ChartKind.Bubble)
+                for (var c = 0; c < chart.Series.Count; c++)
+                    if (rowIdx < chart.Series[c].Values.Count)
+                        row.Add(ChartNumberCell(s, $"{BubbleSizeColumn(chart, c)}{rowNumber}",
+                            ChartKindNormalizer.BubbleSizeAt(chart.Series[c], rowIdx)));
             sheetData.Add(row);
         }
 
@@ -8141,6 +8160,16 @@ public static partial class DocxWriter
             declaration: null,
             WritePart);
     }
+
+    private static XElement ChartNumberCell(XNamespace s, string address, double value) =>
+        new(s + "c", new XAttribute("r", address),
+            new XElement(s + "v", value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    private static string BubbleSizeColumn(Chart chart, int index) => ColumnLetter(chart.Series.Count + 1 + index);
+
+    private static double ChartXValue(string category, int index) =>
+        double.TryParse(category, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var x)
+            && double.IsFinite(x) ? x : index + 1;
 
     /// <summary>Builds a c:title carrying a single rich-text run with the chart title text.</summary>
     private static XElement BuildChartTitle(string title) =>
@@ -8266,10 +8295,7 @@ public static partial class DocxWriter
             // than a non-numeric one, so it takes the same ordinal fallback this line already uses.
             // (The sibling READ path, ReadNumberCache in DocxReader, was guarded in r547;
             // this write-side parse of category TEXT was missed because it is not a cache parse.)
-            xValues.Add(double.TryParse(chart.Categories[i], System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var x) && double.IsFinite(x)
-                ? x
-                : i + 1);
+            xValues.Add(ChartXValue(chart.Categories[i], i));
 
         ser.Add(new XElement(C + "xVal",
             new XElement(C + "numRef",
