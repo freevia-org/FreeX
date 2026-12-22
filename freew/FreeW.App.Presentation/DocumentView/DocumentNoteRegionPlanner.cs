@@ -1068,8 +1068,6 @@ public static class DocumentNoteRegionPlanner
     {
         var state = new FootnoteFragmentState(new DocumentNoteRegionRow(0, 0, "", text, 0));
         var (_, _, lines, _, _) = state.Take(int.MaxValue, contentWidthDip - metrics.IndentLeftDip, metrics, measureText);
-        if (text.EndsWith('\n') || text.EndsWith('\r'))
-            lines++;
         return metrics.FontFamily is null
             ? Math.Ceiling(lines * metrics.LineHeightDip)
             : lines * metrics.LineHeightDip;
@@ -1090,11 +1088,13 @@ public static class DocumentNoteRegionPlanner
         public bool Finished { get; private set; }
         private readonly string _text = row.Text.ReplaceLineEndings("\n");
         private int _offset;
+        private bool _pendingTrailingLine;
         public int Offset => _offset;
 
         public void Restore(int offset)
         {
             _offset = offset;
+            _pendingTrailingLine = offset == _text.Length && _text.EndsWith('\n');
             Finished = false;
         }
 
@@ -1102,6 +1102,12 @@ public static class DocumentNoteRegionPlanner
             int maxLines, double width, NoteTextMetrics metrics, Func<NoteRowLayout, string, double>? measureText)
         {
             var start = _offset;
+            if (_pendingTrailingLine)
+            {
+                _pendingTrailingLine = false;
+                Finished = true;
+                return (string.Empty, start, 1, true, string.Empty);
+            }
             var end = start;
             var next = start;
             var lines = 0;
@@ -1123,9 +1129,21 @@ public static class DocumentNoteRegionPlanner
                 lines++;
             }
 
+            if (next == _text.Length && end < next && _text[end] == '\n')
+            {
+                // A terminal break owns an empty line, even when it falls on the page boundary.
+                if (lines < maxLines)
+                {
+                    end = next;
+                    lines++;
+                }
+                else
+                    _pendingTrailingLine = true;
+            }
+
             var separator = next > end ? _text[end..next] : string.Empty;
             _offset = next;
-            Finished = _offset >= _text.Length;
+            Finished = _offset >= _text.Length && !_pendingTrailingLine;
             return (_text[start..end], start, Math.Max(1, lines), Finished, separator);
         }
 
