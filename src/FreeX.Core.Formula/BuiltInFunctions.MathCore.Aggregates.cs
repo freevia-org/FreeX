@@ -284,28 +284,32 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Lcm(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        long result = 1;
+        // Excel coerces all arguments before checking the numeric domain. A zero
+        // makes the result zero only after later errors and invalid values are checked.
+        var numbers = new List<double>(args.Count);
         foreach (var a in args)
         {
             if (a is ErrorValue e) return e;
             if (a is ReferencedScalarValue referenced)
             {
                 if (TryReferencedNumber(referenced, out double value, out var refError))
-                {
-                    if (!double.IsFinite(value) || value < 0 || value > long.MaxValue) return ErrorValue.Num;
-                    long referencedNumber = (long)value;
-                    if (referencedNumber == 0) return new NumberValue(0);
-                    long referencedGcd = GcdCalc(result, referencedNumber);
-                    if (result / referencedGcd > long.MaxValue / referencedNumber) return ErrorValue.Num;
-                    result = result / referencedGcd * referencedNumber;
-                }
+                    numbers.Add(value);
                 else if (refError is not null) return refError;
+                else if (referenced.Value is BoolValue) return ErrorValue.Value;
+                else if (referenced.Value is TextValue) numbers.Add(ToNumber(referenced.Value));
                 continue;
             }
-            double d = ToNumber(a);
+            if (a is BoolValue) return ErrorValue.Value;
+            numbers.Add(ToNumber(a));
+        }
+
+        if (numbers.Count == 0) return ErrorValue.Value;
+        long result = 1;
+        foreach (double d in numbers)
+        {
             if (!double.IsFinite(d) || d < 0 || d > long.MaxValue) return ErrorValue.Num;
             long n = (long)d;
-            if (n == 0) return new NumberValue(0);
+            if (n == 0 || result == 0) { result = 0; continue; }
             long g = GcdCalc(result, n);
             // Check overflow before multiplying
             if (result / g > long.MaxValue / n) return ErrorValue.Num;
