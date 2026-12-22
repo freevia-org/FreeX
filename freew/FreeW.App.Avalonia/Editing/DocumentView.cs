@@ -13240,6 +13240,24 @@ public sealed partial class DocumentView : Control
         var lastTableSlot = -1;
         int SlotAt(double y) => Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
 
+        // Schedule rows before painting merged cells so a logical span can be
+        // projected onto the physical slots its constituent rows actually occupy.
+        double[]? mergedRowStarts = null;
+        if (_viewMode == DocumentViewMode.PrintLayout && _layoutTextAreaHeight > 0
+            && tableLayoutPlan.HasVerticalMerges && tableLayoutPlan.FloatingPosition is null
+            && cellSpacingInset == 0 && rowHeights.All(height => height <= CurrentSectionTextHeight))
+        {
+            var savedY = _layoutContentY;
+            mergedRowStarts = new double[rowHeights.Length];
+            for (var index = 0; index < rowHeights.Length; index++)
+            {
+                var start = ReserveContentY(rowHeights[index]);
+                mergedRowStarts[index] = start;
+                _layoutContentY = start + rowHeights[index];
+            }
+            _layoutContentY = savedY;
+        }
+
         void RenderTableRow(int r, double? reservedContentY = null)
         {
             var row = table.Rows[r];
@@ -13303,6 +13321,38 @@ public sealed partial class DocumentView : Control
             var currentSlot = _layoutTextAreaHeight > 0 ? SlotAt(_layoutContentY) : 0;
             var currentBand = _footnoteBandHeightByPage.TryGetValue(currentSlot / _layoutSlotsPerPage, out var bandHeight)
                 ? bandHeight : 0;
+            (List<double> Heights, Dictionary<int, NestedTableFlow> Nested) MeasureCellFlow(
+                TableCell cell, int startCol, int span, List<List<CellWrappedLine>> paragraphs,
+                List<(double Before, double After)> spacings)
+            {
+                var margins = ResolveCellMargins(cell);
+                var width = Math.Max(10, colWidths.Skip(startCol).Take(span).Sum()
+                    - (margins.LeftPt + margins.RightPt) * PxPerPoint);
+                var tables = OrderedCellTables(cell);
+                var flows = tables.ToDictionary(item => item.Index,
+                    item => MeasureNestedTableFlow(item.Table, blockIndex, width));
+                var heights = new List<double>();
+                var nestedIndex = 0;
+                void AddNestedThrough(int paragraphIndex)
+                {
+                    while (nestedIndex < tables.Count && tables[nestedIndex].Offset <= paragraphIndex)
+                    {
+                        var nested = tables[nestedIndex++];
+                        heights.AddRange(flows[nested.Index].Groups.Select(group => group.Height));
+                    }
+                }
+                for (var index = 0; index < paragraphs.Count; index++)
+                {
+                    AddNestedThrough(index);
+                    var lines = paragraphs[index];
+                    heights.AddRange(lines.Select((line, lineIndex) => Math.Max(0.01, line.Height
+                        + (lineIndex == 0 ? spacings[index].Before : 0)
+                        + (lineIndex == lines.Count - 1 ? spacings[index].After : 0))));
+                }
+                AddNestedThrough(int.MaxValue);
+                return (heights, flows);
+            }
+
             if (reservedContentY is null && _viewMode == DocumentViewMode.PrintLayout
                 && _layoutTextAreaHeight > 0
                 && CanFragmentRow(r)
@@ -13314,32 +13364,9 @@ public sealed partial class DocumentView : Control
                 var cells = measured.Select(cell =>
                 {
                     var margins = ResolveCellMargins(cell.Cell);
-                    var width = Math.Max(10, colWidths.Skip(cell.StartCol).Take(cell.Span).Sum()
-                        - (margins.LeftPt + margins.RightPt) * PxPerPoint);
-                    var tables = OrderedCellTables(cell.Cell);
-                    var flows = tables.ToDictionary(item => item.Index,
-                        item => MeasureNestedTableFlow(item.Table, blockIndex, width));
-                    nestedFlows.Add(flows);
-                    var heights = new List<double>();
-                    var nestedIndex = 0;
-                    void AddNestedThrough(int paragraphIndex)
-                    {
-                        while (nestedIndex < tables.Count && tables[nestedIndex].Offset <= paragraphIndex)
-                        {
-                            var nested = tables[nestedIndex++];
-                            heights.AddRange(flows[nested.Index].Groups.Select(group => group.Height));
-                        }
-                    }
-                    for (var index = 0; index < cell.CellParas.Count; index++)
-                    {
-                        AddNestedThrough(index);
-                        var lines = cell.CellParas[index];
-                        heights.AddRange(lines.Select((line, lineIndex) => Math.Max(0.01, line.Height
-                            + (lineIndex == 0 ? cell.ParagraphSpacings[index].Before : 0)
-                            + (lineIndex == lines.Count - 1 ? cell.ParagraphSpacings[index].After : 0))));
-                    }
-                    AddNestedThrough(int.MaxValue);
-                    return new TableRowFragmentCell(heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint);
+                    var flow = MeasureCellFlow(cell.Cell, cell.StartCol, cell.Span, cell.CellParas, cell.ParagraphSpacings);
+                    nestedFlows.Add(flow.Nested);
+                    return new TableRowFragmentCell(flow.Heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint);
                 }).ToArray();
                 var headers = Enumerable.Range(0, r)
                     .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
@@ -13449,7 +13476,33 @@ public sealed partial class DocumentView : Control
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
-                if (fragments is null)
+                var mergedSegments = new List<(double Start, double Height)>();
+                if (mergedRowStarts is not null && mergedEndRow > r)
+                {
+                    for (var index = r; index <= mergedEndRow; index++)
+                    {
+                        var start = mergedRowStarts[index];
+                        if (mergedSegments.Count > 0 && SlotAt(mergedSegments[^1].Start) == SlotAt(start))
+                        {
+                            var previous = mergedSegments[^1];
+                            mergedSegments[^1] = (previous.Start, previous.Height + rowHeights[index]);
+                        }
+                        else
+                            mergedSegments.Add((start, rowHeights[index]));
+                    }
+                }
+                if (mergedSegments.Count > 1)
+                {
+                    foreach (var segment in mergedSegments)
+                    {
+                        var segmentRect = new Rect(cellX + ColumnLeftFor(segment.Start) - ColumnLeftFor(rowContentY),
+                            ContentYToPageSpaceY(segment.Start), cellWidth, segment.Height);
+                        _rects.Add((segmentRect, fill, borders,
+                            cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
+                        _cellHits.Add((segmentRect, blockIndex, r, startCol));
+                    }
+                }
+                else if (fragments is null)
                 {
                     _rects.Add((rect, fill, borders,
                         cellBorderPlan.HasVisibleEdges || cellBorderPlan.HasVisibleDiagonals ? cellBorderPlan : null));
@@ -13505,6 +13558,22 @@ public sealed partial class DocumentView : Control
                     verticalPadForOffset);
                 var contentTopY = rect.Top + topPad + vAlignOffset;
 
+                IReadOnlyList<TableRowItemPlacement>? cellItems = fragments?.CellItems[measuredIndex];
+                IReadOnlyList<double>? cellStarts = fragments is null ? null : fragmentStarts;
+                Dictionary<int, NestedTableFlow>? cellFlows = fragments is null ? null : nestedFlows[measuredIndex];
+                if (mergedSegments.Count > 1)
+                {
+                    var flow = MeasureCellFlow(cellModel, startCol, span, cellParas, paragraphSpacings);
+                    var segmentHeights = mergedSegments.Select(segment => segment.Height).ToArray();
+                    cellItems = TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad + vAlignOffset)
+                        ?? TableRowFragmentPlanner.PlaceWithinSegments(flow.Heights, segmentHeights, topPad);
+                    if (cellItems is not null)
+                    {
+                        cellStarts = mergedSegments.Select(segment => segment.Start).ToArray();
+                        cellFlows = flow.Nested;
+                    }
+                }
+
                 var ty = contentTopY;
                 var firstCellGlyph = _placed.Count;
                 var firstCellHyphen = _automaticHyphenGlyphs.Count;
@@ -13515,18 +13584,18 @@ public sealed partial class DocumentView : Control
                 var lastPaintY = contentTopY;
                 (double Y, double XShift) PaintPosition(int index, double fallbackY)
                 {
-                    if (fragments is null || index >= fragments.CellItems[measuredIndex].Count)
+                    if (cellItems is null || cellStarts is null || index >= cellItems.Count)
                         return (fallbackY, 0);
-                    var item = fragments.CellItems[measuredIndex][index];
-                    return (ContentYToPageSpaceY(fragmentStarts[item.FragmentIndex]) + item.OffsetY,
-                        ColumnLeftFor(fragmentStarts[item.FragmentIndex]) - ColumnLeftFor(rowContentY));
+                    var item = cellItems[index];
+                    return (ContentYToPageSpaceY(cellStarts[item.FragmentIndex]) + item.OffsetY,
+                        ColumnLeftFor(cellStarts[item.FragmentIndex]) - ColumnLeftFor(rowContentY));
                 }
                 double PaintNested((int Offset, Table Table, int Index) nested, double y)
                 {
                     IReadOnlyList<(double XShift, double Y)>? positions = null;
-                    if (fragments is not null)
+                    if (cellItems is not null && cellFlows is not null)
                     {
-                        var flow = nestedFlows[measuredIndex][nested.Index];
+                        var flow = cellFlows[nested.Index];
                         var rowPositions = new (double XShift, double Y)[flow.RowHeights.Count];
                         foreach (var group in flow.Groups)
                         {
@@ -13567,7 +13636,7 @@ public sealed partial class DocumentView : Control
                         // are not added to editable table-cell character offsets.
                         var markerPosition = PaintPosition(itemIndex, ty);
                         _markers.Add((rect.Left + leftPad + markerPosition.XShift,
-                            markerPosition.Y + (fragments is null ? 0 : paragraphSpacing.Before), preservedMarker.Text, fmt));
+                            markerPosition.Y + (cellItems is null ? 0 : paragraphSpacing.Before), preservedMarker.Text, fmt));
                     }
 
                     var lastLineEndX = rect.Left + leftPad + markerInset;
@@ -13577,7 +13646,7 @@ public sealed partial class DocumentView : Control
                     {
                         var line = paraLines[lineIndex];
                         var position = PaintPosition(itemIndex++, ty);
-                        var paintY = position.Y + (fragments is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
+                        var paintY = position.Y + (cellItems is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
                         lastPaintY = paintY;
                         var lineHeight = line.Height;
                         var tx = rect.Left + leftPad + markerInset + position.XShift;
@@ -13687,7 +13756,7 @@ public sealed partial class DocumentView : Control
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
                     var sentinelX = lastLineEndX;
-                    var sentinelY = fragments is not null && lastParaLine.HasValue ? lastPaintY : lastParaLine.HasValue
+                    var sentinelY = cellItems is not null && lastParaLine.HasValue ? lastPaintY : lastParaLine.HasValue
                         ? ty - paragraphSpacing.After - lastParaLine.Value.Height
                         : contentTopY;
                     var sentinelH = lastParaLine.HasValue ? lastParaLine.Value.Height : Build("A", fmt).Height;
@@ -13705,13 +13774,24 @@ public sealed partial class DocumentView : Control
                 }
                 if (row.HeightRule == TableRowHeightRule.Exact && row.HeightPt is > 0)
                 {
-                    var clipTop = rect.Top + topPad;
-                    var clipBottom = Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint);
+                    (double Top, double Bottom) ClipBounds(double y)
+                    {
+                        if (mergedSegments.Count > 1)
+                        {
+                            foreach (var segment in mergedSegments)
+                            {
+                                var top = ContentYToPageSpaceY(segment.Start);
+                                if (y >= top - 0.01 && y < top + segment.Height + 0.01)
+                                    return (top, top + segment.Height);
+                            }
+                        }
+                        var clipTop = rect.Top + topPad;
+                        return (clipTop, Math.Max(clipTop, rect.Top + mergedSpanHeight - paintMargins.BottomPt * PxPerPoint));
+                    }
                     for (var i = firstCellGlyph; i < _placed.Count; i++)
                     {
                         var glyph = _placed[i];
-                        var top = clipTop;
-                        var bottom = clipBottom;
+                        var (top, bottom) = ClipBounds(glyph.Y);
                         if (glyph.PaintClip is { } existing)
                         {
                             top = Math.Max(top, glyph.Y + existing.Top);
@@ -13722,8 +13802,7 @@ public sealed partial class DocumentView : Control
                     for (var i = firstCellHyphen; i < _automaticHyphenGlyphs.Count; i++)
                     {
                         var glyph = _automaticHyphenGlyphs[i];
-                        var top = clipTop;
-                        var bottom = clipBottom;
+                        var (top, bottom) = ClipBounds(glyph.Y);
                         if (glyph.PaintClip is { } existing)
                         {
                             top = Math.Max(top, glyph.Y + existing.Top);
@@ -13762,7 +13841,7 @@ public sealed partial class DocumentView : Control
                 }
             }
 
-            RenderTableRow(r);
+            RenderTableRow(r, mergedRowStarts?[r]);
             if (_layoutTextAreaHeight > 0)
                 lastTableSlot = SlotAt(_layoutContentY - 0.000001);
         }
