@@ -34020,11 +34020,8 @@ public sealed partial class DocumentView : Control
 
         try
         {
-        // Optional: thin dashed group bounding frame for debuggability.
-        context.DrawRectangle(null,
-            new Pen(new SolidColorBrush(Color.FromArgb(0x44, 0x44, 0x44, 0x44)), 0.5,
-                new DashStyle([2, 2], 0)),
-            gd.Rect);
+        // Clip in group space after applying its transform, just as the PDF group does.
+        using var clip = context.PushClip(gd.Rect);
 
         foreach (var child in gd.Children)
         {
