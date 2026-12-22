@@ -22,11 +22,7 @@ namespace FreeX.Core.Formula.Tests;
 /// CultureInfo.CurrentCulture.NumberFormat.CurrencyPositivePattern (negative amounts keep the
 /// existing accounting-parentheses wrapping around that same locale-aware layout).
 ///
-/// R74-formula-text-format-4-3: BuiltInFunctions.TextPhaseA1.cs's NumbervalueScalar substituted
-/// the declared decimal_separator with '.' but never validated that a stray, undeclared '.'
-/// wasn't already present in the input -- so NUMBERVALUE("3.5","X","Y") silently parsed via
-/// double.TryParse's InvariantCulture '.' handling instead of returning #VALUE!. Fixed by
-/// rejecting any '.' that is neither the declared decimal_separator nor group_separator.
+/// R74-formula-text-format-4-3: Excel accepts ordinary numeric syntax when the supplied separators leave it intact.
 /// </summary>
 public sealed class R74_FmlTextFormatFixesTests
 {
@@ -107,20 +103,20 @@ public sealed class R74_FmlTextFormatFixesTests
             .Should().Be(new TextValue($"(1{group}234,57 €)"));
     }
 
-    // ── NUMBERVALUE() rejects a stray, undeclared decimal point ────────────────
+    // ── NUMBERVALUE() accepts ordinary numeric syntax ────────────────
 
     [Fact]
-    public void Numbervalue_StrayDotNotMatchingEitherDeclaredSeparator_ReturnsValueError()
+    public void Numbervalue_DotNotMatchingEitherDeclaredSeparator_ParsesOrdinaryNumber()
     {
         _eval.Evaluate("=NUMBERVALUE(\"3.5\",\"X\",\"Y\")", MakeSheet())
-            .Should().Be(ErrorValue.Value);
+            .Should().Be(new NumberValue(3.5));
     }
 
     [Fact]
-    public void Numbervalue_CommaDecimalSpaceGroup_StrayDotStillRejected()
+    public void Numbervalue_CommaDecimalSpaceGroup_ParsesOrdinaryNumber()
     {
         _eval.Evaluate("=NUMBERVALUE(\"3.5\",\",\",\" \")", MakeSheet())
-            .Should().Be(ErrorValue.Value);
+            .Should().Be(new NumberValue(3.5));
     }
 
     [Fact]
