@@ -121,9 +121,7 @@ public sealed partial class MainWindow
         PageSetupDialogFields fields,
         PageSetupDialogAction requestedAction)
     {
-        // Page Setup currently targets the active sheet in this shell. Other Page Layout ribbon
-        // actions use CreatePageLayoutCommandSession to preserve their existing grouped-sheet behavior.
-        var build = new PageLayoutCommandSession([sheet.Id]).TryPlanPageSetup(
+        var build = CreatePageLayoutCommandSession().TryPlanPageSetup(
             sheet,
             fields,
             requestedAction);
