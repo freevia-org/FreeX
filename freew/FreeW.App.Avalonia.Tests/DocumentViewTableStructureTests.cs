@@ -223,6 +223,63 @@ public sealed class DocumentViewTableStructureTests
     }
 
     [Fact]
+    public async Task NestedTableRows_FlowAcrossPagesWithMergedGroupsAndCaretTargets()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var outer = Table.Create(2, 1);
+            outer.Rows[0].IsRepeatingHeader = true;
+            outer.Rows[0].Cells[0] = new TableCell("Outer header");
+            var cell = outer.Rows[1].Cells[0];
+            cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(new Paragraph("Before nested"));
+            cell.Paragraphs.Add(new Paragraph("After nested"));
+            var nested = Table.Create(18, 2);
+            for (var row = 0; row < nested.Rows.Count; row++)
+            {
+                nested.Rows[row].HeightPt = 30;
+                nested.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                nested.Rows[row].Cells[0] = new TableCell($"N{row:D2}");
+                nested.Rows[row].Cells[1] = new TableCell($"Value{row:D2}");
+            }
+            nested.Rows[1].Cells[0].VerticalMerge = VerticalMergeState.Restart;
+            nested.Rows[2].Cells[0].VerticalMerge = VerticalMergeState.Continue;
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(1);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 6000));
+
+            var field = typeof(DocumentView).GetField("_nestedCaretStops", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var stops = ((System.Collections.IEnumerable)field.GetValue(view)!).Cast<object>().ToArray();
+            Rect CellFor(Paragraph paragraph)
+            {
+                var stop = stops.First(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item), paragraph));
+                return (Rect)stop.GetType().GetProperty("Cell")!.GetValue(stop)!;
+            }
+            var first = CellFor(nested.Rows[0].Cells[1].Paragraphs[0]);
+            var last = CellFor(nested.Rows[17].Cells[1].Paragraphs[0]);
+            PageIndexFromPageSpaceY(doc, last.Top).Should().BeGreaterThan(PageIndexFromPageSpaceY(doc, first.Top));
+            var merged = CellFor(nested.Rows[1].Cells[0].Paragraphs[0]);
+            var continuationNeighbor = CellFor(nested.Rows[2].Cells[1].Paragraphs[0]);
+            merged.Bottom.Should().BeApproximately(continuationNeighbor.Bottom, 0.1);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            pdfText.Should().Contain("Before nested");
+            pdfText.Should().Contain("After nested");
+            for (var row = 0; row < nested.Rows.Count; row++)
+                pdfText.Should().Contain($"Value{row:D2}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task NestedVerticalMerges_SpanRowsAndAlignCaretTargets()
     {
         var ran = await OnUiThread(() =>
