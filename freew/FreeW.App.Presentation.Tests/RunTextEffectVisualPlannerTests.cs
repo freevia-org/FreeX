@@ -6,6 +6,26 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class RunTextEffectVisualPlannerTests
 {
     [Fact]
+    public void Reflection_PreservesPlacementAndFadeDirection()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(((RunTextEffects?)null).WithReflection(new TextReflectionEffect
+        {
+            ScaleX = 50000, ScaleY = -75000, SkewX = TextEffectUnits.DegreesToAngle(10),
+            SkewY = TextEffectUnits.DegreesToAngle(-5), Alignment = "br",
+            DistanceEmu = TextEffectUnits.PointsToEmu(6), DirectionAngle = TextEffectUnits.DegreesToAngle(0),
+            FadeDirectionAngle = TextEffectUnits.DegreesToAngle(45)
+        }), Scheme)!.Reflection!;
+        plan.ScaleX.Should().Be(0.5);
+        plan.ScaleY.Should().Be(-0.75);
+        plan.SkewXDegrees.Should().Be(10);
+        plan.SkewYDegrees.Should().Be(-5);
+        plan.FadeDirectionDegrees.Should().Be(45);
+        var m = plan.Transform(10, 20, 40, 30);
+        (m.A * 50 + m.C * 50 + m.E).Should().BeApproximately(58, 1e-8);
+        (m.B * 50 + m.D * 50 + m.F).Should().BeApproximately(50, 1e-8);
+    }
+
+    [Fact]
     public void Shadow_PreservesIndependentScaleSkewAndAlignment()
     {
         var plan = RunTextEffectVisualPlanner.Build(((RunTextEffects?)null).WithShadow(new TextShadowEffect

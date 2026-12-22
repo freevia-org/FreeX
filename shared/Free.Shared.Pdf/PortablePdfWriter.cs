@@ -1538,6 +1538,27 @@ public static class PortablePdfWriter
         IReadOnlyDictionary<double, PdfOpacityResource> opacityResources,
         PatternResourceSet patternResources)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+        {
+            var m = PdfRenderGeometry.GetPlacedReflectionTransform(group);
+            for (var index = 0; index < ReflectionPassCount; index++)
+            {
+                var band = PdfRenderGeometry.GetReflectionFadeBand(group, (double)index / ReflectionPassCount,
+                    (double)(index + 1) / ReflectionPassCount);
+                if (band.Count < 3) continue;
+                var opacity = ReflectionPassOpacity(group, index);
+                content.AppendLine("q");
+                AppendOpacityState(content, opacityResources.TryGetValue(opacity, out var resource) ? resource.ResourceName : null);
+                content.AppendLine($"{FormatNumber(band[0].X)} {FormatNumber(band[0].Y)} m");
+                foreach (var point in band.Skip(1)) content.AppendLine($"{FormatNumber(point.X)} {FormatNumber(point.Y)} l");
+                content.AppendLine("h W n");
+                content.AppendLine($"{FormatNumber(m.A)} {FormatNumber(m.B)} {FormatNumber(m.C)} {FormatNumber(m.D)} {FormatNumber(m.E)} {FormatNumber(m.F)} cm");
+                foreach (var op in group.Ops)
+                    AppendDrawOp(content, op, imageResources, opacityResources, patternResources, group.Parameters.Color);
+                content.AppendLine("Q");
+            }
+            return;
+        }
         var startOpacity = PdfRenderGeometry.NormalizeOpacity(group.Parameters.Opacity);
         var endOpacity = PdfRenderGeometry.NormalizeOpacity(group.Parameters.ReflectionEndOpacity);
         var startPosition = Math.Clamp(group.Parameters.ReflectionStartPosition, 0, 1);
@@ -1569,6 +1590,8 @@ public static class PortablePdfWriter
 
     private static double ReflectionPassOpacity(PdfEffectGroup group, int index)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+            return PdfRenderGeometry.PlacedReflectionOpacity(group.Parameters, (index + 0.5) / ReflectionPassCount);
         var start = PdfRenderGeometry.NormalizeOpacity(group.Parameters.Opacity);
         var end = PdfRenderGeometry.NormalizeOpacity(group.Parameters.ReflectionEndOpacity);
         var opacity = start + (end - start) * (index + 0.5) / ReflectionPassCount;
@@ -1645,6 +1668,8 @@ public static class PortablePdfWriter
     private static (double A, double B, double C, double D, double E, double F) GetReflectionTransform(
         PdfEffectGroup group)
     {
+        if (group.Parameters.ReflectionPlacement is not null)
+            return PdfRenderGeometry.GetPlacedReflectionTransform(group);
         var axisAngle = (group.Parameters.ReflectionDirectionDegrees - 90) * Math.PI / 180d;
         var cos = Math.Cos(axisAngle);
         var sin = Math.Sin(axisAngle);
