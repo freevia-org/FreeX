@@ -139,8 +139,9 @@ public static partial class BuiltInFunctions
             rawYear < int.MinValue || rawMonth < int.MinValue || rawDay < int.MinValue)
             return ErrorValue.Num;
         int year  = (int)rawYear;
-        int month = (int)rawMonth;
-        int day   = (int)rawDay;
+        // Excel floors month and day before applying rollover, including negative fractions.
+        int month = (int)Math.Floor(rawMonth);
+        int day   = (int)Math.Floor(rawDay);
         if (year >= 0 && year < 1900)
             year += 1900;
         if (year < 0 || year > 9999) return ErrorValue.Num;
