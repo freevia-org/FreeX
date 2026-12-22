@@ -137,6 +137,16 @@ public sealed class ResolvedTabStop
 /// </summary>
 public sealed class ResolvedParagraph
 {
+    /// <summary>Paint-only opacity; never used for measurement or paragraph flow.</summary>
+    public double RenderOpacity { get; internal set; } = 1;
+
+    internal ResolvedParagraph WithRenderOpacity(double opacity)
+    {
+        var copy = (ResolvedParagraph)MemberwiseClone();
+        copy.RenderOpacity = opacity;
+        return copy;
+    }
+
     public IReadOnlyList<ResolvedRun> Runs { get; init; } = Array.Empty<ResolvedRun>();
     public TextAlign Align { get; init; } = TextAlign.Left;
     /// <summary>Resolved paragraph reading direction after model/style inheritance.</summary>
@@ -191,6 +201,9 @@ public sealed class ResolvedParagraph
     /// <summary>Resolved bullet color (may differ from the run color for Char bullets).</summary>
     public SrgbColor BulletColor { get; init; } = SrgbColor.Black;
 
+    /// <summary>Opacity of the resolved marker, including explicitly transparent bullets.</summary>
+    public byte BulletAlpha { get; init; } = 255;
+
     /// <summary>Resolved bullet font family (may differ from the paragraph font for Char bullets).</summary>
     public string BulletFontFamily { get; init; } = "Calibri";
 
@@ -216,7 +229,17 @@ public sealed class ResolvedParagraph
 /// </summary>
 public sealed class ResolvedTextLayout
 {
-    public IReadOnlyList<ResolvedParagraph> Paragraphs { get; init; } = Array.Empty<ResolvedParagraph>();
+    private IReadOnlyList<ResolvedParagraph> _paragraphs = Array.Empty<ResolvedParagraph>();
+    public IReadOnlyList<ResolvedParagraph> Paragraphs { get => _paragraphs; init => _paragraphs = value; }
+
+    internal ResolvedTextLayout WithParagraphOpacities(IReadOnlyList<double> opacities)
+    {
+        if (opacities.Count != Paragraphs.Count)
+            throw new InvalidOperationException("Paragraph opacity count does not match the resolved layout.");
+        var copy = (ResolvedTextLayout)MemberwiseClone();
+        copy._paragraphs = Paragraphs.Select((paragraph, i) => paragraph.WithRenderOpacity(opacities[i])).ToArray();
+        return copy;
+    }
     public VerticalAnchor Anchor { get; init; } = VerticalAnchor.Top;
 
     /// <summary>Left inset in DIP (device-independent pixels at 96 DPI).</summary>

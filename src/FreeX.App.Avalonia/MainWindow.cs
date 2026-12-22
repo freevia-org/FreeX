@@ -560,6 +560,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private CellAddress? _lastCellPointerPressAddress;
     private long _lastCellPointerPressTimestamp;
+    private (CellAddress Address, Point Position)? _validationPointerCell;
     private CellAddress? _pivotDetailsDoubleClickHandledAddress;
     private long _pivotDetailsDoubleClickHandledTimestamp;
     private readonly FormulaRangeEditingSession _formulaRangeEditingSession = new();
@@ -6142,12 +6143,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Resolve cell bounds first — needed for both the input-message tooltip (which is
         // type-agnostic and must show during edit, matching WPF/Excel) and the arrow button
         // (which is list-DV-only and hidden during edit).
-        if (!TryGetDisplayedCellOverlayBounds(
+        if (_validationPointerCell is { } pointer && pointer.Address != _session.ActiveCell)
+            _validationPointerCell = null;
+        if (!TryGetValidationOverlayBounds(
                 viewport,
                 _session.ActiveSheet,
                 _session.ActiveCell,
                 showHeadings,
                 zoomFactor,
+                _validationPointerCell,
                 out var left,
                 out var top,
                 out var width,
@@ -10650,6 +10654,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 args.Handled = true;
                 return;
             }
+            if (point.Properties.IsLeftButtonPressed || point.Properties.IsRightButtonPressed)
+                _validationPointerCell = (address, args.GetPosition(_sheetGridHost));
             if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
                 RecordBorderDrawPress(border, displayAddress, args);
             if (point.Properties.IsLeftButtonPressed &&
