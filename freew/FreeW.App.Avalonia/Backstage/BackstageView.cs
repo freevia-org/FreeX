@@ -895,7 +895,7 @@ internal sealed partial class BackstageView : Window
             FontSize = 13,
             Margin = new Thickness(0, 8, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
+            TextAlignment = global::Avalonia.Media.TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         });
         var button = new Button
