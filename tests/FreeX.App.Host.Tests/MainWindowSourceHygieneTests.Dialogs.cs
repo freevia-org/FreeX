@@ -464,7 +464,8 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().Contain("ChartWorkflowCommandCatalog.CanOpenDialog(chart, command)");
         source.Should().Contain("ShowUnsupportedChartWorkflow(command)");
         source.Should().Contain("ChartDataLabelsPlanner.Plan(dialog.Result)");
-        source.Should().Contain("ChartAxisPlanner.Plan(dialog.Result)");
+        source.Should().Contain("ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis)");
+        source.Should().Contain("ChartAxisPlanner.PlanEdit(current, dialog.Result)");
         source.Should().Contain("UiText.Get(\"ChartAxisFormat_XAxisTitle\")");
         source.Should().Contain("UiText.Get(\"ChartAxisFormat_YAxisTitle\")");
         source.Should().Contain("ChartSeriesFormatPlanner.Plan(chart, dialog.Result)");
