@@ -176,10 +176,10 @@ public sealed partial class MainWindow
             var height = GetDisplayedRowHeight(row, zoom);
             var inset = _session.IsShowingGridlines ? Math.Max(1, zoom) : 0;
             var slot = Math.Max(0, height - 2 * inset);
-            var textTop = top + inset + (style?.VerticalAlignment switch
+            var textTop = top + inset + materialization.BaselineOffset + (style?.VerticalAlignment switch
             {
-                CellVAlign.Top => materialization.BaselineOffset,
-                CellVAlign.Center => Math.Max(0, (slot - textHeight) / 2) + materialization.BaselineOffset / 2,
+                CellVAlign.Top => 0,
+                CellVAlign.Center => Math.Max(0, (slot - textHeight) / 2),
                 _ => Math.Max(0, slot - textHeight)
             });
             AddSpilledTextGridlineErasers(layer, row.Row, columns, columnLefts, top, height, clipLeft, clipRight, cells, zoom);
