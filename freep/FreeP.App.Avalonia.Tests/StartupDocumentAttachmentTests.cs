@@ -1,3 +1,4 @@
+using Free.Shared.AppServices;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using FreeP.App.Avalonia;
@@ -30,39 +31,49 @@ public sealed class StartupDocumentAttachmentTests
         await Session.Dispatch(
                 async () =>
                 {
-                    var window = new MainWindow([deckPath]);
+                    var window = new MainWindow([deckPath],
+                        loadRecentFilesStore: null,
+                        promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                        suppressStartupRecoveryOffer: true);
                     window.Show();
+                    try
+                    {
 
-                    // Exercise the same attach/measure/render/dispatcher settling window as a
-                    // real desktop launch, rather than checking constructor state only.
-                    Dispatcher.UIThread.RunJobs();
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                    Dispatcher.UIThread.RunJobs();
+                        // Exercise the same attach/measure/render/dispatcher settling window as a
+                        // real desktop launch, rather than checking constructor state only.
+                        Dispatcher.UIThread.RunJobs();
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                        Dispatcher.UIThread.RunJobs();
 
-                    window.IsDirty.Should().BeFalse();
-                    window.DirtyGeneration.Should().Be(0);
+                        window.IsDirty.Should().BeFalse();
+                        window.DirtyGeneration.Should().Be(0);
 
-                    // Avalonia may raise a late TextChanged while attaching the notes TextBox.
-                    // Replaying the loaded value is a no-op and must not create an edit.
-                    window.NotesPaneForAccessibilityTests.Text.Should().Be("Speaker notes loaded at startup");
-                    window.NotesPaneForAccessibilityTests.Text = "Speaker notes loaded at startup";
-                    Dispatcher.UIThread.RunJobs();
-                    window.IsDirty.Should().BeFalse();
-                    window.DirtyGeneration.Should().Be(0);
+                        // Avalonia may raise a late TextChanged while attaching the notes TextBox.
+                        // Replaying the loaded value is a no-op and must not create an edit.
+                        window.NotesPaneForAccessibilityTests.Text.Should().Be("Speaker notes loaded at startup");
+                        window.NotesPaneForAccessibilityTests.Text = "Speaker notes loaded at startup";
+                        Dispatcher.UIThread.RunJobs();
+                        window.IsDirty.Should().BeFalse();
+                        window.DirtyGeneration.Should().Be(0);
 
-                    window.NotesPaneForAccessibilityTests.Text = "A genuine post-startup notes edit";
-                    Dispatcher.UIThread.RunJobs();
-                    window.IsDirty.Should().BeTrue();
-                    window.DirtyGeneration.Should().Be(1);
+                        window.NotesPaneForAccessibilityTests.Text = "A genuine post-startup notes edit";
+                        Dispatcher.UIThread.RunJobs();
+                        window.IsDirty.Should().BeTrue();
+                        window.DirtyGeneration.Should().Be(1);
 
-                    window.Editor.InsertSlide();
-                    window.IsDirty.Should().BeTrue();
+                        window.Editor.InsertSlide();
+                        window.IsDirty.Should().BeTrue();
 
-                    // Returning a value binds Dispatch's Func<Task<T>> overload. A valueless async
-                    // lambda binds the Action overload instead, making it async void: the test
-                    // returns before the body finishes and every assertion above is discarded.
-                    return true;
+                        // Returning a value binds Dispatch's Func<Task<T>> overload. A valueless async
+                        // lambda binds the Action overload instead, making it async void: the test
+                        // returns before the body finishes and every assertion above is discarded.
+                        return true;
+                    }
+                    finally
+                    {
+                        await HeadlessUiThread.CloseWindowAsync(window);
+                    }
                 },
             CancellationToken.None);
     }
