@@ -12,6 +12,76 @@ namespace FreeP.App.Avalonia.Tests;
 public sealed class ParagraphBulletOpacityRasterTests
 {
     [Fact]
+    public async Task RotatedParagraphsFollowShapeTransformAndStacking()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            foreach (double degrees in new[] { 90d, 37d })
+                CheckRotatedParagraphs(degrees);
+        });
+        Assert.True(ran);
+    }
+
+    private static void CheckRotatedParagraphs(double degrees)
+    {
+            var deck = Presentation.CreateEmpty();
+            var slide = deck.Slides[0];
+            slide.Shapes.Clear();
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 160 * 9525, OffsetYEmu = 130 * 9525,
+                ExtentCxEmu = 400 * 9525, ExtentCyEmu = 180 * 9525, RotationDeg = degrees,
+                Fill = new ShapeFill.Solid(new SrgbColor(80, 80, 80)),
+                Outline = new ShapeOutline.Visible(new SrgbColor(160, 160, 160), 4),
+                TextBody = new TextBody { Paragraphs = {
+                    Marker(BulletKind.Char, new SrgbColor(255, 0, 0)),
+                    Marker(BulletKind.Auto, new SrgbColor(0, 180, 0)) } }
+            };
+            slide.Shapes.Add(shape);
+            byte[] Render(double opacity) => Pixels(SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540,
+                [new(7, 1, 0, 0, 1, 1) { ParagraphRanges = [new(0, 0, opacity)] }]));
+            var shown = Render(1);
+            Assert.Equal(Pixels(SlideRenderer.RenderToBytes(deck, 0, 960, 540)), shown);
+            Assert.True(ColorCenterX(shown, green: false) > ColorCenterX(shown, green: true));
+            var hidden = Render(0);
+            shape.TextBody!.Paragraphs[0].BulletColor = new ThemeAwareColor(new SrgbColor(0, 0, 255));
+            Assert.Equal(hidden, Render(0));
+            shape.TextBody.Paragraphs[0].BulletColor = new ThemeAwareColor(new SrgbColor(255, 0, 0));
+            var half = Render(0.5);
+            Assert.NotEqual(hidden, half);
+            Assert.NotEqual(shown, half);
+            var fill = shape.Fill;
+            var outline = shape.Outline;
+            shape.Fill = ShapeFill.None.Instance;
+            Assert.NotEqual(hidden, Render(0));
+            shape.Fill = fill;
+            shape.Outline = ShapeOutline.None.Instance;
+            Assert.NotEqual(hidden, Render(0));
+            shape.Outline = outline;
+            slide.Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 2000 * 9525L, ExtentCyEmu = 2000 * 9525L,
+                Fill = new ShapeFill.Solid(new SrgbColor(20, 40, 60)), Outline = ShapeOutline.None.Instance });
+            var covered = Render(0.5);
+            slide.Shapes.Remove(shape);
+            Assert.Equal(Pixels(SlideRenderer.RenderToBytes(deck, 0, 960, 540)), covered);
+    }
+
+    private static double ColorCenterX(byte[] pixels, bool green)
+    {
+        long sum = 0, count = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int other = Math.Max(pixels[i], pixels[i + 2]), g = pixels[i + 1];
+            if (green ? g > other + 70 : other > g + 70)
+            {
+                sum += i / 4 % 960;
+                count++;
+            }
+        }
+        Assert.True(count > 0);
+        return (double)sum / count;
+    }
+
+    [Fact]
     public async Task VideoParagraphOpacityIncludesBulletWithoutFadingOtherParagraphs()
     {
         var ran = await HeadlessUiThread.Run(() =>

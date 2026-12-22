@@ -11,6 +11,68 @@ namespace FreeP.App.Host.Tests;
 public sealed class ParagraphBulletOpacityRasterTests
 {
     [StaFact]
+    public void RotatedParagraphsFollowShapeTransformAndStacking()
+    {
+        foreach (double degrees in new[] { 90d, 37d })
+            CheckRotatedParagraphs(degrees);
+    }
+
+    private static void CheckRotatedParagraphs(double degrees)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var shape = new SlideShape
+        {
+            Id = 7, OffsetXEmu = 160 * 9525, OffsetYEmu = 130 * 9525,
+            ExtentCxEmu = 400 * 9525, ExtentCyEmu = 180 * 9525, RotationDeg = degrees,
+            Fill = new ShapeFill.Solid(new SrgbColor(80, 80, 80)),
+            Outline = new ShapeOutline.Visible(new SrgbColor(160, 160, 160), 4),
+            TextBody = new TextBody { Paragraphs = {
+                Marker(BulletKind.Char, new SrgbColor(255, 0, 0)),
+                Marker(BulletKind.Auto, new SrgbColor(0, 180, 0)) } }
+        };
+        slide.Shapes.Add(shape);
+        byte[] Render(double opacity) => Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false,
+            [new(7, 1, 0, 0, 1, 1) { ParagraphRanges = [new(0, 0, opacity)] }]));
+        var shown = Render(1);
+        Assert.Equal(Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false)), shown);
+        Assert.True(ColorCenterX(shown, red: true) > ColorCenterX(shown, red: false));
+        Assert.True(RedStrength(Render(0)) < 30);
+        Assert.InRange(RedStrength(Render(0.5)), 1, 150);
+        var hidden = Render(0);
+        var fill = shape.Fill;
+        var outline = shape.Outline;
+        shape.Fill = ShapeFill.None.Instance;
+        Assert.NotEqual(hidden, Render(0));
+        shape.Fill = fill;
+        shape.Outline = ShapeOutline.None.Instance;
+        Assert.NotEqual(hidden, Render(0));
+        shape.Outline = outline;
+        slide.Shapes.Add(new SlideShape { Id = 8, ExtentCxEmu = 2000 * 9525L, ExtentCyEmu = 2000 * 9525L,
+            Fill = new ShapeFill.Solid(new SrgbColor(20, 40, 60)), Outline = ShapeOutline.None.Instance });
+        var covered = Render(0.5);
+        slide.Shapes.Remove(shape);
+        Assert.Equal(Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false)), covered);
+    }
+
+    private static double ColorCenterX(byte[] pixels, bool red)
+    {
+        long sum = 0, count = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int r = pixels[i + 2], g = pixels[i + 1], b = pixels[i];
+            if (red ? r > g + 70 && r > b + 70 : g > r + 70 && g > b + 70)
+            {
+                sum += i / 4 % 960;
+                count++;
+            }
+        }
+        Assert.True(count > 0);
+        return (double)sum / count;
+    }
+
+    [StaFact]
     public void VideoParagraphOpacityIncludesBulletWithoutFadingOtherParagraphs()
     {
         var deck = Presentation.CreateEmpty();
