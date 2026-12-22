@@ -87,7 +87,7 @@ public sealed partial class DocumentView
                 foreach (var cluster in clusters)
                 {
                     foreach (var glyph in cluster.Glyphs)
-                        glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale });
+                        glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale, TextOffset = cluster.TextOffset });
                     advance += cluster.Width * scale;
                 }
                 emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,

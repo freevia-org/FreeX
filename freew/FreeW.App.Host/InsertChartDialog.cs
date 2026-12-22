@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -71,8 +72,28 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
         });
 
         _dataGrid = BuildDataGrid(state);
+        UpdateBubbleColumns();
+        _kindBox.SelectionChanged += (_, _) => UpdateBubbleColumns();
         WpfDialogSurfaceSemantics.Apply(_dataGrid, surface.Field(InsertChartDialogField.Data));
         panel.Children.Add(_dataGrid);
+        var addRow = new Button
+        {
+            Content = InsertChartDialogPlanner.ResolveText(UiText.Get).AddRowLabel,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        addRow.Click += (_, _) =>
+        {
+            if (_dataGrid.ItemsSource is ObservableCollection<ChartRowViewModel> rows)
+            {
+                var count = (_dataGrid.Columns.Count - 1) / 2;
+                var row = new ChartRowViewModel(string.Empty, new string[count], new string[count]);
+                rows.Add(row);
+                _dataGrid.SelectedItem = row;
+                _dataGrid.ScrollIntoView(row);
+            }
+        };
+        panel.Children.Add(addRow);
 
         // ── OK / Cancel ──────────────────────────────────────────────────────────────────────────
         var actionPlans = InsertChartDialogPlanner.BuildActionButtons(UiText.Get);
@@ -92,19 +113,21 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
     private DataGrid BuildDataGrid(InsertChartDialogInitialState state)
     {
         var rows = state.Rows
-            .Select(row => new ChartRowViewModel(row.Category, row.SeriesValues.ToArray()))
+            .Select(row => new ChartRowViewModel(row.Category, row.SeriesValues.ToArray(),
+                row.BubbleSizes?.ToArray() ?? new string[state.SeriesNames.Count]))
             .ToList();
+        var editableRows = new ObservableCollection<ChartRowViewModel>(rows);
 
         var grid = new DataGrid
         {
             AutoGenerateColumns = false,
-            CanUserAddRows = true,
+            CanUserAddRows = false,
             CanUserDeleteRows = true,
             HeadersVisibility = DataGridHeadersVisibility.Column,
             MinHeight = 140,
             MaxHeight = 260,
             Margin = new Thickness(0, 0, 0, 0),
-            ItemsSource = rows
+            ItemsSource = editableRows
         };
 
         // Category column
@@ -128,7 +151,26 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
             });
         }
 
+        for (var s = 0; s < seriesCount; s++)
+            grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = InsertChartDialogPlanner.BubbleSizeHeader(state.SeriesNames[s], UiText.Get),
+                Binding = new System.Windows.Data.Binding($"BubbleSizes[{s}]")
+                {
+                    UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+                },
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+            });
+
         return grid;
+    }
+
+    private void UpdateBubbleColumns()
+    {
+        var bubble = InsertChartDialogPlanner.ChartTypeChoiceAt(_kindBox.SelectedIndex).Kind == ChartKind.Bubble;
+        var seriesCount = (_dataGrid.Columns.Count - 1) / 2;
+        for (var i = 1 + seriesCount; i < _dataGrid.Columns.Count; i++)
+            _dataGrid.Columns[i].Visibility = bubble ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ── Accept logic ─────────────────────────────────────────────────────────────────────────────
@@ -138,13 +180,14 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
 
         var chartType = InsertChartDialogPlanner.ChartTypeChoiceAt(_kindBox.SelectedIndex, UiText.Get);
         var rows = (_dataGrid.ItemsSource as IEnumerable<ChartRowViewModel>)?.ToList() ?? [];
-        var seriesNames = _dataGrid.Columns.Skip(1).Select(c => c.Header?.ToString() ?? string.Empty).ToArray();
+        var seriesNames = _dataGrid.Columns.Skip(1).Take((_dataGrid.Columns.Count - 1) / 2)
+            .Select(c => c.Header?.ToString() ?? string.Empty).ToArray();
         if (!InsertChartDialogPlanner.TryBuildResult(
                 chartType.Kind,
                 chartType.Grouping,
                 _titleBox.Text,
                 seriesNames,
-                rows.Select(row => new InsertChartDialogRow(row.Category, row.SeriesValues)),
+                rows.Select(row => new InsertChartDialogRow(row.Category, row.SeriesValues) { BubbleSizes = row.BubbleSizes }),
                 CultureInfo.CurrentCulture,
                 UiText.Get,
                 _seed,
@@ -179,6 +222,7 @@ internal sealed class ChartRowViewModel
 {
     public string Category { get; set; }
     public string[] SeriesValues { get; }
+    public string[] BubbleSizes { get; }
 
     public string this[int index]
     {
@@ -186,9 +230,10 @@ internal sealed class ChartRowViewModel
         set { if (index < SeriesValues.Length) SeriesValues[index] = value; }
     }
 
-    public ChartRowViewModel(string category, string[] values)
+    public ChartRowViewModel(string category, string[] values, string[] bubbleSizes)
     {
         Category = category;
         SeriesValues = values;
+        BubbleSizes = bubbleSizes;
     }
 }

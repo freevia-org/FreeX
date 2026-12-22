@@ -89,7 +89,10 @@ public static class ChartAxisTitlesDialogPlanner
 
 public sealed record InsertChartDialogRow(
     string Category,
-    IReadOnlyList<string> SeriesValues);
+    IReadOnlyList<string> SeriesValues)
+{
+    public IReadOnlyList<string>? BubbleSizes { get; init; }
+}
 
 public sealed record InsertChartDialogInitialState(
     ChartKind Kind,
@@ -133,6 +136,10 @@ public static class InsertChartDialogPlanner
     public const string DefaultTitle = ChartDataPresetCatalog.DefaultTitle;
     public const string EmptyRowsValidationMessage = "Enter at least one data row.";
     public const string CategoryColumnHeader = "Category";
+    public const string InvalidBubbleSizeMessage = "Enter a finite, non-negative bubble size no greater than 1e15.";
+
+    public static string BubbleSizeHeader(string seriesName, Func<string, string?>? getText = null) =>
+        $"{seriesName} ({new ResourceTextDescriptor("InsertChart_BubbleSize_Header", "Bubble size").Resolve(getText)})";
 
     private static readonly ResourceTextDescriptor[] Texts =
     [
@@ -278,7 +285,12 @@ public static class InsertChartDialogPlanner
                     : "0").ToArray();
             rows.Add(new InsertChartDialogRow(
                 row < source.Categories.Count ? source.Categories[row] : string.Empty,
-                values));
+                values)
+            {
+                BubbleSizes = kind == ChartKind.Bubble
+                    ? source.Series.Select(series => ChartKindNormalizer.BubbleSizeAt(series, row).ToString("G", culture)).ToArray()
+                    : null
+            });
         }
 
         if (rows.Count == 0)
@@ -357,7 +369,8 @@ public static class InsertChartDialogPlanner
         errorMessage = null;
         var rows = inputRows
             .Where(row => !string.IsNullOrWhiteSpace(row.Category)
-                || row.SeriesValues.Any(value => !string.IsNullOrWhiteSpace(value)))
+                || row.SeriesValues.Any(value => !string.IsNullOrWhiteSpace(value))
+                || (kind == ChartKind.Bubble && row.BubbleSizes?.Any(value => !string.IsNullOrWhiteSpace(value)) == true))
             .ToList();
         if (rows.Count == 0)
         {
@@ -407,6 +420,32 @@ public static class InsertChartDialogPlanner
                 target.PlotAsLine = source.PlotAsLine;
                 target.UseSecondaryAxis = source.UseSecondaryAxis;
                 target.BubbleSizes.AddRange(source.BubbleSizes.Take(target.Values.Count));
+            }
+        }
+
+        if (kind == ChartKind.Bubble && rows.Any(row => row.BubbleSizes is not null))
+        {
+            for (var seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
+            {
+                var series = chart.Series[seriesIndex];
+                series.BubbleSizes.Clear();
+                for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+                {
+                    var sizes = rows[rowIndex].BubbleSizes;
+                    var input = sizes is not null && seriesIndex < sizes.Count ? sizes[seriesIndex] : null;
+                    if (string.IsNullOrWhiteSpace(input))
+                    {
+                        series.BubbleSizes.Add(ChartKindNormalizer.BubbleSizeAt(series, rowIndex));
+                        continue;
+                    }
+                    if (!double.TryParse(input, NumberStyles.Float, culture, out var size)
+                        || !double.IsFinite(size) || size < 0 || size > 1e15)
+                    {
+                        errorMessage = new ResourceTextDescriptor("InsertChart_BubbleSize_Validation", InvalidBubbleSizeMessage).Resolve(getText);
+                        return false;
+                    }
+                    series.BubbleSizes.Add(size);
+                }
             }
         }
 
