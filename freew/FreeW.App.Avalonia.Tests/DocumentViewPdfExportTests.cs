@@ -919,6 +919,23 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_PreservesLogicalBidiTextAndShapedPositions() =>
+        Session.Dispatch(() =>
+        {
+            const string text = "abc \u05E9\u05B8\u05DC\u05D5\u05DD 123";
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(text, RunFormatting.Default));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var labels = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                .OfType<PdfText>().ToList();
+            string.Concat(labels.Select(label => label.Text)).Should().Be(text);
+            labels.Should().Contain(label => label.Glyphs != null && label.Glyphs.Count > 0);
+            labels.Select(label => label.X).Distinct().Count().Should().BeGreaterThan(1);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesTableSurfacesBeforeCellText() =>
         Session.Dispatch(() =>
         {
