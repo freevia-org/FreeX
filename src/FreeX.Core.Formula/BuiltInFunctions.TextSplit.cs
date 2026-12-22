@@ -72,6 +72,7 @@ public static partial class BuiltInFunctions
         options = new TextExtractOptions(
             delimiters,
             instanceNum,
+            args.Count > 2 && args[2] is not OmittedOptionalOrdinalArgumentValue,
             matchMode == 1 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal,
             matchEndMode == 1,
             ifNotFound);
@@ -84,7 +85,9 @@ public static partial class BuiltInFunctions
 
         var text = ToText(value);
         if (text.Length == 0)
-            return options.Delimiters.Any(delimiter => delimiter.Length == 0) ? TextResult("") : options.IfNotFound;
+            return options.Delimiters.Any(delimiter => delimiter.Length == 0)
+                ? TextResult("")
+                : options.HasExplicitInstance ? ErrorValue.Value : options.IfNotFound;
 
         var textLength = text.Length;
         // Use long arithmetic here: Math.Abs(int) throws OverflowException for int.MinValue
@@ -403,6 +406,7 @@ public static partial class BuiltInFunctions
     private readonly record struct TextExtractOptions(
         IReadOnlyList<string> Delimiters,
         int InstanceNum,
+        bool HasExplicitInstance,
         StringComparison Comparison,
         bool MatchEnd,
         ScalarValue IfNotFound);

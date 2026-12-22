@@ -72,6 +72,34 @@ public sealed class ExcelParityModernTextTests
     }
 
     [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",1)")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",-1)")]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",1,0,1,\"missing\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",1,0,0,\"missing\")")]
+    [InlineData("=TEXTBEFORE(A1,\"x\",1)")]
+    [InlineData("=TEXTAFTER(A1,\"x\",1)")]
+    public void TextBeforeAfter_ExplicitInstanceOnEmptyTextReturnsValueError(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+    }
+
+    [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\")")]
+    public void TextBeforeAfter_OmittedInstanceOnEmptyTextReturnsNa(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.NA);
+    }
+
+    [Theory]
+    [InlineData("=TEXTBEFORE(\"\",\"x\",,,,\"missing\")")]
+    [InlineData("=TEXTAFTER(\"\",\"x\",,,,\"missing\")")]
+    public void TextBeforeAfter_OmittedInstanceOnEmptyTextUsesFallback(string formula)
+    {
+        _eval.Evaluate(formula, Sheet()).Should().Be(new TextValue("missing"));
+    }
+
+    [Theory]
     [InlineData("=TEXTBEFORE(1/0,NA())")]
     [InlineData("=TEXTAFTER(1/0,NA())")]
     public void TextBeforeAfter_DirectTextArgumentErrorTakesPrecedenceOverDelimiterErrors(string formula)
