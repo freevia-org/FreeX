@@ -11,18 +11,17 @@ public static partial class BuiltInFunctions
         int firstRows = -1, firstCols = -1;
         foreach (var a in args)
         {
-            if (a is ErrorValue e) return e;
-            if (a is RangeValue rv)
+            var value = a is ReferencedScalarValue reference ? reference.Value : a;
+            if (value is ErrorValue e) return e;
+            if (value is RangeValue rv)
             {
                 if (firstRows == -1) { firstRows = rv.RowCount; firstCols = rv.ColCount; }
                 else if (rv.RowCount != firstRows || rv.ColCount != firstCols) return ErrorValue.Value;
                 arrays.Add(rv.Flatten());
             }
-            // Preserve the existing direct-scalar behavior; logical entries in
-            // ranges and array constants are handled as nonnumeric below.
-            else if (a is BoolValue bv) arrays.Add([new NumberValue(bv.Value ? 1 : 0)]);
-            else if (a is NumberValue nv) arrays.Add([nv]);
-            else arrays.Add([a]);
+            // SUMPRODUCT treats nonnumeric entries as zero, including direct
+            // logical arguments and single-cell references.
+            else arrays.Add([value]);
         }
         if (arrays.Count == 0) return new NumberValue(0);
         int len = arrays[0].Count;
