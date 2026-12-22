@@ -343,6 +343,38 @@ public sealed class CustomGeomEffectsTests
     }
 
     [Fact]
+    public void Compositor_CustomPaths_PreservesIndependentPaintAndWinding()
+    {
+        static CustomGeometryPath Rectangle(bool reverse, bool fill, bool stroke)
+        {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100, Fill = fill, Stroke = stroke };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            return path;
+        }
+
+        var shape = new SlideShape { Id = 1, Kind = SlideShapeKind.AutoShape,
+            ExtentCxEmu = 952500, ExtentCyEmu = 952500 };
+        shape.CustomGeometry.Add(Rectangle(false, true, false));
+        shape.CustomGeometry.Add(Rectangle(true, true, true));
+        var p = PresentationModel.CreateEmpty();
+        p.Slides[0].Shapes.Clear();
+        p.Slides[0].Shapes.Add(shape);
+
+        var op = SlideCompositor.Compose(p, p.Slides[0]).OfType<DrawOp.Shape>().Single();
+        var paths = op.PathPaints!;
+        paths.Should().HaveCount(2);
+        paths[0].Fill.Should().BeTrue();
+        paths[0].Stroke.Should().BeFalse();
+        paths[1].Stroke.Should().BeTrue();
+        paths[0].Geometry.Contours.Single().Segments[0].End.Should().NotBe(
+            paths[1].Geometry.Contours.Single().Segments[0].End);
+    }
+
+    [Fact]
     public void Compositor_CustomGeometry_OverridesPreset()
     {
         var path = new CustomGeometryPath { PathW = 100, PathH = 100 };

@@ -832,10 +832,19 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawGeometry(bool strokeOutline)
         {
             if (_geometry is null) return;
-            dc.DrawGeometry(
-                MakeBrush(shape.Fill, bounds),
-                strokeOutline ? MakePen(shape.Outline) : null,
-                _geometry);
+            var brush = MakeBrush(shape.Fill, bounds);
+            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            if (shape.PathPaints is not { } paths)
+            {
+                dc.DrawGeometry(brush, pen, _geometry);
+                return;
+            }
+            foreach (var path in paths)
+            {
+                var geometry = AvaloniaSlideGeometryFactory.ToGeometry(path.Geometry);
+                if (geometry is not null)
+                    dc.DrawGeometry(path.Fill ? brush : null, path.Stroke ? pen : null, geometry);
+            }
         }
 
         public readonly void PaintMaterial(ShapeMaterialRenderPlan material)

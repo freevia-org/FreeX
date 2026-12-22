@@ -1107,7 +1107,11 @@ public static class ShapeGeometryAdjustmentPlanner
                 case CustomSegmentKind.ArcTo:
                 {
                     if (!DrawingMlCustomArc.IsFinite(segment))
-                        return false;
+                    {
+                        if (index == segmentIndex)
+                            return false;
+                        break;
+                    }
                     var wR = segment.WR;
                     var hR = segment.HR;
                     var startOffset = DrawingMlCustomArc.Offset(wR, hR, segment.StAng);

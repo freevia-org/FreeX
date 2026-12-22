@@ -919,11 +919,19 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.DrawGeometry(null, pen, pg);
         }
 
-        public readonly void DrawGeometry(bool strokeOutline) =>
-            dc.DrawGeometry(
-                MakeBrush(shape.Fill, bounds),
-                strokeOutline ? MakePen(shape.Outline) : null,
-                Geo);
+        public readonly void DrawGeometry(bool strokeOutline)
+        {
+            var brush = MakeBrush(shape.Fill, bounds);
+            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            if (shape.PathPaints is not { } paths)
+            {
+                dc.DrawGeometry(brush, pen, Geo);
+                return;
+            }
+            foreach (var path in paths)
+                dc.DrawGeometry(path.Fill ? brush : null, path.Stroke ? pen : null,
+                    ContourListToGeometry(path.Geometry));
+        }
 
         public readonly void PaintMaterial(ShapeMaterialRenderPlan material) =>
             RenderImportedShapeMaterial(dc, material, Geo);
