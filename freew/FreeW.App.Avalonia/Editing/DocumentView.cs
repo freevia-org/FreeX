@@ -6606,7 +6606,9 @@ public sealed partial class DocumentView : Control
     private static double SmartArtLabelInset(double width) => Math.Min(4, Math.Max(0, width / 4));
 
     private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width) =>
-        new(text, Face(format), FontSizePx(format), BrushFor(format.ColorHex),
+        new(text, new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+                format.Italic ? FontStyle.Italic : FontStyle.Normal,
+                format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
             global::Avalonia.Media.TextAlignment.Center, TextWrapping.Wrap, TextTrimming.None, null,
             FlowDirection.LeftToRight, maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)));
 
