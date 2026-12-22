@@ -814,13 +814,13 @@ public sealed class DocumentViewFloatingFO3Tests
             var view = new DocumentView();
             view.LoadDocument(doc);
             view.Measure(new Size(816, 2000));
-            var drawing = new Avalonia.Media.DrawingGroup();
+            var drawing = new global::Avalonia.Media.DrawingGroup();
             using (var context = drawing.Open())
                 view.DrawFloatingGroupsForTest(context);
 
-            static System.Collections.Generic.IEnumerable<Avalonia.Media.DrawingGroup> Groups(Avalonia.Media.Drawing item)
+            static System.Collections.Generic.IEnumerable<global::Avalonia.Media.DrawingGroup> Groups(global::Avalonia.Media.Drawing item)
             {
-                if (item is not Avalonia.Media.DrawingGroup group)
+                if (item is not global::Avalonia.Media.DrawingGroup group)
                     yield break;
                 yield return group;
                 foreach (var child in group.Children)
@@ -830,7 +830,7 @@ public sealed class DocumentViewFloatingFO3Tests
 
             var clips = Groups(drawing).Where(group => group.ClipGeometry is not null).ToArray();
             clips.Length.Should().BeGreaterThanOrEqualTo(2, "each nested group clips independently");
-            drawing.Children.OfType<Avalonia.Media.GeometryDrawing>().Should().BeEmpty(
+            drawing.Children.OfType<global::Avalonia.Media.GeometryDrawing>().Should().BeEmpty(
                 "unselected groups do not paint a diagnostic border outside their clip");
         });
         ran.Should().BeTrue();

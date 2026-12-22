@@ -21,7 +21,7 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    internal void DrawFloatingGroupsForTest(Avalonia.Media.DrawingContext context)
+    internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
     {
         foreach (var group in _floatingGroups)
             DrawFloatingGroup(context, group);
