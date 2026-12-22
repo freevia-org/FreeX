@@ -195,11 +195,14 @@ public sealed class PresentationMainWindowReviewPaneCoordinator
         var menu = native.CreateMenu();
         foreach (var candidate in picker.Candidates)
         {
+            bool duplicateLabel = picker.Candidates.Count(c => c.Label == candidate.Label) > 1;
             var plan = new PresentationCommentMentionNativeItemPlan(
-                candidate.Label,
+                duplicateLabel
+                    ? $"{candidate.Label} ({(string.IsNullOrWhiteSpace(candidate.UserId) ? candidate.AuthorId : candidate.UserId)})"
+                    : candidate.Label,
                 PresentationSemanticIdentityCatalog.BuildCommentMentionCandidateTag(
                     tag,
-                    candidate.InsertToken),
+                    duplicateLabel ? candidate.IdentityKey : candidate.InsertToken),
                 candidate);
             var item = native.CreateItem(plan);
             native.BindClick(item, () => _session.ApplyCommentMention(

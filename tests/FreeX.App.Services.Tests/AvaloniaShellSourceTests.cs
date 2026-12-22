@@ -876,7 +876,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_selectAllMenuItem.Click += (_, _) => RunGuarded(() => ExecuteNativeEditMenuCommandAsync(NativeMenuItemId.SelectAll));");
         var focusedEditBlock = ExtractSourceBlock(nativeEditSource,
             "if (GetNativeTextEditMenuTarget() is { } editor)",
-            "// A modeless dialog");
+            "if (IsNativeEditMenuBlockedForWorksheet())");
         focusedEditBlock.Should().Contain("!editor.IsReadOnly");
         focusedEditBlock.Should().Contain("editor.Undo();");
         focusedEditBlock.Should().Contain("editor.Redo();");
@@ -890,7 +890,7 @@ public sealed class AvaloniaShellSourceTests
         focusedEditBlock.Should().NotContain("UndoLastEdit");
         focusedEditBlock.Should().NotContain("RedoLastEdit");
         var workbookEditBlock = ExtractSourceBlock(nativeEditSource,
-            "if (IsNativeEditMenuFocusedInOwnedDialog())",
+            "if (IsNativeEditMenuBlockedForWorksheet())",
             "internal void RefreshNativeTextEditMenuAvailability()");
         workbookEditBlock.Should().Contain("return;");
         workbookEditBlock.Should().Contain("UndoLastEdit();");
@@ -2222,7 +2222,7 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("SortDialogPlanner.CreateCommandPlan(sortKeys, options, hasHeaders)");
         sessionSource.Should().Contain("sortPlan.CreateCommand");
         sessionSource.Should().Contain("\"Select at least two rows to sort.\"");
-        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasHeaderRow(sheet, range)");
+        quickSortSource.Should().Contain("QuickAnalysisSelectionReader.HasSortHeaderRow(sheet, range)");
 
         source.Should().Contain("private readonly NativeMenuItem _sortAscendingMenuItem = new();");
         source.Should().Contain("private readonly NativeMenuItem _sortDescendingMenuItem = new();");
@@ -6055,14 +6055,15 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().NotContain("Patterns = [\"*.csv\", \"*.tsv\", \"*.tab\", \"*.txt\"]");
         getDataSource.Should().Contain("ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind)");
         getDataSource.Should().Contain("ImportDataPlanner.PreviewText(decodedText, options");
-        getDataSource.Should().Contain("ImportDataPlanner.ResolveDelimiter(options, decodedText)");
+        var parserSource = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "GetDataSnapshotParser.cs"));
+        getDataSource.Should().Contain("GetDataSnapshotParser.ParseAsync(");
+        parserSource.Should().Contain("Task.Run(");
+        parserSource.Should().Contain("ImportDataPlanner.ResolveDelimiter(options, decodedText)");
+        parserSource.Should().Contain("new DelimitedTextFileAdapter(");
+        parserSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
+        parserSource.Should().Contain("textAdapter.Load(textStream)");
 
-        // The parse reuses the existing delimited-text reader and applies via ImportSheetCommand on the
-        // shared session command path; the source (including its resolved anchor) is remembered so
-        // Refresh can re-run it back into the same anchor rather than the current selection.
-        getDataSource.Should().Contain("new DelimitedTextFileAdapter(");
-        getDataSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
-        getDataSource.Should().Contain("imported = adapter.Load(stream);");
+        // The shared session command path remembers the source and its resolved anchor for Refresh.
         getDataSource.Should().Contain("WorkbookImportWorkflow.ApplyImportedWorkbookEdit(");
         getDataSource.Should().Contain("command => _session.ExecuteImportCommand(command,");
         getDataSource.Should().Contain("new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)");
@@ -6072,7 +6073,7 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().NotContain("new ImportSheetCommand(");
         getDataSource.Should().Contain("_session.AddSheet()");
         getDataSource.Should().Contain("new WorkbookImportRefreshSource(");
-        getDataSource.Should().Contain("private async Task RefreshImportedDataAsync()");
+        getDataSource.Should().Contain("private Task RefreshImportedDataAsync()");
         getDataSource.Should().Contain("EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook))");
         getDataSource.Should().Contain("FileByteReadWorkflow.ReadLocalPathAsync(path)");
 

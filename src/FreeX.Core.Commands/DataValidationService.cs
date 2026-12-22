@@ -469,7 +469,16 @@ public static partial class DataValidationService
         if (rendered is null)
             return dv.ErrorMessage ?? "Value must be text.";
 
-        double length = rendered.Length;
+        // Modern Excel counts a UTF-16 surrogate pair as one character for LEN-style
+        // validation. Combining marks and variation selectors still count separately.
+        var characterCount = 0;
+        for (var i = 0; i < rendered.Length; i++)
+        {
+            if (i + 1 < rendered.Length && char.IsSurrogatePair(rendered[i], rendered[i + 1]))
+                i++;
+            characterCount++;
+        }
+        double length = characterCount;
 
         if (!DataValidationBoundsParser.TryParseNumberBound(dv.Formula1, sheet, address, dv.AppliesTo.Start, workbook, out var v1))
             return null;

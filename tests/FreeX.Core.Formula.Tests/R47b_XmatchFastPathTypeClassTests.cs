@@ -5,16 +5,7 @@ using Xunit;
 
 namespace FreeX.Core.Formula.Tests;
 
-/// <summary>
-/// R47b-xmatch-fastpath-typeclass (r46-deferred xmatch-approx-fast-path-typeclass): the
-/// approximate-match scan in FormulaEvaluator.LookupFastPaths.cs's
-/// TryFindDirectApproximateXmatchIndex (the bare-range-literal fast path for XMATCH/XLOOKUP)
-/// lacked the type-class filter that r46 added to the general, non-fast-path implementation
-/// (BuiltInFunctions.Lookup.Modern.cs's TryFindApproximateMatchIndexLinear): a text or boolean
-/// candidate must never qualify as a numeric "next larger/smaller" approximate match. Without
-/// the filter, mixed-type-order comparisons let a text candidate silently win the approximate
-/// scan against a purely numeric lookup value.
-/// </summary>
+/// <summary>Modern approximate lookup compares values across type classes.</summary>
 public sealed class R47b_XmatchFastPathTypeClassTests
 {
     private readonly FormulaEvaluator _eval = new();
@@ -28,25 +19,22 @@ public sealed class R47b_XmatchFastPathTypeClassTests
     }
 
     [Fact]
-    public void Xmatch_FastPath_Approximate_TextCandidateAmongNumeric_DoesNotQualifyAsNextLarger()
+    public void Xmatch_FastPath_Approximate_TextCandidateCanQualifyAsNextLarger()
     {
-        // {5, "Banana", "Apple"}: no numeric candidate is >= 15, so the two text candidates must
-        // not be considered eligible substitutes for a numeric "next larger" match -- the result
-        // must be #N/A, not a match on "Apple" (which mixed-type ordering would otherwise win).
+        // Excel 16.0 returns row 3 ("Apple") as the next larger value after 15.
         var sheet = MakeSheet(
             (1, 1, new NumberValue(5)),
             (2, 1, new TextValue("Banana")),
             (3, 1, new TextValue("Apple")));
 
-        _eval.Evaluate("=XMATCH(15,A1:A3,1)", sheet).Should().Be(ErrorValue.NA);
+        _eval.Evaluate("=XMATCH(15,A1:A3,1)", sheet).Should().Be(new NumberValue(3));
     }
 
     [Fact]
     public void Xmatch_FastPath_Approximate_QualifyingNumericCandidate_StillMatches()
     {
         // Sibling no-regression guard: with a genuine qualifying numeric candidate (20 >= 15)
-        // present alongside a text value, the numeric candidate must still be found and the
-        // text value must still be correctly excluded.
+        // present alongside a text value, the numeric candidate is the closest larger value.
         var sheet = MakeSheet(
             (1, 1, new NumberValue(5)),
             (2, 1, new NumberValue(20)),

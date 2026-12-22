@@ -339,6 +339,104 @@ public sealed class FloatingObjectRenderTests
     }
 
     [StaFact]
+    public void FloatingShapeCharacters_RenderSmallCapsAndTracking()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 150, 80, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+        };
+        var text = new Paragraph();
+        text.Runs.Add(new Run("aB", RunFormatting.Default with
+        {
+            SmallCaps = true, FontSizePt = 10, CharacterSpacingPt = 2
+        }));
+        shape.TextParagraphs.Add(text);
+        var document = new TextDocument();
+        var anchor = new Paragraph();
+        anchor.Runs.Add(Run.FromShape(shape));
+        document.Blocks.Add(anchor);
+        var view = new DocumentView();
+        var canvas = new Canvas();
+        view.LoadModel(document);
+        view.SetFloatingCanvas(canvas);
+        var glyphs = LogicalDescendants<Canvas>(canvas.Children.OfType<Border>().Single()).Single()
+            .Children.OfType<TextBlock>().ToArray();
+        glyphs.Select(g => g.Text).Should().Equal("A", "B");
+        glyphs[0].FontSize.Should().BeApproximately(8 * 96.0 / 72, 0.01);
+        glyphs[1].FontSize.Should().BeApproximately(10 * 96.0 / 72, 0.01);
+        text.PlainText.Should().Be("aB");
+    }
+
+    [StaFact]
+    public void FloatingShapeCharacters_RenderJoinedShadingAndBorder()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 150, 80, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+        };
+        var text = new Paragraph();
+        text.Runs.Add(new Run("Decorated", RunFormatting.Default with
+        {
+            HighlightColorHex = "#FFFF00",
+            CharacterBorder = new ParagraphBorder("#C00000", 1) { LineStyle = BorderLineStyle.Dashed }
+        }));
+        shape.TextParagraphs.Add(text);
+        var document = new TextDocument();
+        var anchor = new Paragraph();
+        anchor.Runs.Add(Run.FromShape(shape));
+        document.Blocks.Add(anchor);
+        var view = new DocumentView();
+        var canvas = new Canvas();
+        view.LoadModel(document);
+        view.SetFloatingCanvas(canvas);
+
+        var textCanvas = LogicalDescendants<Canvas>(canvas.Children.OfType<Border>().Single()).Single();
+        var shade = textCanvas.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
+        var borders = textCanvas.Children.OfType<System.Windows.Shapes.Line>().ToArray();
+        borders.Should().HaveCount(4);
+        textCanvas.Children.IndexOf(shade).Should().BeLessThan(textCanvas.Children.IndexOf(borders[0]));
+        borders[0].StrokeDashArray.Should().Equal(4, 3);
+    }
+
+    [StaFact]
+    public void FloatingShapeParagraphs_RenderShadingAndBorderBehindText()
+    {
+        var shape = new Shape(ShapeKind.TextBox, 150, 80, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront }
+        };
+        var text = new Paragraph
+        {
+            Formatting = ParagraphFormatting.Default with
+            {
+                ShadingColorHex = "#FFFF00",
+                ShadingPattern = ShadingPattern.Pct25,
+                Border = new ParagraphBorder("#C00000", 1, BottomOnly: true)
+                { LineStyle = BorderLineStyle.Dashed }
+            }
+        };
+        text.Runs.Add(new Run("Decorated"));
+        shape.TextParagraphs.Add(text);
+        var document = new TextDocument();
+        var anchor = new Paragraph();
+        anchor.Runs.Add(Run.FromShape(shape));
+        document.Blocks.Add(anchor);
+        var view = new DocumentView();
+        var canvas = new Canvas();
+        view.LoadModel(document);
+        view.SetFloatingCanvas(canvas);
+
+        var textCanvas = LogicalDescendants<Canvas>(canvas.Children.OfType<Border>().Single()).Single();
+        var shade = textCanvas.Children.OfType<System.Windows.Shapes.Rectangle>().Single();
+        shade.Fill.Should().BeOfType<DrawingBrush>();
+        var border = textCanvas.Children.OfType<System.Windows.Shapes.Line>().Single();
+        border.StrokeDashArray.Should().Equal(4, 3);
+        textCanvas.Children.IndexOf(shade).Should().BeLessThan(textCanvas.Children.IndexOf(border));
+        textCanvas.Children.IndexOf(border).Should().BeLessThan(
+            textCanvas.Children.IndexOf(textCanvas.Children.OfType<TextBlock>().First()));
+    }
+
+    [StaFact]
     public void FloatingShapeLists_RenderNumberingAndNestedHangingIndent()
     {
         var shape = new Shape(ShapeKind.TextBox, 150, 100, "#FFFFFF")

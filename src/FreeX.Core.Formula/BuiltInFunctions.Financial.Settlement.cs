@@ -4,16 +4,28 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    private static bool IsSupportedSettlementDayCount(double settlement, double maturity, int basis, bool uses1904DateSystem)
+    {
+        // Excel's DISC, INTRATE and RECEIVED reject dates beyond this serial in
+        // the 1904 system for calendar-based bases 0, 1 and 4. Bases 2 and 3
+        // use actual serial-day differences and continue to work above it.
+        // The date arguments are truncated before the boundary is checked.
+        const double lastCalendarDayCountSerial1904 = 2955541;
+        return !uses1904DateSystem || basis is 2 or 3 ||
+            (Math.Floor(settlement) <= lastCalendarDayCountSerial1904 &&
+             Math.Floor(maturity) <= lastCalendarDayCountSerial1904);
+    }
+
     // -- Settlement and discount helpers ----------------------------------
 
     private static ScalarValue Disc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => DiscScalar(values[0], values[1], values[2], values[3], values[4]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => DiscScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue DiscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue basisValue)
+    private static ScalarValue DiscScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue priceValue, ScalarValue redemptionValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -23,8 +35,9 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (pr <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -35,10 +48,10 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => IntrateScalar(values[0], values[1], values[2], values[3], values[4]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => IntrateScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue IntrateScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue investmentValue, ScalarValue redemptionValue, ScalarValue basisValue)
+    private static ScalarValue IntrateScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue investmentValue, ScalarValue redemptionValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -48,8 +61,9 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || redemption <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         if (dcf <= 0) return ErrorValue.Num;
@@ -60,10 +74,10 @@ public static partial class BuiltInFunctions
     {
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => ReceivedScalar(values[0], values[1], values[2], values[3], values[4]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], basisArg], values => ReceivedScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue ReceivedScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue investmentValue, ScalarValue discountValue, ScalarValue basisValue)
+    private static ScalarValue ReceivedScalar(ScalarValue settlementValue, ScalarValue maturityValue, ScalarValue investmentValue, ScalarValue discountValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double settlement = ToNumber(settlementValue);
         double maturity = ToNumber(maturityValue);
@@ -73,8 +87,9 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (investment <= 0 || discount <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(settlement, out DateTime sd) ||
-            !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
+        if (!IsSupportedSettlementDayCount(settlement, maturity, basis, uses1904DateSystem)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(settlement, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(maturity, out DateTime md, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         double dcf = DayCountFraction(sd, md, basis);
         double denom = 1 - discount * dcf;
@@ -87,10 +102,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var basisArg = args.Count > 6 ? args[6] : BlankValue.Instance;
         var calcMethodArg = args.Count > 7 ? args[7] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg, calcMethodArg], values => AccrintScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7]));
+        return MapScalarArgs([args[0], args[1], args[2], args[3], args[4], args[5], basisArg, calcMethodArg], values => AccrintScalar(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue AccrintScalar(ScalarValue issueValue, ScalarValue firstInterestValue, ScalarValue settlementValue, ScalarValue rateValue, ScalarValue parValue, ScalarValue frequencyValue, ScalarValue basisValue, ScalarValue calcMethodValue)
+    private static ScalarValue AccrintScalar(ScalarValue issueValue, ScalarValue firstInterestValue, ScalarValue settlementValue, ScalarValue rateValue, ScalarValue parValue, ScalarValue frequencyValue, ScalarValue basisValue, ScalarValue calcMethodValue, bool uses1904DateSystem)
     {
         double issue = ToNumber(issueValue);
         double firstInterest = ToNumber(firstInterestValue);
@@ -107,9 +122,9 @@ public static partial class BuiltInFunctions
         // Excel: ACCRINT returns #NUM! for any frequency other than 1, 2 or 4 (same rule enforced by
         // every sibling bond/coupon function in this file set -- see R28-financial-functions-deep-2-2).
         if (freq != 1 && freq != 2 && freq != 4) return ErrorValue.Num;
-        if (!TryGetFinancialDate(issue, out DateTime sd) ||
-            !TryGetFinancialDate(firstInterest, out DateTime fi) ||
-            !TryGetFinancialDate(settlement, out DateTime sett)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(issue, out DateTime sd, uses1904DateSystem) ||
+            !TryGetFinancialDate(firstInterest, out DateTime fi, uses1904DateSystem) ||
+            !TryGetFinancialDate(settlement, out DateTime sett, uses1904DateSystem)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
         // On an issue-aligned first-coupon schedule, Excel's FALSE method starts at the coupon period
         // immediately before first_interest, even when settlement precedes that quasi-coupon date (which
@@ -174,10 +189,10 @@ public static partial class BuiltInFunctions
         if (FirstError(args) is { } e) return e;
         var parArg = args.Count > 3 ? args[3] : BlankValue.Instance;
         var basisArg = args.Count > 4 ? args[4] : BlankValue.Instance;
-        return MapScalarArgs([args[0], args[1], args[2], parArg, basisArg], values => AccrintmScalar(values[0], values[1], values[2], values[3], values[4]));
+        return MapScalarArgs([args[0], args[1], args[2], parArg, basisArg], values => AccrintmScalar(values[0], values[1], values[2], values[3], values[4], ctx.Uses1904DateSystem));
     }
 
-    private static ScalarValue AccrintmScalar(ScalarValue issueValue, ScalarValue settlementValue, ScalarValue rateValue, ScalarValue parValue, ScalarValue basisValue)
+    private static ScalarValue AccrintmScalar(ScalarValue issueValue, ScalarValue settlementValue, ScalarValue rateValue, ScalarValue parValue, ScalarValue basisValue, bool uses1904DateSystem)
     {
         double issue = ToNumber(issueValue);
         double settlement = ToNumber(settlementValue);
@@ -188,8 +203,8 @@ public static partial class BuiltInFunctions
             return ErrorValue.Num;
         if (!TryGetFinancialBasis(basisValue, out int basis)) return ErrorValue.Num;
         if (rate <= 0 || par <= 0) return ErrorValue.Num;
-        if (!TryGetFinancialDate(issue, out DateTime issueDate) ||
-            !TryGetFinancialDate(settlement, out DateTime settlementDate)) return ErrorValue.Num;
+        if (!TryGetFinancialDate(issue, out DateTime issueDate, uses1904DateSystem) ||
+            !TryGetFinancialDate(settlement, out DateTime settlementDate, uses1904DateSystem)) return ErrorValue.Num;
         if (issueDate >= settlementDate) return ErrorValue.Num;
         double dcf = DayCountFraction(issueDate, settlementDate, basis);
         return NumberResult(par * rate * dcf);

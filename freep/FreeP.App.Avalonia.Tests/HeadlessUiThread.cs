@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Free.Shared.AppServices;
 
 namespace FreeP.App.Avalonia.Tests;
 
@@ -19,6 +20,41 @@ namespace FreeP.App.Avalonia.Tests;
 /// </summary>
 internal static class HeadlessUiThread
 {
+    /// <summary>Closes the test window even when the dispatched assertions fail.</summary>
+    internal static Task<bool> RunWithWindow(Action<MainWindow> action) => RunAsync(async () =>
+    {
+        var window = new MainWindow(
+            Array.Empty<string>(),
+            loadRecentFilesStore: null,
+            promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+            suppressStartupRecoveryOffer: true);
+        try
+        {
+            action(window);
+        }
+        finally
+        {
+            await CloseWindowAsync(window);
+        }
+    });
+
+    private static async Task CloseWindowAsync(MainWindow window)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
+
+        window.Closed += OnClosed;
+        try
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        }
+        finally
+        {
+            window.Closed -= OnClosed;
+        }
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreePHeadlessApp).Assembly);
 

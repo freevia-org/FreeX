@@ -38,6 +38,7 @@ public class ExcelProtectedSheetAllowListTests
     public void DeleteRows_WithPermission_AllowedWhenRowFullyUnlocked()
     {
         var (_, s, ctx) = Setup(true, SheetProtectionPermission.DeleteRows);
+        s.RowStyles[3] = s.GetEffectiveStyleId(3, 1);
         new DeleteRowsCommand(s.Id, 3).Apply(ctx).Success.Should().BeTrue();
     }
 
@@ -52,7 +53,85 @@ public class ExcelProtectedSheetAllowListTests
     public void DeleteColumns_WithPermission_AllowedWhenColumnFullyUnlocked()
     {
         var (_, s, ctx) = Setup(true, SheetProtectionPermission.DeleteColumns);
+        s.ColumnStyles[2] = s.GetEffectiveStyleId(1, 2);
         new DeleteColumnsCommand(s.Id, 2).Apply(ctx).Success.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeleteAxis_WithPermission_RejectsUnlockingOnlyTheUsedArea(bool rows)
+    {
+        var (_, s, ctx) = Setup(true, SheetProtectionPermission.DeleteRows, SheetProtectionPermission.DeleteColumns);
+        IWorkbookCommand command = rows
+            ? new DeleteRowsCommand(s.Id, 3)
+            : new DeleteColumnsCommand(s.Id, 2);
+        command.Apply(ctx).Success.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeleteAxis_WithUnlockedDefault_RejectsAnExplicitLockedCellOutsideUsedArea(bool rows)
+    {
+        var (_, s, ctx) = Setup(true, SheetProtectionPermission.DeleteRows, SheetProtectionPermission.DeleteColumns);
+        if (rows)
+        {
+            s.RowStyles[3] = s.GetEffectiveStyleId(3, 1);
+            s.SetStyleOnly(3, CellAddress.MaxCol, StyleId.Default);
+        }
+        else
+        {
+            s.ColumnStyles[2] = s.GetEffectiveStyleId(1, 2);
+            s.SetStyleOnly(CellAddress.MaxRow, 2, StyleId.Default);
+        }
+        IWorkbookCommand command = rows
+            ? new DeleteRowsCommand(s.Id, 3)
+            : new DeleteColumnsCommand(s.Id, 2);
+        command.Apply(ctx).Success.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WholeAxisUnlock_CoversEmptyCellsAndCanBeUndone(bool rows)
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
+        var range = rows
+            ? R(sheet, 3, 1, 3, CellAddress.MaxCol)
+            : R(sheet, 1, 2, CellAddress.MaxRow, 2);
+        var command = new ApplyStyleCommand(sheet.Id, range, new StyleDiff(Locked: false));
+        command.Apply(ctx).Success.Should().BeTrue();
+        var farCell = rows
+            ? new CellAddress(sheet.Id, 3, CellAddress.MaxCol)
+            : new CellAddress(sheet.Id, CellAddress.MaxRow, 2);
+        workbook.GetStyle(sheet.GetEffectiveStyleId(farCell.Row, farCell.Col)).Locked.Should().BeFalse();
+        command.Revert(ctx);
+        workbook.GetStyle(sheet.GetEffectiveStyleId(farCell.Row, farCell.Col)).Locked.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeleteAxis_AfterWholeAxisUnlock_IsAllowed(bool rows)
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
+        var range = rows
+            ? R(sheet, 3, 1, 3, CellAddress.MaxCol)
+            : R(sheet, 1, 2, CellAddress.MaxRow, 2);
+        new ApplyStyleCommand(sheet.Id, range, new StyleDiff(Locked: false)).Apply(ctx).Success.Should().BeTrue();
+        new ProtectSheetCommand(sheet.Id, null, [SheetProtectionPermission.DeleteRows, SheetProtectionPermission.DeleteColumns])
+            .Apply(ctx).Success.Should().BeTrue();
+        IWorkbookCommand command = rows
+            ? new DeleteRowsCommand(sheet.Id, 3)
+            : new DeleteColumnsCommand(sheet.Id, 2);
+        command.Apply(ctx).Success.Should().BeTrue();
     }
 
     [Fact]

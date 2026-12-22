@@ -117,7 +117,12 @@ public static class SlideCompositor
 
         // 3. Shapes in z-order (back to front)
         foreach (var shape in slide.Shapes)
+        {
+            int first = ops.Count;
             ComposeShape(shape, slide, presentation, theme, ops, slideIndex, effectiveClrMap);
+            for (int i = first; i < ops.Count; i++)
+                ops[i].SlideOwnedShapeId = shape.Id;
+        }
 
         return ops;
     }
@@ -2020,8 +2025,9 @@ public static class SlideCompositor
     {
         var smart = shape.SmartArt!;
 
-        // ── Try live layout first ──────────────────────────────────────────────────
-        if (smart.Data is not null && smart.Data.Family != SmartArtFamily.Unknown)
+        // Text-only edits can retain authored geometry that the bounded live
+        // planner cannot reproduce. Both hosts consume these same draw ops.
+        if (!smart.PreferPreservedDrawing && smart.Data is not null && smart.Data.Family != SmartArtFamily.Unknown)
         {
             var liveShapes = SmartArtLayoutEngine.Layout(
                 smart.Data,

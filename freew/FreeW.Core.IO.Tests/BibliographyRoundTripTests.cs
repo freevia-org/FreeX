@@ -70,6 +70,41 @@ public class BibliographyRoundTripTests
     }
 
     [Fact]
+    public void ComplexFieldResult_RoundTripsBreaksAndHyphens()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var field = Run.ComplexFieldRun(" REF example ", "a\u00ADb\n c\u2011d");
+        doc.Blocks.Add(new Paragraph { Runs = { field } });
+        var reopened = (Paragraph)RoundTrip(doc).Blocks[0];
+        reopened.Runs.Single().Text.Should().Be(field.Text);
+    }
+
+    [Fact]
+    public void InlineBibliography_RefreshesAndRoundTripsSoftBreaksWithoutChangingSurroundingText()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Sources.Add(new Source { Tag = "Ad79", Author = "Adams", Title = "Guide", Year = "1979" });
+        doc.Sources.Add(new Source { Tag = "Kn97", Author = "Knuth", Title = "TAOCP", Year = "1997" });
+        var field = Run.ComplexFieldRun(@" BIBLIOGRAPHY \l 1033 ", "stale");
+        var paragraph = new Paragraph { Runs = { new Run("Before "), field, new Run(" after") } };
+        doc.Blocks.Add(paragraph);
+        field.Text = ComplexFieldEngine.Recompute(doc, 0, 1);
+        field.Text.Should().Be("Adams. (1979). Guide.\nKnuth. (1997). TAOCP.");
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        using (var zip = new ZipArchive(new MemoryStream(stream.ToArray()), ZipArchiveMode.Read))
+        using (var entry = zip.GetEntry("word/document.xml")!.Open())
+            XDocument.Load(entry).Descendants(W + "br").Should().ContainSingle();
+        stream.Position = 0;
+        var reopened = (Paragraph)DocxReader.Read(stream).Blocks[0];
+        reopened.Runs.Select(run => run.Text).Should().Equal("Before ", field.Text, " after");
+        reopened.Runs[1].ComplexField!.Instruction.Should().Be(field.ComplexField!.Instruction);
+    }
+
+    [Fact]
     public void GeneratedBibliography_RoundTripsNativeSpanningFieldInsideBibliographyControl()
     {
         var doc = TextDocument.CreateEmpty();

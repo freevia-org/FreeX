@@ -495,6 +495,56 @@ public sealed class DocumentViewColumnLayoutTests
             "default widow/orphan control never leaves a single line of the paragraph alone on a page");
     }
 
+    [Fact]
+    public async Task Widow_control_replans_at_later_pages_of_a_long_paragraph()
+    {
+        int[] controlled = [];
+        var found = false;
+        var ran = await OnUiThread(() =>
+        {
+            static int[] LinesPerPage(int words, bool widow)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = 360;
+                doc.Page.HeightPt = 216;
+                doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+                doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat("layout", words)))
+                {
+                    Formatting = ParagraphFormatting.Default with { WidowControl = widow, WidowControlIsSet = true }
+                });
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(600, 3000));
+                var ys = view.GetPlacedForBlock(0).Select(glyph => glyph.Y).Distinct().OrderBy(y => y).ToArray();
+                var groups = new List<int>();
+                for (var index = 0; index < ys.Length; index++)
+                {
+                    if (index == 0 || ys[index] - ys[index - 1] > 60)
+                        groups.Add(0);
+                    groups[^1]++;
+                }
+                return [.. groups];
+            }
+
+            for (var words = 50; words <= 250; words += 2)
+            {
+                var unguarded = LinesPerPage(words, false);
+                if (unguarded.Length < 3 || unguarded[^1] != 1)
+                    continue;
+                found = true;
+                controlled = LinesPerPage(words, true);
+                break;
+            }
+        });
+
+        if (!ran) return;
+        found.Should().BeTrue("the sweep should reach a one-line final page");
+        controlled.Should().HaveCountGreaterThanOrEqualTo(3);
+        controlled.Should().OnlyContain(lines => lines >= 2);
+    }
+
     // R137: KeepWithNext must keep a heading and its following body paragraph on the same page.
     // WPF maps Paragraph.KeepWithNext straight onto FlowDocument's own Paragraph.KeepWithNext, so the
     // framework's built-in pagination engine never lets a page break fall between the two. This custom

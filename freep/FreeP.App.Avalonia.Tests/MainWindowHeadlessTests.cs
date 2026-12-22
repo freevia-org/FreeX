@@ -8499,9 +8499,8 @@ public sealed class MainWindowHeadlessTests : IDisposable
     {
         var found = false;
 
-        var ran = await OnUiThread(() =>
+        var ran = await HeadlessUiThread.RunWithWindow(window =>
         {
-            var window = new MainWindow(Array.Empty<string>());
             var registry = window.BuildCommandRegistry();
             found = registry.TryGet(commandId, out _);
         });

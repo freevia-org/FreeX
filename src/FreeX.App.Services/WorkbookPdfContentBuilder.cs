@@ -445,7 +445,8 @@ public static partial class WorkbookPdfContentBuilder
         AddVectorDrawingOps(workbook, sheet, exportPlan, request, ops, pageW, pageH, measurer);
 
         var (pageNumber, totalPages) = ResolveHeaderFooterPagination(exportPlan, request, sheet);
-        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(sheet, pageNumber);
+        var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(
+            sheet, ResolvePhysicalSheetPageNumber(exportPlan, request));
         var header = headerFooter.Header;
         var footer = headerFooter.Footer;
         // Draft Quality suppresses raster pictures in the header and footer as it does on the sheet.
@@ -1253,6 +1254,11 @@ public static partial class WorkbookPdfContentBuilder
                         if (!renderedWithChartLayout || !isLayoutText)
                             AddTextOverlay(chartOps, overlay, pageHeightPoints, scaleX, scaleY);
                     }
+                    if (chartModel is not null)
+                        AddPivotChartFieldButtonOps(chartModel, chart.Bounds, textMeasurer, chartOps,
+                            pageHeightPoints, scaleX, scaleY);
+                    if (sheet.PrintBlackAndWhite)
+                        chartOps = ChartPrintPdfColors.Apply(chartOps);
                     if (chart.BodyClip is { } chartClip)
                         ops.Add(new PdfClipGroup(chartClip.Left * scaleX, pageHeightPoints - chartClip.Bottom * scaleY,
                             chartClip.Width * scaleX, chartClip.Height * scaleY, chartOps));
@@ -2024,6 +2030,52 @@ public static partial class WorkbookPdfContentBuilder
         return lines;
     }
 
+    private static void AddPivotChartFieldButtonOps(
+        ChartModel chart,
+        LayoutRect bounds,
+        ITextMeasurer textMeasurer,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY)
+    {
+        if (!chart.IsPivotChart || !chart.ShowPivotChartFieldButtons ||
+            !double.IsFinite(chart.Width) || chart.Width <= 0 ||
+            !double.IsFinite(chart.Height) || chart.Height <= 0 ||
+            bounds.Width <= 0 || bounds.Height <= 0)
+            return;
+
+        var buttons = PivotChartFieldButtonPlanner.Build(chart, textMeasurer);
+        if (buttons.Count == 0)
+            return;
+
+        var sx = bounds.Width / chart.Width;
+        var sy = bounds.Height / chart.Height;
+        var buttonOps = new List<PdfDrawOp>();
+        foreach (var button in buttons)
+        {
+            var local = button.Bounds;
+            var rect = new LayoutRect(bounds.Left + local.Left * sx, bounds.Top + local.Top * sy,
+                local.Width * sx, local.Height * sy);
+            AddFillRect(buttonOps, rect, new PresentationRgb(242, 242, 242), pageHeightPoints, scaleX, scaleY);
+            AddStrokeRect(buttonOps, rect, new PresentationRgb(128, 128, 128),
+                PivotChartFieldButtonPlanner.BorderThickness * Math.Min(sx, sy), pageHeightPoints, scaleX, scaleY);
+            var textLeft = rect.Left + (PivotChartFieldButtonPlanner.HorizontalPadding +
+                PivotChartFieldButtonPlanner.BorderThickness) * sx;
+            var baseline = rect.Top + (PivotChartFieldButtonPlanner.VerticalPadding +
+                PivotChartFieldButtonPlanner.BorderThickness + PivotChartFieldButtonPlanner.FontSize) * sy;
+            buttonOps.Add(new PdfText(textLeft * scaleX, pageHeightPoints - baseline * scaleY,
+                PivotChartFieldButtonPlanner.FontSize * sy * scaleY, PdfFontFace.Regular,
+                new PdfColor(64, 64, 64), button.Text, PrintChartTextOverlayPlanner.FontFamily)
+            {
+                HorizontalScale = sx * scaleX / (sy * scaleY)
+            });
+        }
+        // The chart canvas clips field labels at its authored edges.
+        ops.Add(new PdfClipGroup(bounds.Left * scaleX, pageHeightPoints - bounds.Bottom * scaleY,
+            bounds.Width * scaleX, bounds.Height * scaleY, buttonOps));
+    }
+
     private static bool AddChartPlotOps(
         Workbook workbook,
         Sheet sheet,
@@ -2040,14 +2092,15 @@ public static partial class WorkbookPdfContentBuilder
             return false;
 
         var chartBounds = chartBlock.Bounds;
-        if (SurfaceChartPlanner.IsSurface(chart.Type) &&
+        if ((SurfaceChartPlanner.IsSurface(chart.Type) ||
+             Math.Abs(chartBounds.Height - chart.Height) > 0.00001) &&
             double.IsFinite(chart.Width) && chart.Width > 0 &&
             double.IsFinite(chart.Height) && chart.Height > 0 &&
             chartBounds.Width > 0 && chartBounds.Height > 0)
         {
-            // Preview lays out the authored chart, then scales the visual to the printed
-            // rectangle. Surface projection depends on its aspect ratio and label gutters,
-            // so relaying it out at the printed size changes the actual mesh geometry.
+            // Preview scales the authored chart as a unit when the page scales it.
+            // Preserve the label gutters and projection at the authored size. Surface
+            // charts also depend on the authored aspect ratio at normal print scale.
             var widthScale = chartBounds.Width / chart.Width;
             var heightScale = chartBounds.Height / chart.Height;
             chartBlock = chartBlock with { Bounds = new LayoutRect(
@@ -2230,6 +2283,23 @@ public static partial class WorkbookPdfContentBuilder
                 AddChartTrendlineOps(workbook, chartBlock.Bounds, additional, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         }
 
+        if (chartLayout.StackedSeriesLines.Count > 0)
+        {
+            var (color, thickness, dash) = ChartStylePlanner.ResolveSeriesLineStroke(chart, workbook.Theme);
+            if (thickness > 0)
+            {
+                var lines = new List<PdfDrawOp>();
+                foreach (var (from, to) in chartLayout.StackedSeriesLines)
+                    AddChartStyledPolyline(chartBlock.Bounds, [from, to], color, thickness, dash,
+                        lines, pageHeightPoints, scaleX, scaleY);
+                var plot = chartLayout.PlotArea;
+                ops.Add(new PdfClipGroup(
+                    ToPdfX(chartBlock.Bounds.Left + plot.Left, scaleX),
+                    ToPdfY(chartBlock.Bounds.Top + plot.Bottom, pageHeightPoints, scaleY),
+                    plot.Width * scaleX, plot.Height * scaleY, lines));
+            }
+        }
+
         // Draw the up/down bars above the plotted series, using the same geometry as the screen.
         foreach (var bar in chartLayout.DeviationBars)
         {
@@ -2319,7 +2389,7 @@ public static partial class WorkbookPdfContentBuilder
             AddFillRect(ops, bounds, PresentationRgb.FromCellColor(fill), pageHeightPoints, scaleX, scaleY);
         }
 
-        if (!chart.IsPlotAreaLineSuppressed && chart.PlotAreaBorderThickness > 0)
+        if (!ChartStylePlanner.IsPlotAreaBorderSuppressed(chart) && chart.PlotAreaBorderThickness > 0)
         {
             var outline = chart.ResolvePlotAreaBorderColor(theme) ?? new CellColor(0xD9, 0xD9, 0xD9);
             AddStrokeRect(
@@ -2463,9 +2533,9 @@ public static partial class WorkbookPdfContentBuilder
             if (drawLine)
             {
                 if (horizontal)
-                    AddLine(FirstTickPosition(axis), axis.LinePosition, LastTickPosition(axis), axis.LinePosition);
+                    AddLine(axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax, axis.LinePosition);
                 else
-                    AddLine(axis.LinePosition, FirstTickPosition(axis), axis.LinePosition, LastTickPosition(axis));
+                    AddLine(axis.LinePosition, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax);
             }
 
             var majorStyle = secondary
@@ -2508,12 +2578,6 @@ public static partial class WorkbookPdfContentBuilder
                 lineWidth));
         }
     }
-
-    private static double FirstTickPosition(AxisLayout axis) =>
-        axis.Ticks.Count == 0 ? axis.LinePosition : axis.Ticks[0].Position;
-
-    private static double LastTickPosition(AxisLayout axis) =>
-        axis.Ticks.Count == 0 ? axis.LinePosition : axis.Ticks[^1].Position;
 
     private static void AddChartAxisLabelOps(
         Workbook workbook,
@@ -4870,7 +4934,23 @@ public static partial class WorkbookPdfContentBuilder
                 sheet,
                 pagePlan,
                 pageIndex,
-                textMeasurer);
+                textMeasurer,
+                sheetPageNumber: ResolvePhysicalSheetPageNumber(exportPlan, request));
+    }
+
+    private static int ResolvePhysicalSheetPageNumber(
+        PortablePdfExportPlan exportPlan, PortablePdfExportPageRequest request)
+    {
+        if (request.OriginalSheetPagination is { } original)
+            return original.PageIndex + 1;
+
+        // A sheet can have multiple print areas, each with its own local grid numbering.
+        // Export requests remain in sheet order, so count back to the first physical sheet page.
+        var index = request.ExportPageNumber - 1;
+        var first = index;
+        while (first > 0 && exportPlan.PageRequests[first - 1].PrintRange.Start.Sheet == request.PrintRange.Start.Sheet)
+            first--;
+        return index - first + 1;
     }
 
     private static int ResolvePageIndex(PortablePdfExportPageRequest request, PagePaginationResult pagePlan)

@@ -45,7 +45,8 @@ internal static class FilterWildcard
     public static bool IsMatch(string text, string pattern, bool anchorStart, bool anchorEnd)
     {
         var regexPattern = ToRegexPattern(pattern, anchorStart, anchorEnd);
-        return Regex.IsMatch(text, regexPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // Excel wildcards include line breaks, and an exact match must consume the entire cell.
+        return Regex.IsMatch(text, regexPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
     }
 
     public static bool ContainsWildcardCharacter(string text) =>
@@ -55,7 +56,7 @@ internal static class FilterWildcard
     {
         var builder = new StringBuilder(pattern.Length + 4);
         if (anchorStart)
-            builder.Append('^');
+            builder.Append(@"\A");
 
         for (var i = 0; i < pattern.Length; i++)
         {
@@ -79,7 +80,7 @@ internal static class FilterWildcard
         }
 
         if (anchorEnd)
-            builder.Append('$');
+            builder.Append(@"\z");
 
         return builder.ToString();
     }

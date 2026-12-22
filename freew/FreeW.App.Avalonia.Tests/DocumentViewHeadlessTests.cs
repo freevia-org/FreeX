@@ -153,6 +153,234 @@ public sealed class DocumentViewHeadlessTests
     }
 
     [Fact]
+    public async Task PageRef_follows_bookmark_pages_without_changing_cached_or_locked_results()
+    {
+        string? visible = null;
+        var reference = Run.ComplexFieldRun(" PAGEREF target \\h ", "old");
+        var locked = Run.ComplexFieldRun(" PAGEREF target ", "locked",
+            sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+        var missing = Run.ComplexFieldRun(" PAGEREF missing ", "missing-cache");
+        var roman = Run.ComplexFieldRun(" PAGEREF target \\* roman ", "roman-cache");
+        var relative = Run.ComplexFieldRun(" PAGEREF target \\p ", "relative-cache");
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph
+            {
+                Runs = { reference, new Run("/"), locked, new Run("/"), missing,
+                    new Run("/"), roman, new Run("/"), relative }
+            });
+            var target = new Paragraph("Target")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            target.BookmarkNames.Add("target");
+            doc.Blocks.Add(target);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2/locked/missing-cache/ii/on page 2");
+        reference.Text.Should().Be("old");
+        locked.Text.Should().Be("locked");
+        missing.Text.Should().Be("missing-cache");
+    }
+
+    [Fact]
+    public async Task Relative_page_refs_follow_bookmark_boundaries_and_field_pages()
+    {
+        string? first = null;
+        string? second = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs =
+                {
+                    new Run("A"),
+                    Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"),
+                    new Run("B"),
+                    Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"),
+                    Run.ComplexFieldRun(" PAGEREF later \\p ", "old")
+                }
+            };
+            paragraph.BookmarkNames.Add("middle");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("m", BookmarkBoundaryKind.Start, 2, "middle"));
+            doc.Blocks.Add(paragraph);
+            var later = new Paragraph("Later")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            };
+            later.BookmarkNames.Add("later");
+            doc.Blocks.Add(later);
+            later.Runs.Add(Run.ComplexFieldRun(" PAGEREF middle \\p ", "old"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            first = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            second = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        first.Should().Be("AbelowBaboveon page 2");
+        second.Should().Be("Lateron page 1");
+    }
+
+    [Fact]
+    public async Task Page_refs_resolve_bookmarks_after_an_inline_page_break()
+    {
+        string? visible = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph
+            {
+                Runs =
+                {
+                    Run.ComplexFieldRun(" PAGEREF target \\p ", "old"),
+                    new Run("A"),
+                    Run.PageBreak(),
+                    new Run("B"),
+                    Run.ComplexFieldRun(" PAGEREF target \\p ", "old"),
+                    Run.ComplexFieldRun(" PAGEREF target ", "old")
+                }
+            };
+            paragraph.BookmarkNames.Add("target");
+            paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("t", BookmarkBoundaryKind.Start, 3, "target"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("on page 2ABabove2");
+    }
+
+    [Fact]
+    public async Task Page_fields_use_their_placed_page_and_preserve_locked_results()
+    {
+        string? first = null;
+        string? second = null;
+        var firstField = new Run("stale") { FieldKind = RunFieldKind.PageNumber };
+        var secondField = Run.ComplexFieldRun(" PAGE \\* roman ", "stale");
+        var locked = new Run("locked") { FieldKind = RunFieldKind.PageNumber, FieldLocked = true };
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Runs = { firstField } });
+            doc.Blocks.Add(new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true },
+                Runs = { secondField, new Run("/"), locked }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            first = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            second = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        first.Should().Be("1");
+        second.Should().Be("ii/locked");
+        firstField.Text.Should().Be("stale");
+        secondField.Text.Should().Be("stale");
+    }
+
+    [Fact]
+    public async Task Page_fields_follow_inline_breaks_and_section_numbering()
+    {
+        string? inline = null;
+        string? restarted = null;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.PageNumberStartAt = 7;
+            doc.Page.PageNumberFormat = PageNumberFormat.UpperRoman;
+            doc.Blocks.Add(new Paragraph
+            {
+                SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage),
+                Runs =
+                {
+                    new Run("x") { FieldKind = RunFieldKind.PageNumber },
+                    Run.PageBreak(),
+                    new Run("/"),
+                    new Run("x") { FieldKind = RunFieldKind.PageNumber }
+                }
+            });
+            doc.Blocks.Add(new Paragraph { Runs = { new Run("x") { FieldKind = RunFieldKind.PageNumber } } });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            inline = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+            restarted = string.Concat(view.GetPlacedForBlock(1).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        inline.Should().Be("1/2");
+        restarted.Should().Be("VII");
+    }
+
+    [Fact]
+    public async Task NumPages_fields_use_physical_pages_without_mutating_locked_or_cached_results()
+    {
+        string? visible = null;
+        var simple = Run.NumPagesField("stale-simple");
+        var complex = Run.ComplexFieldRun(" NUMPAGES \\* ROMAN ", "stale-complex");
+        var locked = Run.NumPagesField("locked");
+        locked.FieldLocked = true;
+        var code = Run.NumPagesField("stale-code");
+        code.FieldCodeVisible = true;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph
+            {
+                Runs = { simple, new Run("/"), complex, new Run("/"), locked, new Run("/"), code }
+            });
+            doc.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 3000));
+            view.PageCount.Should().Be(2);
+            visible = string.Concat(view.GetPlacedForBlock(0).Select(item => item.Ch));
+        });
+
+        if (!ran)
+            return;
+
+        visible.Should().Be("2/II/locked/{ NUMPAGES }");
+        simple.Text.Should().Be("stale-simple");
+        complex.Text.Should().Be("stale-complex");
+        locked.Text.Should().Be("locked");
+    }
+
+    [Fact]
     public async Task SectionPages_field_in_body_converges_to_live_page_count()
     {
         string? first = null;
@@ -280,12 +508,14 @@ public sealed class DocumentViewHeadlessTests
         secondDocument.Should().Be("1");
     }
 
-    [Fact]
-    public async Task SectionPages_includes_inserted_long_footnote_continuation_pages()
+    [Theory]
+    [InlineData("SECTIONPAGES")]
+    [InlineData("NUMPAGES")]
+    public async Task PageCount_fields_include_inserted_long_footnote_continuation_pages(string keyword)
     {
         string? visible = null;
         var pageCount = 0;
-        var field = Run.ComplexFieldRun(" SECTIONPAGES ", "stale");
+        var field = Run.ComplexFieldRun($" {keyword} ", "stale");
         var ran = await OnUiThread(() =>
         {
             var doc = TextDocument.CreateEmpty();

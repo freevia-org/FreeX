@@ -4,6 +4,7 @@ using System.Windows.Media.Imaging;
 using FreeP.App.Compositor;
 using FreeP.App.Host;
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 using Xunit;
 
 namespace FreeP.App.Host.Tests;
@@ -198,6 +199,109 @@ public sealed class VideoDirectionalTransitionRasterTests
         Assert.Equal(Pixel(mid, x, y), Pixel(repeated, x, y));
         var swapped = renderer.Render(incoming, outgoing, frame with { Progress = 0.5 });
         Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(swapped, x, y));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShapeAnimationPackageRendersInPainterOrder(bool useMotion)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        foreach (var (id, color) in new[] { (1u, new SrgbColor(255, 0, 0)), (2u, new SrgbColor(0, 0, 255)) })
+            slide.Shapes.Add(new SlideShape
+            {
+                Id = id, AutoShapeKind = DrawingShapeKind.Rectangle,
+                ExtentCxEmu = deck.SlideSizeCxEmu, ExtentCyEmu = deck.SlideSizeCyEmu,
+                Fill = new ShapeFill.Solid(color), Outline = ShapeOutline.None.Instance
+            });
+        var motion = new MotionPath();
+        motion.Segments.Add(MotionPathSegment.MoveTo(0, 0));
+        motion.Segments.Add(MotionPathSegment.LineTo(0.5, 0));
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 2, Kind = useMotion ? AnimationKind.Motion : AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, Motion = useMotion ? motion : null, DurationMs = 1000
+        });
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, _, _, _) => throw new InvalidOperationException("Unexpected static rendering"), renderShapes: renderer);
+        Assert.Empty(package.TimelineDiagnostics);
+        using var zip = new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(package.Bytes));
+        byte[] Image(PresentationVideoFramePackageFrame frame)
+        {
+            using var input = zip.GetEntry(frame.FileName)!.Open();
+            using var output = new System.IO.MemoryStream();
+            input.CopyTo(output);
+            return output.ToArray();
+        }
+        var first = package.Frames[0];
+        var middle = Assert.Single(package.Frames, f => f.StartTime == TimeSpan.FromMilliseconds(500));
+        var last = package.Frames[^1];
+        byte[] Center(PresentationVideoFramePackageFrame f) => Pixel(Image(f), f.WidthPx / 2, f.HeightPx / 2);
+        if (useMotion)
+        {
+            byte[] Left(PresentationVideoFramePackageFrame f) => Pixel(Image(f), f.WidthPx / 8, f.HeightPx / 2);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Left(first));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Left(middle));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Left(last));
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Center(middle));
+        }
+        else
+        {
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Center(first));
+            var blend = Center(middle);
+            Assert.InRange(blend[0], (byte)80, (byte)180);
+            Assert.InRange(blend[2], (byte)80, (byte)180);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Center(last));
+        }
+    }
+
+    [Fact]
+    public void CollidingInheritedIdsRemainVisibleInExport()
+    {
+        var deck = new Presentation();
+        var master = new SlideMaster { Id = "master" };
+        var layout = new SlideLayout { Id = "layout", MasterId = master.Id };
+        var slide = new Slide { LayoutId = layout.Id, Background = new ShapeFill.Solid(new SrgbColor(255, 255, 255)) };
+        long third = deck.SlideSizeCxEmu / 3;
+        SlideShape Box(long x, SrgbColor color) => new()
+        {
+            Id = 42, OffsetXEmu = x, ExtentCxEmu = third, ExtentCyEmu = deck.SlideSizeCyEmu,
+            Fill = new ShapeFill.Solid(color), Outline = ShapeOutline.None.Instance
+        };
+        master.Placeholders.Add(Box(0, new SrgbColor(255, 0, 0)));
+        layout.Placeholders.Add(Box(third, new SrgbColor(0, 255, 0)));
+        slide.Shapes.Add(Box(2 * third, new SrgbColor(0, 0, 255)));
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 42, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 1000
+        });
+        deck.Masters.Add(master);
+        deck.Layouts.Add(layout);
+        deck.Slides.Add(slide);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, _, _, _) => throw new InvalidOperationException("Unexpected static rendering"), renderShapes: renderer);
+        Assert.Empty(package.TimelineDiagnostics);
+        using var zip = new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(package.Bytes));
+        byte[] Image(PresentationVideoFramePackageFrame frame)
+        {
+            using var input = zip.GetEntry(frame.FileName)!.Open();
+            using var output = new System.IO.MemoryStream();
+            input.CopyTo(output);
+            return output.ToArray();
+        }
+        var first = package.Frames[0];
+        var image = Image(first);
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(image, first.WidthPx / 6, first.HeightPx / 2));
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(image, first.WidthPx / 2, first.HeightPx / 2));
+        Assert.Equal(new byte[] { 255, 255, 255, 255 }, Pixel(image, first.WidthPx * 5 / 6, first.HeightPx / 2));
+        var last = package.Frames[^1];
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(Image(last), last.WidthPx * 5 / 6, last.HeightPx / 2));
     }
 
     private static byte[] Solid(byte red, byte green, byte blue, int width = 8, int height = 8)

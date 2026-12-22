@@ -29,6 +29,8 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
+
     /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
     public bool RenderSlideShapesOnly { get; set; }
     private const double ImportedAptosWpfRasterScale = 0.95;
@@ -545,13 +547,48 @@ public sealed partial class SlideCanvas : FrameworkElement
                      SuppressedShapeIds,
                      ActiveTextEditShapeId))
         {
-            RenderCommand(dc, command);
+            if (PresentationVideoAnimationTimeline.TryGetTransform(command.Operation, VideoShapeStates, out var state, out var matrix))
+            {
+                if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
+                {
+                    RenderVideoCharacterShape(dc, characterShape, state);
+                    continue;
+                }
+                if (state!.Opacity <= 0) continue;
+                dc.PushOpacity(state.Opacity);
+                dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
+                RenderCommand(dc, command);
+                dc.Pop();
+                dc.Pop();
+            }
+            else RenderCommand(dc, command);
         }
 
         if (RenderPrintMarkup && Presentation is not null && Slide is not null)
             RenderPrintCommentCallouts(dc, Presentation, Slide);
 
         dc.Pop();
+    }
+
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state)
+    {
+        using var measure = CreateCharacterRangeMeasure(Presentation!, Slide!);
+        var clips = PresentationVideoCharacterClips.Resolve(Slide!, state, measure, _slideWidthDip, _slideHeightDip);
+        RenderShape(dc, shape, suppressText: true);
+        void Text(IReadOnlyList<LayoutRect> rects, double opacity)
+        {
+            if (rects.Count == 0 || opacity <= 0) return;
+            var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var r in rects)
+                geometry.Children.Add(new RectangleGeometry(new Rect(r.X, r.Y, r.Width, r.Height)));
+            dc.PushClip(geometry);
+            dc.PushOpacity(opacity);
+            RenderShape(dc, shape, suppressText: false, textOnly: true);
+            dc.Pop();
+            dc.Pop();
+        }
+        Text(clips.Unanimated, 1);
+        foreach (var range in clips.Ranges) Text(range.Rects, range.Opacity);
     }
 
     private static void RenderPrintCommentCallouts(DrawingContext dc, Presentation presentation, Slide slide)
@@ -649,7 +686,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
     // ── AutoShape ──────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -660,25 +697,28 @@ public sealed partial class SlideCanvas : FrameworkElement
         bool hasTextTransform = !autoFitPlan.TextRenderTransform.IsIdentity;
         bool hasAutoFitGeometryScale = !autoFitPlan.GeometryTransform.IsIdentity;
 
-        if (hasTransform)
+        if (!textOnly && hasTransform)
         {
             dc.PushTransform(ToWpfTransform(autoFitPlan.RenderTransform));
         }
 
-        if (hasAutoFitGeometryScale)
+        if (!textOnly && hasAutoFitGeometryScale)
         {
             dc.PushTransform(ToWpfTransform(autoFitPlan.GeometryTransform));
         }
 
         // One portable sequence (effects, extrusion, route/geometry, bevel, material); this host only
         // supplies the native sink that paints each step.
-        var sink = new ShapeSink(dc, shape, bounds);
-        ShapeRenderSequence.Dispatch(shape, ref sink);
+        if (!textOnly)
+        {
+            var sink = new ShapeSink(dc, shape, bounds);
+            ShapeRenderSequence.Dispatch(shape, ref sink);
+        }
 
-        if (hasAutoFitGeometryScale)
+        if (!textOnly && hasAutoFitGeometryScale)
             dc.Pop();
 
-        if (hasTransform)
+        if (!textOnly && hasTransform)
             dc.Pop();
 
         // Draw text overlay. Text gets its own transform (rotation only, never flipH/flipV) so

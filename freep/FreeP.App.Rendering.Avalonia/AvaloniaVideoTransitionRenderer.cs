@@ -7,8 +7,20 @@ using FreeP.Core.Model;
 
 namespace FreeP.App.Rendering.Avalonia;
 
-public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellation) : IPresentationVideoTransitionRenderer
+public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellation) : IPresentationVideoTransitionRenderer, IPresentationVideoShapeAnimationRenderer
 {
+    public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+        IReadOnlyList<PresentationVideoShapeAnimationState> states)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellation.ThrowIfCancellationRequested();
+        PresentationVideoCharacterClips.Validate(presentation, slideIndex, states,
+            () => SlideCanvas.CreateCharacterRangeMeasure(presentation, presentation.Slides[slideIndex]));
+        var bytes = SlideRenderer.RenderAnimatedToBytes(presentation, slideIndex, width, height, states);
+        cancellation.ThrowIfCancellationRequested();
+        return bytes;
+    }
+
     private byte[]? _outgoingBytes;
     private byte[]? _incomingBytes;
     private Bitmap? _outgoingImage;

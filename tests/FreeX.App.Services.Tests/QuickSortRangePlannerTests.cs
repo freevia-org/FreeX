@@ -6,6 +6,114 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class QuickSortRangePlannerTests
 {
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void Create_UsesFirstTwoValueKindsToGuessHeader(bool firstText, bool secondText, bool hasHeader)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(Address(sheet, 1, 1), firstText ? new TextValue("Zebra") : new NumberValue(30));
+        sheet.SetCell(Address(sheet, 2, 1), secondText ? new TextValue("Apple") : new NumberValue(20));
+        sheet.SetCell(Address(sheet, 3, 1), new NumberValue(10));
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.HasLikelyHeaderRow(sheet, range).Should().Be(hasHeader);
+    }
+
+    [Fact]
+    public void Create_DoesNotTreatBlankSecondRowAsAHeaderSignal()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("Zebra"));
+        sheet.SetCell(Address(sheet, 3, 1), new NumberValue(10));
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range.Should().Be(range);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void Create_ExcludesTextHeaderWhenFormattingDiffersFromData(bool firstBold, bool secondBold, bool thirdBold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("Name"));
+        sheet.SetCell(Address(sheet, 2, 1), new TextValue("Zoe"));
+        sheet.SetCell(Address(sheet, 3, 1), new TextValue("Amy"));
+        var bold = CellStyle.Default.Clone();
+        bold.Bold = true;
+        var boldId = workbook.RegisterStyle(bold);
+        if (firstBold) sheet.GetCell(1, 1)!.StyleId = boldId;
+        if (secondBold) sheet.GetCell(2, 1)!.StyleId = boldId;
+        if (thirdBold) sheet.GetCell(3, 1)!.StyleId = boldId;
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range
+            .Should().Be(new GridRange(Address(sheet, 2, 1), Address(sheet, 3, 1)));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    public void Create_DoesNotInferHeaderFromFormattingAfterTheSecondRow(bool firstBold, bool secondBold, bool thirdBold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bold = CellStyle.Default.Clone();
+        bold.Bold = true;
+        var boldId = workbook.RegisterStyle(bold);
+        foreach (var (row, value, isBold) in new[] { (1u, "Zebra", firstBold), (2u, "Apple", secondBold), (3u, "Mango", thirdBold) })
+        {
+            sheet.SetCell(Address(sheet, row, 1), new TextValue(value));
+            if (isBold) sheet.GetCell(row, 1)!.StyleId = boldId;
+        }
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range.Should().Be(range);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Create_ExcludesNumericHeaderWhenFirstTwoFormatsDiffer(bool firstBold, bool secondBold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bold = CellStyle.Default.Clone();
+        bold.Bold = true;
+        var boldId = workbook.RegisterStyle(bold);
+        for (uint row = 1; row <= 3; row++)
+            sheet.SetCell(Address(sheet, row, 1), new NumberValue(40 - row * 10));
+        if (firstBold) sheet.GetCell(1, 1)!.StyleId = boldId;
+        if (secondBold) sheet.GetCell(2, 1)!.StyleId = boldId;
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range
+            .Should().Be(new GridRange(Address(sheet, 2, 1), Address(sheet, 3, 1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Create_IncludesTextFirstRowWhenFormattingIsUniform(bool bold)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = CellStyle.Default.Clone();
+        style.Bold = bold;
+        var styleId = workbook.RegisterStyle(style);
+        foreach (var (row, value) in new[] { (1u, "Name"), (2u, "Zoe"), (3u, "Amy") })
+        {
+            sheet.SetCell(Address(sheet, row, 1), new TextValue(value));
+            sheet.GetCell(row, 1)!.StyleId = styleId;
+        }
+
+        var range = new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 1));
+        QuickSortRangePlanner.Create(sheet, range, range.Start).Range.Should().Be(range);
+    }
+
     [Fact]
     public void Create_ExpandsSingleCellCurrentRegionAndUsesActiveColumn()
     {
@@ -129,7 +237,7 @@ public sealed class QuickSortRangePlannerTests
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Services", "QuickSortRangePlanner.cs"));
 
-        source.Should().Contain("QuickAnalysisSelectionReader.HasHeaderRow(sheet, range)");
+        source.Should().Contain("QuickAnalysisSelectionReader.HasSortHeaderRow(sheet, range)");
         source.Should().NotContain("for (var row =");
         source.Should().NotContain("for (var col =");
     }

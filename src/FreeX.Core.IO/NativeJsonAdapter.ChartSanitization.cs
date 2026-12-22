@@ -56,7 +56,8 @@ public sealed partial class NativeJsonAdapter
         chart.XAxisCrosses = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisCrosses, ChartAxisCrosses.AutoZero);
         chart.XAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.XAxisCrossBetween);
         chart.XAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.XAxisDisplayUnit);
-        chart.XAxisLabelFontSize = Math.Clamp(chart.XAxisLabelFontSize, 6, 72);
+        if (chart.XAxisLabelFontSizeOverride is { } xSize)
+            chart.XAxisLabelFontSizeOverride = Math.Clamp(xSize, 6, 72);
         chart.XAxisLabelAngle = Math.Clamp(chart.XAxisLabelAngle, -90, 90);
         chart.XAxisLabelSkip = Math.Max(0, chart.XAxisLabelSkip);
         chart.XAxisTickMarkSkip = Math.Max(0, chart.XAxisTickMarkSkip);
@@ -73,13 +74,22 @@ public sealed partial class NativeJsonAdapter
         chart.YAxisCrosses = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisCrosses, ChartAxisCrosses.AutoZero);
         chart.YAxisCrossBetween = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.YAxisCrossBetween);
         chart.YAxisDisplayUnit = NativeJsonValueSanitizer.ValidNullableEnumOrNull(chart.YAxisDisplayUnit);
-        chart.YAxisLabelFontSize = Math.Clamp(chart.YAxisLabelFontSize, 6, 72);
+        if (chart.YAxisLabelFontSizeOverride is { } ySize)
+            chart.YAxisLabelFontSizeOverride = Math.Clamp(ySize, 6, 72);
         chart.YAxisLabelAngle = Math.Clamp(chart.YAxisLabelAngle, -90, 90);
         chart.YAxisLineThickness = Math.Clamp(chart.YAxisLineThickness, 0.5, 10);
-        if (!ChartTypeSupport.SupportsXAxisBounds(chart.Type))
+        if (!ChartTypeSupport.SupportsAxes(chart.Type))
+        {
             ClearXAxisBounds(chart);
-        if (!ChartTypeSupport.SupportsYAxisBounds(chart.Type))
             ClearYAxisBounds(chart);
+        }
+        else
+        {
+            if (!ChartTypeSupport.SupportsXAxisBounds(chart.Type))
+                ClearXAxisValueBounds(chart, keepDateAxisUnits: chart.XAxisIsDateAxis);
+            if (!ChartTypeSupport.SupportsYAxisBounds(chart.Type))
+                ClearYAxisValueBounds(chart);
+        }
         chart.LegendPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.LegendPosition, ChartLegendPosition.Right);
         chart.XAxisPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.XAxisPosition, ChartAxisPosition.Bottom);
         chart.YAxisPosition = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.YAxisPosition, ChartAxisPosition.Left);
@@ -336,13 +346,21 @@ public sealed partial class NativeJsonAdapter
             .ToList();
     }
 
+    private static void ClearXAxisValueBounds(ChartModel chart, bool keepDateAxisUnits = false)
+    {
+        if (!keepDateAxisUnits)
+        {
+            chart.XAxisMinimum = null;
+            chart.XAxisMaximum = null;
+            chart.XAxisMajorUnit = null;
+            chart.XAxisMinorUnit = null;
+        }
+        chart.XAxisLogScale = false;
+    }
+
     private static void ClearXAxisBounds(ChartModel chart)
     {
-        chart.XAxisMinimum = null;
-        chart.XAxisMaximum = null;
-        chart.XAxisMajorUnit = null;
-        chart.XAxisMinorUnit = null;
-        chart.XAxisLogScale = false;
+        ClearXAxisValueBounds(chart);
         chart.XAxisNumberFormat = ChartDataLabelNumberFormat.General;
         chart.XAxisNumberFormatCode = null;
         chart.XAxisNumberFormatSourceLinked = null;
@@ -356,19 +374,24 @@ public sealed partial class NativeJsonAdapter
         chart.ShowXAxisLabels = true;
         chart.XAxisLabelTextColor = null;
         chart.XAxisLabelTextThemeColor = null;
-        chart.XAxisLabelFontSize = 11;
+        chart.XAxisLabelFontSizeOverride = null;
         chart.XAxisLabelAngle = 0;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
 
-    private static void ClearYAxisBounds(ChartModel chart)
+    private static void ClearYAxisValueBounds(ChartModel chart)
     {
         chart.YAxisMinimum = null;
         chart.YAxisMaximum = null;
         chart.YAxisMajorUnit = null;
         chart.YAxisMinorUnit = null;
         chart.YAxisLogScale = false;
+    }
+
+    private static void ClearYAxisBounds(ChartModel chart)
+    {
+        ClearYAxisValueBounds(chart);
         chart.YAxisNumberFormat = ChartDataLabelNumberFormat.General;
         chart.YAxisNumberFormatCode = null;
         chart.YAxisNumberFormatSourceLinked = null;
@@ -382,7 +405,7 @@ public sealed partial class NativeJsonAdapter
         chart.ShowYAxisLabels = true;
         chart.YAxisLabelTextColor = null;
         chart.YAxisLabelTextThemeColor = null;
-        chart.YAxisLabelFontSize = 11;
+        chart.YAxisLabelFontSizeOverride = null;
         chart.YAxisLabelAngle = 0;
         chart.YAxisLineColor = null;
         chart.YAxisLineThickness = 1;

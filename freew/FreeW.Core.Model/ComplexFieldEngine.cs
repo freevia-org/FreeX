@@ -55,7 +55,7 @@ public static class ComplexFieldEngine
     }
 
     private static bool CanRecomputeKeyword(string keyword) =>
-        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "STYLEREF" or "IF"
+        keyword is "=" or "REF" or "PAGEREF" or "NOTEREF" or "SEQ" or "CITATION" or "BIBLIOGRAPHY" or "STYLEREF" or "IF"
             or "DOCPROPERTY" or "DOCVARIABLE" or "CREATEDATE" or "SAVEDATE" or "LASTSAVEDBY"
             or "TEMPLATE" or "NUMWORDS" or "NUMCHARS" or "REVNUM" or "EDITTIME" or "PRINTDATE";
 
@@ -180,6 +180,7 @@ public static class ComplexFieldEngine
             "NOTEREF" => ResolveNoteRef(document, field, blockIndex, run, run.Text, sourcePosition),
             "SEQ" => ResolveSeq(document, field, run, nestedOwner),
             "CITATION" => Citations.ResolveCitationField(document, field, run.Text),
+            "BIBLIOGRAPHY" => Citations.ResolveBibliographyField(document, field, run.Text),
             "STYLEREF" => ResolveStyleRef(document, field, blockIndex, run.Text),
             "IF" => ResolveIf(document, FieldForIfEvaluation(field), run.Text),
             "DOCPROPERTY" => ResolveDocProperty(document, field, run.Text),
@@ -1144,6 +1145,20 @@ public static class ComplexFieldEngine
             : cached;
     }
 
+    public static string ResolvePageRefDisplayForTarget(
+        TextDocument document,
+        string instruction,
+        string cached,
+        Func<BookmarkPageResolution.Target, string?> targetPageText)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(targetPageText);
+        var name = Argument(instruction ?? string.Empty);
+        return BookmarkPageResolution.Find(document, name) is { BlockIndex: >= 0 } target
+            ? targetPageText(target) ?? cached
+            : cached;
+    }
+
     // PAGEREF: the page number of the referenced bookmark's paragraph, via the shared canonical walk in
     // BookmarkPageResolution (row-aware for a table, and reaching headers/footers/footnotes/endnotes/text
     // boxes too); "1" when no page is known (the pure model has no pagination). A bookmark that resolves
@@ -1289,6 +1304,8 @@ public static class ComplexFieldEngine
         "alphabetic" => ToAlphabetic(value, lower: true),
         _ => value.ToString(CultureInfo.InvariantCulture)
     };
+
+    public static bool HasIntegerFieldPicture(string instruction) => SequencePicture(instruction) is not null;
 
     private static string? SequencePicture(string instruction)
     {

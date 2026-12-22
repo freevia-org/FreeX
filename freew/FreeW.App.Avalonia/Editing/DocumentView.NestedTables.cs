@@ -13,6 +13,8 @@ public sealed partial class DocumentView
     private sealed record NestedCaretStop(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Caret, Rect Cell);
     private readonly List<NestedCaretStop> _nestedCaretStops = new();
+    private sealed record NestedLink(Rect Bounds, LinkInfo Link);
+    private readonly List<NestedLink> _nestedLinks = new();
     private sealed record NestedEquationVisual(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
@@ -208,7 +210,32 @@ public sealed partial class DocumentView
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
                             ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak)
-                        _markers.Add((x, y, item.Ch.ToString(), ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
+                    {
+                        var run = paragraph.Runs[item.RunIndex];
+                        var format = ResolveRunFmt(run, paragraph);
+                        if (HfRunLink(run) is { } link)
+                        {
+                            format = format with
+                            {
+                                ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
+                                Underline = true
+                            };
+                            if (item.Width > 0)
+                            {
+                                var bounds = new Rect(x, y, item.Width, line.Height);
+                                if (_nestedLinks.Count > 0 && _nestedLinks[^1] is { } previous
+                                    && previous.Link == link && previous.Bounds.Y == y
+                                    && previous.Bounds.Height == line.Height && Math.Abs(previous.Bounds.Right - x) < 0.01)
+                                    _nestedLinks[^1] = previous with
+                                    {
+                                        Bounds = new Rect(previous.Bounds.X, y, previous.Bounds.Width + item.Width, line.Height)
+                                    };
+                                else
+                                    _nestedLinks.Add(new(bounds, link));
+                            }
+                        }
+                        _markers.Add((x, y, item.Ch.ToString(), format));
+                    }
                     offset = item.SourceEnd;
                     x += item.Width;
                 }
@@ -304,6 +331,12 @@ public sealed partial class DocumentView
 
     private void MoveNestedCaretStops(Func<double, double, Point> move)
     {
+        for (var index = 0; index < _nestedLinks.Count; index++)
+        {
+            var link = _nestedLinks[index];
+            var point = move(link.Bounds.X, link.Bounds.Y);
+            _nestedLinks[index] = link with { Bounds = new Rect(point.X, point.Y, link.Bounds.Width, link.Bounds.Height) };
+        }
         for (var index = 0; index < _nestedEquationVisuals.Count; index++)
         {
             var visual = _nestedEquationVisuals[index];

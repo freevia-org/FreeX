@@ -81,6 +81,28 @@ public sealed class PageVerticalAlignmentTests
     }
 
     [Fact]
+    public async Task Justified_alignment_leaves_the_final_section_page_at_the_top()
+    {
+        await Session.Dispatch(() =>
+        {
+            var top = ThreeParagraphs(PageVerticalAlignment.Top);
+            var justified = ThreeParagraphs(PageVerticalAlignment.Justified);
+            top.Blocks.RemoveAt(top.Blocks.Count - 1);
+            justified.Blocks.RemoveAt(justified.Blocks.Count - 1);
+            var topView = new DocumentView();
+            var justifiedView = new DocumentView();
+            topView.LoadDocument(top);
+            justifiedView.LoadDocument(justified);
+            topView.Measure(new Size(960, 1200));
+            justifiedView.Measure(new Size(960, 1200));
+
+            justifiedView.BodyPageVerticalJustifiedGapsForTest.Single().Should().Be(0);
+            justifiedView.GetPlacedForBlock(2).First().Y
+                .Should().BeApproximately(topView.GetPlacedForBlock(2).First().Y, 0.01);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Justified_alignment_distributes_page_space_between_body_blocks_and_hit_tests_shifted_text()
     {
         double firstTop = 0;
@@ -103,7 +125,7 @@ public sealed class PageVerticalAlignmentTests
             justifiedView.Measure(new Size(960, 1200));
             secondTop = justifiedView.GetPlacedForBlock(1).First().Y;
             thirdTop = justifiedView.GetPlacedForBlock(2).First().Y;
-            gap = justifiedView.BodyPageVerticalJustifiedGapsForTest.Single();
+            gap = justifiedView.BodyPageVerticalJustifiedGapsForTest[0];
 
             var secondGlyph = justifiedView.GetPlacedForBlock(1).First();
             hit = justifiedView.TestHitTest(new Point(
@@ -145,7 +167,7 @@ public sealed class PageVerticalAlignmentTests
             var justifiedBody = justifiedView.GetPlacedForBlock(1).First();
             justifiedBodyY = justifiedBody.Y;
             justifiedObjectY = justifiedView.InlineImageRects.Last().Y;
-            gap = justifiedView.BodyPageVerticalJustifiedGapsForTest.Single();
+            gap = justifiedView.BodyPageVerticalJustifiedGapsForTest[0];
 
             hit = justifiedView.TestHitTest(new Point(
                 justifiedBody.X + Math.Max(0.1, justifiedBody.W / 4),
@@ -343,6 +365,7 @@ public sealed class PageVerticalAlignmentTests
         document.Blocks.Add(new Paragraph("First paragraph."));
         document.Blocks.Add(new Paragraph("Second paragraph."));
         document.Blocks.Add(new Paragraph("Third paragraph."));
+        AddContinuationPage(document);
         document.Page.VerticalAlignment = alignment;
         return document;
     }
@@ -379,7 +402,16 @@ public sealed class PageVerticalAlignmentTests
             Image = new InlineImage([1], 100, 20) { Wrapping = ImageWrapping.Inline }
         });
         document.Blocks.Add(imageOnlyBlock);
+        AddContinuationPage(document);
         return document;
+    }
+
+    private static void AddContinuationPage(TextDocument document)
+    {
+        document.Blocks.Add(new Paragraph("Section continuation.")
+        {
+            Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+        });
     }
 
     private static FloatingAnchorSample MeasureFloatingAnchorCase(
@@ -442,6 +474,7 @@ public sealed class PageVerticalAlignmentTests
 
         var trailing = new Paragraph("Trailing flow content.");
         document.Blocks.Add(trailing);
+        AddContinuationPage(document);
         return document;
     }
 

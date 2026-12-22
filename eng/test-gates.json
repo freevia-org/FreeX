@@ -315,7 +315,7 @@
     },
     {
       "id": "freex-render-evidence-b",
-      "costHintMinutes": 4,
+      "costHintMinutes": 8,
       "app": "FreeX",
       "gate": "release",
       "platforms": ["windows", "linux", "macos"],

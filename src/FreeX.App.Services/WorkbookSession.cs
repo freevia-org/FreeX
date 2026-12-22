@@ -584,6 +584,12 @@ public sealed partial class WorkbookSession : IDisposable
     /// </remarks>
     public void ReconcileViewStateForSave()
     {
+        // Sibling windows share the workbook, but each has its own active sheet. Save
+        // the sheet shown by this window, including for single-sheet CSV/TXT exports.
+        var activeSheetIndex = Workbook.IndexOfSheet(ActiveSheet.Id);
+        if (activeSheetIndex >= 0)
+            Workbook.ActiveSheetIndex = activeSheetIndex;
+
         RememberActiveWorksheetSelection();
         foreach (var (sheetId, snapshot) in _worksheetSelections.Snapshots)
         {
@@ -1946,6 +1952,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     // Worksheet structure edits
     public GridRange? ClipboardSourceRange => _workbookClipboardSession.Content?.SourceRange;
+    public bool ClipboardIsCut => _workbookClipboardSession.Content is { IsCut: true };
 
     public WorkbookCellEditResult InsertCopiedCells(KeyboardInsertDeleteDialogChoice choice)
     {
@@ -2232,7 +2239,9 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         RemoveDuplicateRowsCommand? activeSheetCommand = null;
-        var command = CreateGroupedSheetCommand(
+        // Recreate the command for the currently grouped sheets on each F4 repeat, as the
+        // Windows host does. The accepted plan retains the dialog's range and column choices.
+        IWorkbookCommand CreateCommand() => CreateGroupedSheetCommand(
             "Remove Duplicates",
             sheetId =>
             {
@@ -2243,7 +2252,7 @@ public sealed partial class WorkbookSession : IDisposable
                 return removeCommand;
             });
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
         if (!result.Success)
             return new WorkbookRemoveDuplicatesResult(false, result.ErrorMessage, RemovedRowCount: 0, result);
 

@@ -83,6 +83,18 @@ public static class PageAxisPaginationRules
     }
 
     /// <summary>
+    /// Excel ignores manual breaks on an axis constrained by Fit to Pages.
+    /// Breaks on the automatic axis remain active, as do both axes under percentage scaling.
+    /// </summary>
+    public static List<uint> MergePrintBreaks(
+        WorksheetScaleToFit scale, bool rows, IReadOnlyCollection<uint>? userBreaks, List<uint> computedBreaks)
+    {
+        var axisIsFitted = scale.ScalePercent is null &&
+            (rows ? scale.FitToPagesTall : scale.FitToPagesWide) is >= 1;
+        return MergeBreaks(axisIsFitted ? null : userBreaks, computedBreaks);
+    }
+
+    /// <summary>
     /// Returns a capacity larger than the requested axis span so count-based pagination cannot add
     /// breaks alongside the accumulated and manual breaks.
     /// </summary>

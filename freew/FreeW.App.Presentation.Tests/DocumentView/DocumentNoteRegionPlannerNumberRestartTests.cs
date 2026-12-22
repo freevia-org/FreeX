@@ -13,6 +13,61 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 /// </summary>
 public sealed class DocumentNoteRegionPlannerNumberRestartTests
 {
+    [Theory]
+    [InlineData(true, NoteNumberRestart.Continuous)]
+    [InlineData(true, NoteNumberRestart.EachSection)]
+    [InlineData(true, NoteNumberRestart.EachPage)]
+    [InlineData(false, NoteNumberRestart.Continuous)]
+    [InlineData(false, NoteNumberRestart.EachSection)]
+    public void CustomMarks_DoNotConsumeAutomaticNumbers(bool footnote, NoteNumberRestart restart)
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var options = footnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        options.StartAt = 5;
+        options.NumberRestart = restart;
+        var paragraph = new Paragraph();
+        foreach (var id in new[] { 10, 20, 30 })
+        {
+            var run = footnote ? Run.FootnoteReference(id) : Run.EndnoteReference(id);
+            run.CustomNoteMarkFollows = id == 20;
+            paragraph.Runs.Add(run);
+            if (footnote)
+                document.Footnotes[id] = new Footnote(id, "note");
+            else
+                document.Endnotes[id] = new Endnote(id, "note");
+        }
+        document.Blocks.Add(paragraph);
+
+        var sequences = DocumentNoteRegionPlanner.ComputeSequenceById(
+            document, footnote, restart == NoteNumberRestart.EachPage ? [10, 20, 30] : null);
+        sequences.Should().Equal(new Dictionary<int, int> { [10] = 5, [20] = 0, [30] = 6 });
+        DocumentNoteRegionPlanner.ComputeDisplayNumber(sequences[20], options).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FootnoteRows_FollowReferencesAcrossSectionNumberRestarts()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.FootnoteNumbering.NumberRestart = NoteNumberRestart.EachSection;
+        var first = new Paragraph { Runs = { Run.FootnoteReference(30) } };
+        var boundary = new Paragraph
+        {
+            Runs = { Run.FootnoteReference(20) },
+            SectionBreak = new Section(new PageSettings(), SectionBreakKind.Continuous)
+        };
+        document.Blocks.Add(first);
+        document.Blocks.Add(boundary);
+        document.Blocks.Add(new Paragraph { Runs = { Run.FootnoteReference(10) } });
+        foreach (var id in new[] { 10, 20, 30 })
+            document.Footnotes[id] = new Footnote(id, "note");
+
+        var region = DocumentNoteRegionPlanner.BuildFootnoteRegion(document, [10, 20, 30], 1, 500);
+        region.Rows.Select(row => row.NoteId).Should().Equal(30, 20, 10);
+        region.Rows.Select(row => row.Label).Should().Equal("1", "2", "1");
+    }
+
     [Fact]
     public void Continuous_NumbersFootnotesAcrossWholeDocument_FromStartAt()
     {

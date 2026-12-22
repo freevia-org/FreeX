@@ -335,9 +335,8 @@ public static class DocumentAccessibilityNodePlanner
             // (mirrors DocumentNoteRegionPlanner.BuildRows) instead of raw internal id order, which
             // drifts from reading order as soon as a note is inserted earlier in the text after a later
             // one -- otherwise a screen reader announces "Footnote 2" before "Footnote 1".
-            var noteNodes = notes
-                .OrderBy(entry => sequenceById.TryGetValue(entry.Key, out var seq) ? seq : int.MaxValue)
-                .ThenBy(entry => entry.Key)
+            var noteNodes = DocumentNoteRegionPlanner.OrderNoteIdsByReference(document, isFootnote, notes.Keys.ToArray())
+                .Select(id => new KeyValuePair<int, TNote>(id, notes[id]))
                 .Select(entry =>
                 {
                     var text = entry.Value switch
@@ -357,9 +356,9 @@ public static class DocumentAccessibilityNodePlanner
                     return new DocumentAccessibilityNode(
                         $"{idPart}:{entry.Key}",
                         noteKind,
-                        NameWithPreview($"{singular} {displayNumber}", text),
+                        NameWithPreview($"{singular} {displayNumber}".TrimEnd(), text),
                         value,
-                        $"{singular} {displayNumber}",
+                        $"{singular} {displayNumber}".TrimEnd(),
                         -1);
                 })
                 .ToArray();

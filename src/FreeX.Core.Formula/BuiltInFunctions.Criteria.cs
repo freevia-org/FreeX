@@ -420,8 +420,7 @@ public static partial class BuiltInFunctions
         for (int i = 0; i < criteria.Length; i++)
         {
             char ch = criteria[i];
-            if (ch is '*' or '?') return true;
-            if (ch == '~' && i + 1 < criteria.Length && (criteria[i + 1] is '*' or '?' or '~')) return true;
+            if (ch is '*' or '?' or '~') return true;
         }
 
         return false;
