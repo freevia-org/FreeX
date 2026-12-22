@@ -17,6 +17,7 @@ using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.TableUI;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
+using SelectionPaneObjectKind = FreeX.Core.Model.SelectionPaneObjectKind;
 using PictureEmbeddedFile = FreeX.Core.Model.PictureEmbeddedFile;
 using CellAddress = FreeX.Core.Model.CellAddress;
 using Sheet = FreeX.Core.Model.Sheet;
@@ -205,14 +206,14 @@ public sealed partial class MainWindow
         var imageBytes = readResult.Bytes;
         var size = DecodePictureSize(imageBytes);
         var anchor = target.Address;
-        // Keep the active sheet first so the existing mutation aftermath stays on this view's sheet.
+        // Keep the active sheet first for the grouped command and its selection.
         var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(sheetId => (IWorkbookCommand)PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
+            .Select(sheetId => PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
                 sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), imageBytes, contentType, size))
             .ToArray();
         IWorkbookCommand command = commands.Length == 1
             ? commands[0]
-            : new CompositeWorkbookCommand("Insert Picture", commands);
+            : new CompositeWorkbookCommand("Insert Picture", commands.Cast<IWorkbookCommand>().ToArray());
         var result = session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -221,6 +222,11 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
+        _selectedDrawingObjectKind = SelectionPaneObjectKind.Picture;
+        _selectedDrawingObjectId = commands[0].PictureId;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Picture);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(UiText.Format("InsertLoc_InsertedPictureAt", FormatCellReference(anchor)));
     }
 
