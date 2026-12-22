@@ -2042,12 +2042,12 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteColumnWidthsFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
-        source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label)");
-        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)");
+        source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)");
+        source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)");
+        source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)");
+        source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker)");
         source.Should().Contain("private async Task PasteSpecialExternalTextFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
         source.Should().Contain("private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");

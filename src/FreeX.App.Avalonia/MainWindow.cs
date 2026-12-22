@@ -28653,7 +28653,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private async Task PasteCommentsFromClipboardAsync(string label)
+    private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28674,7 +28674,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteCommentsFailed"));
@@ -28685,7 +28685,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private async Task PasteDataValidationFromClipboardAsync(string label)
+    private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28706,7 +28706,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteValidationFailed"));
@@ -28717,9 +28717,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_PastedLabelAt", label, FormatCellReference(destination)));
     }
 
-    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
+    private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)
+        => PasteLinkFromClipboardCoreAsync(label, null, transpose, keepSourceColumnWidths);
 
-    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
+    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement,
+        bool transpose = false, bool keepSourceColumnWidths = false)
     {
         if (_isOpening || _isSaving)
             return;
@@ -28739,7 +28741,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var text = textRead.Text;
         var destination = _session.ActiveCell;
-        var result = _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker);
+        var result = _session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteLinkFailed"));

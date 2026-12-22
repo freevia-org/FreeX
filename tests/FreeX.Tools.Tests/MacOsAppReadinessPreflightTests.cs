@@ -1261,7 +1261,7 @@ public sealed class MacOsAppReadinessPreflightTests
         var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
         return TestProcessRunner.Run(
             "pwsh",
-            $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encodedCommand}",
+            $"-NoProfile -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand {encodedCommand}",
             workingDirectory.Path);
     }
 
@@ -2595,13 +2595,13 @@ public sealed class MacOsAppReadinessPreflightTests
                     CreateNativePasteLinkMenuItem("Paste Link")
                     private async Task PasteColumnWidthsFromClipboardAsync(string label)
                     _session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private async Task PasteCommentsFromClipboardAsync(string label)
-                    _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private async Task PasteDataValidationFromClipboardAsync(string label)
-                    _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
-                    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
-                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
-                    _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
+                    private async Task PasteCommentsFromClipboardAsync(string label, bool transpose = false)
+                    _session.PasteCommentsFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)
+                    private async Task PasteDataValidationFromClipboardAsync(string label, bool transpose = false)
+                    _session.PasteDataValidationFromClipboardAtActiveCell(text, transpose, clipboardMarker: textRead.Marker)
+                    private Task PasteLinkFromClipboardAsync(string label, bool transpose = false, bool keepSourceColumnWidths = false)
+                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement,
+                    _session.PasteLinkFromClipboardAtActiveCell(text, transpose, keepSourceColumnWidths, clipboardMarker: textRead.Marker)
                     HasNativePasteSpecialCommentsMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Comments and Notes")
                     HasNativePasteSpecialValidationMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Validation")
                     HasNativePasteSpecialAllExceptBordersMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "All Except Borders")
