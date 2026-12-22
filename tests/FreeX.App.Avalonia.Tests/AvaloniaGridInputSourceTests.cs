@@ -166,7 +166,7 @@ public sealed class AvaloniaGridInputSourceTests
         source.Should().Contain("await OpenSelectedHyperlinkAsync();");
         source.Should().Contain("GridAutofillPlanner.CalculateCompletedSelectionRange(source, operationRange)");
         source.Should().Contain("_session.FillSelectedRange(direction)");
-        source.Should().Contain("TryBeginSelectionMoveDrag(args, border, address)");
+        source.Should().Contain("TryBeginSelectionMoveDrag(args, border, displayAddress)");
         source.Should().Contain("GridSelectionMovePlanner.IsOnMoveBorder(");
         source.Should().Contain("GridSelectionMovePlanner.CalculateTargetRange(");
         source.Should().Contain("_session.MoveSelectedRangeTo(source, target)");

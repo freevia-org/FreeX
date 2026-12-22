@@ -10475,7 +10475,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double fontSize,
         TextDecorationCollection? textDecorations,
         bool selected,
-        CellAddress address,
+        CellAddress displayAddress,
         double indentPadding = 0,
         int textRotation = 0,
         CellStyle? style = null,
@@ -10498,6 +10498,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool trackActiveCell = true,
         bool renderOnly = false)
     {
+        // The visible border may stand in for a merged cell whose anchor is offscreen.
+        // Content and commands belong to the anchor even when the border occupies another slot.
+        var address = mergeRegion?.Start ?? displayAddress;
         var applySelectionFill = selected &&
             address != _session.ActiveCell &&
             mergeRegion?.Contains(_session.ActiveCell) != true;
@@ -10538,7 +10541,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             richRuns: richRuns,
             flowDirection: flowDirection,
             commentDisplay: commentDisplay,
-            errorIndicator: HasErrorIndicatorAt(address),
+            errorIndicator: HasErrorIndicatorAt(displayAddress),
             fontFamily: fontFamily,
             suppressDefaultGridlines: CellSurfaceGridlinePlanner.HasVisibleFill(
                 style,
@@ -10594,8 +10597,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain available through the persistent worksheet automation surface.
         var representsActiveCell = trackActiveCell && (address == _session.ActiveCell ||
             mergeRegion?.Contains(_session.ActiveCell) == true);
-        var contentAddress = mergeRegion?.Start ?? address;
-        var automationAddress = representsActiveCell ? _session.ActiveCell : contentAddress;
+        var automationAddress = representsActiveCell ? _session.ActiveCell : address;
         accessibleCell.SetAutomationOwner(_sheetGridHost, automationAddress.Row, automationAddress.Col);
 
         // The active cell (not just any selected cell) is made a REAL focusable/focus-tracked
@@ -10624,7 +10626,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
             if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
-                RecordBorderDrawPress(border, address, args);
+                RecordBorderDrawPress(border, displayAddress, args);
             if (point.Properties.IsLeftButtonPressed &&
                 _formulaRangeEditingSession.ShouldAppendDisjointReference(
                     FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers)) &&
@@ -10652,7 +10654,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 // Right-click selects the clicked cell (so the menu commands target it) and then
                 // opens the worksheet cell context menu, built from the shared neutral plan.
-                if (!IsSelectedCell(address))
+                if (!IsSelectedCell(address, mergeRegion))
                     SelectCell(address);
                 OpenWorksheetCellContextMenu((Control?)_activeCellBorder ?? _sheetGridHost, clickedCell: address);
                 args.Handled = true;
@@ -10696,7 +10698,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // selection-drag so the drag extent becomes the range that gets bordered.
             if (!IsBorderDrawModeActive &&
                 (TryBeginAutofillDrag(args, border, address) ||
-                 TryBeginSelectionMoveDrag(args, border, address)))
+                 TryBeginSelectionMoveDrag(args, border, displayAddress)))
             {
                 args.Handled = true;
                 return;
