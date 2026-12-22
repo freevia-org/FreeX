@@ -17,20 +17,24 @@ public static class TableRowFragmentPlanner
 {
     /// <summary>Maps content into already scheduled, possibly nonadjacent merged-cell regions.</summary>
     public static IReadOnlyList<TableRowItemPlacement>? PlaceWithinSegments(
-        IReadOnlyList<double> itemHeights, IReadOnlyList<double> segmentHeights, double leadingOffset)
+        IReadOnlyList<double> itemHeights, IReadOnlyList<double> segmentHeights, double leadingOffset,
+        IReadOnlyList<TableRowParagraphFlow>? paragraphs = null)
     {
         ArgumentNullException.ThrowIfNull(itemHeights);
         ArgumentNullException.ThrowIfNull(segmentHeights);
         if (!double.IsFinite(leadingOffset) || leadingOffset < 0
             || segmentHeights.Any(h => !double.IsFinite(h) || h <= 0)
-            || itemHeights.Any(h => !double.IsFinite(h) || h <= 0))
+            || itemHeights.Any(h => !double.IsFinite(h) || h <= 0)
+            || (paragraphs?.Any(p => p.Start < 0 || p.Count <= 0
+                || p.Start > itemHeights.Count - p.Count) ?? false))
             return null;
 
         var result = new List<TableRowItemPlacement>(itemHeights.Count);
         var segment = 0;
         var offset = leadingOffset;
-        foreach (var height in itemHeights)
+        while (result.Count < itemHeights.Count)
         {
+            var height = itemHeights[result.Count];
             while (segment < segmentHeights.Count && offset + height > segmentHeights[segment] + 0.0001)
             {
                 offset = Math.Max(0, offset - segmentHeights[segment]);
@@ -38,6 +42,32 @@ public static class TableRowFragmentPlanner
             }
             if (segment == segmentHeights.Count)
                 return null;
+            var paragraph = paragraphs?.FirstOrDefault(p =>
+                result.Count >= p.Start && result.Count < p.Start + p.Count);
+            if (paragraph is not null)
+            {
+                var remaining = paragraph.Start + paragraph.Count - result.Count;
+                var fits = 0;
+                var probe = offset;
+                while (fits < remaining && probe + itemHeights[result.Count + fits] <= segmentHeights[segment] + 0.0001)
+                    probe += itemHeights[result.Count + fits++];
+                var take = DocumentParagraphPaginationPlanner.PlanLinesOnCurrentPage(
+                    remaining, fits, paragraph.WidowControl, paragraph.KeepLinesTogether);
+                if (take == 0 && segment > 0 && offset < 0.0001)
+                    take = fits;
+                if (take == 0)
+                {
+                    segment++;
+                    offset = 0;
+                    continue;
+                }
+                for (var line = 0; line < take; line++)
+                {
+                    result.Add(new(segment, offset));
+                    offset += itemHeights[result.Count - 1];
+                }
+                continue;
+            }
             result.Add(new(segment, offset));
             offset += height;
         }

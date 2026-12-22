@@ -603,6 +603,52 @@ public sealed class DocumentViewColumnLayoutTests
             "page break's margin gap");
     }
 
+    [Fact]
+    public async Task KeepWithNext_reserves_the_entire_heading_chain()
+    {
+        var gaps = new List<double>();
+        var ran = await OnUiThread(() =>
+        {
+            for (var fillers = 6; fillers <= 10; fillers++)
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = 360;
+                doc.Page.HeightPt = 216;
+                doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+                doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+                for (var index = 0; index < fillers; index++)
+                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
+
+                var first = doc.Blocks.Count;
+                doc.Blocks.Add(new Paragraph("First heading.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepWithNext = true }
+                });
+                doc.Blocks.Add(new Paragraph("Second heading.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepWithNext = true }
+                });
+                doc.Blocks.Add(new Paragraph("Body paragraph with enough words to wrap over several lines "
+                    + "and remain together with the headings.")
+                {
+                    Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
+                });
+
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                view.Measure(new Size(600, 3000));
+                var firstBottom = view.GetPlacedForBlock(first).Max(g => g.Y);
+                var second = view.GetPlacedForBlock(first + 1);
+                gaps.Add(second.Min(g => g.Y) - firstBottom);
+                gaps.Add(view.GetPlacedForBlock(first + 2).Min(g => g.Y) - second.Max(g => g.Y));
+            }
+        });
+
+        if (!ran) return;
+        gaps.Should().OnlyContain(gap => gap < 60, "the heading chain must not split at a page boundary");
+    }
+
     // Sibling/no-regression: an otherwise-identical heading WITHOUT KeepWithNext set must still be
     // free to split from the paragraph that follows it at the same low-space page boundary -- the fix
     // must be gated strictly on the flag, not applied to every short paragraph ahead of a long one.
