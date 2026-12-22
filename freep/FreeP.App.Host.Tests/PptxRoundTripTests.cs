@@ -428,6 +428,33 @@ public sealed class PptxRoundTripTests : IDisposable
     }
 
     [Fact]
+    public void RoundTrip_HexagonAndOctagon_PreserveAuthoredGuides()
+    {
+        var pres = new Presentation();
+        var slide = new Slide();
+        foreach (var kind in new[] { DrawingShapeKind.Hexagon, DrawingShapeKind.Octagon })
+        {
+            var shape = new SlideShape { Id = (uint)slide.Shapes.Count + 1, Name = kind.ToString(),
+                Kind = SlideShapeKind.AutoShape, AutoShapeKind = kind,
+                ExtentCxEmu = 914400, ExtentCyEmu = 457200 };
+            shape.PresetGeometryAdjustments["adj"] = 40000;
+            if (kind == DrawingShapeKind.Hexagon)
+                shape.PresetGeometryAdjustments["vf"] = 60000;
+            slide.Shapes.Add(shape);
+        }
+        pres.Slides.Add(slide);
+        var reloaded = PptxPackageReader.Read(WriteToPptx(pres));
+        foreach (var kind in new[] { DrawingShapeKind.Hexagon, DrawingShapeKind.Octagon })
+        {
+            var shape = reloaded.Slides[0].Shapes.Single(s => s.Name == kind.ToString());
+            shape.AutoShapeKind.Should().Be(kind);
+            shape.PresetGeometryAdjustments["adj"].Should().Be(40000);
+            if (kind == DrawingShapeKind.Hexagon)
+                shape.PresetGeometryAdjustments["vf"].Should().Be(60000);
+        }
+    }
+
+    [Fact]
     public void RoundTrip_ChevronAndHomePlate_PreserveAuthoredPointDepth()
     {
         var pres = new Presentation();

@@ -511,6 +511,14 @@ public static class ConnectionSiteHelper
 
             case DrawingShapeKind.Hexagon:
             case DrawingShapeKind.Octagon:
+            {
+                var sites = PresetShapeAdjustmentMath.PolygonConnectionSites(shape.AutoShapeKind,
+                    new LayoutRect(0, 0, shape.ExtentCxEmu, shape.ExtentCyEmu), shape.PresetGeometryAdjustments);
+                if (siteIndex < 0 || siteIndex >= sites.Count)
+                    return (midX, midY);
+                var site = sites[siteIndex];
+                return (left + (long)Math.Round(site.X), top + (long)Math.Round(site.Y));
+            }
             case DrawingShapeKind.Cross:
             case DrawingShapeKind.PlusSign:
                 return siteIndex switch
