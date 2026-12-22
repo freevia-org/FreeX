@@ -36,10 +36,12 @@ public sealed class SlideShowPointerVisibilityTimeline
         double slideWidthEmu, double slideHeightEmu, bool enabled = true)
     {
         if (!enabled) return SlideShowPointerVisibility.Visible;
-        var first = slide.Animations.FirstOrDefault(a => a.ShapeId == shapeId && a.TriggerShapeId is null &&
+        // The renderer suppresses the base shape if any whole-shape entrance or motion
+        // exists, regardless of earlier exit effects in the authored sequence.
+        var initiallyHidden = slide.Animations.Any(a => a.ShapeId == shapeId && a.TriggerShapeId is null &&
             !a.HasUnsupportedTextTarget && !a.HasCharacterRange && !a.ParagraphRangeStart.HasValue &&
-            a.Kind is AnimationKind.Entrance or AnimationKind.Exit or AnimationKind.Motion);
-        SlideShowPointerState state = first?.Kind is AnimationKind.Entrance or AnimationKind.Motion
+            a.Kind is AnimationKind.Entrance or AnimationKind.Motion);
+        SlideShowPointerState state = initiallyHidden
             ? SlideShowPointerVisibility.Hidden : SlideShowPointerVisibility.Visible;
         foreach (var item in _events.Where(e => ReferenceEquals(e.Slide, slide) && e.Animation.ShapeId == shapeId && e.Start <= now)
                      .OrderBy(e => e.Start))

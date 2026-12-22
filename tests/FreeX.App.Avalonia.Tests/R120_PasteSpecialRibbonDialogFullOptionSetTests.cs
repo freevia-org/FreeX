@@ -106,13 +106,13 @@ public sealed class R120_PasteSpecialRibbonDialogFullOptionSetTests
         source.Should().Contain("case PasteSpecialAction.Picture:");
         source.Should().Contain("case PasteSpecialAction.LinkedPicture:");
         source.Should().Contain("case PasteSpecialAction.Link:");
-        source.Should().Contain("await PasteCommentsFromClipboardAsync(plan.Label);");
-        source.Should().Contain("await PasteDataValidationFromClipboardAsync(plan.Label);");
+        source.Should().Contain("await PasteCommentsFromClipboardAsync(plan.Label, plan.Options.Transpose);");
+        source.Should().Contain("await PasteDataValidationFromClipboardAsync(plan.Label, plan.Options.Transpose);");
         source.Should().Contain("await PasteColumnWidthsFromClipboardAsync(plan.Label);");
         source.Should().Contain("await PasteSpecialExternalTextFromClipboardAsync(plan.Label);");
         source.Should().Contain("await PastePictureFromClipboardAsync(plan.Label, linkedPicture: false);");
         source.Should().Contain("await PastePictureFromClipboardAsync(plan.Label, linkedPicture: true);");
-        source.Should().Contain("await PasteLinkFromClipboardAsync(plan.Label);");
+        source.Should().Contain("await PasteLinkFromClipboardAsync(plan.Label, plan.Options.Transpose, plan.KeepColumnWidths);");
     }
 
     [Fact]

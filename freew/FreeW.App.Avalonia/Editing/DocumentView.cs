@@ -6392,8 +6392,8 @@ public sealed partial class DocumentView : Control
                 ops.Add(new PdfPath([BuildPdfRoundedRectangleContour(bounds.X, bounds.Y, bounds.Width, bounds.Height,
                         5 * Math.Min(sx, sy) / PxPerPoint)],
                     ParseColor(scheme.Color1Hex), null, 0));
-                AddPdfTextAt(ops, smartArt.Nodes[index].Text, x + width / 2, y + height / 2,
-                    WordColorfulProcessGeometry.FontSize * Math.Min(sx, sy) / PxPerPoint, false, "#FFFFFF",
+                AddPdfSmartArtNodeText(ops, smartArt.Nodes[index].Text, x, y, width, height,
+                    WordColorfulProcessGeometry.FontSize * Math.Min(sx, sy) / PxPerPoint, "#FFFFFF",
                     sourceRect, pageTopDip, pageHeightPt, bounds);
                 if (index == smartArt.Nodes.Count - 1)
                     continue;
@@ -6463,19 +6463,9 @@ public sealed partial class DocumentView : Control
             }
 
             ops.Add(new PdfPath(contours, fill, stroke, strokeWidth));
-            AddPdfTextAt(
-                ops,
-                node.Text,
-                xDip + widthDip / 2,
-                yDip + heightDip / 2,
-                node.FontSizeDip * textScale / PxPerPoint,
-                false,
-                node.TextHex,
-                sourceRect,
-                pageTopDip,
-                pageHeightPt,
-                nodeRect,
-                node.FontFamilyName);
+            AddPdfSmartArtNodeText(ops, node.Text, xDip, yDip, widthDip, heightDip,
+                node.FontSizeDip * textScale / PxPerPoint, node.TextHex,
+                sourceRect, pageTopDip, pageHeightPt, nodeRect, node.FontFamilyName);
         }
 
         void AddConnector(int nodeIndex, double x1Dip, double y1Dip, double x2Dip, double y2Dip, bool arrow)
@@ -6611,6 +6601,51 @@ public sealed partial class DocumentView : Control
 
         foreach (var node in hierarchy.Nodes)
             addNode(node.NodeIndex, X(node.X), Y(node.Y), node.Width * scale, node.Height * scale, null, scale);
+    }
+
+    private static double SmartArtLabelInset(double width) => Math.Min(4, Math.Max(0, width / 4));
+
+    private TextLayout LayoutSmartArtLabel(string text, RunFormatting format, double width) =>
+        new(text, new Typeface(format.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
+                format.Italic ? FontStyle.Italic : FontStyle.Normal,
+                format.Bold ? FontWeight.Bold : FontWeight.Normal), FontSizePx(format), BrushFor(format.ColorHex),
+            global::Avalonia.Media.TextAlignment.Center, TextWrapping.WrapWithOverflow, TextTrimming.None, null,
+            FlowDirection.LeftToRight, maxWidth: Math.Max(1, width - 2 * SmartArtLabelInset(width)));
+
+    private void AddPdfSmartArtNodeText(
+        List<PdfDrawOp> ops, string text, double x, double y, double width, double height,
+        double fontSizePt, string colorHex, Rect sourceRect, double pageTopDip, double pageHeightPt,
+        PdfRectValue bounds, string? fontFamily = null)
+    {
+        if (string.IsNullOrEmpty(text) || width <= 0 || height <= 0)
+            return;
+
+        var format = new RunFormatting
+        {
+            FontSizePt = Math.Max(1, fontSizePt),
+            FontFamily = fontFamily,
+            ColorHex = colorHex
+        };
+        using var layout = LayoutSmartArtLabel(text, format, width);
+        var lines = new List<PdfDrawOp>();
+        var lineTop = y + Math.Max(0, (height - layout.Height) / 2);
+        foreach (var line in layout.TextLines)
+        {
+            var start = Math.Clamp(line.FirstTextSourceIndex, 0, text.Length);
+            var length = Math.Min(line.Length, text.Length - start);
+            var content = text.Substring(start, length).TrimEnd();
+            if (content.Length > 0)
+            {
+                var lineWidth = Build(content, format).WidthIncludingTrailingWhitespace;
+                var lineX = x + (width - lineWidth) / 2;
+                var baseline = pageHeightPt - ((sourceRect.Top + lineTop + line.Baseline - pageTopDip) / PxPerPoint);
+                lines.Add(new PdfText(PdfPageX(sourceRect.Left + lineX), baseline, Math.Max(1, fontSizePt),
+                    PdfFontFace.Regular, ParseColor(colorHex), content, fontFamily));
+            }
+            lineTop += line.Height;
+        }
+        if (lines.Count > 0)
+            ops.Add(new PdfClipGroup(bounds.X, bounds.Y, bounds.Width, bounds.Height, lines));
     }
 
     internal void AddPdfTextAt(
@@ -34016,11 +34051,11 @@ public sealed partial class DocumentView : Control
             FontFamily = plan?.FontFamilyName,
             ColorHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}"
         };
-        var ft  = Build(text, fmt);
-        var tx  = nodeRect.X + Math.Max(2, (nodeRect.Width  - ft.WidthIncludingTrailingWhitespace) / 2);
-        var ty  = nodeRect.Y + Math.Max(0, (nodeRect.Height - ft.Height) / 2);
+        using var layout = LayoutSmartArtLabel(text, fmt, nodeRect.Width);
+        var tx = nodeRect.X + SmartArtLabelInset(nodeRect.Width);
+        var ty = nodeRect.Y + Math.Max(0, (nodeRect.Height - layout.Height) / 2);
         using (context.PushClip(nodeRect))
-            context.DrawText(ft, new Point(tx, ty));
+            layout.Draw(context, new Point(tx, ty));
     }
 
     /// <summary>

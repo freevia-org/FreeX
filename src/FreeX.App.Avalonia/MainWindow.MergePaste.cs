@@ -296,10 +296,10 @@ public sealed partial class MainWindow
         switch (plan.Action)
         {
             case PasteSpecialAction.Comments:
-                await PasteCommentsFromClipboardAsync(plan.Label);
+                await PasteCommentsFromClipboardAsync(plan.Label, plan.Options.Transpose);
                 return;
             case PasteSpecialAction.Validation:
-                await PasteDataValidationFromClipboardAsync(plan.Label);
+                await PasteDataValidationFromClipboardAsync(plan.Label, plan.Options.Transpose);
                 return;
             case PasteSpecialAction.ColumnWidths:
                 await PasteColumnWidthsFromClipboardAsync(plan.Label);
@@ -314,7 +314,7 @@ public sealed partial class MainWindow
                 await PastePictureFromClipboardAsync(plan.Label, linkedPicture: true);
                 return;
             case PasteSpecialAction.Link:
-                await PasteLinkFromClipboardAsync(plan.Label);
+                await PasteLinkFromClipboardAsync(plan.Label, plan.Options.Transpose, plan.KeepColumnWidths);
                 return;
             default:
                 await PasteSpecialClipboardTextAsync(
