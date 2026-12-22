@@ -163,6 +163,37 @@ public class BackstageViewTests : IDisposable
     }
 
     [Fact]
+    public async Task BackstageView_New_shows_distinct_template_previews_and_keyboard_actions()
+    {
+        await Session.Dispatch(() =>
+        {
+            string? invoked = null;
+            var view = new BackstageView(BuildTestCallbacks() with
+            {
+                NewFromBuiltInTemplate = id => invoked = id,
+            });
+            view.TryActivateEntry("New").Should().BeTrue();
+
+            var buttons = view.GetLogicalDescendants().OfType<Button>()
+                .Where(button => (AutomationProperties.GetAutomationId(button) ?? string.Empty)
+                    .StartsWith(FreeWTemplateGalleryPlanner.TileAutomationIdPrefix, StringComparison.Ordinal))
+                .ToArray();
+            var previews = buttons.Select(button => button.GetLogicalDescendants()
+                .OfType<TemplateThumbnail>().Single()).ToArray();
+            previews.Length.Should().BeGreaterThan(2);
+            previews.Select(preview => string.Join("|", preview.Marks)).Distinct().Count()
+                .Should().BeGreaterThan(1, "the preview follows each template's page-one layout");
+            previews.Should().Contain(preview => preview.Marks.Any(mark => mark.Kind == TemplateThumbnailMarkKind.Table));
+
+            var templateButton = buttons.First(button => button.GetLogicalDescendants()
+                .OfType<TemplateThumbnail>().Any(preview => preview.Marks.Count > 0));
+            templateButton.Focusable.Should().BeTrue();
+            templateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            invoked.Should().NotBeNullOrEmpty();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BackstageView_Open_actions_keep_labels_as_direct_button_content()
     {
         await Session.Dispatch(() =>
