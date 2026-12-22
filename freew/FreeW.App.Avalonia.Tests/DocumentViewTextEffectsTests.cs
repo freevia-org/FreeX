@@ -11,6 +11,35 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewTextEffectsTests
 {
     [Fact]
+    public async Task RadialFillAndGradientOutline_ArePreservedInPdf()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var stops = new[] { new TextGradientStop(0, TextEffectColor.FromRgb("FF0000")),
+                new TextGradientStop(100000, TextEffectColor.FromRgb("0000FF")) };
+            var fill = TextFillEffect.LinearGradient(0, stops) with { GradientKind = TextGradientKind.Circle };
+            var effects = ((RunTextEffects?)null).WithFill(fill).WithOutline(new TextOutlineEffect
+            {
+                WidthEmu = TextEffectUnits.PointsToEmu(1),
+                Fill = TextFillEffect.LinearGradient(45, stops)
+            });
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Gradient") { Formatting = RunFormatting.Default with { TextEffects = effects } });
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 1056));
+            var text = view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().Single(t => t.Text == "Gradient");
+            Assert.NotNull(text.FillRadialGradient);
+            Assert.Null(text.FillGradient);
+            Assert.NotNull(text.StrokeGradient);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task BidiTextEffects_PaintShapedRunsWithoutReplacingPlainText()
     {
         var ran = await HeadlessUiThread.Run(() =>
