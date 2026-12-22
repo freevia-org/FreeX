@@ -7006,7 +7006,7 @@ public static class PptxPackageReader
             if (solidFill is not null)
             {
                 var tac = PptxColorReader.TryReadColor(solidFill, scheme);
-                if (tac is not null) fld.Color = tac.Resolved;
+                if (tac is not null) fld.ThemeColor = tac;
             }
         }
 
