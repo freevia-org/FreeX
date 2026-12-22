@@ -1,5 +1,8 @@
 using FreeP.Core.Model;
 using Free.Shared.Drawing;
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace FreeP.App.Compositor;
 
@@ -128,7 +131,8 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? "Hidden, grouped or composite targets cannot be sampled as a single draw operation."
                 : animation.Kind == AnimationKind.Motion
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
-                : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin ? null
+                : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin
+                    ? !IsRepresentableSpin(animation) ? "Native Spin rotation cannot be represented by its preset option." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
                     ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
@@ -205,6 +209,13 @@ public static class PresentationVideoShapeAnimationPlanner
                 long passEnd = Math.Min(end, start + track.Playback.DurationMs);
                 required.Add((int)start);
                 required.Add((int)passEnd);
+                if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Spin &&
+                    !AddSpinCheckpoints(track, start, passEnd, required, limit))
+                {
+                    diagnostics.Add(new(track.Playback.Animation.ShapeId,
+                        "Spin cannot be sampled at the available time resolution or sample budget."));
+                    return Finish([]);
+                }
                 if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Appear)
                     required.Add((int)start + 1);
                 else
@@ -229,6 +240,61 @@ public static class PresentationVideoShapeAnimationPlanner
 
         PresentationVideoShapeAnimationPlan Finish(IReadOnlyList<int> offsets) =>
             new(durationMs, slideWidthDip, slideHeightDip, tracks, offsets, diagnostics);
+    }
+
+    private static bool IsRepresentableSpin(ShapeAnimation animation)
+    {
+        if (animation.PreservedSpinRotationXml is null) return true;
+        try
+        {
+            XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+            var root = XElement.Parse(animation.PreservedSpinRotationXml);
+            var rotations = root.Elements().ToArray();
+            if (root.Name != p + "childTnLst" || rotations.Length != 1 || rotations[0].Name != p + "animRot")
+                return false;
+            var rotation = rotations[0];
+            var targets = rotation.Descendants(p + "spTgt").ToArray();
+            if (rotation.Attribute("from") is not null || rotation.Attribute("to") is not null ||
+                rotation.Elements().Count() != 1 || rotation.Element(p + "cBhvr") is not { } behavior ||
+                targets.Length != 1 || behavior.Element(p + "tgtEl")?.Element(p + "spTgt") != targets[0] ||
+                targets[0].Attribute("spid")?.Value != animation.ShapeId.ToString(CultureInfo.InvariantCulture) ||
+                !int.TryParse(rotation.Attribute("by")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int by))
+                return false;
+            double degrees = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0).RotationDegrees;
+            return by == degrees * 60000;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
+    private static bool AddSpinCheckpoints(PresentationVideoShapeAnimationPlan.Track track,
+        long start, long end, SortedSet<int> offsets, int limit)
+    {
+        // Bound angular travel, not just endpoint pixels: two turns can otherwise alias to a still.
+        var playback = track.Playback;
+        long passIndex = (start - track.StartMs) / playback.DurationMs;
+        bool reverse = playback.AutoReverse && passIndex % 2 != 0;
+        double Angle(long time)
+        {
+            double progress = (time - start) / (double)playback.DurationMs;
+            if (reverse) progress = 1 - progress;
+            return playback.RotationDegrees * SlideShowPlaybackPlanner.ApplyTimingEasing(
+                progress, playback.Acceleration, playback.Deceleration);
+        }
+        var intervals = new Stack<(long Start, long End)>();
+        intervals.Push((start, end));
+        while (intervals.TryPop(out var interval))
+        {
+            if (Math.Abs(Angle(interval.End) - Angle(interval.Start)) <= 90 + 1e-8) continue;
+            long middle = interval.Start + (interval.End - interval.Start) / 2;
+            if (middle == interval.Start || (!offsets.Contains((int)middle) && offsets.Count >= limit)) return false;
+            offsets.Add((int)middle);
+            intervals.Push((interval.Start, middle));
+            intervals.Push((middle, interval.End));
+        }
+        return true;
     }
 
     private static bool IsValidPath(MotionPath? path) =>

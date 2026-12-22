@@ -3036,6 +3036,20 @@ public static class PptxPackageWriter
 
         var animEffectEl = BuildWheelSpokeAnimEffectEl(anim, ref nodeId);
         var childTimingItems = new List<object>();
+        if (anim.Kind == AnimationKind.Emphasis && anim.Preset == AnimationPreset.Spin &&
+            !string.IsNullOrWhiteSpace(anim.PreservedSpinRotationXml))
+        {
+            var rotations = XElement.Parse(anim.PreservedSpinRotationXml, LoadOptions.PreserveWhitespace);
+            foreach (var rotation in rotations.Elements(P + "animRot"))
+            {
+                var copy = new XElement(rotation);
+                foreach (var timing in copy.Descendants(P + "cTn"))
+                    timing.SetAttributeValue("id", nodeId++);
+                foreach (var target in copy.Descendants(P + "spTgt"))
+                    target.SetAttributeValue("spid", anim.ShapeId);
+                childTimingItems.Add(copy);
+            }
+        }
         if (animEffectEl is not null)
             childTimingItems.Add(animEffectEl);
         if (AnimationAmountSemantics.IsGrowShrink(anim.Preset)

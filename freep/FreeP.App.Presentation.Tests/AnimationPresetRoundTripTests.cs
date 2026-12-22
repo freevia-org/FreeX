@@ -889,6 +889,37 @@ public sealed class AnimationPresetRoundTripTests
     }
 
     [Fact]
+    public void NativeSpinRotationSurvivesImportCloneAndSave()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        var deck = Presentation.CreateEmpty();
+        deck.Slides[0].Shapes.Add(new SlideShape { Id = 7 });
+        deck.Slides[0].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 7, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin",
+            PreservedSpinRotationXml = $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"-10800000\"><p:cBhvr><p:cTn id=\"99\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"7\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>"
+        });
+        using var first = new MemoryStream();
+        PptxPackageWriter.Write(deck, first);
+        var imported = PptxPackageReader.Read(new MemoryStream(first.ToArray()));
+        var clone = SlideCloner.CloneSlide(imported.Slides[0]);
+        var animation = clone.Animations.Single();
+        Assert.Contains("-10800000", animation.PreservedSpinRotationXml);
+        Assert.False(PresentationVideoShapeAnimationPlanner.Plan(clone, 1000, 960, 540, 20).CanRender);
+
+        using var second = new MemoryStream();
+        PptxPackageWriter.Write(imported, second);
+        using var archive = new ZipArchive(new MemoryStream(second.ToArray()), ZipArchiveMode.Read);
+        using var reader = new StreamReader(archive.GetEntry("ppt/slides/slide1.xml")!.Open());
+        var xml = XDocument.Parse(reader.ReadToEnd());
+        XNamespace p = ns;
+        var rotation = Assert.Single(xml.Descendants(p + "animRot"));
+        Assert.Equal("-10800000", rotation.Attribute("by")?.Value);
+        Assert.Equal("7", rotation.Descendants(p + "spTgt").Single().Attribute("spid")?.Value);
+    }
+
+    [Fact]
     public void SpinEffectSubtypeSurvivesReadCloneAndWrite()
     {
         var presentation = Presentation.CreateEmpty();

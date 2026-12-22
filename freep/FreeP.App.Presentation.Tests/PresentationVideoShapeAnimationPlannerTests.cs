@@ -201,6 +201,44 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
+    public void NativeSpinMustMatchTheModeledOption()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        string Rotation(string by) => $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"{by}\"><p:cBhvr><p:tgtEl><p:spTgt spid=\"1\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", PreservedSpinRotationXml = Rotation("10800000")
+        };
+        slide.Animations.Add(animation);
+        Assert.True(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("-10800000");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("5400000");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = "<broken";
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void TwoSpinsRequireAngularCheckpointsEvenOnAShortTimeline()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "twoSpins", DurationMs = 50
+        });
+        var plan = Plan(slide, budget: 20);
+        Assert.True(plan.CanRender);
+        var angles = plan.SampleOffsetsMs.Select(t => State(plan, t, 1).RotationDegrees).ToArray();
+        Assert.Contains(angles, angle => angle > 0 && angle < 180);
+        Assert.True(angles.Zip(angles.Skip(1), (a, b) => Math.Abs(b - a)).All(delta => delta <= 90.00001));
+        Assert.False(Plan(slide, budget: 3).CanRender);
+    }
+
+    [Fact]
     public void SpinCannotSilentlyOverrideAnotherTrackOnTheSameShape()
     {
         var slide = SlideWithShapes(1, 2);

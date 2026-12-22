@@ -7706,6 +7706,11 @@ public static class PptxPackageReader
         if (!int.TryParse(presetIdStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var presetId)) return null;
 
         var presetSubtype = cTn.Attribute("presetSubtype")?.Value;
+        var spinRotations = presetClass == "emph" && presetId == 8
+            ? buildPar.Descendants(P + "animRot").ToArray() : [];
+        var preservedSpinRotationXml = spinRotations.Length == 0 ? null
+            : new XElement(P + "childTnLst", spinRotations.Select(element => new XElement(element)))
+                .ToString(SaveOptions.DisableFormatting);
         var scaleBehavior = ReadScaleBehavior(
             buildPar.Descendants(P + "animScale").FirstOrDefault());
         var preservedNumericBehaviorXml = presetClass == "emph" && presetId == 4
@@ -7859,6 +7864,7 @@ public static class PptxPackageReader
             Direction      = direction,
             WheelSpokeCount = wheelSpokeCount,
             EffectSubtype  = authoredEffectSubtype,
+            PreservedSpinRotationXml = preservedSpinRotationXml,
             ScaleBehavior = scaleBehavior,
             PreservedColorBehaviorXml = preservedColorBehaviorXml,
             PreservedNumericBehaviorXml = preservedNumericBehaviorXml,

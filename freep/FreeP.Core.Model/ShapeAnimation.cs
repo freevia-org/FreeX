@@ -80,6 +80,9 @@ public sealed class ShapeAnimation
     /// </summary>
     public string? EffectSubtype { get; set; }
 
+    /// <summary>Native Spin rotation behaviors retained for lossless save and conservative video validation.</summary>
+    public string? PreservedSpinRotationXml { get; set; }
+
     /// <summary>The authored p:animScale behavior for Grow/Shrink, when present.</summary>
     public AnimationScaleBehavior? ScaleBehavior { get; set; }
 

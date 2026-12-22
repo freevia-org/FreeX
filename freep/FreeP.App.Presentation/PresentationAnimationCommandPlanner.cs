@@ -685,6 +685,7 @@ public static class PresentationAnimationCommandPlanner
             Direction = animation.Direction,
             WheelSpokeCount = animation.WheelSpokeCount,
             EffectSubtype = animation.EffectSubtype,
+            PreservedSpinRotationXml = animation.PreservedSpinRotationXml,
             ScaleBehavior = animation.ScaleBehavior?.Clone(),
             PreservedColorBehaviorXml = animation.PreservedColorBehaviorXml,
             PreservedNumericBehaviorXml = animation.PreservedNumericBehaviorXml,
