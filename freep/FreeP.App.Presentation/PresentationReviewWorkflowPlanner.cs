@@ -1150,7 +1150,8 @@ public static class PresentationReviewWorkflowPlanner
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex, EmptyCommentMessage);
         }
 
-        if (!current.CanEditModernTextBody && normalizedText != current.Text)
+        if (normalizedText != current.Text &&
+            (!current.CanEditModernTextBody || !FreeP.Core.IO.ModernCommentTextCodec.CanRewrite(current.ModernTextBodyXml, normalizedText)))
             return InvalidMutation(PresentationReviewWorkflowIntentKind.EditComment, slideIndex, commentIndex,
                 "This comment contains native rich text that cannot be edited safely.");
 

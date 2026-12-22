@@ -112,7 +112,7 @@ public sealed class StructuredCommentMentionTests
     }
 
     [Fact]
-    public void ImportedRichBody_IsRetainedAndUnsafeTextEditRejected()
+    public void ImportedRichBody_EditPreservesUnaffectedRunFormatting()
     {
         var presentation = Presentation.CreateEmpty();
         var slide = presentation.Slides[0];
@@ -126,10 +126,75 @@ public sealed class StructuredCommentMentionTests
         stream.Position = 0;
         var loaded = PptxPackageReader.Read(stream);
         var comment = loaded.Slides[0].Comments[0];
-        comment.CanEditModernTextBody.Should().BeFalse();
+        comment.CanEditModernTextBody.Should().BeTrue();
         XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
         XElement.Parse(comment.ModernTextBodyXml).Descendants(a + "rPr").Count().Should().Be(2);
-        PresentationReviewWorkflowPlanner.BuildEditCommentPlan(loaded.Slides, 0, 0, "Changed")
-            .ShouldApply.Should().BeFalse();
+        var plan = PresentationReviewWorkflowPlanner.BuildEditCommentPlan(loaded.Slides, 0, 0, "Onwo");
+        plan.ShouldApply.Should().BeTrue();
+        loaded.Slides[0].Comments[0] = plan.Comment!;
+        using var edited = new MemoryStream();
+        PptxPackageWriter.Write(loaded, edited);
+        edited.Position = 0;
+        var reloaded = PptxPackageReader.Read(edited).Slides[0].Comments[0];
+        reloaded.Text.Should().Be("Onwo");
+        var runs = XElement.Parse(reloaded.ModernTextBodyXml).Descendants(a + "r").ToArray();
+        runs[0].Element(a + "rPr")!.Attribute("b")!.Value.Should().Be("1");
+        runs[1].Element(a + "rPr")!.Attribute("i")!.Value.Should().Be("1");
+        runs.Select(r => r.Element(a + "t")!.Value).Should().Equal("On", "wo");
+    }
+
+    [Fact]
+    public void MultiRunEdits_RejectAmbiguousBoundariesAndUnsupportedStructures()
+    {
+        const string prefix = "<p:txBody xmlns:p=\"http://schemas.microsoft.com/office/powerpoint/2018/8/main\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:bodyPr/><a:lstStyle/><a:p>";
+        const string suffix = "</a:p></p:txBody>";
+        const string runs = "<a:r><a:rPr b=\"1\"/><a:t>abc</a:t></a:r><a:r><a:rPr i=\"1\"/><a:t>def</a:t></a:r>";
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "abcXdef").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "abXdef").Should().BeTrue();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "aXYZef").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs.Replace("abc", "aaa") + suffix, "aadef").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + "<a:br/>" + suffix, "changed").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs.Replace("<a:rPr b=\"1\"/>",
+            "<a:rPr><a:hlinkClick/></a:rPr>") + suffix, "abXdef").Should().BeFalse();
+        const string third = "<a:r><a:rPr u=\"sng\"/><a:t>ghi</a:t></a:r>";
+        ModernCommentTextCodec.CanRewrite(prefix + runs + third + suffix, "XbcdefghX").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "ab\u0001def").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "ab\uD800def").Should().BeFalse();
+        ModernCommentTextCodec.CanRewrite(prefix + runs + suffix, "ab\U0001F600def").Should().BeTrue();
+        ModernCommentTextCodec.CanRewrite(null, "\u0000").Should().BeFalse();
+    }
+
+    [Fact]
+    public void MultiRunEdit_UndoRedoAndSaveKeepMentionIdentity()
+    {
+        const string body = "<p:txBody xmlns:p=\"http://schemas.microsoft.com/office/powerpoint/2018/8/main\" " +
+            "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:bodyPr/><a:lstStyle/><a:p>" +
+            "<a:r><a:rPr b=\"1\"/><a:t>@Alex</a:t></a:r><a:r><a:rPr i=\"1\"/><a:t> review</a:t></a:r></a:p></p:txBody>";
+        var presentation = Presentation.CreateEmpty();
+        var comment = new SlideComment { Author = "Reviewer", ModernAuthorId = FirstId,
+            UsesModernCommentSchema = true, Text = "@Alex review", ModernTextBodyXml = body,
+            NativeMetadata = new SlideCommentNativeMetadata { Title = "Review task", Complete = "45%" } };
+        comment.Mentions.Add(new(0, 5, SecondId, "Alex"));
+        presentation.Slides[0].Comments.Add(comment);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        var session = new PresentationReviewWorkflowSession(() => editor, new(
+            () => { }, () => { }, () => { }, _ => { }, _ => { }, () => { }, () => { }, () => { },
+            _ => { }, _ => { }, _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { }, () => { }));
+        session.SelectedCommentIndex = 0;
+        session.EditSelectedComment("Please @Alex review").ShouldApply.Should().BeTrue();
+        presentation.Slides[0].Comments[0].Mentions.Single().Should().Be(new SlideCommentMention(7, 5, SecondId, "Alex"));
+        editor.Undo();
+        presentation.Slides[0].Comments[0].Text.Should().Be("@Alex review");
+        presentation.Slides[0].Comments[0].NativeMetadata.Title.Should().Be("Review task");
+        editor.Redo();
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var loaded = PptxPackageReader.Read(stream).Slides[0].Comments[0];
+        loaded.Text.Should().Be("Please @Alex review");
+        loaded.NativeMetadata.Title.Should().Be("Review task");
+        loaded.NativeMetadata.Complete.Should().Be("45%");
+        loaded.Mentions.Single().Should().Be(new SlideCommentMention(7, 5, SecondId, "Alex"));
     }
 }
