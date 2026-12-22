@@ -699,13 +699,15 @@ public sealed partial class MainWindow
 
     private void CopyFromAbove(CopyFromAboveMode mode)
     {
-        var target = _session.ActiveCell;
+        var target = _session.SelectedRange.Start;
         if (CopyFromAbovePlanner.CreateEdit(_session.ActiveSheet, target, mode) is not { } edit)
             return;
 
-        var result = _session.ExecuteReviewCommand(
-            new EditCellsCommand(_session.ActiveSheet.Id, [edit]),
-            target);
+        var sheetIds = _session.GetCurrentGroupedEditSheetIds();
+        IWorkbookCommand command = sheetIds.Count > 1
+            ? new GroupedEditCellsCommand(sheetIds, target.Sheet, [edit])
+            : new EditCellsCommand(target.Sheet, [edit]);
+        var result = _session.ExecuteReviewCommand(command, target);
         RefreshShell(result.Success
             ? UiText.Get(mode == CopyFromAboveMode.Value
                 ? "KeyboardLoc_CopiedValueFromAbove"
