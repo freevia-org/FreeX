@@ -8213,7 +8213,8 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteItems.Count; i++)
+        // Note geometry already uses the physical page's binding edge.
+        for (var i = 0; !mirroredMargins && i < _noteItems.Count; i++)
         {
             var item = _noteItems[i];
             var point = Move(item.X, item.Y);
@@ -8221,7 +8222,7 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteSeparators.Count; i++)
+        for (var i = 0; !mirroredMargins && i < _noteSeparators.Count; i++)
         {
             var item = _noteSeparators[i];
             var first = Move(item.X1, item.Y);
@@ -10399,7 +10400,7 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage)
         {
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             var textHeight = _surfacePlan.PageStack is null ? _layoutTextAreaHeight
                 : Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
                     geometry.Height - geometry.Top - geometry.Bottom);
@@ -10507,7 +10508,7 @@ public sealed partial class DocumentView : Control
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
             var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
             // sequence-1 group under EachPage; Continuous/EachSection ignore the page grouping and
@@ -10602,6 +10603,7 @@ public sealed partial class DocumentView : Control
         if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight, top, bottomMargin))
         {
             page++;
+            (left, width, top, bottomMargin) = EndnotePageGeometry(page);
             separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
@@ -10633,7 +10635,7 @@ public sealed partial class DocumentView : Control
             ? _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings
             : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, _doc.Page.MirrorMargins ? 0 : page,
+            settings, page,
             mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSizeAt(page).Width - left - right), top, bottom);
@@ -10788,16 +10790,22 @@ public sealed partial class DocumentView : Control
     }
 
     private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
-        FootnotePageGeometry(int logicalPage)
+        FootnotePageGeometry(int logicalPage, int physicalPage)
     {
         const double defaultFooterDistancePt = 36;
-        if (_surfacePlan.PageStack is null || !_slotBodySections.TryGetValue(logicalPage, out var section))
-            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
+        if (_surfacePlan.PageStack is null)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, 0);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, physicalPage);
+            var offset = _surfacePlan.IsPrintLayout ? pageLeft - baseLeft : 0;
+            return (_contentLeft + offset, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
                 (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+        }
 
-        var settings = _layoutSections[section].Page;
+        var settings = _slotBodySections.TryGetValue(logicalPage, out var section)
+            ? _layoutSections[section].Page : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+            settings, physicalPage, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         var size = LayoutPaperSize(settings);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
                 size.Width - left - right), top, bottom, size.Height,
@@ -11007,12 +11015,12 @@ public sealed partial class DocumentView : Control
         var fragmentParagraphs = CreateNoteFragmentProjector();
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
-            var geometry = FootnotePageGeometry(logicalBodyPage);
-            var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
             for (var fragmentPageIndex = 0; fragmentPageIndex < continuation.Pages.Count; fragmentPageIndex++)
             {
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
+                var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
+                var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
