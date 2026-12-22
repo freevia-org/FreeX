@@ -13,6 +13,10 @@ public static class WindowsDefaultPaperSizeResolver
     /// </summary>
     public static SharedPaperSize? Resolve()
     {
+        // Headless hosts cannot safely call printer drivers that may open native UI.
+        if (AppContext.TryGetSwitch("Free.Shared.DisableNativePrinterDiscovery", out var disabled) && disabled)
+            return null;
+
         if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
             return null;
 
