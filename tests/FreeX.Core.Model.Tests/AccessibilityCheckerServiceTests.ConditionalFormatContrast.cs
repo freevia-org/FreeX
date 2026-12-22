@@ -956,7 +956,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(3,4)=12", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(\"5\",2)=0", "B1", "B2", "B3", "B4");
-        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0");
+        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(DATE(2023,1,2),1)=44928", "B1", "B2", "B3", "B4");
     }
 
