@@ -26,6 +26,31 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false, "\n")]
+    [InlineData(true, "\r\n")]
+    public async Task NoteInlineBreaks_AdvanceLinesWithoutDrawingBreakCharacters(bool endnote, string lineBreak)
+    {
+        IReadOnlyList<(string Text, double X, double Y, bool IsNumberMarker)>? items = null;
+        var ran = await OnUiThread(() =>
+        {
+            var text = $"Alpha{lineBreak}{lineBreak}Beta";
+            var doc = endnote ? DocWithEndnote(1, text) : DocWithFootnote(1, text);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            items = view.NoteRenderItems;
+        });
+
+        if (!ran) return;
+        var rendered = items!;
+        var alpha = rendered.Single(item => item.Text.Contains("Alpha"));
+        var beta = rendered.Single(item => item.Text.Contains("Beta"));
+        beta.Y.Should().BeGreaterThan(alpha.Y + 15);
+        rendered.Where(item => !item.IsNumberMarker).Should().NotContain(item =>
+            item.Text.Contains('\n') || item.Text.Contains('\r'));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ReferenceAfterRecomputedField_UsesRenderedPage(bool inTable)
