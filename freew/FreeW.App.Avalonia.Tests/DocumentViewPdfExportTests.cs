@@ -512,6 +512,39 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExportsPatternedBodyCharacterShading() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run("Patterned", RunFormatting.Default with
+            {
+                HighlightColorHex = "#FF0000",
+                CharacterShadingHex = "#00FF00",
+                CharacterShadingPattern = ShadingPattern.Pct25,
+            }));
+            paragraph.Runs.Add(new Run(" Solid", RunFormatting.Default with
+            {
+                CharacterShadingHex = "#FFFF00",
+                CharacterShadingPattern = ShadingPattern.Solid,
+            }));
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var pdf = view.BuildPdfContent();
+            var ops = pdf.Pages.SelectMany(p => p.Ops).ToList();
+            var pattern = ops.OfType<PdfFillRectPattern>().Single(p => p.Pattern.CustomRecipe is not null);
+            pattern.Pattern.Background.Should().Be(new PdfColor(0, 255, 0));
+            pattern.Pattern.Foreground.Should().Be(PdfColor.Black);
+            pattern.Pattern.CustomRecipe!.Primitives.Should().NotBeEmpty();
+            ops.IndexOf(pattern).Should().BeLessThan(ops.FindIndex(p => p is PdfText t && t.Text == "Patterned"));
+            ops.OfType<PdfFillRect>().Should().Contain(p => p.Color == new PdfColor(255, 255, 0));
+            SkiaPdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ExportsRunBackgroundPrecedenceAndItalicFace() =>
         Session.Dispatch(() =>
         {
