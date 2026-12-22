@@ -14,6 +14,52 @@ namespace FreeX.App.Services.Tests;
 // area via TryExecuteRepeatableCurrentSelectionRangesCommand/GetCurrentSelectionRanges.
 public sealed class R128_MultiAreaClearCommandsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatClear_UsesCurrentGroupedMultiAreaSelection(bool clearAll)
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        foreach (var sheet in new[] { first, second })
+        {
+            foreach (var address in GridRange.Parse("A1:D1", sheet.Id).AllCells())
+                sheet.SetCell(address, new NumberValue(address.Col));
+            foreach (var address in new[] { new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 1, 4) })
+            {
+                sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle { Bold = true });
+                sheet.DataValidations.Add(new DataValidation
+                {
+                    AppliesTo = new GridRange(address, address), Type = DvType.List, Formula1 = "Yes,No"
+                });
+            }
+        }
+        var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+        var a1 = new CellAddress(first.Id, 1, 1);
+        var b1 = new CellAddress(first.Id, 1, 2);
+        var d1 = new CellAddress(first.Id, 1, 4);
+        session.SelectCell(a1);
+        (clearAll ? session.ClearSelectedRangeAll() : session.ClearSelectedRangeContents()).Success.Should().BeTrue();
+        var b = new GridRange(b1, b1);
+        var d = new GridRange(d1, d1);
+        session.SelectRanges(b, [b, d]);
+        session.RepeatLastAction().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.GetValue(1, 2).Should().Be(BlankValue.Instance);
+            sheet.GetValue(1, 3).Should().Be(new NumberValue(3));
+            sheet.GetValue(1, 4).Should().Be(BlankValue.Instance);
+            workbook.GetStyle(sheet.GetEffectiveStyleId(1, 2)).Bold.Should().Be(!clearAll);
+            sheet.DataValidations.Any(rule => rule.AppliesTo.Contains(new CellAddress(sheet.Id, 1, 2)))
+                .Should().Be(!clearAll);
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            sheet.GetValue(1, 2).Should().Be(new NumberValue(2));
+    }
+
     [Fact]
     public void ClearSelectedRangeAll_MultiAreaSelection_ClearsEveryDisjointArea()
     {

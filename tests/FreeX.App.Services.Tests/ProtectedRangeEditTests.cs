@@ -13,6 +13,28 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class ProtectedRangeEditTests
 {
+    [Fact]
+    public void RepeatClearContents_ReauthorizesTheNewProtectedRange()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.IsProtected = false;
+        sheet.SetCell(range.Start, new NumberValue(1));
+        sheet.SetCell(range.End, new NumberValue(2));
+        session.SelectCell(range.Start);
+        session.ClearSelectedRangeContents().Success.Should().BeTrue();
+        sheet.IsProtected = true;
+        session.SelectCell(range.End);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, _) =>
+        {
+            prompts++;
+            return null;
+        };
+        session.RepeatLastAction().Success.Should().BeFalse();
+        prompts.Should().Be(1);
+        sheet.GetValue(range.End).Should().Be(new NumberValue(2));
+    }
+
     [Theory]
     [InlineData(null, false)]
     [InlineData("wrong", false)]
