@@ -164,9 +164,12 @@ public sealed class AvaloniaChartRenderer
         }
 
         // Fix 2: Axis titles — render after axes so they don't overlap tick labels awkwardly.
-        RenderAxisTitle(canvas, layout.ValueAxis, layout.PlotArea);
-        RenderAxisTitle(canvas, layout.CategoryAxis, layout.PlotArea, categoryAxis: true);
-        if (layout.SecondaryValueAxis is not null)
+        var titleBelowTable = dataTable is null ? null : AvaloniaChartDataTablePlan.FindAutomaticBottomTitle(_chart, layout);
+        if (!ReferenceEquals(layout.ValueAxis, titleBelowTable))
+            RenderAxisTitle(canvas, layout.ValueAxis, layout.PlotArea);
+        if (!ReferenceEquals(layout.CategoryAxis, titleBelowTable))
+            RenderAxisTitle(canvas, layout.CategoryAxis, layout.PlotArea, categoryAxis: true);
+        if (layout.SecondaryValueAxis is not null && !ReferenceEquals(layout.SecondaryValueAxis, titleBelowTable))
             RenderAxisTitle(canvas, layout.SecondaryValueAxis, layout.PlotArea, isSecondary: true);
 
         var isTreemap = layout.Type == ModelChartType.Treemap;
@@ -240,6 +243,11 @@ public sealed class AvaloniaChartRenderer
             AddChartTitle(canvas, width, layout.PlotArea.Top);
 
         dataTable?.Render(canvas, (index, bounds) => RenderDataTableLegendKey(canvas, index, bounds, layout.Series));
+        if (dataTable is not null && titleBelowTable is not null)
+            RenderAxisTitle(canvas, titleBelowTable, layout.PlotArea,
+                isSecondary: ReferenceEquals(titleBelowTable, layout.SecondaryValueAxis),
+                categoryAxis: ReferenceEquals(titleBelowTable, layout.CategoryAxis),
+                positionOverride: dataTable.Top + dataTable.Height + 2);
 
         return canvas;
     }
@@ -2303,7 +2311,7 @@ public sealed class AvaloniaChartRenderer
     }
 
     // Fix 2: Axis title rendering.
-    private void RenderAxisTitle(Canvas canvas, AxisLayout? axis, LayoutRect plot, bool isSecondary = false, bool categoryAxis = false)
+    private void RenderAxisTitle(Canvas canvas, AxisLayout? axis, LayoutRect plot, bool isSecondary = false, bool categoryAxis = false, double? positionOverride = null)
     {
         if (axis is null || string.IsNullOrWhiteSpace(axis.Title))
             return;
@@ -2328,16 +2336,17 @@ public sealed class AvaloniaChartRenderer
         };
         var title = CreateTitle(fontSize);
         title.Measure(Size.Infinity);
-        var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
+        var gap = positionOverride.HasValue ? 0 : ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
         var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
-        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, axis.LinePosition, fontSize,
+        var position = positionOverride ?? axis.LinePosition;
+        var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, plot, position, fontSize,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         if (fitted < fontSize)
         {
             title = CreateTitle(fitted);
             title.Measure(Size.Infinity);
         }
-        var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
+        var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, position,
             title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
         Canvas.SetLeft(title, bounds.Left);
         Canvas.SetTop(title, bounds.Top);
