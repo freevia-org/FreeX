@@ -176,6 +176,83 @@ public sealed class DocumentViewTableStructureTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task OrdinaryRow_RespectsBreakSettingAtPageBoundary(bool allowBreak)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(3, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            table.Rows[0].Cells[0] = new TableCell("Header");
+            table.Rows[2].AllowBreakAcrossPages = allowBreak;
+            for (var row = 1; row <= 2; row++)
+            {
+                var cell = table.Rows[row].Cells[0];
+                cell.Paragraphs.Clear();
+                for (var line = 0; line < (row == 1 ? 12 : 15); line++)
+                    cell.Paragraphs.Add(new Paragraph($"R{row} line {line:D2}"));
+            }
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var hits = GetTableCellHits(view);
+            var pages = hits.Where(hit => hit.Row == 2)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
+            if (allowBreak)
+            {
+                pages.Should().Contain(0);
+                pages.Should().Contain(1);
+            }
+            else
+                pages.Should().ContainSingle().Which.Should().BeGreaterThan(0);
+            foreach (var page in pages)
+                hits.Where(hit => hit.Row == 0)
+                    .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Should().Contain(page);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            for (var line = 0; line < 15; line++)
+                pdfText.Should().Contain($"R2 line {line:D2}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OversizedHeader_ContinuesAcrossPages()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 300;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(1, 1);
+            table.Rows[0].IsRepeatingHeader = true;
+            var cell = table.Rows[0].Cells[0];
+            cell.Paragraphs.Clear();
+            for (var line = 0; line < 40; line++)
+                cell.Paragraphs.Add(new Paragraph($"Header line {line:D2}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            GetTableCellHits(view).Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y))
+                .Distinct().Count().Should().BeGreaterThan(1);
+            string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text)).Should().Contain("Header line 39");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task OversizedRow_ContinuesTextAndRepeatsHeaderOnPhysicalPages(bool allowBreak)
     {
         var ran = await OnUiThread(() =>

@@ -4155,7 +4155,11 @@ public sealed partial class DocumentView : Control
             Rect clippedRect,
             double pageTopDip)
         {
-            var size = LayoutPaperSizeAt(PageIndexFromPageSpaceY(pageTopDip + 0.01));
+            var edgePage = PageIndexFromPageSpaceY(pageTopDip + 0.01);
+            var size = LayoutPaperSizeAt(edgePage);
+            var exportSize = ExportPaperSizeAt(edgePage, pageWidthPt, pageHeightPt);
+            size = (Math.Min(size.Width, exportSize.Width * PxPerPoint),
+                Math.Min(size.Height, exportSize.Height * PxPerPoint));
             var edgeIsOnPage = edge switch
             {
                 TableCellBorderVisualEdge.Top => sourceRect.Top >= pageTopDip - 0.01
@@ -4224,10 +4228,15 @@ public sealed partial class DocumentView : Control
             TableCellBorderVisualPlan? cellBorderPlan)
         {
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
-            var pageBottomDip = pageTopDip + LayoutPaperSizeAt(pageIndex).Height;
+            // The editor can enforce a minimum display paper size. PDF surfaces must
+            // still be clipped to the actual exported sheet dimensions.
+            var layoutSize = LayoutPaperSizeAt(pageIndex);
+            var exportSize = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
+            var pageRightDip = _pageLeft + Math.Min(layoutSize.Width, exportSize.Width * PxPerPoint);
+            var pageBottomDip = pageTopDip + Math.Min(layoutSize.Height, exportSize.Height * PxPerPoint);
             var clippedLeft = Math.Max(sourceRect.Left, _pageLeft);
             var clippedTop = Math.Max(sourceRect.Top, pageTopDip);
-            var clippedRight = Math.Min(sourceRect.Right, _pageLeft + LayoutPaperSizeAt(pageIndex).Width);
+            var clippedRight = Math.Min(sourceRect.Right, pageRightDip);
             var clippedBottom = Math.Min(sourceRect.Bottom, pageBottomDip);
             if (clippedRight <= clippedLeft || clippedBottom <= clippedTop)
                 return;
@@ -4254,7 +4263,7 @@ public sealed partial class DocumentView : Control
             if (hasTableBorder)
             {
                 var fullyInsidePage = sourceRect.Left >= _pageLeft - 0.01
-                    && sourceRect.Right <= _pageLeft + LayoutPaperSizeAt(pageIndex).Width + 0.01
+                    && sourceRect.Right <= pageRightDip + 0.01
                     && sourceRect.Top >= pageTopDip - 0.01
                     && sourceRect.Bottom <= pageBottomDip + 0.01;
                 if (fullyInsidePage)
@@ -13167,10 +13176,49 @@ public sealed partial class DocumentView : Control
                 rowHeights[item.index] > CurrentSectionTextHeight
                 && item.row.HeightRule != TableRowHeightRule.Exact
                 && item.row.Cells.All(cell => OrderedCellTables(cell).Count == 0));
+        bool CanFragmentRow(int index) => !tableLayoutPlan.HasVerticalMerges
+            && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
+            && table.Rows[index].HeightRule != TableRowHeightRule.Exact
+            && table.Rows[index].Cells.All(cell => OrderedCellTables(cell).Count == 0);
+
+        bool IsHeaderRow(int index) => table.Rows[index].IsRepeatingHeader
+            || (index == 0 && table.Formatting.RepeatHeaderRow);
+
+        // The shared whole-row page plan cannot describe a row split across slots. Use
+        // measured scheduling only when a breakable row actually straddles a boundary.
+        bool HasCrossingBreakableRow()
+        {
+            if (_viewMode != DocumentViewMode.PrintLayout || _layoutTextAreaHeight <= 0)
+                return false;
+            var y = _layoutContentY;
+            for (var index = 0; index < rowHeights.Length; index++)
+            {
+                var height = rowHeights[index];
+                var slot = Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
+                var page = slot / _layoutSlotsPerPage;
+                var band = _footnoteBandHeightByPage.TryGetValue(page, out var value) ? value : 0;
+                var offset = y % _layoutTextAreaHeight;
+                if (offset > 0 && offset + height > CurrentSectionTextHeight - band)
+                {
+                    if (table.Rows[index].AllowBreakAcrossPages && !IsHeaderRow(index) && CanFragmentRow(index)
+                        && height <= CurrentSectionTextHeight)
+                        return true;
+                    y = NextColumnContentY(y);
+                    var headerHeight = Enumerable.Range(0, index)
+                        .TakeWhile(i => table.Rows[i].IsRepeatingHeader || (i == 0 && table.Formatting.RepeatHeaderRow))
+                        .Sum(i => rowHeights[i]);
+                    if (headerHeight + height <= CurrentSectionTextHeight)
+                        y += headerHeight;
+                }
+                y += height;
+            }
+            return false;
+        }
+        var useMeasuredRowPagination = hasFragmentableOversizedRow || HasCrossingBreakableRow();
         var shouldRenderPlannedTablePages = _viewMode == DocumentViewMode.PrintLayout
             && tableLayoutPlan.Pagination.Pages.Count > 1
             && !tableLayoutPlan.HasVerticalMerges
-            && !hasFragmentableOversizedRow;
+            && !useMeasuredRowPagination;
         var plannedPagesByFirstSourceRow = shouldRenderPlannedTablePages
             ? tableLayoutPlan.Pagination.Pages
                 .Where(page => page.PageNumber > 1 && page.SourceRowIndexes.Count > 0)
@@ -13190,6 +13238,9 @@ public sealed partial class DocumentView : Control
                 ? _layoutContentY
                 : (currentPage + 1) * slotsPerPage * _layoutTextAreaHeight;
         }
+
+        var lastTableSlot = -1;
+        int SlotAt(double y) => Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
 
         void RenderTableRow(int r, double? reservedContentY = null)
         {
@@ -13250,11 +13301,16 @@ public sealed partial class DocumentView : Control
 
             TableRowFragmentPlan? fragments = null;
             var fragmentStarts = new List<double>();
+            var currentSlot = _layoutTextAreaHeight > 0 ? SlotAt(_layoutContentY) : 0;
+            var currentBand = _footnoteBandHeightByPage.TryGetValue(currentSlot / _layoutSlotsPerPage, out var bandHeight)
+                ? bandHeight : 0;
             if (reservedContentY is null && _viewMode == DocumentViewMode.PrintLayout
                 && _layoutTextAreaHeight > 0
-                && row.HeightRule != TableRowHeightRule.Exact && rowHeight > CurrentSectionTextHeight
-                && !tableLayoutPlan.HasVerticalMerges && tableLayoutPlan.FloatingPosition is null && cellSpacingInset == 0
-                && measured.All(cell => OrderedCellTables(cell.Cell).Count == 0))
+                && CanFragmentRow(r)
+                && (rowHeight > CurrentSectionTextHeight
+                    || (row.AllowBreakAcrossPages && !IsHeaderRow(r) && useMeasuredRowPagination
+                        && _layoutContentY % _layoutTextAreaHeight > 0
+                        && _layoutContentY % _layoutTextAreaHeight + rowHeight > CurrentSectionTextHeight - currentBand)))
             {
                 var cells = measured.Select(cell =>
                 {
@@ -13276,8 +13332,7 @@ public sealed partial class DocumentView : Control
                 var firstLineHeight = cells.Where(cell => cell.ItemHeights.Count > 0)
                     .Select(cell => cell.TopPadding + cell.ItemHeights[0] + cell.BottomPadding).DefaultIfEmpty(1).Max();
                 fragmentStarts.Add(ReserveContentY(firstLineHeight));
-                var repeatFirstHeader = headerHeight > 0
-                    && Math.Floor(fragmentStarts[0] / _layoutTextAreaHeight) > Math.Floor(savedY / _layoutTextAreaHeight);
+                var repeatFirstHeader = headerHeight > 0 && SlotAt(fragmentStarts[0]) > SlotAt(savedY);
                 if (repeatFirstHeader)
                     fragmentStarts[0] += headerHeight;
                 fragments = TableRowFragmentPlanner.Plan(cells, index =>
@@ -13310,8 +13365,30 @@ public sealed partial class DocumentView : Control
                 }
             }
 
-            // Ordinary rows reserve a unit; oversized rows use their line-fragment schedule.
-            var rowContentY = fragments is not null ? fragmentStarts[0] : reservedContentY ?? ReserveContentY(rowHeight);
+            // Repeat headers before a whole row that moved to a new slot.
+            double? repeatedRowY = null;
+            if (reservedContentY is null && fragments is null && useMeasuredRowPagination
+                && _layoutTextAreaHeight > 0)
+            {
+                var reserved = ReserveContentY(rowHeight);
+                var headers = Enumerable.Range(0, r)
+                    .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
+                    .ToArray();
+                var headerHeight = headers.Sum(index => rowHeights[index]);
+                if (headerHeight > 0 && headerHeight + rowHeight <= CurrentSectionTextHeight
+                    && lastTableSlot >= 0 && SlotAt(reserved) > lastTableSlot)
+                {
+                    var headerY = ReserveContentY(headerHeight + rowHeight);
+                    foreach (var header in headers)
+                    {
+                        RenderTableRow(header, headerY);
+                        headerY += rowHeights[header];
+                    }
+                    repeatedRowY = headerY;
+                }
+            }
+            // Ordinary rows reserve a unit; split rows use their line-fragment schedule.
+            var rowContentY = fragments is not null ? fragmentStarts[0] : reservedContentY ?? repeatedRowY ?? ReserveContentY(rowHeight);
             var rowPageSpaceY = ContentYToPageSpaceY(rowContentY);
             if (floatingPlacement is not null)
             {
@@ -13620,8 +13697,6 @@ public sealed partial class DocumentView : Control
                 : fragmentStarts[^1] + fragments.FragmentHeights[^1];
         }
 
-        var lastTableSlot = -1;
-        int SlotAt(double y) => Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
         for (var r = 0; r < table.Rows.Count; r++)
         {
             if (plannedPagesByFirstSourceRow.TryGetValue(r, out var plannedPage))
@@ -13646,28 +13721,6 @@ public sealed partial class DocumentView : Control
                 }
             }
 
-            if (hasFragmentableOversizedRow && _viewMode == DocumentViewMode.PrintLayout
-                && _layoutTextAreaHeight > 0 && rowHeights[r] <= CurrentSectionTextHeight)
-            {
-                var headerRows = Enumerable.Range(0, r)
-                    .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
-                    .ToArray();
-                var headerHeight = headerRows.Sum(index => rowHeights[index]);
-                var reserved = ReserveContentY(rowHeights[r]);
-                if (headerHeight > 0 && headerHeight + rowHeights[r] <= CurrentSectionTextHeight
-                    && lastTableSlot >= 0 && SlotAt(reserved) > lastTableSlot)
-                {
-                    var headerY = ReserveContentY(headerHeight + rowHeights[r]);
-                    foreach (var header in headerRows)
-                    {
-                        RenderTableRow(header, headerY);
-                        headerY += rowHeights[header];
-                    }
-                    RenderTableRow(r, headerY);
-                    lastTableSlot = SlotAt(_layoutContentY - 0.000001);
-                    continue;
-                }
-            }
             RenderTableRow(r);
             if (_layoutTextAreaHeight > 0)
                 lastTableSlot = SlotAt(_layoutContentY - 0.000001);
