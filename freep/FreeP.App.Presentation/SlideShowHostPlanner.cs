@@ -756,91 +756,12 @@ public static class SlideShowHostPlanner
         out int? transitionDurationMs,
         out bool showBackground)
     {
-        foreach (var shape in slide.Shapes)
-        {
-            if (!HitTestShape(shape, slidePoint))
-                continue;
-
-            if (shape.Kind == SlideShapeKind.Zoom &&
-                ZoomNavigationService.TryGetTargetSlideIndex(
-                    presentation,
-                    shape.PreservedObject,
-                    RelativeShapeX(shape, slidePoint),
-                    RelativeShapeY(shape, slidePoint),
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-
-            if (shape.Children.Count > 0 && TryGetZoomTargetSlideIndexInShapes(
-                    presentation,
-                    shape.Children,
-                    slidePoint,
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-        }
-
-        targetSlideIndex = -1;
-        returnToParent = false;
-        transitionDurationMs = null;
-        showBackground = true;
-        return false;
-    }
-
-    private static bool TryGetZoomTargetSlideIndexInShapes(
-        Presentation presentation,
-        IReadOnlyList<SlideShape> shapes,
-        SlideShowPoint slidePoint,
-        out int targetSlideIndex,
-        out bool returnToParent,
-        out int? transitionDurationMs,
-        out bool showBackground)
-    {
-        foreach (var shape in shapes)
-        {
-            if (!HitTestShape(shape, slidePoint))
-                continue;
-
-            if (shape.Kind == SlideShapeKind.Zoom &&
-                ZoomNavigationService.TryGetTargetSlideIndex(
-                    presentation,
-                    shape.PreservedObject,
-                    RelativeShapeX(shape, slidePoint),
-                    RelativeShapeY(shape, slidePoint),
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-
-            if (shape.Children.Count > 0 && TryGetZoomTargetSlideIndexInShapes(
-                    presentation,
-                    shape.Children,
-                    slidePoint,
-                    out targetSlideIndex,
-                    out returnToParent,
-                    out transitionDurationMs,
-                    out showBackground))
-            {
-                return true;
-            }
-        }
-
-        targetSlideIndex = -1;
-        returnToParent = false;
-        transitionDurationMs = null;
-        showBackground = true;
-        return false;
+        var hit = SlideShowZoomHitTestPlanner.HitTest(presentation, slide, slidePoint);
+        targetSlideIndex = hit?.SlideIndex ?? -1;
+        returnToParent = hit?.ReturnToParent ?? false;
+        transitionDurationMs = hit?.TransitionDurationMs;
+        showBackground = hit?.ShowBackground ?? true;
+        return hit is not null;
     }
 
     private static SlideShowHostCommand PlanJump(
@@ -966,15 +887,4 @@ public static class SlideShowHostPlanner
             && slidePoint.Y <= shapeY + shapeHeight;
     }
 
-    private static double RelativeShapeX(SlideShape shape, SlideShowPoint point)
-    {
-        var width = shape.ExtentCxEmu / EmusPerDip;
-        return width <= 0 ? 0 : (point.X - shape.OffsetXEmu / EmusPerDip) / width;
-    }
-
-    private static double RelativeShapeY(SlideShape shape, SlideShowPoint point)
-    {
-        var height = shape.ExtentCyEmu / EmusPerDip;
-        return height <= 0 ? 0 : (point.Y - shape.OffsetYEmu / EmusPerDip) / height;
-    }
 }
