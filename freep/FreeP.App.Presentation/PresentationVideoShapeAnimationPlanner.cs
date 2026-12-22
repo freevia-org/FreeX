@@ -261,6 +261,8 @@ public static class PresentationVideoShapeAnimationPlanner
             if (rotation.Attribute("from") is not null || rotation.Attribute("to") is not null ||
                 rotation.Elements().Count() != 1 || rotation.Element(p + "cBhvr") is not { } behavior ||
                 targets.Length != 1 || behavior.Element(p + "tgtEl")?.Element(p + "spTgt") != targets[0] ||
+                targets[0].HasElements || !string.IsNullOrWhiteSpace(targets[0].Value) ||
+                targets[0].Attributes().Any(a => !a.IsNamespaceDeclaration && a.Name != "spid") ||
                 targets[0].Attribute("spid")?.Value != animation.ShapeId.ToString(CultureInfo.InvariantCulture) ||
                 !int.TryParse(rotation.Attribute("by")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int by))
                 return false;

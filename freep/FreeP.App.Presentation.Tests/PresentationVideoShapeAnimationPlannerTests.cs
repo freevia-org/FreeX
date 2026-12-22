@@ -232,6 +232,24 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
+    public void NativeSpinRejectsSubShapeTargets()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin, EffectSubtype = "halfSpin"
+        };
+        slide.Animations.Add(animation);
+        foreach (var target in new[] { "graphicEl", "oleChartEl", "subSp", "txEl" })
+        {
+            animation.PreservedSpinRotationXml =
+                $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"10800000\"><p:cBhvr><p:cTn id=\"3\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"1\"><p:{target}/></p:spTgt></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
+            Assert.False(Plan(slide).CanRender);
+        }
+    }
+
+    [Fact]
     public void RepeatedNonReversingSpinSamplesBeforeReset()
     {
         var slide = SlideWithShapes(1);
