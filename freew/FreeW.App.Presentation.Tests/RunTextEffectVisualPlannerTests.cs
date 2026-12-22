@@ -6,6 +6,26 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class RunTextEffectVisualPlannerTests
 {
     [Fact]
+    public void Shadow_PreservesIndependentScaleSkewAndAlignment()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(((RunTextEffects?)null).WithShadow(new TextShadowEffect
+        {
+            ScaleX = 50000, ScaleY = 150000, SkewX = TextEffectUnits.DegreesToAngle(15),
+            SkewY = TextEffectUnits.DegreesToAngle(-10), Alignment = "br",
+            Color = TextEffectColor.FromRgb("123456")
+        }), Scheme)!.Shadow!;
+        plan.ScaleX.Should().Be(0.5);
+        plan.ScaleY.Should().Be(1.5);
+        plan.SkewXDegrees.Should().Be(15);
+        plan.SkewYDegrees.Should().Be(-10);
+        plan.AnchorX.Should().Be(1);
+        plan.AnchorY.Should().Be(1);
+        var m = plan.Transform(10, 20, 40, 30);
+        (m.A * 50 + m.C * 50 + m.E).Should().BeApproximately(50, 1e-8);
+        (m.B * 50 + m.D * 50 + m.F).Should().BeApproximately(50, 1e-8);
+    }
+
+    [Fact]
     public void Outline_PreservesSquareCap()
     {
         var plan = RunTextEffectVisualPlanner.Build(

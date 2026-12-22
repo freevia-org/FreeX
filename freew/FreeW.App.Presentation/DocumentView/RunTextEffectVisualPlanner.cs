@@ -36,7 +36,27 @@ public sealed record TextEffectOutlinePlan(
 }
 
 /// <summary>A resolved outer shadow: an offset, blurred, tinted copy of the glyphs.</summary>
-public sealed record TextEffectShadowPlan(double OffsetXDip, double OffsetYDip, double BlurDip, double Scale, TextEffectArgb Color);
+public sealed record TextEffectShadowPlan(double OffsetXDip, double OffsetYDip, double BlurDip, double ScaleX, TextEffectArgb Color)
+{
+    public double ScaleY { get; init; } = 1;
+    public double SkewXDegrees { get; init; }
+    public double SkewYDegrees { get; init; }
+    public double AnchorX { get; init; } = 0.5;
+    public double AnchorY { get; init; } = 0.5;
+
+    /// <summary>Affine transform in screen coordinates, anchored to the glyph bounds.</summary>
+    public (double A, double B, double C, double D, double E, double F) Transform(
+        double left, double top, double width, double height)
+    {
+        var x = left + width * AnchorX;
+        var y = top + height * AnchorY;
+        var a = ScaleX;
+        var b = Math.Tan(SkewYDegrees * Math.PI / 180) * ScaleX;
+        var c = Math.Tan(SkewXDegrees * Math.PI / 180) * ScaleY;
+        var d = ScaleY;
+        return (a, b, c, d, x - a * x - c * y + OffsetXDip, y - b * x - d * y + OffsetYDip);
+    }
+}
 
 /// <summary>A resolved glow: a blurred halo of the glyphs grown by <see cref="RadiusDip"/>.</summary>
 public sealed record TextEffectGlowPlan(double RadiusDip, TextEffectArgb Color);
@@ -154,8 +174,15 @@ public static class RunTextEffectVisualPlanner
             Round(distanceDip * Math.Cos(radians)),
             Round(distanceDip * Math.Sin(radians)),
             Math.Min(shadow.BlurRadiusPt * DipPerPoint, MaxExtentDip),
-            Math.Clamp(shadow.ScaleX / 100000.0, 0.1, 4),
-            color);
+            Math.Clamp(shadow.ScaleX / 100000.0, -4, 4),
+            color)
+        {
+            ScaleY = Math.Clamp(shadow.ScaleY / 100000.0, -4, 4),
+            SkewXDegrees = Math.Clamp(shadow.SkewX / TextEffectUnits.AngleUnitsPerDegree, -89, 89),
+            SkewYDegrees = Math.Clamp(shadow.SkewY / TextEffectUnits.AngleUnitsPerDegree, -89, 89),
+            AnchorX = shadow.Alignment is "tl" or "l" or "bl" ? 0 : shadow.Alignment is "tr" or "r" or "br" ? 1 : 0.5,
+            AnchorY = shadow.Alignment is "tl" or "t" or "tr" ? 0 : shadow.Alignment is "bl" or "b" or "br" ? 1 : 0.5
+        };
     }
 
     private static TextEffectGlowPlan? BuildGlow(TextGlowEffect? glow, ThemeColorScheme scheme)

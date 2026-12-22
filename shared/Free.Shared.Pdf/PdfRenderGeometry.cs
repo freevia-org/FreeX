@@ -9,6 +9,19 @@ namespace Free.Shared.Pdf;
 /// </summary>
 public static class PdfRenderGeometry
 {
+    /// <summary>Maps a screen-space shadow transform to a PDF-space affine matrix.</summary>
+    public static (double A, double B, double C, double D, double E, double F) GetShadowTransform(
+        PdfEffectGroup group, PdfShadowTransform transform)
+    {
+        var x = group.BoundsX + group.BoundsWidth * transform.AnchorX;
+        var y = group.BoundsY + group.BoundsHeight * (1 - transform.AnchorY);
+        var a = transform.ScaleX;
+        var b = -Math.Tan(transform.SkewYDegrees * Math.PI / 180) * a;
+        var c = -Math.Tan(transform.SkewXDegrees * Math.PI / 180) * transform.ScaleY;
+        var d = transform.ScaleY;
+        return (a, b, c, d, x - a * x - c * y, y - b * x - d * y);
+    }
+
     public static double ToCanvasY(double pageHeight, double pdfY) => pageHeight - pdfY;
 
     public static double ToCanvasTop(double pageHeight, double pdfY, double height) =>

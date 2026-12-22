@@ -162,7 +162,7 @@ public sealed class TextEffectsRibbonCatalogTests
         Plan("top-left").Should().Match<TextEffectShadowPlan>(plan => plan.OffsetXDip < 0 && plan.OffsetYDip < 0);
         Plan("bottom").Should().Match<TextEffectShadowPlan>(plan => Math.Abs(plan.OffsetXDip) < 0.001 && plan.OffsetYDip > 0);
         Plan("left").Should().Match<TextEffectShadowPlan>(plan => plan.OffsetXDip < 0 && Math.Abs(plan.OffsetYDip) < 0.001);
-        Plan("center").Should().Match<TextEffectShadowPlan>(plan => plan.OffsetXDip == 0 && plan.OffsetYDip == 0 && plan.Scale > 1);
+        Plan("center").Should().Match<TextEffectShadowPlan>(plan => plan.OffsetXDip == 0 && plan.OffsetYDip == 0 && plan.ScaleX > 1 && plan.ScaleY > 1);
     }
 
     [Fact]
