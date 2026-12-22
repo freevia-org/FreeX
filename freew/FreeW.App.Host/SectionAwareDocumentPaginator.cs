@@ -82,8 +82,8 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
             var ids = body.Segment.PageFootnoteIds is { } reserved
                 ? (body.LocalPage == 0 ? reserved : Array.Empty<int>())
                 : _pageBoxes[i].FootnoteIds;
-            var (width, _) = PageLayout.ContentAreaDip(_pageBoxes[i].PageGeometry);
-            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber, width));
+            var (bandWidth, _) = PageLayout.ContentAreaDip(_pageBoxes[i].PageGeometry);
+            bandPages.Add((ids, body.Segment.FootnoteReserveDip, _pageBoxes[i].PageNumber, bandWidth));
             bandPageIndexes.Add(i);
         }
         if (bandPages.Count > 0)
