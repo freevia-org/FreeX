@@ -538,6 +538,20 @@ public static class SlideShowHostPlanner
         return PlanJump(controller, slides, targetIndex, animateSlide: false, stopAutoAdvance: true);
     }
 
+    /// <summary>Action buttons jump to a slide rather than advancing the current animation build.</summary>
+    public static SlideShowHostCommand PlanRelativeSlideJump(
+        SlideShowController controller, IReadOnlyList<Slide> slides, int direction)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(slides);
+        int target = controller.CurrentSlideIndex + Math.Sign(direction);
+        if (direction == 0 || target < 0 || target >= slides.Count)
+            return SlideShowHostCommand.HandledNoOp(stopAutoAdvance: true);
+
+        return PlanJump(controller, slides, target, animateSlide: controller.ShowWithAnimation, stopAutoAdvance: true)
+            with { IsForwardAdvance = direction > 0 };
+    }
+
     public static SlideShowHostCommand PlanSlideNumberJump(
         SlideShowController controller,
         IReadOnlyList<Slide> slides,

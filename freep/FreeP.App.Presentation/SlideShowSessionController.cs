@@ -668,10 +668,10 @@ public sealed partial class SlideShowSessionController
         switch (action)
         {
             case HyperlinkActionKind.NextSlide:
-                command = PlanAdvance(stopAutoAdvance: true);
+                command = SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, 1);
                 return true;
             case HyperlinkActionKind.PreviousSlide:
-                command = PlanBack(stopAutoAdvance: true);
+                command = SlideShowHostPlanner.PlanRelativeSlideJump(Controller, _playbackRoute.Slides, -1);
                 return true;
             case HyperlinkActionKind.FirstSlide:
                 command = PlanFirstSlide();
