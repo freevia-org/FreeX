@@ -18,6 +18,42 @@ public sealed class SpellingGrammarPaneTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task Change_all_updates_body_and_nested_table_cells_as_one_undo()
+        => Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("teh"));
+            var table = new Table();
+            var row = new TableRow();
+            var cell = new TableCell("teh");
+            var nested = new Table();
+            var nestedRow = new TableRow();
+            var nestedCell = new TableCell("teh");
+            nestedRow.Cells.Add(nestedCell);
+            nested.Rows.Add(nestedRow);
+            cell.NestedTables.Add(nested);
+            row.Cells.Add(cell);
+            table.Rows.Add(row);
+            document.Blocks.Add(table);
+
+            var editor = new DocumentView(new CustomDictionaryStore(null));
+            editor.LoadDocument(document);
+            editor.MoveCaretToBlockForTest(0, 0);
+            var session = new ProofingReviewSession(editor.CreateProofingReviewHost());
+            session.Start();
+            session.Current!.Text.Should().Be("teh");
+            session.ChangeAll(0).Should().BeTrue();
+            ((Paragraph)document.Blocks[0]).PlainText.Should().Be("the");
+            cell.Paragraphs[0].PlainText.Should().Be("the");
+            nestedCell.Paragraphs[0].PlainText.Should().Be("the");
+            editor.Undo();
+            ((Paragraph)document.Blocks[0]).PlainText.Should().Be("teh");
+            cell.Paragraphs[0].PlainText.Should().Be("teh");
+            nestedCell.Paragraphs[0].PlainText.Should().Be("teh");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task Ribbon_spelling_command_opens_the_same_review_pane_as_F7()
         => Session.Dispatch(() =>
         {
