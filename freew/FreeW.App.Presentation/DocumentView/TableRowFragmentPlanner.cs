@@ -12,6 +12,35 @@ public sealed record TableRowFragmentPlan(
 /// <summary>Places indivisible line boxes independently in each cell of a split row.</summary>
 public static class TableRowFragmentPlanner
 {
+    /// <summary>Maps content into already scheduled, possibly nonadjacent merged-cell regions.</summary>
+    public static IReadOnlyList<TableRowItemPlacement>? PlaceWithinSegments(
+        IReadOnlyList<double> itemHeights, IReadOnlyList<double> segmentHeights, double leadingOffset)
+    {
+        ArgumentNullException.ThrowIfNull(itemHeights);
+        ArgumentNullException.ThrowIfNull(segmentHeights);
+        if (!double.IsFinite(leadingOffset) || leadingOffset < 0
+            || segmentHeights.Any(h => !double.IsFinite(h) || h <= 0)
+            || itemHeights.Any(h => !double.IsFinite(h) || h <= 0))
+            return null;
+
+        var result = new List<TableRowItemPlacement>(itemHeights.Count);
+        var segment = 0;
+        var offset = leadingOffset;
+        foreach (var height in itemHeights)
+        {
+            while (segment < segmentHeights.Count && offset + height > segmentHeights[segment] + 0.0001)
+            {
+                offset = Math.Max(0, offset - segmentHeights[segment]);
+                segment++;
+            }
+            if (segment == segmentHeights.Count)
+                return null;
+            result.Add(new(segment, offset));
+            offset += height;
+        }
+        return result;
+    }
+
     public static TableRowFragmentPlan? Plan(
         IReadOnlyList<TableRowFragmentCell> cells, Func<int, double> fragmentCapacity)
     {

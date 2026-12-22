@@ -223,6 +223,51 @@ public sealed class DocumentViewTableStructureTests
     }
 
     [Fact]
+    public async Task VerticalMergeAcrossPages_UsesPageLocalSurfacesAndText()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.HeightPt = 360;
+            doc.Page.MarginTopPt = 40;
+            doc.Page.MarginBottomPt = 40;
+            var table = Table.Create(4, 2);
+            for (var row = 0; row < 4; row++)
+            {
+                table.Rows[row].HeightPt = row == 0 ? 180 : 70;
+                table.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                table.Rows[row].Cells[1] = new TableCell($"Neighbor {row}");
+                if (row > 0)
+                    table.Rows[row].Cells[0].VerticalMerge = row == 1
+                        ? VerticalMergeState.Restart : VerticalMergeState.Continue;
+            }
+            var merged = table.Rows[1].Cells[0];
+            merged.Paragraphs.Clear();
+            for (var line = 0; line < 6; line++)
+                merged.Paragraphs.Add(new Paragraph($"Merged line {line}"));
+            doc.Blocks.Add(table);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var segments = GetTableCellHits(view).Where(hit => hit.Row == 1)
+                .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Top)).Distinct().Order().ToArray();
+            segments.Should().Equal(0, 1);
+            var secondPageText = string.Concat(view.GetPlacedForBlock(0)
+                .Where(g => g.Ch != '\0' && PageIndexFromPageSpaceY(doc, g.Y) == 1).Select(g => g.Ch));
+            secondPageText.Should().Contain("Merged line");
+            var pdfOps = view.BuildPdfContent().Pages.SelectMany(page => page.Ops);
+            var pdfText = string.Concat(pdfOps.SelectMany(op => op is Free.Shared.Pdf.PdfClipGroup clip
+                    ? clip.Ops : new[] { op })
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            for (var line = 0; line < 6; line++)
+                pdfText.Should().Contain($"Merged line {line}");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task NestedTableRows_FlowAcrossPagesWithMergedGroupsAndCaretTargets()
     {
         var ran = await OnUiThread(() =>
