@@ -2,6 +2,25 @@ namespace FreeW.Core.Model.Tests;
 
 public class CitationsTests
 {
+    [Fact]
+    public void BibliographyField_RestrictsResultsToRepeatedSourceTags()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Sources.Add(new Source { Tag = "A", Author = "Adams", Title = "First", Year = "2020" });
+        doc.Sources.Add(new Source { Tag = "B B", Author = "Brown", Title = "Second", Year = "2021" });
+        doc.Sources.Add(new Source { Tag = "C", Author = "Clark", Title = "Third", Year = "2022" });
+        var field = new ComplexField(@" BIBLIOGRAPHY \l 1033 \m ""B B"" \m A \m A ");
+
+        Citations.TryBuildBibliographyField(doc, field, out var paragraphs).Should().BeTrue();
+        paragraphs.Skip(1).Select(p => p.PlainText).Should().HaveCount(2);
+        Citations.ResolveBibliographyField(doc, field, "old").Should().Contain("Adams")
+            .And.Contain("Brown").And.NotContain("Clark");
+        Citations.ResolveBibliographyField(doc, new ComplexField(@" BIBLIOGRAPHY \m Missing "), "old")
+            .Should().Be("old");
+        Citations.ResolveBibliographyField(doc, new ComplexField(@" BIBLIOGRAPHY \m \l 1033 "), "old")
+            .Should().Be("old");
+    }
+
     [Theory]
     [InlineData(@" BIBLIOGRAPHY \f Unknown ")]
     [InlineData(@" BIBLIOGRAPHY \l ")]
