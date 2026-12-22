@@ -177,7 +177,8 @@ public static class WorksheetPrintPageContentPlanner
             now,
             workbookDirectory,
             displayedPageNumber,
-            totalPages);
+            totalPages,
+            page.PageIndex + 1);
         if (layout is null)
             return null;
 
@@ -231,9 +232,8 @@ public static class WorksheetPrintPageContentPlanner
             materializedWidth,
             materializedHeight);
 
-        // Workbook preview can override the sheet-local number with the displayed job number.
-        // Use the same variant as the portable text layout and PDF export for bands and pictures.
-        var headerFooter = ResolveHeaderFooterVariant(sheet, displayedPageNumber);
+        // Header variants follow physical worksheet pages, independent of the displayed number.
+        var headerFooter = ResolveHeaderFooterVariant(sheet, page.PageIndex + 1);
         var headerFooterFontScale = PageGeometryRules.ResolveHeaderFooterFontScale(
             sheet.HeaderFooterScaleWithDocument,
             scaleRatio);
@@ -467,11 +467,11 @@ public static class WorksheetPrintPageContentPlanner
         return pixels;
     }
 
-    public static WorksheetPrintHeaderFooterVariant ResolveHeaderFooterVariant(Sheet sheet, int pageNumber)
+    public static WorksheetPrintHeaderFooterVariant ResolveHeaderFooterVariant(Sheet sheet, int sheetPageNumber)
     {
         ArgumentNullException.ThrowIfNull(sheet);
 
-        if (sheet.DifferentFirstPageHeaderFooter && pageNumber == (sheet.FirstPageNumber ?? 1))
+        if (sheet.DifferentFirstPageHeaderFooter && sheetPageNumber == 1)
         {
             return new WorksheetPrintHeaderFooterVariant(
                 sheet.FirstPageHeader,
@@ -480,7 +480,7 @@ public static class WorksheetPrintPageContentPlanner
                 sheet.FirstPageFooterPictures);
         }
 
-        if (sheet.DifferentOddEvenHeaderFooter && pageNumber % 2 == 0)
+        if (sheet.DifferentOddEvenHeaderFooter && sheetPageNumber % 2 == 0)
         {
             return new WorksheetPrintHeaderFooterVariant(
                 sheet.EvenPageHeader,

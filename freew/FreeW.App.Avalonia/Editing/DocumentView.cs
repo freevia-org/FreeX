@@ -8384,6 +8384,8 @@ public sealed partial class DocumentView : Control
         var preservedNumberingMarkers = PreservedNumberingMarkerPlanner.Build(_doc);
         var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc.Blocks);
         var sections = _doc.Sections;
+        Paragraph? previousFlowParagraph = null;
+        var appliedParagraphAfter = 0.0;
         var baseColumnCount = _colCount;
         var baseColumnGap = _colGap;
         var baseColumnRule = _colLineBetween;
@@ -8529,11 +8531,16 @@ public sealed partial class DocumentView : Control
                     // The shared sequence is intentionally left untouched here.
                 }
 
-                var suppressBefore = SpacingNeighbor(blockIndex, -1) is { } previous
-                    && SuppressParagraphSpacing(previous, paragraph);
+                var previous = SpacingNeighbor(blockIndex, -1);
+                var suppressBefore = previous is not null && SuppressParagraphSpacing(previous, paragraph);
                 var suppressAfter = SpacingNeighbor(blockIndex, 1) is { } next
                     && SuppressParagraphSpacing(paragraph, next);
-                LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker, suppressBefore, suppressAfter);
+                var overlap = ReferenceEquals(previous, previousFlowParagraph)
+                    && previous?.SectionBreak is null && !paragraph.Formatting.PageBreakBefore
+                    ? appliedParagraphAfter : 0;
+                appliedParagraphAfter = LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker,
+                    suppressBefore, suppressAfter, overlap);
+                previousFlowParagraph = paragraph;
 
                 FinishParagraph(paragraph);
             }
@@ -10994,15 +11001,15 @@ public sealed partial class DocumentView : Control
     /// Word discards the trailing paragraph space when the preceding line is the last content that fits
     /// in a column; the next paragraph starts at the next column's text-area origin.
     /// </summary>
-    private void AdvanceAfterParagraphSpacing(double spaceAfter)
+    private double AdvanceAfterParagraphSpacing(double spaceAfter)
     {
         if (spaceAfter <= 0)
-            return;
+            return 0;
 
         if (_layoutTextAreaHeight <= 0)
         {
             _layoutContentY += spaceAfter;
-            return;
+            return spaceAfter;
         }
 
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
@@ -11013,10 +11020,11 @@ public sealed partial class DocumentView : Control
         if (posInPage > 0 && posInPage + spaceAfter > effectiveHeight)
         {
             _layoutContentY = NextColumnContentY(_layoutContentY);
-            return;
+            return 0;
         }
 
         _layoutContentY += spaceAfter;
+        return spaceAfter;
     }
 
     /// <summary>
@@ -11463,8 +11471,8 @@ public sealed partial class DocumentView : Control
             ? 0 : ListIndentStep * (level + 1);
     }
 
-    private void LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
-        string? marker = null, bool suppressBefore = false, bool suppressAfter = false)
+    private double LayoutParagraphPaged(int blockIndex, Paragraph paragraph, double textWidth, double leftInset = 0,
+        string? marker = null, bool suppressBefore = false, bool suppressAfter = false, double priorAfter = 0)
     {
         var rawCells = IsEditable(paragraph)
             ? ParaCells(paragraph, includeFlowBreaks: true)
@@ -11507,7 +11515,7 @@ public sealed partial class DocumentView : Control
         var availableWidth = AvailableWidthAt(_layoutContentY);
 
         if (!suppressBefore)
-            _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
+            _layoutContentY += Math.Max(0, pf.SpaceBeforePt * PxPerPoint - priorAfter);
 
         // Collect floating images AND shapes AFTER the SpaceBeforePt advance, using the post-break
         // first-line content Y so that VerticalAnchor.Paragraph floats are anchored to where the
@@ -11997,7 +12005,7 @@ public sealed partial class DocumentView : Control
                 naturalLineHeightScale: naturalLineHeightScale,
                 inlineFlowPlan: flowBreakPlan, dropCapPlan: dropCapPlan, dropCapStart: capStart);
         }
-        AdvanceAfterParagraphSpacing(spaceAfter);
+        return AdvanceAfterParagraphSpacing(spaceAfter);
     }
 
     private sealed record FragmentFit(int End, Dictionary<int, double> Starts)

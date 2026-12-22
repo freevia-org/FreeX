@@ -1,12 +1,40 @@
 using FluentAssertions;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.Calc.Tests;
 
 public sealed class ViewportSpillMembersTests
 {
+    [Fact]
+    public void ClearFormattedSpillMember_PreservesSpillValueAndFormatThroughUndo()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var member = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(3)");
+        var engine = new RecalcEngine(new DependencyGraph(), new FormulaEvaluator());
+        engine.RebuildFormulaDependencies(workbook);
+        engine.Recalculate(workbook, [anchor]);
+        var context = new TestCommandContext(workbook);
+        new ApplyStyleCommand(sheet.Id, new GridRange(member, member), new StyleDiff(NumberFormat: "0.00"))
+            .Apply(context).Success.Should().BeTrue();
+        var style = sheet.GetStyleOnly(member.Row, member.Col);
+        var clear = new ClearContentsCommand(sheet.Id, new GridRange(member, member));
+
+        clear.Apply(context).Success.Should().BeTrue();
+        engine.Recalculate(workbook, [member]);
+        sheet.GetValue(member).Should().Be(new NumberValue(2));
+        sheet.GetStyleOnly(member.Row, member.Col).Should().Be(style);
+        clear.Revert(context);
+        engine.Recalculate(workbook, [member]);
+        sheet.GetValue(member).Should().Be(new NumberValue(2));
+        sheet.GetStyleOnly(member.Row, member.Col).Should().Be(style);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
