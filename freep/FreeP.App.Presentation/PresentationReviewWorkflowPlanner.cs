@@ -653,20 +653,36 @@ public sealed record PresentationProofingScopeDescriptor(
     int? ReplyIndex,
     string SourceName,
     string Text,
-    string Snippet);
+    string Snippet)
+{
+    public IReadOnlyList<PresentationProofingLanguageSpan> LanguageSpans { get; init; } = [];
+}
 
 public sealed record PresentationProofingIssueMatch(
     int Start,
     int Length,
     string Text,
-    string Message);
+    string Message)
+{
+    public string? SuggestedReplacement { get; init; }
+    internal Lazy<string>? DeferredSuggestion { get; init; }
+}
 
 public sealed record PresentationProofingIssueDescriptor(
     PresentationProofingScopeDescriptor Scope,
     int Start,
     int Length,
     string Text,
-    string Message);
+    string Message)
+{
+    private string? _suggestedReplacement;
+    internal Lazy<string>? DeferredSuggestion { get; init; }
+    public string? SuggestedReplacement
+    {
+        get => _suggestedReplacement ?? DeferredSuggestion?.Value;
+        init => _suggestedReplacement = value;
+    }
+}
 
 public sealed record PresentationProofingIgnoredIssueDescriptor(
     PresentationProofingScopeDescriptor Scope,
@@ -2425,11 +2441,12 @@ public static class PresentationReviewWorkflowPlanner
         return plan;
     }
 
-    public static PresentationProofingRequestPlan BuildProofingRequestPlan(Presentation presentation)
+    public static PresentationProofingRequestPlan BuildProofingRequestPlan(
+        Presentation presentation, PresentationProofingExecutionPlan? existingPlan = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
 
-        var executionPlan = BuildProofingExecutionPlan(presentation);
+        var executionPlan = existingPlan ?? BuildProofingExecutionPlan(presentation);
         var textShapes = executionPlan.Scopes.Count(scope =>
             scope.Kind is PresentationProofingScopeKind.SlideTitle
                 or PresentationProofingScopeKind.ShapeText
@@ -2454,12 +2471,13 @@ public static class PresentationReviewWorkflowPlanner
 
     public static PresentationProofingExecutionPlan BuildProofingExecutionPlan(
         Presentation presentation,
-        Func<PresentationProofingScopeDescriptor, IEnumerable<PresentationProofingIssueMatch>>? scanner = null)
+        Func<PresentationProofingScopeDescriptor, IEnumerable<PresentationProofingIssueMatch>>? scanner = null,
+        IPresentationSpellingProvider? spellingProvider = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
 
         var scopes = EnumerateProofingScopes(presentation).ToArray();
-        scanner ??= ScanBuiltInProofingIssues;
+        scanner ??= scope => ScanBuiltInProofingIssues(scope, spellingProvider ?? PresentationSpellingProvider.Default);
         var issues = new List<PresentationProofingIssueDescriptor>();
         foreach (var scope in scopes)
         {
@@ -2470,7 +2488,11 @@ public static class PresentationReviewWorkflowPlanner
                     Math.Clamp(match.Start, 0, scope.Text.Length),
                     Math.Clamp(match.Length, 0, Math.Max(0, scope.Text.Length - Math.Clamp(match.Start, 0, scope.Text.Length))),
                     match.Text,
-                    match.Message));
+                    match.Message)
+                {
+                    SuggestedReplacement = match.SuggestedReplacement,
+                    DeferredSuggestion = match.DeferredSuggestion
+                });
             }
         }
 
@@ -2506,7 +2528,9 @@ public static class PresentationReviewWorkflowPlanner
         var rows = visibleIssues
             .Select((issue, index) =>
             {
-                var suggestion = SuggestProofingReplacement(issue.Text);
+                var suggestion = issue.DeferredSuggestion is not null && normalizedSelection != index
+                    ? string.Empty
+                    : issue.SuggestedReplacement ?? SuggestProofingReplacement(issue.Text);
                 var canApply = normalizedSelection == index &&
                     suggestion.Length > 0 &&
                     !string.Equals(issue.Text, suggestion, StringComparison.Ordinal);
@@ -2955,7 +2979,7 @@ public static class PresentationReviewWorkflowPlanner
             left.ReplyIndex == right.ReplyIndex;
 
     private static string NormalizeProofingIssueTextKey(string text)
-        => text.ToUpperInvariant();
+        => text.Normalize(System.Text.NormalizationForm.FormC).Replace('\u2019', '\'').ToUpperInvariant();
 
     private static bool TryGetDictionaryWordKey(
         PresentationProofingIssueDescriptor issue,
@@ -2965,7 +2989,7 @@ public static class PresentationReviewWorkflowPlanner
         if (!string.Equals(issue.Message, ProofingPossibleMisspellingMessage, StringComparison.Ordinal))
             return false;
 
-        var words = EnumerateProofingWords(issue.Text).ToArray();
+        var words = PresentationProofingTokenizer.Words(issue.Text).ToArray();
         if (words.Length != 1 ||
             words[0].Start != 0 ||
             words[0].Length != issue.Text.Length)
@@ -2978,57 +3002,51 @@ public static class PresentationReviewWorkflowPlanner
     }
 
     private static IEnumerable<PresentationProofingIssueMatch> ScanBuiltInProofingIssues(
-        PresentationProofingScopeDescriptor scope)
+        PresentationProofingScopeDescriptor scope, IPresentationSpellingProvider spellingProvider)
     {
-        foreach (var typo in BuiltInProofingCorrections)
+        foreach (var word in PresentationProofingTokenizer.Words(scope.Text))
         {
-            var start = 0;
-            while (start < scope.Text.Length)
+            var spans = scope.LanguageSpans.Where(span =>
+                span.Start < word.Start + word.Length && word.Start < span.Start + span.Length).ToArray();
+            if (spans.Any(span => span.NoProof))
+                continue;
+            var languages = spans.Select(span => string.IsNullOrWhiteSpace(span.Language) ? "en-US" : span.Language)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (languages.Length > 1)
+                continue;
+            var language = languages.FirstOrDefault();
+            if (spellingProvider.Check(word.Text, language) != false)
+                continue;
+            yield return new PresentationProofingIssueMatch(word.Start, word.Length, word.Text,
+                ProofingPossibleMisspellingMessage)
             {
-                var index = scope.Text.IndexOf(typo.Key, start, StringComparison.OrdinalIgnoreCase);
-                if (index < 0)
-                    break;
-
-                yield return new PresentationProofingIssueMatch(
-                    index,
-                    typo.Key.Length,
-                    scope.Text.Substring(index, typo.Key.Length),
-                    ProofingPossibleMisspellingMessage);
-                start = index + typo.Key.Length;
-            }
+                DeferredSuggestion = new Lazy<string>(() =>
+                {
+                    var suggestion = spellingProvider.Suggest(word.Text, language).FirstOrDefault();
+                    return suggestion is null ? string.Empty : MatchReplacementCasing(word.Text, suggestion);
+                })
+            };
         }
 
-        foreach (var repeatedWord in ScanRepeatedWords(scope.Text))
-            yield return repeatedWord;
-
-        foreach (var repeatedTerminalPunctuation in ScanRepeatedTerminalPunctuation(scope.Text))
-            yield return repeatedTerminalPunctuation;
-
-        foreach (var punctuationSpacing in ScanPunctuationSpacing(scope.Text))
-            yield return punctuationSpacing;
-
-        foreach (var extraSpacing in ScanExtraInteriorSpaces(scope.Text))
-            yield return extraSpacing;
-
-        foreach (var sentenceStart in ScanSentenceStartCapitalization(scope.Text))
-            yield return sentenceStart;
-
-        foreach (var articleAgreement in ScanArticleAgreement(scope.Text))
-            yield return articleAgreement;
-
-        foreach (var subjectVerbAgreement in ScanSubjectVerbAgreement(scope.Text))
-            yield return subjectVerbAgreement;
-
-        foreach (var grammarConfusion in ScanGrammarConfusions(scope.Text))
-            yield return grammarConfusion;
+        var grammarIssues = ScanRepeatedWords(scope.Text)
+            .Concat(ScanRepeatedTerminalPunctuation(scope.Text))
+            .Concat(ScanPunctuationSpacing(scope.Text))
+            .Concat(ScanExtraInteriorSpaces(scope.Text))
+            .Concat(ScanSentenceStartCapitalization(scope.Text))
+            .Concat(ScanArticleAgreement(scope.Text))
+            .Concat(ScanSubjectVerbAgreement(scope.Text))
+            .Concat(ScanGrammarConfusions(scope.Text));
+        foreach (var issue in grammarIssues)
+        {
+            if (!scope.LanguageSpans.Any(span => span.NoProof &&
+                span.Start < issue.Start + issue.Length && issue.Start < span.Start + span.Length))
+                yield return issue;
+        }
     }
 
     private static string SuggestProofingReplacement(string text)
     {
-        if (BuiltInProofingCorrections.TryGetValue(text, out var replacement))
-            return MatchReplacementCasing(text, replacement);
-
-        if (BuiltInGrammarCorrections.TryGetValue(text, out replacement))
+        if (BuiltInGrammarCorrections.TryGetValue(text, out var replacement))
             return MatchGrammarCasing(text, replacement);
 
         if (text.Length == 1 && char.IsLower(text[0]))
@@ -3854,28 +3872,6 @@ public static class PresentationReviewWorkflowPlanner
 
         return MatchReplacementCasing(source, replacement);
     }
-
-    private static readonly IReadOnlyDictionary<string, string> BuiltInProofingCorrections =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["alot"] = "a lot",
-            ["becuase"] = "because",
-            ["begining"] = "beginning",
-            ["definately"] = "definitely",
-            ["enviroment"] = "environment",
-            ["eror"] = "error",
-            ["maintainance"] = "maintenance",
-            ["occassion"] = "occasion",
-            ["teh"] = "the",
-            ["recieve"] = "receive",
-            ["adress"] = "address",
-            ["occured"] = "occurred",
-            ["seperate"] = "separate",
-            ["thier"] = "their",
-            ["tommorow"] = "tomorrow",
-            ["untill"] = "until",
-            ["wich"] = "which",
-        };
 
     private static readonly IReadOnlyDictionary<string, string> BuiltInGrammarCorrections =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -5762,7 +5758,7 @@ public static class PresentationReviewWorkflowPlanner
                 if (!string.IsNullOrWhiteSpace(text))
                 {
                     var isTitle = shape.Placeholder?.Type is PlaceholderType.Title or PlaceholderType.CenteredTitle;
-                    yield return new PresentationProofingScopeDescriptor(
+                    yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                         isTitle ? PresentationProofingScopeKind.SlideTitle : PresentationProofingScopeKind.ShapeText,
                         slideIndex,
                         shape.Id,
@@ -5772,7 +5768,7 @@ public static class PresentationReviewWorkflowPlanner
                         null,
                         isTitle ? $"Slide {slideIndex + 1} title" : DescribeShape(shape),
                         text,
-                        BuildPreview(text));
+                        BuildPreview(text)), shape.TextBody!);
                 }
 
                 foreach (var tableCell in EnumerateTableCellProofingScopes(slideIndex, shape))
@@ -5786,7 +5782,7 @@ public static class PresentationReviewWorkflowPlanner
                 var notesText = TextBodyToPlainText(slide.Notes);
                 if (!string.IsNullOrWhiteSpace(notesText))
                 {
-                    yield return new PresentationProofingScopeDescriptor(
+                    yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                         PresentationProofingScopeKind.SpeakerNotes,
                         slideIndex,
                         null,
@@ -5796,7 +5792,7 @@ public static class PresentationReviewWorkflowPlanner
                         null,
                         $"Slide {slideIndex + 1} speaker notes",
                         notesText,
-                        BuildPreview(notesText));
+                        BuildPreview(notesText)), slide.Notes);
                 }
             }
 
@@ -5868,7 +5864,7 @@ public static class PresentationReviewWorkflowPlanner
                     continue;
                 }
 
-                yield return new PresentationProofingScopeDescriptor(
+                yield return WithProofingLanguages(new PresentationProofingScopeDescriptor(
                     PresentationProofingScopeKind.TableCellText,
                     slideIndex,
                     shape.Id,
@@ -5878,9 +5874,27 @@ public static class PresentationReviewWorkflowPlanner
                     null,
                     $"{DescribeShape(shape)} cell {rowIndex + 1},{columnIndex + 1}",
                     text,
-                    BuildPreview(text));
+                    BuildPreview(text)), cell.TextBody);
             }
         }
+    }
+
+    private static PresentationProofingScopeDescriptor WithProofingLanguages(
+        PresentationProofingScopeDescriptor scope, TextBody body)
+    {
+        var spans = new List<PresentationProofingLanguageSpan>();
+        int offset = 0;
+        foreach (var paragraph in body.Paragraphs)
+        {
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Text.Length > 0)
+                    spans.Add(new(offset, run.Text.Length, run.Language, run.NoProof == true));
+                offset += run.Text.Length;
+            }
+            offset++; // TextBodyToPlainText joins paragraphs with a newline.
+        }
+        return scope with { LanguageSpans = spans };
     }
 
     private static bool TryGetProofingScopeText(

@@ -780,7 +780,7 @@ public sealed class PresentationReviewWorkflowSession
     {
         var presentation = _getEditor().Presentation;
         LastProofingExecutionPlan = PresentationReviewWorkflowPlanner.BuildProofingExecutionPlan(presentation);
-        LastProofingRequestPlan = PresentationReviewWorkflowPlanner.BuildProofingRequestPlan(presentation);
+        LastProofingRequestPlan = PresentationReviewWorkflowPlanner.BuildProofingRequestPlan(presentation, LastProofingExecutionPlan);
         LastProofingPanePlan = PresentationReviewWorkflowPlanner.BuildProofingPanePlan(
             LastProofingExecutionPlan,
             SelectedProofingIssueRowIndex,
