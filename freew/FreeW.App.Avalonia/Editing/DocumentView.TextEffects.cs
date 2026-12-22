@@ -118,6 +118,75 @@ public sealed partial class DocumentView
         if (geometry.Children.Count == 0)
             return;
 
+        PaintTextEffectGeometry(context, run, geometry);
+    }
+
+    private void DrawBidiWithEffects(DrawingContext context, BidiLine line, Point origin)
+    {
+        if (!line.Formats.Values.Any(f => f.TextEffects is not null))
+        {
+            line.Layout.Draw(context, origin);
+            return;
+        }
+
+        // Record the shaped runs, keeping their visual positions and original glyphs.
+        var recording = new global::Avalonia.Media.DrawingGroup();
+        using (var recorder = recording.Open())
+            line.Layout.Draw(recorder, origin);
+        static bool CanReplay(global::Avalonia.Media.Drawing drawing) => drawing switch
+        {
+            GlyphRunDrawing { GlyphRun: not null } => true,
+            global::Avalonia.Media.DrawingGroup group when group.OpacityMask is null && group.Effect is null =>
+                group.Children.All(CanReplay),
+            _ => false
+        };
+        if (!CanReplay(recording))
+        {
+            line.Layout.Draw(context, origin);
+            return;
+        }
+
+        void Replay(global::Avalonia.Media.DrawingGroup group)
+        {
+            using var transform = group.Transform is { } t ? (IDisposable)context.PushTransform(t.Value) : null;
+            using var clip = group.ClipGeometry is { } c ? (IDisposable)context.PushGeometryClip(c) : null;
+            using var opacity = group.Opacity != 1 ? (IDisposable)context.PushOpacity(group.Opacity) : null;
+            for (var i = 0; i < group.Children.Count;)
+            {
+                if (group.Children[i] is global::Avalonia.Media.DrawingGroup nested)
+                {
+                    Replay(nested);
+                    i++;
+                    continue;
+                }
+                var glyph = (GlyphRunDrawing)group.Children[i];
+                if (glyph.Foreground is not { } brush || !line.Formats.TryGetValue(brush, out var formatting)
+                    || ResolveTextEffectPlan(formatting) is not { } plan)
+                {
+                    context.DrawGlyphRun(glyph.Foreground, glyph.GlyphRun!);
+                    i++;
+                    continue;
+                }
+
+                var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+                do
+                {
+                    glyph = (GlyphRunDrawing)group.Children[i++];
+                    if (glyph.GlyphRun!.BuildGeometry() is { } shape)
+                        geometry.Children.Add(shape);
+                }
+                while (i < group.Children.Count && group.Children[i] is GlyphRunDrawing next
+                    && ReferenceEquals(next.Foreground, brush));
+                if (geometry.Children.Count > 0)
+                    PaintTextEffectGeometry(context, new TextEffectGlyphRun(plan, brush, formatting, null, origin.Y, null), geometry);
+            }
+        }
+        Replay(recording);
+    }
+
+    private static void PaintTextEffectGeometry(DrawingContext context, TextEffectGlyphRun run, GeometryGroup geometry)
+    {
+
         var bounds = geometry.Bounds;
         var plan = run.Plan;
         var fill = plan.Fill is { } fillPlan ? EffectBrush(fillPlan) : run.Fallback;
