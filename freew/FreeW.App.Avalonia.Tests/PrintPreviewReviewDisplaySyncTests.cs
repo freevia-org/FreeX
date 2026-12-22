@@ -78,7 +78,7 @@ public sealed class PrintPreviewReviewDisplaySyncTests
             dialog.GoToPage(-1);
             dialog.CurrentPageIndex.Should().Be(0);
             dialog.Close();
-        });
+        }, CancellationToken.None);
 
     // ── The defect: preview must honour the live editor's No Markup setting, not All Markup ────
 
