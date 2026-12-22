@@ -6251,7 +6251,8 @@ public sealed partial class WorkbookSession : IDisposable
         BorderStyle borderStyle = BorderStyle.Thin,
         CellColor? borderColor = null,
         bool? mergeCells = null,
-        MergeCellContentResolution mergeContentResolution = MergeCellContentResolution.KeepFirstCell)
+        MergeCellContentResolution mergeContentResolution = MergeCellContentResolution.KeepFirstCell,
+        FormatCellsDialogBorderSelection? borderSelection = null)
     {
         ArgumentNullException.ThrowIfNull(diff);
 
@@ -6261,6 +6262,12 @@ public sealed partial class WorkbookSession : IDisposable
         var areas = GetSelectionSizingRanges();
         var commands = new List<IWorkbookCommand>();
         var remainingDiff = diff.FontSize is null ? diff : diff with { FontSize = null };
+        var rangeBorders = borderSelection is { HasRangeOperations: true } ? borderSelection : null;
+        var sideDiff = rangeBorders is null ? null : new StyleDiff(
+            BorderTop: diff.BorderTop, BorderRight: diff.BorderRight,
+            BorderBottom: diff.BorderBottom, BorderLeft: diff.BorderLeft);
+        if (rangeBorders is not null)
+            remainingDiff = remainingDiff with { BorderTop = null, BorderRight = null, BorderBottom = null, BorderLeft = null };
         var hasStyleChanges = HasStyleDiffChanges(remainingDiff);
         var fittingRowHeight = diff.FontSize is { } fontSizeForRowHeight ? GetFittingRowHeight(fontSizeForRowHeight) : 0;
 
@@ -6271,6 +6278,18 @@ public sealed partial class WorkbookSession : IDisposable
 
             if (borderPreset is { } preset && HasBorderPresetChanges(area, preset, borderStyle, borderColor))
                 commands.Add(CreateBorderPresetCommand(area, preset, borderStyle, borderColor));
+
+            if (rangeBorders is { } borders)
+            {
+                if (borders.Clear)
+                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.NoBorder));
+                if (borders.Outline is { } outline)
+                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Outside, outline.Style, outline.Color));
+                if (borders.Inside is { } inside)
+                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Inside, inside.Style, inside.Color));
+                if (sideDiff is not null && HasStyleDiffChanges(sideDiff))
+                    commands.Add(CreateApplyStyleCommand(area, sideDiff));
+            }
 
             if (diff.FontSize is { } fontSize)
                 commands.Add(CreateSetFontSizeCommand(area, fontSize, fittingRowHeight));
