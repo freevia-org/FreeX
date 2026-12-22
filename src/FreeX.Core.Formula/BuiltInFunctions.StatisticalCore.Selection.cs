@@ -17,12 +17,13 @@ public static partial class BuiltInFunctions
     {
         var kD = ToNumber(kValue);
         if (!double.IsFinite(kD)) return ErrorValue.Num;
-        // Measured against Excel: a fractional k rounds UP (LARGE(A1:A10,1.9) is the 2nd largest).
-        int k = (int)Math.Ceiling(kD);
+        // Excel rounds LARGE ranks up after rejecting values below one.
+        var rank = Math.Ceiling(kD);
         var (values, err) = CollectRangeNumbersForSelection(range);
         if (err is not null) return err;
         var nums = values!;
-        if (k < 1 || k > nums.Count) return ErrorValue.Num;
+        if (kD < 1 || kD > nums.Count) return ErrorValue.Num;
+        int k = (int)rank;
         return new NumberValue(SelectKthSmallest(nums, nums.Count - k));
     }
 
@@ -39,12 +40,13 @@ public static partial class BuiltInFunctions
     {
         var kD = ToNumber(kValue);
         if (!double.IsFinite(kD)) return ErrorValue.Num;
-        // Measured against Excel: a fractional k rounds UP (LARGE(A1:A10,1.9) is the 2nd largest).
-        int k = (int)Math.Ceiling(kD);
+        // Excel truncates SMALL ranks toward zero.
+        var rank = Math.Truncate(kD);
         var (values, err) = CollectRangeNumbersForSelection(range);
         if (err is not null) return err;
         var nums = values!;
-        if (k < 1 || k > nums.Count) return ErrorValue.Num;
+        if (kD < 1 || kD > nums.Count) return ErrorValue.Num;
+        int k = (int)rank;
         return new NumberValue(SelectKthSmallest(nums, k - 1));
     }
 
