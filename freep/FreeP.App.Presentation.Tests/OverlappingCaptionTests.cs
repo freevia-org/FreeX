@@ -53,10 +53,10 @@ public sealed class OverlappingCaptionTests
 
     [Theory]
     [InlineData(PresentationMediaTranscriptCueAlignment.Left, 0)]
-    [InlineData(PresentationMediaTranscriptCueAlignment.Start, 0)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.Start, 500)]
     [InlineData(PresentationMediaTranscriptCueAlignment.Center, 300)]
     [InlineData(PresentationMediaTranscriptCueAlignment.Right, 600)]
-    [InlineData(PresentationMediaTranscriptCueAlignment.End, 600)]
+    [InlineData(PresentationMediaTranscriptCueAlignment.End, 100)]
     public void Placement_AutoPositionUsesAlignmentButPreservesExplicitPosition(
         PresentationMediaTranscriptCueAlignment alignment, double expectedX)
     {

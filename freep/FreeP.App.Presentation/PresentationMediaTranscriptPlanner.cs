@@ -680,7 +680,9 @@ public static class PresentationMediaTranscriptPlanner
     {
         if (cue?.PositionPercent is { } position)
             return Math.Clamp(position, 0, 100);
-        return cue is null ? 50 : ResolveTextAlignment(cue) switch
+        // WebVTT's computed position uses the authored alignment, not its resolved
+        // direction-dependent position alignment. Start and End both default to 50%.
+        return cue?.Alignment switch
         {
             PresentationMediaTranscriptCueAlignment.Left => 0,
             PresentationMediaTranscriptCueAlignment.Right => 100,
