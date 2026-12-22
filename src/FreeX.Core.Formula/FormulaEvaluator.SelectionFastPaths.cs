@@ -430,8 +430,9 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue EvaluateDirectLarge(DirectSelectionBuffer numbers, double k, bool topLevelFunction)
     {
-        // LARGE rounds fractional ranks up, as does the general selection path.
-        var rank = topLevelFunction ? Math.Ceiling(k) : Math.Truncate(k);
+        // LARGE rounds fractional ranks up, but rejects ranks below one.
+        if (k < 1) return ErrorValue.Num;
+        var rank = Math.Ceiling(k);
         if (!double.IsFinite(rank) || rank < 1 || rank > numbers.Count)
             return ErrorValue.Num;
 
@@ -442,9 +443,9 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue EvaluateDirectSmall(DirectSelectionBuffer numbers, double k, bool topLevelFunction)
     {
-        var ordinal = (int)k;
-        if (ordinal < 1 || ordinal > numbers.Count)
+        if (!double.IsFinite(k) || k < 1 || k > numbers.Count)
             return ErrorValue.Num;
+        var ordinal = (int)k;
 
         var value = SelectDirectKthSmallest(numbers, ordinal - 1);
         return topLevelFunction ? new NumberValue(value) : FastNumberResult(value);
