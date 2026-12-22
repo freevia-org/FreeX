@@ -4575,6 +4575,10 @@ public sealed partial class WorkbookSession : IDisposable
 
         if (_workbookClipboardSession.Content is not { } internalClipboard)
         {
+            // Plain external text has no FreeX formatting or formula metadata to paste.
+            if (mode is PasteCellsMode.Formats or PasteCellsMode.Formulas)
+                return new WorkbookCellEditResult(true, null, [], RecalcReport: null, IsNoOp: true);
+
             // No FreeX-internal clipboard at all — fall back to an external-text Paste Special
             // instead of unconditionally rejecting, matching Excel (Paste Special on a copied
             // external TSV/CSV block still applies Transpose/Skip Blanks/Operation) and the WPF
@@ -4607,6 +4611,9 @@ public sealed partial class WorkbookSession : IDisposable
             // applied (review P46 corollary — the null-internal-clipboard branch above already does
             // this; this branch used to unconditionally reject instead).
             _workbookClipboardSession.Clear();
+            if (mode is PasteCellsMode.Formats or PasteCellsMode.Formulas)
+                return new WorkbookCellEditResult(true, null, [], RecalcReport: null, IsNoOp: true);
+
             if (string.IsNullOrEmpty(text))
             {
                 return new WorkbookCellEditResult(

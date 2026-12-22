@@ -1106,16 +1106,22 @@ public static class ShapeGeometryAdjustmentPlanner
                     break;
                 case CustomSegmentKind.ArcTo:
                 {
-                    var startAngle = segment.StAng * Math.PI / 180.0;
-                    var endAngle = (segment.StAng + segment.SwAng) * Math.PI / 180.0;
+                    if (!DrawingMlCustomArc.IsFinite(segment))
+                    {
+                        if (index == segmentIndex)
+                            return false;
+                        break;
+                    }
                     var wR = segment.WR;
                     var hR = segment.HR;
-                    var cx = currentX - wR * Math.Cos(startAngle);
-                    var cy = currentY - hR * Math.Sin(startAngle);
+                    var startOffset = DrawingMlCustomArc.Offset(wR, hR, segment.StAng);
+                    var endOffset = DrawingMlCustomArc.Offset(wR, hR, segment.StAng % 360 + DrawingMlCustomArc.BoundedSweep(segment.SwAng));
+                    var cx = currentX - startOffset.X;
+                    var cy = currentY - startOffset.Y;
                     var arcStartX = currentX;
                     var arcStartY = currentY;
-                    var arcEndX = cx + wR * Math.Cos(endAngle);
-                    var arcEndY = cy + hR * Math.Sin(endAngle);
+                    var arcEndX = cx + endOffset.X;
+                    var arcEndY = cy + endOffset.Y;
                     if (index == segmentIndex)
                     {
                         centerX = cx;
