@@ -5,6 +5,16 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class TableRowFragmentPlannerTests
 {
     [Fact]
+    public void PlaceWithinSegments_RespectsAlignmentAndSkipsUnusableTails()
+    {
+        TableRowFragmentPlanner.PlaceWithinSegments([20, 20, 20], [50, 60], 15)
+            .Should().Equal(new TableRowItemPlacement[] { new(0, 15), new(1, 0), new(1, 20) });
+        TableRowFragmentPlanner.PlaceWithinSegments([20, 20], [50, 60], 70)
+            .Should().Equal(new TableRowItemPlacement[] { new(1, 20), new(1, 40) });
+        TableRowFragmentPlanner.PlaceWithinSegments([70], [50, 60], 0).Should().BeNull();
+    }
+
+    [Fact]
     public void Plan_PacksCellsIndependentlyWithoutSplittingLines()
     {
         var plan = TableRowFragmentPlanner.Plan(
