@@ -799,6 +799,44 @@ public sealed class DocumentViewFloatingFO3Tests
     // ── DrawingGroup collection tests ─────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Drawing_groups_clip_children_without_painting_an_unselected_frame()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingGroup(ImageWrapping.InFront, 0, 0);
+            var outer = doc.Paragraphs.Single().Runs.Last().DrawingGroup!;
+            var inner = new DrawingGroup { WidthPt = 40, HeightPt = 30 };
+            inner.Children.Add(new Shape(ShapeKind.Rectangle, 80, 60, "#FF0000"));
+            inner.ChildOffsets.Add((0, 0));
+            outer.Children.Add(inner);
+            outer.ChildOffsets.Add((140, 50));
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var drawing = new Avalonia.Media.DrawingGroup();
+            using (var context = drawing.Open())
+                view.DrawFloatingGroupsForTest(context);
+
+            static System.Collections.Generic.IEnumerable<Avalonia.Media.DrawingGroup> Groups(Avalonia.Media.Drawing item)
+            {
+                if (item is not Avalonia.Media.DrawingGroup group)
+                    yield break;
+                yield return group;
+                foreach (var child in group.Children)
+                foreach (var nested in Groups(child))
+                    yield return nested;
+            }
+
+            var clips = Groups(drawing).Where(group => group.ClipGeometry is not null).ToArray();
+            clips.Length.Should().BeGreaterThanOrEqualTo(2, "each nested group clips independently");
+            drawing.Children.OfType<Avalonia.Media.GeometryDrawing>().Should().BeEmpty(
+                "unselected groups do not paint a diagnostic border outside their clip");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Floating_group_is_collected()
     {
         int count = -1;
