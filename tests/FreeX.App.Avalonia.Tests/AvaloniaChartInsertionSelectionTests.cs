@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia.Headless;
+using FreeX.App.Presentation.Charts;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -49,6 +50,51 @@ public sealed class AvaloniaChartInsertionSelectionTests
 
     private static object? Field(MainWindow window, string name) =>
         typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);
+
+    [Theory]
+    [InlineData(1u, 1u, 100)]
+    [InlineData(200u, 30u, 100)]
+    [InlineData(200u, 30u, 150)]
+    public async Task InsertChart_UsesVisibleViewportForPlacement(uint row, uint col, int zoom)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var session = window.Session;
+                var sheet = session.ActiveSheet;
+                session.SetZoomPercent(zoom);
+                var start = new CellAddress(sheet.Id, row, col);
+                var end = new CellAddress(sheet.Id, row + 2, col + 1);
+                sheet.SetCell(start, new TextValue("Category"));
+                sheet.SetCell(new CellAddress(sheet.Id, row, col + 1), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, row + 1, col), new TextValue("North"));
+                sheet.SetCell(new CellAddress(sheet.Id, row + 1, col + 1), new NumberValue(10));
+                sheet.SetCell(end, new NumberValue(20));
+                var range = new GridRange(start, end);
+                session.SelectRange(range);
+                session.SetViewportOrigin(row, col);
+                var expected = ChartInsertionPlanner.CreatePlacement(
+                    sheet, range, session.Viewport, session.ViewportWidth, session.ViewportHeight);
+
+                InsertChart(window);
+                var chart = sheet.Charts.Should().ContainSingle().Subject;
+                chart.Left.Should().BeApproximately(expected.Left, 0.01);
+                chart.Top.Should().BeApproximately(expected.Top, 0.01);
+                if (row > 1)
+                {
+                    chart.Left.Should().BeGreaterThan(1000);
+                    chart.Top.Should().BeGreaterThan(3000);
+                }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
 
     private static void InsertChart(MainWindow window) =>
         typeof(MainWindow).GetMethod("InsertChartFromSelection", BindingFlags.Instance | BindingFlags.NonPublic)!
