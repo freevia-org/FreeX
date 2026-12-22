@@ -702,6 +702,41 @@ public sealed partial class FormulaEvaluator
 
     // Wraps an IEvalContext with an extra layer of local name→value bindings (from LET or a
     // LAMBDA invocation). LET adds bindings as it evaluates each name/value pair.
+    private sealed class NamedFormulaEvalContext(IEvalContext inner) : IEvalContext
+    {
+        public ScalarValue GetCellValue(uint row, uint col) => inner.GetCellValue(row, col);
+        public ScalarValue GetCellValue(string sn, uint row, uint col) => inner.GetCellValue(sn, row, col);
+        public IReadOnlyList<ScalarValue> GetRangeValues(uint r0, uint c0, uint r1, uint c1) => inner.GetRangeValues(r0, c0, r1, c1);
+        public IReadOnlyList<ScalarValue> GetRangeValues(string sn, uint r0, uint c0, uint r1, uint c1) => inner.GetRangeValues(sn, r0, c0, r1, c1);
+        public string? TryGetSheetName(FreeX.Core.Model.SheetId id) => inner.TryGetSheetName(id);
+        public bool SheetExists(string sn) => inner.SheetExists(sn);
+        public bool IsRowHidden(uint row) => inner.IsRowHidden(row);
+        public bool IsRowHidden(string sn, uint row) => inner.IsRowHidden(sn, row);
+        public bool IsRowFilterHidden(uint row) => inner.IsRowFilterHidden(row);
+        public bool IsRowFilterHidden(string sn, uint row) => inner.IsRowFilterHidden(sn, row);
+        public FreeX.Core.Model.Sheet? CurrentSheet => inner.CurrentSheet;
+        public FreeX.Core.Model.Workbook? CurrentWorkbook => inner.CurrentWorkbook;
+        public FreeX.Core.Model.SheetId? NameLookupSheetId => null;
+        public FormulaEvaluationOptions? EvaluationOptions => inner.EvaluationOptions;
+        public FreeX.Core.Model.CellAddress? CurrentCellAddress => inner.CurrentCellAddress;
+        public bool IsIterativeCalculationPass => inner.IsIterativeCalculationPass;
+        public FreeX.Core.Model.Cell? TryGetCell(uint row, uint col) => inner.TryGetCell(row, col);
+        public FreeX.Core.Model.Cell? TryGetCell(string sn, uint row, uint col) => inner.TryGetCell(sn, row, col);
+        public FreeX.Core.Model.GridRange? TryResolveNamedRange(string name)
+        {
+            var workbook = CurrentWorkbook;
+            if (workbook is null) return null;
+            return workbook.NamedRanges.TryGetValue(name, out var global) ? global : null;
+        }
+        public string? TryGetNamedFormulaText(string name)
+        {
+            var workbook = CurrentWorkbook;
+            if (workbook is null) return null;
+            return workbook.NamedFormulas.TryGetValue(name, out var formula) ? formula : null;
+        }
+        public ScalarValue InvokeLambda(LambdaValue lambda, IReadOnlyList<ScalarValue> args) => inner.InvokeLambda(lambda, args);
+    }
+
     private sealed class ScopedEvalContext : IEvalContext
     {
         private readonly IEvalContext _inner;
@@ -739,6 +774,7 @@ public sealed partial class FormulaEvaluator
         public bool IsRowFilterHidden(uint row) => _inner.IsRowFilterHidden(row);
         public bool IsRowFilterHidden(string sn, uint row) => _inner.IsRowFilterHidden(sn, row);
         public FreeX.Core.Model.Sheet? CurrentSheet => _inner.CurrentSheet;
+        public FreeX.Core.Model.SheetId? NameLookupSheetId => _inner.NameLookupSheetId;
         public FreeX.Core.Model.Workbook? CurrentWorkbook => _inner.CurrentWorkbook;
         public FormulaEvaluationOptions? EvaluationOptions => _inner.EvaluationOptions;
         public FreeX.Core.Model.CellAddress? CurrentCellAddress => _inner.CurrentCellAddress;
