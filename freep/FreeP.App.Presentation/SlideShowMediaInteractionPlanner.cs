@@ -58,6 +58,60 @@ public sealed record SlideShowMediaCaptionProjectionPlan(
 public sealed record SlideShowMediaCaptionViewPlan(
     int CueIndex, PresentationMediaTranscriptCueDescriptor Cue, PresentationMediaOverlayPlacement Placement);
 
+/// <summary>Per-playback display offsets, retained until a cue expires or playback seeks.</summary>
+public sealed class SlideShowCaptionDisplayState
+{
+    private PresentationMediaTranscriptTrackDescriptor? _track;
+    private TimeSpan? _position;
+    private readonly Dictionary<int, (double X, double Y)> _offsets = new();
+
+    public void Reset()
+    {
+        _track = null;
+        _position = null;
+        _offsets.Clear();
+    }
+
+    internal void Begin(PresentationMediaTranscriptTrackDescriptor? track, TimeSpan? position)
+    {
+        if (!ReferenceEquals(_track, track) || position is null || (_position is { } previous && position < previous))
+            Reset();
+        _track = track;
+        _position = position;
+    }
+
+    internal bool TryRestore(int index, PresentationMediaOverlayPlacement proposed,
+        out PresentationMediaOverlayPlacement restored)
+    {
+        restored = proposed;
+        if (!_offsets.TryGetValue(index, out var offset))
+            return false;
+        var media = proposed.MediaBounds;
+        var box = proposed.CaptionBounds;
+        restored = proposed with
+        {
+            CaptionBounds = box with
+            {
+                X = Math.Clamp(box.X + offset.X * media.Width, media.X, Math.Max(media.X, media.X + media.Width - box.Width)),
+                Y = Math.Clamp(box.Y + offset.Y * media.Height, media.Y, Math.Max(media.Y, media.Y + media.Height - box.Height))
+            }
+        };
+        return true;
+    }
+
+    internal void Complete(IEnumerable<(int Index, PresentationMediaOverlayPlacement Proposed,
+        PresentationMediaOverlayPlacement Resolved)> placements)
+    {
+        _offsets.Clear();
+        foreach (var (index, proposed, resolved) in placements)
+        {
+            var media = proposed.MediaBounds;
+            _offsets[index] = ((resolved.CaptionBounds.X - proposed.CaptionBounds.X) / Math.Max(1, media.Width),
+                (resolved.CaptionBounds.Y - proposed.CaptionBounds.Y) / Math.Max(1, media.Height));
+        }
+    }
+}
+
 public readonly record struct SlideShowMediaTrimWindow(
     TimeSpan Start,
     TimeSpan End)
@@ -178,8 +232,10 @@ public static class SlideShowMediaInteractionPlanner
         double slideWidthDip,
         double slideHeightDip,
         double canvasWidth,
-        double canvasHeight)
+        double canvasHeight,
+        SlideShowCaptionDisplayState? displayState = null)
     {
+        displayState?.Begin(captionTrack, playbackPosition);
         var active = playbackPosition is { } position
             ? PresentationMediaTranscriptPlanner.FindActiveCues(captionTrack, position)
             : [];
@@ -187,6 +243,7 @@ public static class SlideShowMediaInteractionPlanner
         if (activeSlide is null
             || SlideShapeTraversal.FindById(activeSlide, shapeId) is not { Media: not null } shape)
         {
+            displayState?.Reset();
             return new(cue, null);
         }
 
@@ -204,17 +261,26 @@ public static class SlideShowMediaInteractionPlanner
                     useFullScreen,
                     cue,
                     captionTrack?.Regions));
-        var views = new List<SlideShowMediaCaptionViewPlan>();
-        foreach (var item in active)
-        {
-            var proposed = PresentationMediaTranscriptPlanner.PlanOverlayPlacement(
+        var proposedViews = active.Select(item => (item.Index, item.Cue,
+            Placement: PresentationMediaTranscriptPlanner.PlanOverlayPlacement(
                 new PresentationMediaOverlayPlacementRequest(bounds, canvasWidth, canvasHeight,
-                    useFullScreen, item.Cue, captionTrack?.Regions));
-            var resolved = AvoidCaptionCollisions(proposed, views.Select(view => view.Placement.CaptionBounds),
+                    useFullScreen, item.Cue, captionTrack?.Regions)))).ToArray();
+        var views = new Dictionary<int, SlideShowMediaCaptionViewPlan>();
+        var placements = new List<(int Index, PresentationMediaOverlayPlacement Proposed, PresentationMediaOverlayPlacement Resolved)>();
+        // Reserve retained positions before placing newly active cues.
+        foreach (var item in proposedViews.OrderByDescending(item => displayState is not null &&
+                     displayState.TryRestore(item.Index, item.Placement, out _)))
+        {
+            var proposed = item.Placement;
+            var restored = proposed;
+            displayState?.TryRestore(item.Index, proposed, out restored);
+            var resolved = AvoidCaptionCollisions(restored, views.Values.Select(view => view.Placement.CaptionBounds),
                 item.Cue.WritingMode != PresentationMediaTranscriptCueWritingMode.Horizontal);
-            views.Add(new(item.Index, item.Cue, resolved));
+            views.Add(item.Index, new(item.Index, item.Cue, resolved));
+            placements.Add((item.Index, proposed, resolved));
         }
-        return new(cue, placement) { Views = views };
+        displayState?.Complete(placements);
+        return new(cue, placement) { Views = proposedViews.Select(item => views[item.Index]).ToArray() };
     }
 
     // Keep the authored anchor unless it collides. Search along the block axis, preferring

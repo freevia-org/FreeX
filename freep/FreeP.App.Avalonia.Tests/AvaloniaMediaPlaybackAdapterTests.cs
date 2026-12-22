@@ -405,7 +405,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
             "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
             [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
              new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
-             { Spans = [new("Second", Bold: true)], LinePercent = 20 }]);
+             { Spans = [new("Second", Bold: true)], LinePercent = 20, Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
         controller.EnterSlide(slide, 960, 720, 960, 720, [track]);
         var session = factory.Backend.Sessions[0];
         session.Seek(TimeSpan.FromSeconds(1));
@@ -414,6 +414,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
         views.Should().HaveCount(2);
         views[1].Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontWeight
             .Should().Be(global::Avalonia.Media.FontWeight.Bold);
+        views[1].TextAlignment.Should().Be(global::Avalonia.Media.TextAlignment.Right);
         var hosts = overlay.Children.OfType<Border>().ToArray();
         hosts.Should().HaveCount(2);
         Canvas.GetTop(hosts[0]).Should().NotBe(Canvas.GetTop(hosts[1]));

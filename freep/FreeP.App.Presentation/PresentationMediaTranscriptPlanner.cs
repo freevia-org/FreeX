@@ -638,8 +638,7 @@ public static class PresentationMediaTranscriptPlanner
         if (track is null || !track.HasTranscript || position < TimeSpan.Zero)
             return null;
 
-        return track.Cues.FirstOrDefault(cue =>
-            position >= cue.StartTime && position < cue.EndTime);
+        return FindActiveCues(track, position).Select(item => item.Cue).FirstOrDefault();
     }
 
     public static IReadOnlyList<(int Index, PresentationMediaTranscriptCueDescriptor Cue)> FindActiveCues(
@@ -650,7 +649,31 @@ public static class PresentationMediaTranscriptPlanner
 
         return track.Cues.Select((cue, index) => (Index: index, Cue: cue))
             .Where(item => position >= item.Cue.StartTime && position < item.Cue.EndTime)
+            .OrderBy(item => item.Cue.StartTime)
+            .ThenByDescending(item => item.Cue.EndTime)
+            .ThenBy(item => item.Index)
             .ToArray();
+    }
+
+    public static PresentationMediaTranscriptCueAlignment ResolveTextAlignment(PresentationMediaTranscriptCueDescriptor cue)
+    {
+        if (cue.Alignment is not (PresentationMediaTranscriptCueAlignment.Start or PresentationMediaTranscriptCueAlignment.End))
+            return cue.Alignment;
+
+        // Resolve logical alignment from the first strong letter, defaulting to LTR.
+        var rtl = false;
+        foreach (var rune in cue.Text.EnumerateRunes())
+        {
+            if (!Rune.IsLetter(rune))
+                continue;
+            var value = rune.Value;
+            rtl = value is >= 0x0590 and <= 0x08FF or >= 0xFB1D and <= 0xFDFF or
+                >= 0xFE70 and <= 0xFEFF or >= 0x10800 and <= 0x10FFF or >= 0x1E800 and <= 0x1EEFF;
+            break;
+        }
+        return (cue.Alignment == PresentationMediaTranscriptCueAlignment.Start) != rtl
+            ? PresentationMediaTranscriptCueAlignment.Left
+            : PresentationMediaTranscriptCueAlignment.Right;
     }
 
     public static PresentationMediaCaptionPlacement ComputeCaptionPlacement(

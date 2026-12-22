@@ -28,6 +28,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
         public VideoView? VideoView { get; init; }
         public PresentationMediaTranscriptTrackDescriptor? CaptionTrack { get; set; }
         public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
+        public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
     }
 
     private readonly Panel _overlay;
@@ -245,11 +246,18 @@ internal sealed partial class AvaloniaSlideShowMediaController
     }
 
     public bool TrySeek(uint shapeId, TimeSpan position) =>
-        _playback.TrySeek(shapeId, position);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
 
     /// <summary>Seeks an active media session to a named authored bookmark.</summary>
     public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        _playback.TrySeekToBookmark(shapeId, bookmarkName);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+
+    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    {
+        if (succeeded)
+            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
+        return succeeded;
+    }
 
     public bool TrySetVolume(uint shapeId, int volume) =>
         _playback.TrySetVolume(shapeId, volume);
@@ -388,7 +396,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 _interaction.SlideWidthDip,
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
-                _interaction.CanvasHeight);
+                _interaction.CanvasHeight,
+                slot.CaptionDisplay);
             var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
             foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
@@ -413,6 +422,13 @@ internal sealed partial class AvaloniaSlideShowMediaController
         PresentationMediaTranscriptCueDescriptor? cue)
     {
         text.Inlines?.Clear();
+        text.TextAlignment = cue is null ? TextAlignment.Center :
+            PresentationMediaTranscriptPlanner.ResolveTextAlignment(cue) switch
+            {
+                PresentationMediaTranscriptCueAlignment.Left => TextAlignment.Left,
+                PresentationMediaTranscriptCueAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Center
+            };
         if (cue is null)
         {
             text.Text = string.Empty;
@@ -514,6 +530,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
         foreach (var view in slot.CaptionViews.Values)
             _overlay.Children.Remove(view.Host);
         slot.CaptionViews.Clear();
+        slot.CaptionDisplay.Reset();
     }
 
     private void OnSessionFailed(object? sender, MediaPlaybackFailure failure) => LastFailure = failure;

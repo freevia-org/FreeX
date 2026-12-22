@@ -2229,13 +2229,14 @@ public sealed class SlideShowMediaControllerTests
             "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
             [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
              new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
-             { Spans = [new("Second", Bold: true)], LinePercent = 20 }]);
+             { Spans = [new("Second", Bold: true)], LinePercent = 20, Alignment = PresentationMediaTranscriptCueAlignment.Right }]);
         ctrl.EnterSlide(SlideWithMedia(MakeMediaShape()), 960, 720, 960, 720, [track]);
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1));
         var views = ctrl.CaptionViewsForTest(1);
         views.Should().HaveCount(2);
         views[1].Inlines.OfType<System.Windows.Documents.Run>().Single().FontWeight
             .Should().Be(System.Windows.FontWeights.Bold);
+        views[1].TextAlignment.Should().Be(System.Windows.TextAlignment.Right);
         var hosts = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
         hosts.Should().HaveCount(2);
         System.Windows.Controls.Canvas.GetTop(hosts[0]).Should().NotBe(System.Windows.Controls.Canvas.GetTop(hosts[1]));

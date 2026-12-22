@@ -155,6 +155,7 @@ public sealed partial class SlideShowMediaController
         PresentationMediaTranscriptTrackDescriptor? CaptionTrack = null)
     {
         public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
+        public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
         public TimeSpan? CaptionPosition { get; set; }
     }
     private readonly List<MediaSlot> _slots = new();
@@ -332,6 +333,7 @@ public sealed partial class SlideShowMediaController
         foreach (var view in slot.CaptionViews.Values)
             _overlay.Children.Remove(view.Host);
         slot.CaptionViews.Clear();
+        slot.CaptionDisplay.Reset();
     }
 
     /// <summary>
@@ -430,7 +432,8 @@ public sealed partial class SlideShowMediaController
                 _interaction.SlideWidthDip,
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
-                _interaction.CanvasHeight);
+                _interaction.CanvasHeight,
+                slot.CaptionDisplay);
             var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
             foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
@@ -455,6 +458,13 @@ public sealed partial class SlideShowMediaController
         PresentationMediaTranscriptCueDescriptor? cue)
     {
         text.Inlines.Clear();
+        text.TextAlignment = cue is null ? TextAlignment.Center :
+            PresentationMediaTranscriptPlanner.ResolveTextAlignment(cue) switch
+            {
+                PresentationMediaTranscriptCueAlignment.Left => TextAlignment.Left,
+                PresentationMediaTranscriptCueAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Center
+            };
         if (cue is null)
         {
             text.Text = string.Empty;
@@ -587,11 +597,18 @@ public sealed partial class SlideShowMediaController
 
     /// <summary>Seeks an active media element, matching the Avalonia playback controller.</summary>
     public bool TrySeek(uint shapeId, TimeSpan position) =>
-        _playback.TrySeek(shapeId, position);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
 
     /// <summary>Seeks an active media element to a named authored bookmark.</summary>
     public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        _playback.TrySeekToBookmark(shapeId, bookmarkName);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+
+    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    {
+        if (succeeded)
+            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
+        return succeeded;
+    }
 
     /// <summary>Sets the active media volume using the shared 0-100 volume convention.</summary>
     public bool TrySetVolume(uint shapeId, int volume) =>
