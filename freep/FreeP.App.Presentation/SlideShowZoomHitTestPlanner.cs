@@ -8,12 +8,13 @@ public sealed record SlideShowZoomHit(int SlideIndex, bool ReturnToParent, int? 
 /// <summary>Resolves visible Zoom frames in slide paint order, using frame-local coordinates for Summary Zoom tiles.</summary>
 public static class SlideShowZoomHitTestPlanner
 {
-    public static SlideShowZoomHit? HitTest(Presentation presentation, Slide slide, SlideShowPoint point)
+    public static SlideShowZoomHit? HitTest(Presentation presentation, Slide slide, SlideShowPoint point,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(presentation);
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(point);
-        var hit = SlideShowPointerShapeHitTest.HitTest(slide, point);
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, point, visibility);
         if (hit is null || hit.HasUncertainVisibility || hit.Shape.Kind != SlideShapeKind.Zoom ||
             !SlideShowPointerShapeHitTest.TryLocalPoint(hit.Shape, point, out var local)) return null;
         var bounds = SlideShowPointerShapeHitTest.Bounds(hit.Shape);

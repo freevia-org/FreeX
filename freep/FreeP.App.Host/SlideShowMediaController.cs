@@ -342,7 +342,7 @@ public sealed partial class SlideShowMediaController
     /// set e.Handled = true to consume the click.
     /// </summary>
     public bool TryHandleClick(double canvasX, double canvasY, Slide slide,
-                               double canvasW, double canvasH)
+                               double canvasW, double canvasH, Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         var click = _interaction.PlanClick(
             slide,
@@ -351,7 +351,8 @@ public sealed partial class SlideShowMediaController
             canvasW,
             canvasH,
             canvasX,
-            canvasY);
+            canvasY,
+            visibility);
         ObserveMediaClick(click);
         if (!click.IsHandled)
             return false;

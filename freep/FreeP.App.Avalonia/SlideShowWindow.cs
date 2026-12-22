@@ -442,7 +442,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _slideCanvas.Bounds.Width,
             _slideCanvas.Bounds.Height,
             pt.X,
-            pt.Y))
+            pt.Y,
+            _runtime.PointerVisibility(slide)))
         {
             e.Handled = true;
             return;

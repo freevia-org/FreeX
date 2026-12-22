@@ -1,3 +1,4 @@
+using Free.Shared.Drawing;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor;
@@ -510,7 +511,9 @@ public sealed partial class SlideShowSessionController
     {
         if (_revealedHiddenSlide is null)
         {
-            return Controller.ConsumeEntryAutoPlayStep();
+            var step = Controller.ConsumeEntryAutoPlayStep();
+            if (step is not null && DisplaySlide is { } slide) Controller.RecordPlayedStep(slide, step, DateTimeOffset.UtcNow);
+            return step;
         }
 
         if (_revealedHiddenSlideEntryStepConsumed || !Controller.ShowWithAnimation)
@@ -526,13 +529,16 @@ public sealed partial class SlideShowSessionController
         }
 
         var head = steps[0];
-        return head.Entries.Count == 0 || head.Entries[0].Animation.Trigger == AnimationTrigger.OnClick
-            ? null
-            : head;
+        if (head.Entries.Count == 0 || head.Entries[0].Animation.Trigger == AnimationTrigger.OnClick) return null;
+        Controller.RecordPlayedStep(_revealedHiddenSlide, head, DateTimeOffset.UtcNow);
+        return head;
     }
 
+    public Func<uint, SlideShowPointerVisibility> PointerVisibility(Slide slide) => Controller.PointerVisibility(slide, DateTimeOffset.UtcNow);
+
     public SlideShowPointerClickIntent PlanPointerClick(SlideShowCanvasPointer pointer) =>
-        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer, CreateTextHitTest(DisplaySlide));
+        SlideShowPointerInteractionPlanner.PlanClick(DisplaySlide, _presentation, pointer, CreateTextHitTest(DisplaySlide),
+            DisplaySlide is { } slide ? PointerVisibility(slide) : null);
 
     public SlideShowSessionPointerPlan PlanPointerInput(SlideShowCanvasPointer pointer)
     {
@@ -737,11 +743,16 @@ public sealed partial class SlideShowSessionController
         Slide slide,
         SlideShowCanvasPointer pointer) =>
         SlideShowHostPlanner.HitTestHyperlink(
-            slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide));
+            slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), CreateTextHitTest(slide), PointerVisibility(slide));
 
-    public bool IsInteractivePointer(SlideShowCanvasPointer pointer) => !IsScreenBlank &&
-        PlanPointerClick(pointer).Kind is SlideShowPointerClickIntentKind.Trigger
-            or SlideShowPointerClickIntentKind.Zoom or SlideShowPointerClickIntentKind.Hyperlink;
+    public bool IsInteractivePointer(SlideShowCanvasPointer pointer)
+    {
+        if (IsScreenBlank || DisplaySlide is not { } slide) return false;
+        if (PlanPointerClick(pointer).Kind is SlideShowPointerClickIntentKind.Trigger
+            or SlideShowPointerClickIntentKind.Zoom or SlideShowPointerClickIntentKind.Hyperlink) return true;
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, SlideShowPointerInteractionPlanner.MapToSlide(pointer), PointerVisibility(slide));
+        return hit is { HasUncertainVisibility: false, Shape.Kind: SlideShapeKind.Media, Shape.Media: not null };
+    }
 
     public SlideShowInkExecutionResult BeginPointerInk(SlideShowCanvasPointer pointer) =>
         IsScreenBlank
@@ -807,6 +818,7 @@ public sealed partial class SlideShowSessionController
                         UseDestinationBackground: true));
                 }
 
+                if (DisplaySlide is { } stepSlide) Controller.RecordPlayedStep(stepSlide, command.Step, nowUtc);
                 callbacks.PlayAnimationStep(command.Step);
                 break;
             case SlideShowHostCommandKind.NavigateToSlide when command.Slide is not null:
@@ -834,7 +846,7 @@ public sealed partial class SlideShowSessionController
                 // exercises this reducer directly with a bare callback that does not recurse
                 // into DisplayCurrentSlide, and that test is a deliberate round-161 contract --
                 // removing this line would fail it for no production benefit.
-                if (Controller.ConsumeEntryAutoPlayStep() is { } entryAutoPlayStep)
+                if (ConsumeEntryAutoPlayStep() is { } entryAutoPlayStep)
                 {
                     callbacks.PlayAnimationStep(entryAutoPlayStep);
                 }

@@ -43,6 +43,13 @@ public sealed class SlideShowController
     /// Reset whenever the slide changes (same as PendingStepIndex).
     /// </summary>
     private readonly Dictionary<uint, int> _triggerStepCursors = new();
+    private readonly SlideShowPointerVisibilityTimeline _pointerVisibility = new();
+
+    public void RecordPlayedStep(Slide slide, AnimationStep step, DateTimeOffset now) =>
+        _pointerVisibility.Start(slide, step, now);
+
+    public Func<uint, SlideShowPointerVisibility> PointerVisibility(Slide slide, DateTimeOffset now) =>
+        id => _pointerVisibility.Resolve(slide, id, now, _showWithAnimation);
 
     /// <summary>
     /// Parent slides for active PowerPoint Zoom objects whose ReturnToParent flag is set.
@@ -620,6 +627,7 @@ public sealed class SlideShowController
     {
         PendingStepIndex = 0;
         _triggerStepCursors.Clear();
+        _pointerVisibility.Clear();
         _currentSteps = !_showWithAnimation || CurrentSlide is null
             ? Array.Empty<AnimationStep>()
             : BuildSteps(CurrentSlide);

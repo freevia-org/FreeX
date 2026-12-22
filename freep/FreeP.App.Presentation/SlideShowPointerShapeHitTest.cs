@@ -11,17 +11,18 @@ public sealed record SlideShowPointerShapeHit(IReadOnlyList<SlideShape> Path, bo
 /// <summary>Finds the foremost visible authored shape in compositor space. The path retains group actions.</summary>
 public static class SlideShowPointerShapeHitTest
 {
-    public static SlideShowPointerShapeHit? HitTest(Slide slide, SlideShowPoint point)
+    public static SlideShowPointerShapeHit? HitTest(Slide slide, SlideShowPoint point,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(point);
         var path = new List<SlideShape>();
-        // Native animation visibility and motion are not currently exposed to the pointer session.
-        // Block actions in these bounds rather than activating an object that may be hidden or moved.
-        var uncertain = slide.Animations.Where(a => a.Kind is AnimationKind.Entrance or AnimationKind.Exit or AnimationKind.Motion
-                || a.Kind == AnimationKind.Emphasis)
-            .Select(a => a.ShapeId).ToHashSet();
-        return Visit(slide.Shapes, null, 0) ? new(path.ToArray(), path.Any(s => uncertain.Contains(s.Id))) : null;
+        var initial = new SlideShowPointerVisibilityTimeline();
+        Func<uint, SlideShowPointerVisibility> resolve = visibility ?? (id => initial.Resolve(slide, id, DateTimeOffset.MinValue));
+        var triggerIds = slide.Animations.Where(a => !a.HasUnsupportedTextTarget && a.TriggerShapeId.HasValue)
+            .Select(a => a.TriggerShapeId!.Value).ToHashSet();
+        return Visit(slide.Shapes, null, 0) ? new(path.ToArray(),
+            path.Any(s => resolve(s.Id) == SlideShowPointerVisibility.Unknown)) : null;
 
         bool Visit(IReadOnlyList<SlideShape> shapes, SlideShape? parent, int depth)
         {
@@ -29,13 +30,13 @@ public static class SlideShowPointerShapeHitTest
             for (int i = shapes.Count - 1; i >= 0; i--)
             {
                 var original = shapes[i];
-                if (original.IsHidden) continue;
+                if (original.IsHidden || resolve(original.Id) == SlideShowPointerVisibility.Hidden) continue;
                 var shape = parent is null ? original : SlideCompositor.TransformGroupChild(parent, original);
                 path.Add(shape);
                 if (shape.Kind == SlideShapeKind.Group)
                 {
                     if (Visit(shape.Children, shape, depth + 1)) return true;
-                    if (shape.Hyperlink is not null && Contains(shape)) return true;
+                    if ((shape.Hyperlink is not null || triggerIds.Contains(shape.Id)) && Contains(shape)) return true;
                 }
                 else if (Contains(shape)) return true;
                 path.RemoveAt(path.Count - 1);

@@ -399,7 +399,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             double cw = _slideCanvas.ActualWidth  > 0 ? _slideCanvas.ActualWidth  : _slideDipW;
             double ch = _slideCanvas.ActualHeight > 0 ? _slideCanvas.ActualHeight : _slideDipH;
-            if (_mediaController.TryHandleClick(clickPt.X, clickPt.Y, slide, cw, ch))
+            if (_mediaController.TryHandleClick(clickPt.X, clickPt.Y, slide, cw, ch, _runtime.PointerVisibility(slide)))
             {
                 e.Handled = true;
                 return;

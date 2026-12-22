@@ -146,7 +146,8 @@ public sealed class SlideShowMediaNativeInteractionSession
         double canvasWidth,
         double canvasHeight,
         double canvasX,
-        double canvasY)
+        double canvasY,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         return SlideShowMediaInteractionPlanner.PlanClick(
@@ -158,7 +159,8 @@ public sealed class SlideShowMediaNativeInteractionSession
             canvasX,
             canvasY,
             _showMediaControls,
-            _showNarration);
+            _showNarration,
+            visibility);
     }
 
     public void Clear()

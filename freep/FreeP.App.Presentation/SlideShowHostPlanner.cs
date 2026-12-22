@@ -420,7 +420,8 @@ public static class SlideShowHostPlanner
         Slide? slide,
         SlideShowPoint slidePoint,
         Presentation? presentation = null,
-        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null)
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slidePoint);
 
@@ -429,10 +430,13 @@ public static class SlideShowHostPlanner
             return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Advance);
         }
 
-        if (SlideShowPointerShapeHitTest.HitTest(slide, slidePoint)?.HasUncertainVisibility == true)
+        var shapeHit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint, visibility);
+        if (shapeHit?.HasUncertainVisibility == true && shapeHit.Path.Any(s => s.Hyperlink is not null ||
+            s.Kind is SlideShapeKind.Zoom or SlideShapeKind.Media || slide.Animations.Any(a => a.TriggerShapeId == s.Id) ||
+            s.TextBody?.Paragraphs.Any(p => p.Runs.Any(r => r.Hyperlink is not null)) == true))
             return new SlideShowPointerClickIntent(SlideShowPointerClickIntentKind.Blocked);
 
-        var triggerShapeId = HitTestTriggerShape(slide, slidePoint);
+        var triggerShapeId = HitTestTriggerShape(slide, slidePoint, visibility);
         if (triggerShapeId is not null)
         {
             return new SlideShowPointerClickIntent(
@@ -445,6 +449,7 @@ public static class SlideShowHostPlanner
                 presentation,
                 slide,
                 slidePoint,
+                visibility,
                 out var targetSlideIndex,
                 out var returnToParent,
                 out var transitionDurationMs,
@@ -458,7 +463,7 @@ public static class SlideShowHostPlanner
                 ShowBackground: showBackground);
         }
 
-        var hyperlink = HitTestHyperlink(slide, slidePoint, textHitTest);
+        var hyperlink = HitTestHyperlink(slide, slidePoint, textHitTest, visibility);
         if (hyperlink is not null)
         {
             return new SlideShowPointerClickIntent(
@@ -737,12 +742,13 @@ public static class SlideShowHostPlanner
     }
 
     public static Hyperlink? HitTestHyperlink(Slide slide, SlideShowPoint slidePoint,
-        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null)
+        Func<SlideShape, SlideShowPoint, Hyperlink?>? textHitTest = null,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
 
-        var hit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint);
+        var hit = SlideShowPointerShapeHitTest.HitTest(slide, slidePoint, visibility);
         if (hit is null || hit.HasUncertainVisibility) return null;
         for (int i = hit.Path.Count - 1; i >= 0; i--)
         {
@@ -765,23 +771,25 @@ public static class SlideShowHostPlanner
         return null;
     }
 
-    public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint)
+    public static uint? HitTestTriggerShape(Slide slide, SlideShowPoint slidePoint,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
-        return SlideShowTriggerHitTestPlanner.HitTest(slide, slidePoint);
+        return SlideShowTriggerHitTestPlanner.HitTest(slide, slidePoint, visibility);
     }
 
     private static bool TryGetZoomTargetSlideIndex(
         Presentation presentation,
         Slide slide,
         SlideShowPoint slidePoint,
+        Func<uint, SlideShowPointerVisibility>? visibility,
         out int targetSlideIndex,
         out bool returnToParent,
         out int? transitionDurationMs,
         out bool showBackground)
     {
-        var hit = SlideShowZoomHitTestPlanner.HitTest(presentation, slide, slidePoint);
+        var hit = SlideShowZoomHitTestPlanner.HitTest(presentation, slide, slidePoint, visibility);
         targetSlideIndex = hit?.SlideIndex ?? -1;
         returnToParent = hit?.ReturnToParent ?? false;
         transitionDurationMs = hit?.TransitionDurationMs;

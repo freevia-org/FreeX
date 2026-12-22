@@ -226,7 +226,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
         double canvasW,
         double canvasH,
         double canvasX,
-        double canvasY)
+        double canvasY,
+        Func<uint, SlideShowPointerVisibility>? visibility = null)
     {
         LastClick = _interaction.PlanClick(
             slide,
@@ -235,7 +236,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
             canvasW,
             canvasH,
             canvasX,
-            canvasY);
+            canvasY,
+            visibility);
         if (!LastClick.IsHandled)
             return false;
 

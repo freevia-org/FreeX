@@ -148,16 +148,74 @@ public sealed class SlideShowZoomHitTestPlannerTests
     }
 
     [Fact]
-    public void AnimatedGeometryIsBlockedUntilRuntimeVisibilityIsAvailable()
+    public void EntranceAndExitUsePlayedStepVisibilityForPointerActions()
     {
         var deck = Deck();
         var slide = deck.Slides[0];
         slide.Shapes.Add(Frame(1, 0, 0, 100, 100, 257));
-        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance,
-            Preset = AnimationPreset.Fade, Trigger = AnimationTrigger.OnClick });
-        var intent = SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck);
-        Assert.Equal(SlideShowPointerClickIntentKind.Blocked, intent.Kind);
-        Assert.True(intent.IsHandled);
-        Assert.Null(SlideShowHostPlanner.HitTestHyperlink(slide, new(50, 50)));
+        var entrance = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 1000, Trigger = AnimationTrigger.OnClick };
+        var exit = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Exit,
+            Preset = AnimationPreset.Fade, DurationMs = 500, Trigger = AnimationTrigger.OnClick };
+        slide.Animations.Add(entrance);
+        slide.Animations.Add(exit);
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        var start = DateTimeOffset.UnixEpoch;
+        SlideShowPointerClickIntent Click(int ms) => SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck,
+            visibility: id => timeline.Resolve(slide, id, start.AddMilliseconds(ms)));
+        timeline.Start(slide, new AnimationStep([new(entrance, 100)]), start);
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(99).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Blocked, Click(100).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(1100).Kind);
+        timeline.Start(slide, new AnimationStep([new(exit, 0)]), start.AddMilliseconds(1200));
+        Assert.Equal(SlideShowPointerClickIntentKind.Zoom, Click(1199).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Blocked, Click(1200).Kind);
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, Click(1700).Kind);
+        timeline.Clear();
+        Assert.Equal(SlideShowPointerVisibility.Hidden, timeline.Resolve(slide, 1, start));
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start, enabled: false));
+    }
+
+    [Fact]
+    public void BackgroundEmphasisAndCompletedMotionDoNotBlockAdvance()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var background = Frame(1, 0, 0, 100, 100, 257);
+        background.Kind = SlideShapeKind.AutoShape;
+        slide.Shapes.Add(background);
+        var motion = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Motion, DurationMs = 1000 };
+        slide.Animations.Add(motion);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Underline });
+        var timeline = new SlideShowPointerVisibilityTimeline();
+        var start = DateTimeOffset.UnixEpoch;
+        timeline.Start(slide, new AnimationStep([new(motion, 0)]), start);
+        Assert.Equal(SlideShowPointerVisibility.Unknown, timeline.Resolve(slide, 1, start.AddMilliseconds(500)));
+        Assert.Equal(SlideShowPointerVisibility.Visible, timeline.Resolve(slide, 1, start.AddMilliseconds(1000)));
+        Assert.Equal(SlideShowPointerClickIntentKind.Advance, SlideShowHostPlanner.PlanPointerClick(slide, new(50, 50), deck,
+            visibility: id => timeline.Resolve(slide, id, start.AddMilliseconds(500))).Kind);
+    }
+
+    [Fact]
+    public void SessionHoverIncludesMediaAndZoomButNotHiddenTargets()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var media = Frame(1, 0, 0, 100, 100, 257);
+        media.Kind = SlideShapeKind.Media;
+        media.Media = new MediaInfo { IsVideo = true };
+        var zoom = Frame(2, 120, 0, 100, 100, 257);
+        slide.Shapes.Add(media);
+        slide.Shapes.Add(zoom);
+        var route = SlideShowCustomShowPlanner.BuildFullPresentationRoute(deck, startIndex: 0);
+        var session = new SlideShowSessionController(deck, route, DateTimeOffset.UtcNow,
+            new SlideShowDeterministicRecordingCaptureBackend("focused test"));
+        SlideShowCanvasPointer Pointer(double x) => new(x, 50, 960, 540, new(960, 540));
+        Assert.True(session.IsInteractivePointer(Pointer(50)));
+        Assert.True(session.IsInteractivePointer(Pointer(170)));
+        zoom.IsHidden = true;
+        Assert.False(session.IsInteractivePointer(Pointer(170)));
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Underline });
+        Assert.True(session.IsInteractivePointer(Pointer(50)));
     }
 }
