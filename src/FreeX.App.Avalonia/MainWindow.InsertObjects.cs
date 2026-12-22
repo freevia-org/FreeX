@@ -275,7 +275,7 @@ public sealed partial class MainWindow
     /// overlay already renders. The shape is selectable and editable (move/resize/rotate) like other drawing
     /// objects. Surfaces the Core guard message on failure.
     /// </summary>
-    private void InsertShapeAtActiveCell(DrawingShapeKind kind)
+    internal void InsertShapeAtActiveCell(DrawingShapeKind kind)
     {
         // r607: the shell stays interactive during an open or a save, and the save
         // hands the LIVE workbook to the adapter on a background thread -- so a mutation
@@ -287,8 +287,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = DrawingInsertionPlanner.BuildShapeCommand(_session.ActiveSheet.Id, anchor, kind);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
+            .Select(id => DrawingInsertionPlanner.BuildShapeCommand(id, new CellAddress(id, anchor.Row, anchor.Col), kind))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertShapeCommandTitle, commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -297,7 +302,7 @@ public sealed partial class MainWindow
         }
 
         _selectedDrawingObjectKind = FreeX.Core.Model.SelectionPaneObjectKind.Shape;
-        _selectedDrawingObjectId = command.ShapeId;
+        _selectedDrawingObjectId = commands[0].ShapeId;
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertShapeSuccess(kind, FormatCellReference(anchor))));
     }
@@ -320,8 +325,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(_session.ActiveSheet.Id, anchor);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .OrderBy(id => id == anchor.Sheet ? 0 : 1)
+            .Select(id => DrawingInsertionPlanner.BuildInlineEditTextBoxCommand(id, new CellAddress(id, anchor.Row, anchor.Col)))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0] : new CompositeWorkbookCommand(DrawingObjectActionPlanner.InsertTextBoxCommandTitle, commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -330,7 +340,7 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
-        BeginTextBoxInlineEdit(command.TextBoxId);
+        BeginTextBoxInlineEdit(commands[0].TextBoxId);
         RefreshShell(FormatDrawingObjectResourceText(
             DrawingObjectActionPlanner.InsertTextBoxSuccess(FormatCellReference(anchor))));
     }
