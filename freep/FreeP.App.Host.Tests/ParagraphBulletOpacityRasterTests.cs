@@ -11,6 +11,48 @@ namespace FreeP.App.Host.Tests;
 public sealed class ParagraphBulletOpacityRasterTests
 {
     [StaFact]
+    public void BuildOverlaysKeepWpfParagraphPositions()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var shape = new SlideShape
+        {
+            Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+            ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+            Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+            TextBody = new TextBody { Paragraphs = {
+                new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24,
+                    Color = new ThemeAwareColor(new SrgbColor(255, 0, 0)) } } },
+                new Paragraph { Runs = { new Run { Text = "Second paragraph", FontSizePt = 24,
+                    Color = new ThemeAwareColor(new SrgbColor(0, 180, 0)) } } }
+            } }
+        };
+        slide.Shapes.Add(shape);
+        byte[] Render() => Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false));
+        static int[] ColorPositions(byte[] pixels, bool red) =>
+            Enumerable.Range(0, pixels.Length / 4).Where(i =>
+            {
+                int r = pixels[i * 4 + 2], g = pixels[i * 4 + 1], b = pixels[i * 4];
+                return red ? r > g + 70 && r > b + 70 : g > r + 70 && g > b + 70;
+            }).ToArray();
+        var full = Render();
+        var red = ColorPositions(full, true);
+        var green = ColorPositions(full, false);
+        Assert.NotEmpty(red);
+        Assert.NotEmpty(green);
+        var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+        slide.Shapes[0] = overlays[0];
+        var first = Render();
+        Assert.Equal(red, ColorPositions(first, true));
+        Assert.Empty(ColorPositions(first, false));
+        slide.Shapes[0] = overlays[1];
+        var second = Render();
+        Assert.Empty(ColorPositions(second, true));
+        Assert.Equal(green, ColorPositions(second, false));
+    }
+
+    [StaFact]
     public void RotatedParagraphsFollowShapeTransformAndStacking()
     {
         foreach (double degrees in new[] { 90d, 37d })

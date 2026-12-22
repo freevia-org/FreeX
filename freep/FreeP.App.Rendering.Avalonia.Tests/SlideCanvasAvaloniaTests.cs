@@ -69,6 +69,41 @@ public sealed class SlideCanvasAvaloniaTests
     }
 
     [Fact]
+    public async Task BuildOverlaysKeepAvaloniaParagraphPositions()
+    {
+        await Run(() =>
+        {
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+                ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+                Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+                TextBody = new TextBody { Paragraphs = {
+                    new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24 } } },
+                    new Paragraph { Runs = { new Run { Text = "Second paragraph", FontSizePt = 24,
+                        Color = new ThemeAwareColor(new SrgbColor(0, 180, 0)) } } }
+                } }
+            };
+            var deck = MakePresentation(p => { p.Slides[0].Shapes.Clear(); p.Slides[0].Shapes.Add(shape); });
+            var slide = deck.Slides[0];
+            var canvas = new SlideCanvas { Presentation = deck, Slide = slide };
+            static int[] GreenPositions(byte[] pixels) =>
+                Enumerable.Range(0, pixels.Length / 4).Where(i =>
+                {
+                    int g = pixels[i * 4 + 1];
+                    return g > pixels[i * 4] + 70 && g > pixels[i * 4 + 2] + 70;
+                }).ToArray();
+            var expected = GreenPositions(RenderPixels(canvas, 960, 540));
+            Assert.NotEmpty(expected);
+            var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+            slide.Shapes[0] = overlays[0];
+            Assert.Empty(GreenPositions(RenderPixels(canvas, 960, 540)));
+            slide.Shapes[0] = overlays[1];
+            Assert.Equal(expected, GreenPositions(RenderPixels(canvas, 960, 540)));
+        });
+    }
+
+    [Fact]
     public async Task CustomPathEffectCoverage_UnionsOppositeWinding()
     {
         await Run(() =>
