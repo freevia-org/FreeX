@@ -8,7 +8,7 @@ public sealed partial class FormulaEvaluator
         "STDEV", "STDEV.S", "MEDIAN",
         "PRODUCT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "XOR", "GCD", "LCM",
         "VAR", "VAR.S", "VARA", "VARP", "VAR.P", "VARPA", "STDEVP", "STDEV.P", "STDEVA", "STDEVPA",
-        "GEOMEAN", "HARMEAN", "AVEDEV",
+        "GEOMEAN", "HARMEAN", "AVEDEV", "SKEW", "SKEW.P", "KURT",
         "MODE", "MODE.SNGL", "MODE.MULT",
         "CONCATENATE",
         "NPV"
@@ -40,7 +40,7 @@ public sealed partial class FormulaEvaluator
         "STDEV", "STDEV.S", "STDEVP", "STDEV.P", "STDEVA", "STDEVPA",
         "VAR", "VAR.S", "VAR.P", "VARP", "VARA", "VARPA",
         "MEDIAN",
-        "GEOMEAN", "HARMEAN", "AVEDEV", "DEVSQ",
+        "GEOMEAN", "HARMEAN", "AVEDEV", "DEVSQ", "SKEW", "SKEW.P", "KURT",
         "COVAR", "COVARIANCE.P", "COVARIANCE.S", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX",
         "CORREL", "FORECAST", "FORECAST.LINEAR",
         "MODE", "MODE.SNGL", "MODE.MULT",
@@ -54,7 +54,7 @@ public sealed partial class FormulaEvaluator
         "STDEV", "STDEV.S", "STDEVP", "STDEV.P", "STDEVA", "STDEVPA",
         "VAR", "VAR.S", "VAR.P", "VARP", "VARA", "VARPA",
         "MEDIAN",
-        "GEOMEAN", "HARMEAN", "AVEDEV",
+        "GEOMEAN", "HARMEAN", "AVEDEV", "SKEW", "SKEW.P", "KURT",
         "COVAR", "COVARIANCE.P", "COVARIANCE.S", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX",
         // R84-formula-stat-regression-5-1: CORREL/PEARSON are literally the same computation
         // (Pearson just calls Correl) and FORECAST(.LINEAR) shares the same paired-source

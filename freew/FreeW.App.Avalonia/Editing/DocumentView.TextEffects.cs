@@ -1,18 +1,216 @@
+using Avalonia;
+using Avalonia.Media;
+using Free.Shared.Pdf;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
+using GradientStop = global::Avalonia.Media.GradientStop;
 
 namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
     /// <summary>
-    /// Home &gt; Text Effects and Typography: applies a pure run-formatting edit from the shared
-    /// catalog to the selection through the normal undoable character-formatting path. The Avalonia
-    /// renderer stores and round-trips the w14 effects but does not paint glow, shadow, reflection or
-    /// outline yet; the OpenType entries (number styles, ligatures, stylistic sets) render as usual.
+    /// Applies a shared text-effect edit through the undoable character-formatting path.
     /// </summary>
     public void ApplyTextEffectFormatting(Func<RunFormatting, RunFormatting> edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
         ApplyRunFormatting(edit);
+    }
+
+    private RunTextEffectVisualPlan? ResolveTextEffectPlan(RunFormatting formatting) =>
+        RunTextEffectVisualPlanner.Build(formatting.TextEffects, _doc.Theme.ColorScheme);
+
+    private void DrawTextWithEffects(DrawingContext context, FormattedText text, RunFormatting formatting, Point origin)
+    {
+        if (ResolveTextEffectPlan(formatting) is not { } plan)
+        {
+            context.DrawText(text, origin);
+            return;
+        }
+
+        var run = new TextEffectGlyphRun(plan, BrushFor(formatting.ColorHex), formatting, null, origin.Y, null);
+        run.Glyphs.Add((text, origin));
+        PaintTextEffectRun(context, run);
+    }
+
+    private void AddPdfTextEffects(List<PdfDrawOp> ops, PdfText text, RunFormatting formatting,
+        double widthPt, double heightPt)
+    {
+        var plan = ResolveTextEffectPlan(formatting);
+        if (plan is null)
+        {
+            ops.Add(text);
+            return;
+        }
+
+        static PdfColor Color(TextEffectArgb color) => new(color.R, color.G, color.B);
+        static double Opacity(TextEffectArgb color) => color.A / 255.0;
+        var bottom = text.Y + text.FontSize - heightPt;
+        var width = Math.Max(1, widthPt);
+        var height = Math.Max(1, heightPt);
+        var fill = plan.Fill;
+        var painted = text with { FillText = fill?.IsNone != true };
+        if (fill?.Solid is { } solid)
+            painted = painted with { Color = Color(solid) };
+        else if (fill is { Stops.Count: >= 2 })
+        {
+            var radians = fill.AngleDegrees * Math.PI / 180;
+            var dx = Math.Cos(radians) * width / 2;
+            var dy = -Math.Sin(radians) * height / 2;
+            var cx = text.X + width / 2;
+            var cy = bottom + height / 2;
+            painted = painted with
+            {
+                Color = Color(fill.Stops[0].Color),
+                FillGradient = new PdfLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
+                    fill.Stops.Select(stop => new PdfGradientStop(stop.Offset, Color(stop.Color))).ToArray())
+            };
+        }
+
+        var silhouette = text with { FillText = true, StrokeColor = null, FillGradient = null };
+        if (plan.Shadow is { } shadow)
+            ops.Add(new PdfEffectGroup(PdfEffectKind.Shadow, text.X, bottom, width, height,
+                new PdfEffectParameters(Color(shadow.Color), Opacity(shadow.Color), shadow.BlurDip / PxPerPoint,
+                    shadow.OffsetXDip / PxPerPoint, -shadow.OffsetYDip / PxPerPoint), [silhouette]));
+        if (plan.Glow is { } glow)
+            ops.Add(new PdfEffectGroup(PdfEffectKind.Glow, text.X, bottom, width, height,
+                new PdfEffectParameters(Color(glow.Color), Opacity(glow.Color), glow.RadiusDip / PxPerPoint),
+                [silhouette]));
+        if (plan.Reflection is { } reflection)
+            ops.Add(new PdfEffectGroup(PdfEffectKind.Reflection, text.X, bottom, width, height,
+                new PdfEffectParameters(null, reflection.StartOpacity, reflection.BlurDip / PxPerPoint,
+                    ReflectionGap: reflection.DistanceDip / PxPerPoint,
+                    ReflectionEndOpacity: reflection.EndOpacity,
+                    ReflectionStartPosition: reflection.StartOffset,
+                    ReflectionEndPosition: reflection.EndOffset), [painted]));
+        if (plan.Outline is { Fill.IsNone: false } outline)
+        {
+            var outlineColor = outline.Fill.Solid ?? outline.Fill.Stops.FirstOrDefault()?.Color;
+            if (outlineColor is { } color)
+                painted = painted with { StrokeColor = Color(color), StrokeWidth = outline.WidthDip / PxPerPoint };
+        }
+        if (fill?.Solid is { A: < 255 } translucent)
+            ops.Add(new PdfOpacityGroup(Opacity(translucent), [painted]));
+        else
+            ops.Add(painted);
+    }
+
+    private sealed class TextEffectGlyphRun(RunTextEffectVisualPlan plan, IBrush fallback,
+        RunFormatting formatting, Run? source, double y, (double Top, double Bottom)? clip)
+    {
+        public RunTextEffectVisualPlan Plan { get; } = plan;
+        public IBrush Fallback { get; } = fallback;
+        public RunFormatting Formatting { get; } = formatting;
+        public Run? Source { get; } = source;
+        public double Y { get; } = y;
+        public (double Top, double Bottom)? Clip { get; } = clip;
+        public double Right { get; set; }
+        public List<(FormattedText Text, Point Origin)> Glyphs { get; } = [];
+    }
+
+    private static void PaintTextEffectRun(DrawingContext context, TextEffectGlyphRun run)
+    {
+        var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+        foreach (var (text, origin) in run.Glyphs)
+            if (text.BuildGeometry(origin) is { } glyph)
+                geometry.Children.Add(glyph);
+        if (geometry.Children.Count == 0)
+            return;
+
+        var bounds = geometry.Bounds;
+        var plan = run.Plan;
+        var fill = plan.Fill is { } fillPlan ? EffectBrush(fillPlan) : run.Fallback;
+        using var clip = run.Clip is { } c
+            ? (IDisposable)context.PushClip(new Rect(bounds.Left - 200, run.Y + c.Top,
+                bounds.Width + 400, Math.Max(0, c.Bottom - c.Top))) : null;
+
+        // Concentric translucent strokes approximate the Gaussian layers without rasterizing glyphs.
+        void Halo(IBrush brush, double radius)
+        {
+            if (radius <= 0.5)
+            {
+                context.DrawGeometry(brush, null, geometry);
+                return;
+            }
+            for (var layer = 5; layer >= 1; layer--)
+            {
+                using var opacity = context.PushOpacity(0.13 + (5 - layer) * 0.035);
+                context.DrawGeometry(brush, new Pen(brush, radius * 2 * layer / 5,
+                    lineJoin: PenLineJoin.Round), geometry);
+            }
+            context.DrawGeometry(brush, null, geometry);
+        }
+
+        if (plan.Shadow is { } shadow)
+        {
+            var transform = Matrix.CreateTranslation(-bounds.Center.X, -bounds.Center.Y)
+                * Matrix.CreateScale(shadow.Scale, shadow.Scale)
+                * Matrix.CreateTranslation(bounds.Center.X + shadow.OffsetXDip, bounds.Center.Y + shadow.OffsetYDip);
+            using (context.PushTransform(transform))
+                Halo(new SolidColorBrush(EffectColor(shadow.Color)), shadow.BlurDip);
+        }
+        if (plan.Glow is { } glow)
+            Halo(new SolidColorBrush(EffectColor(glow.Color)), glow.RadiusDip);
+        if (plan.Reflection is { } reflection && !((plan.Fill?.IsNone) ?? false))
+        {
+            var axis = bounds.Bottom + reflection.DistanceDip / 2;
+            var reflectedBounds = new Rect(bounds.X, 2 * axis - bounds.Bottom, bounds.Width, bounds.Height);
+            var mask = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative)
+            };
+            static byte Alpha(double value) => (byte)Math.Round(Math.Clamp(value, 0, 1) * 255);
+            mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.StartOpacity), 0, 0, 0), 0));
+            mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.StartOpacity), 0, 0, 0), Math.Clamp(reflection.StartOffset, 0, 1)));
+            mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(Alpha(reflection.EndOpacity), 0, 0, 0), Math.Clamp(reflection.EndOffset, 0, 1)));
+            mask.GradientStops.Add(new GradientStop(global::Avalonia.Media.Color.FromArgb(0, 0, 0, 0), 1));
+            using (context.PushOpacityMask(mask, reflectedBounds))
+            using (context.PushTransform(Matrix.CreateScale(1, -1) * Matrix.CreateTranslation(0, 2 * axis)))
+                context.DrawGeometry(fill, null, geometry);
+        }
+        context.DrawGeometry(fill, null, geometry);
+        if (plan.Outline is { Fill.IsNone: false } outline)
+        {
+            var pen = new Pen(EffectBrush(outline.Fill), Math.Max(0.25, outline.WidthDip),
+                outline.DashPattern.Count > 0 ? new DashStyle(outline.DashPattern, 0) : null,
+                outline.RoundCap ? PenLineCap.Round : PenLineCap.Flat,
+                outline.Join switch
+                {
+                    TextOutlineJoin.Miter => PenLineJoin.Miter,
+                    TextOutlineJoin.Bevel => PenLineJoin.Bevel,
+                    _ => PenLineJoin.Round
+                });
+            context.DrawGeometry(null, pen, geometry);
+        }
+    }
+
+    private static global::Avalonia.Media.Color EffectColor(TextEffectArgb color) =>
+        global::Avalonia.Media.Color.FromArgb(color.A, color.R, color.G, color.B);
+
+    private static IBrush EffectBrush(TextEffectFillPlan fill)
+    {
+        if (fill.IsNone)
+            return Brushes.Transparent;
+        if (fill.Solid is { } solid || fill.Stops.Count < 2)
+            return new SolidColorBrush(EffectColor(fill.Solid ?? fill.Stops.FirstOrDefault()?.Color ?? new TextEffectArgb(255, 0, 0, 0)));
+        GradientBrush brush;
+        if (fill.IsRadial)
+            brush = new RadialGradientBrush();
+        else
+        {
+            var radians = fill.AngleDegrees * Math.PI / 180;
+            var dx = Math.Cos(radians) / 2;
+            var dy = Math.Sin(radians) / 2;
+            brush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0.5 - dx, 0.5 - dy, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0.5 + dx, 0.5 + dy, RelativeUnit.Relative)
+            };
+        }
+        foreach (var stop in fill.Stops)
+            brush.GradientStops.Add(new GradientStop(EffectColor(stop.Color), stop.Offset));
+        return brush;
     }
 }

@@ -3878,14 +3878,14 @@ public sealed partial class DocumentView : Control
                     ParseColor(decorationPlan.BackgroundColorHex)));
             }
 
-            pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
+            AddPdfTextEffects(pagesOps[runPageIndex], new Free.Shared.Pdf.PdfText(
                 Math.Max(0, xPt),
                 yPt,
                 fontSizePt,
                 face,
                 color,
                 runText.ToString(),
-                runFmt.FontFamily));
+                runFmt.FontFamily), runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4690,8 +4690,10 @@ public sealed partial class DocumentView : Control
                 (false, true) => Free.Shared.Pdf.PdfFontFace.Italic,
                 _ => Free.Shared.Pdf.PdfFontFace.Regular,
             };
-            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily));
+            AddPdfTextEffects(pagesOps[pageIndex], new Free.Shared.Pdf.PdfText(
+                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily),
+                fmt, BuildForLayout(text, fmt).WidthIncludingTrailingWhitespace / PxPerPoint,
+                BuildForLayout(text, fmt).Height / PxPerPoint);
         }
 
         void AddEquation(double x, double y, RunFormatting fmt, EquationVisualPlan? plan, EquationVisualElement? element, Rect bounds)
@@ -8213,7 +8215,8 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteItems.Count; i++)
+        // Note geometry already uses the physical page's binding edge.
+        for (var i = 0; !mirroredMargins && i < _noteItems.Count; i++)
         {
             var item = _noteItems[i];
             var point = Move(item.X, item.Y);
@@ -8221,7 +8224,7 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
-        for (var i = 0; i < _noteSeparators.Count; i++)
+        for (var i = 0; !mirroredMargins && i < _noteSeparators.Count; i++)
         {
             var item = _noteSeparators[i];
             var first = Move(item.X1, item.Y);
@@ -10399,7 +10402,7 @@ public sealed partial class DocumentView : Control
 
         foreach (var (pg, ids) in byPage)
         {
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             var textHeight = _surfacePlan.PageStack is null ? _layoutTextAreaHeight
                 : Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinPrintTextAreaHeightDip,
                     geometry.Height - geometry.Top - geometry.Bottom);
@@ -10507,7 +10510,7 @@ public sealed partial class DocumentView : Control
         foreach (var (pg, ids) in byPage.OrderBy(kv => kv.Key))
         {
             var orderedIds = DocumentNoteRegionPlanner.OrderNoteIdsByReference(_doc, isFootnote: true, ids);
-            var geometry = FootnotePageGeometry(pg);
+            var geometry = FootnotePageGeometry(pg, PhysicalPageForBodyPage(pg));
             // AV-NUMRESTART: computed per page (not hoisted above the loop) so
             // NoteNumberRestart.EachPage/EachSection actually restarts — each page's ids are its own
             // sequence-1 group under EachPage; Continuous/EachSection ignore the page grouping and
@@ -10602,6 +10605,7 @@ public sealed partial class DocumentView : Control
         if (!TryGetFinalPageEndnoteSeparatorY(out var separatorY, lineHeight, top, bottomMargin))
         {
             page++;
+            (left, width, top, bottomMargin) = EndnotePageGeometry(page);
             separatorY = _surfacePlan.PageTopDip(page) + top;
         }
 
@@ -10633,7 +10637,7 @@ public sealed partial class DocumentView : Control
             ? _pageSectionPlans[Math.Clamp(page, 0, _pageSectionPlans.Count - 1)].PageSettings
             : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, _doc.Page.MirrorMargins ? 0 : page,
+            settings, page,
             mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
             LayoutPaperSizeAt(page).Width - left - right), top, bottom);
@@ -10788,16 +10792,22 @@ public sealed partial class DocumentView : Control
     }
 
     private (double Left, double Width, double Top, double Bottom, double Height, double FooterDistance)
-        FootnotePageGeometry(int logicalPage)
+        FootnotePageGeometry(int logicalPage, int physicalPage)
     {
         const double defaultFooterDistancePt = 36;
-        if (_surfacePlan.PageStack is null || !_slotBodySections.TryGetValue(logicalPage, out var section))
-            return (_contentLeft, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
+        if (_surfacePlan.PageStack is null)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, 0);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(_doc.Page, physicalPage);
+            var offset = _surfacePlan.IsPrintLayout ? pageLeft - baseLeft : 0;
+            return (_contentLeft + offset, _contentWidth, _marginTopDip, _marginBottomDip, _pageHeightPx,
                 (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : defaultFooterDistancePt) * PxPerPoint);
+        }
 
-        var settings = _layoutSections[section].Page;
+        var settings = _slotBodySections.TryGetValue(logicalPage, out var section)
+            ? _layoutSections[section].Page : _doc.Page;
         var (left, top, right, bottom) = PageLayout.MarginsDip(
-            settings, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
+            settings, physicalPage, mirrorMargins: _doc.Page.MirrorMargins || settings.MirrorMargins);
         var size = LayoutPaperSize(settings);
         return (_pageLeft + left, Math.Max(DocumentViewLayoutOptions.AvaloniaDefault.MinContentWidthDip,
                 size.Width - left - right), top, bottom, size.Height,
@@ -11007,12 +11017,12 @@ public sealed partial class DocumentView : Control
         var fragmentParagraphs = CreateNoteFragmentProjector();
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
-            var geometry = FootnotePageGeometry(logicalBodyPage);
-            var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
             for (var fragmentPageIndex = 0; fragmentPageIndex < continuation.Pages.Count; fragmentPageIndex++)
             {
                 var page = continuation.Pages[fragmentPageIndex];
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
+                var geometry = FootnotePageGeometry(logicalBodyPage, physicalPage);
+                var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, geometry.Width);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + geometry.Height;
                 var footnoteBottom = Math.Min(pageBottom - geometry.Bottom, pageBottom - geometry.FooterDistance);
@@ -15387,6 +15397,9 @@ public sealed partial class DocumentView : Control
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
+        var effectRuns = new List<TextEffectGlyphRun>();
+        TextEffectGlyphRun? currentEffectRun = null;
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
             var pc = _placed[placedIndex];
@@ -15506,7 +15519,35 @@ public sealed partial class DocumentView : Control
             if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
             if (!pc.IsBidiGlyph)
-                context.DrawText(Build(pc.TextElement ?? pc.Ch.ToString(), drawFmt), new Point(pc.X, drawY));
+            {
+                var text = pc.TextElement ?? pc.Ch.ToString();
+                if (drawFmt.TextEffects is { } effects)
+                {
+                    if (!effectPlans.TryGetValue(effects, out var plan))
+                        effectPlans[effects] = plan = ResolveTextEffectPlan(drawFmt);
+                    if (plan is not null)
+                    {
+                        if (currentEffectRun is null || !ReferenceEquals(currentEffectRun.Plan, plan)
+                            || !ReferenceEquals(currentEffectRun.Source, pc.SourceRun)
+                            || currentEffectRun.Formatting != drawFmt || currentEffectRun.Y != drawY
+                            || currentEffectRun.Clip != pc.PaintClip || Math.Abs(currentEffectRun.Right - pc.X) > 2)
+                        {
+                            currentEffectRun = new TextEffectGlyphRun(plan, BrushFor(drawFmt.ColorHex),
+                                drawFmt, pc.SourceRun, drawY, pc.PaintClip);
+                            effectRuns.Add(currentEffectRun);
+                        }
+                        currentEffectRun.Glyphs.Add((Build(text, drawFmt), new Point(pc.X, drawY)));
+                        currentEffectRun.Right = pc.X + pc.W;
+                    }
+                    else
+                        context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                }
+                else
+                {
+                    currentEffectRun = null;
+                    context.DrawText(Build(text, drawFmt), new Point(pc.X, drawY));
+                }
+            }
 
             DrawCharacterBorder(context, placedIndex, pc, decorationPlan);
             if (drawFmt.Underline)
@@ -15523,6 +15564,9 @@ public sealed partial class DocumentView : Control
                     DrawProofingSquiggle(context, positionedPc);
             }
         }
+
+        foreach (var effectRun in effectRuns)
+            PaintTextEffectRun(context, effectRun);
 
         foreach (var pc in _placed)
             if (pc.BidiLayout is { } layout)
@@ -15709,7 +15753,7 @@ public sealed partial class DocumentView : Control
                             item.LineHeight > 0 ? item.LineHeight : ft.Height));
                 }
 
-                context.DrawText(ft, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
+                DrawTextWithEffects(context, ft, item.Fmt, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
             }
 
             // AV-NOTERENDER: footnote-band separators + footnote/endnote text (pre-computed in
@@ -15735,7 +15779,7 @@ public sealed partial class DocumentView : Control
                     drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-                context.DrawText(Build(note.Text, drawFmt), new Point(note.X, drawY));
+                DrawTextWithEffects(context, Build(note.Text, drawFmt), drawFmt, new Point(note.X, drawY));
             }
 
             // AV-HFEDIT: when the caret is inside a header/footer region, draw a subtle region

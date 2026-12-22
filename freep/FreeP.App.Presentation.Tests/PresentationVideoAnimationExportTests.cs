@@ -7,6 +7,45 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoAnimationExportTests
 {
     [Fact]
+    public void CharacterMeasurementFailureDiscardsPartialFramesAndExportsStaticSlide()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var shape = new SlideShape { Id = 7 };
+        shape.Text = "ABCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 7, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 1000
+        });
+        var renderer = new FailingCharacterRenderer();
+        var package = PresentationVideoFramePackageExecutor.BuildPackage(deck,
+            new PresentationVideoExportRequest(SecondsPerSlide: 2, UseRecordedTimings: false),
+            (_, _, _, _) => [42], renderShapes: renderer);
+        Assert.Equal(2, renderer.Calls);
+        var frame = Assert.Single(package.Frames);
+        Assert.Equal(TimeSpan.FromSeconds(2), frame.Duration);
+        Assert.Contains(package.TimelineDiagnostics, d => d.Contains("Cannot measure") && d.Contains("static slide"));
+        using var zip = new ZipArchive(new MemoryStream(package.Bytes));
+        using var stream = zip.GetEntry(frame.FileName)!.Open();
+        Assert.Equal(42, stream.ReadByte());
+        Assert.Equal(-1, stream.ReadByte());
+    }
+
+    private sealed class FailingCharacterRenderer : IPresentationVideoShapeAnimationRenderer
+    {
+        public int Calls { get; private set; }
+        public byte[] RenderSlide(Presentation presentation, int slideIndex, int width, int height,
+            IReadOnlyList<PresentationVideoShapeAnimationState> states)
+        {
+            if (++Calls == 2) throw new PresentationVideoCharacterMeasurementException("Cannot measure character target.");
+            return [11];
+        }
+    }
+
+    [Fact]
     public void InheritedOperationsWithCollidingIdsDoNotReceiveSlideAnimation()
     {
         var deck = new Presentation();
