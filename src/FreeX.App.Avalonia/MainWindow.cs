@@ -31322,21 +31322,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var scroll = OperatingSystem.IsMacOS()
             ? (horizontalDominant ? horizontal : vertical)
             : (horizontalScroll && horizontal != 0 ? horizontal : vertical);
-        var notches = ResolveWorksheetWheelNotches(scroll, horizontalScroll, zoom: false);
-        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
-        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
-        e.Handled = true;
-        if (notches == 0)
-            return;
-
-        var rowDelta = horizontalScroll ? 0 : -notches;
-        var colDelta = horizontalScroll ? -notches : 0;
-        var visibleSpan = colDelta != 0
-            ? _horizontalWorksheetScrollBar.ViewportSize
-            : _verticalWorksheetScrollBar.ViewportSize;
-        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
-            GetSystemWheelScrollLines(),
-            visibleSpan);
         SplitPanePointerWheelTarget? splitTarget = null;
         if (TryGetSplitPanePointerLayout(out var splitLayout))
         {
@@ -31348,9 +31333,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 splitLayout.Height,
                 splitLayout.RowHeaderWidth,
                 splitLayout.ColumnHeaderHeight,
-                colDelta != 0,
+                horizontalScroll,
                 splitLayout.MetricScale);
         }
+
+        // Scrollbar chrome determines the effective axis even for a vertical wheel gesture.
+        var effectiveHorizontal = splitTarget?.Horizontal ?? horizontalScroll;
+        var notches = ResolveWorksheetWheelNotches(scroll, effectiveHorizontal, zoom: false);
+        // Consume the packet even while a fractional Mac gesture is waiting for its next whole step,
+        // so an ancestor ScrollViewer cannot scroll independently of the worksheet viewport.
+        e.Handled = true;
+        if (notches == 0)
+            return;
+
+        var (rowDelta, colDelta) = ResolveWorksheetWheelDeltas(notches, horizontalScroll, splitTarget);
+        var visibleSpan = effectiveHorizontal
+            ? _horizontalWorksheetScrollBar.ViewportSize
+            : _verticalWorksheetScrollBar.ViewportSize;
+        var step = WorkbookViewportScrollPlanner.NormalizeWheelScrollStep(
+            GetSystemWheelScrollLines(),
+            visibleSpan);
 
         if (splitTarget is { } target && !CanScrollSplitPane(target.Region, target.Horizontal))
         {
@@ -31379,6 +31381,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         e.Handled = true;
     }
+
+    internal static (int RowDelta, int ColDelta) ResolveWorksheetWheelDeltas(
+        int notches,
+        bool horizontalScroll,
+        SplitPanePointerWheelTarget? splitTarget) =>
+        (splitTarget?.Horizontal ?? horizontalScroll) ? (0, -notches) : (-notches, 0);
 
     internal static bool ShouldRouteWorksheetWheelToChild(object? source, bool zoom)
     {
