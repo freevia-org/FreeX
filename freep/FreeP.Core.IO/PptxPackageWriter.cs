@@ -24,7 +24,8 @@ public static class PptxPackageWriter
         string Id,
         string UserId,
         string ProviderId,
-        bool IsPreserved);
+        bool IsPreserved,
+        SlideCommentNativeAuthor? Native = null);
 
     private sealed record MediaCaptionTrackRelationship(
         string RelationshipId,
@@ -2150,7 +2151,10 @@ public static class PptxPackageWriter
                 comment.Initials,
                 comment.ModernAuthorId,
                 comment.ModernAuthorUserId,
-                comment.ModernAuthorProviderId);
+                comment.ModernAuthorProviderId,
+                comment.NativeMetadata.Author);
+            foreach (var author in comment.NativeMetadata.AssignedAuthors)
+                AddModernAuthor(author.Name, author.Initials, author.Id, author.UserId, author.ProviderId, author);
             foreach (var reply in comment.Replies)
             {
                 AddModernAuthor(
@@ -2158,7 +2162,8 @@ public static class PptxPackageWriter
                     reply.Initials,
                     reply.ModernAuthorId,
                     reply.ModernAuthorUserId,
-                    reply.ModernAuthorProviderId);
+                    reply.ModernAuthorProviderId,
+                    reply.NativeMetadata.Author);
                 foreach (var mention in reply.Mentions)
                     AddModernAuthor(mention.DisplayName, mention.Initials, mention.AuthorId, mention.UserId, mention.ProviderId);
             }
@@ -2173,7 +2178,8 @@ public static class PptxPackageWriter
             string initials,
             string? preservedId,
             string? preservedUserId,
-            string? preservedProviderId)
+            string? preservedProviderId,
+            SlideCommentNativeAuthor? native = null)
         {
             var hasPreservedId = !string.IsNullOrWhiteSpace(preservedId);
             var key = hasPreservedId ? preservedId!.Trim() : SlideCommentMentionEdits.LegacyAuthorId(name, initials);
@@ -2187,9 +2193,11 @@ public static class PptxPackageWriter
                     ? $"{NormalizeModernUserId(name)}::freep"
                     : preservedUserId!.Trim(),
                 preservedProviderId ?? string.Empty,
-                hasPreservedId);
+                hasPreservedId,
+                native);
 
-            if (!map.TryGetValue(key, out var existing) || (!existing.IsPreserved && profile.IsPreserved))
+            if (!map.TryGetValue(key, out var existing) || (!existing.IsPreserved && profile.IsPreserved)
+                || (existing.Native is null && native is not null))
             {
                 map[key] = profile;
             }
@@ -2200,12 +2208,21 @@ public static class PptxPackageWriter
         Dictionary<string, ModernCommentAuthorProfile> modernAuthorMap)
     {
         var authorElements = modernAuthorMap.Values.Select(profile =>
-            new XElement(P188 + "author",
+        {
+            if (profile.Native is { } native)
+            {
+                var element = new XElement(P188 + "author");
+                AddNativeAttributes(element, native.Attributes);
+                AddNativeExtension(element, native.ExtensionXml);
+                return element;
+            }
+            return new XElement(P188 + "author",
                 new XAttribute("id", profile.Id),
                 new XAttribute("name", profile.Name),
                 new XAttribute("initials", profile.Initials),
                 new XAttribute("userId", profile.UserId),
-                new XAttribute("providerId", profile.ProviderId)));
+                new XAttribute("providerId", profile.ProviderId));
+        });
 
         return new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
@@ -2236,29 +2253,37 @@ public static class PptxPackageWriter
                     comment.Replies.Select((reply, replyIndex) =>
                     {
                         var replyAuthorId = ModernAuthorId(modernAuthorMap, reply.Author, reply.Initials, reply.ModernAuthorId);
-                        return new XElement(P188 + "reply",
+                        var element = new XElement(P188 + "reply",
                             new XAttribute("id", string.IsNullOrWhiteSpace(reply.ModernReplyId)
                                 ? DeterministicGuidString(
                                     $"freep-modern-comment-reply|{slideIndex}|{commentIndex}|{replyIndex}|{replyAuthorId}|{reply.Text}|{FormatModernDate(reply.DateTime)}")
                                 : reply.ModernReplyId.Trim()),
                             new XAttribute("authorId", replyAuthorId),
-                            new XAttribute("status", "active"),
-                            new XAttribute("created", FormatModernDate(reply.DateTime)),
-                            ModernCommentTextCodec.Build(reply.Text, reply.ModernTextBodyXml, reply.Mentions));
+                            new XAttribute("status", reply.NativeMetadata.Status ?? "active"),
+                            new XAttribute("created", FormatModernDate(reply.DateTime)));
+                        AddNativeCommentAttributes(element, reply.NativeMetadata, includeTaskFields: false);
+                        element.Add(ModernCommentTextCodec.Build(reply.Text, reply.ModernTextBodyXml, reply.Mentions));
+                        AddNativeCommentExtension(element, reply.NativeMetadata);
+                        return element;
                     })));
             }
 
             children.Add(ModernCommentTextCodec.Build(comment.Text, comment.ModernTextBodyXml, comment.Mentions));
 
-            return new XElement(P188 + "cm",
+            var commentElement = new XElement(P188 + "cm",
                 new XAttribute("id", string.IsNullOrWhiteSpace(comment.ModernCommentId)
                     ? DeterministicGuidString(
                         $"freep-modern-comment|{slideIndex}|{commentIndex}|{authorId}|{comment.Text}|{FormatModernDate(comment.DateTime)}")
                     : comment.ModernCommentId.Trim()),
                 new XAttribute("authorId", authorId),
-                new XAttribute("status", comment.IsResolved ? "resolved" : "active"),
-                new XAttribute("created", FormatModernDate(comment.DateTime)),
-                children);
+                new XAttribute("status", comment.IsResolved
+                    ? string.Equals(comment.NativeMetadata.Status, "closed", StringComparison.OrdinalIgnoreCase) ? "closed" : "resolved"
+                    : "active"),
+                new XAttribute("created", FormatModernDate(comment.DateTime)));
+            AddNativeCommentAttributes(commentElement, comment.NativeMetadata, includeTaskFields: true);
+            commentElement.Add(children);
+            AddNativeCommentExtension(commentElement, comment.NativeMetadata);
+            return commentElement;
         });
 
         return new XDocument(
@@ -2267,6 +2292,47 @@ public static class PptxPackageWriter
                 NsAttr("p188", P188),
                 NsAttr("a", A),
                 cmElements));
+    }
+
+    private static void AddNativeCommentAttributes(
+        XElement element, SlideCommentNativeMetadata metadata, bool includeTaskFields)
+    {
+        AddNativeAttributes(element, metadata.ExtraAttributes);
+        if (!includeTaskFields)
+            return;
+        void Add(string name, string? value)
+        {
+            if (value is not null)
+                element.Add(new XAttribute(name, value));
+        }
+        Add("startDate", metadata.StartDate);
+        Add("dueDate", metadata.DueDate);
+        Add("assignedTo", metadata.AssignedTo);
+        Add("complete", metadata.Complete);
+        Add("title", metadata.Title);
+    }
+
+    private static void AddNativeAttributes(XElement element, IReadOnlyList<SlideCommentNativeAttribute> attributes)
+    {
+        foreach (var attribute in attributes)
+        {
+            var name = XName.Get(attribute.Name);
+            if (element.Attribute(name) is null)
+                element.Add(new XAttribute(name, attribute.Value));
+        }
+    }
+
+    private static void AddNativeCommentExtension(XElement element, SlideCommentNativeMetadata metadata)
+        => AddNativeExtension(element, metadata.ExtensionXml);
+
+    private static void AddNativeExtension(XElement element, string extensionXml)
+    {
+        if (string.IsNullOrWhiteSpace(extensionXml))
+            return;
+        var extension = XElement.Parse(extensionXml, LoadOptions.PreserveWhitespace);
+        if (extension.Name != P188 + "extLst")
+            throw new InvalidDataException("Invalid modern comment extension element.");
+        element.Add(extension);
     }
 
     private static XElement BuildModernAnchorElement(SlideComment comment)

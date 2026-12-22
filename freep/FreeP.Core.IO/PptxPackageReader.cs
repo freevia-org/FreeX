@@ -19,7 +19,8 @@ public static class PptxPackageReader
         string Name,
         string Initials,
         string UserId,
-        string ProviderId);
+        string ProviderId,
+        SlideCommentNativeAuthor? Native = null);
 
     // ── OOXML namespaces ─────────────────────────────────────────────────────────
     private static readonly XNamespace P   = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -986,7 +987,12 @@ public static class PptxPackageReader
             var initials = authorEl.Attribute("initials")?.Value ?? string.Empty;
             var userId = authorEl.Attribute("userId")?.Value ?? string.Empty;
             var providerId = authorEl.Attribute("providerId")?.Value ?? string.Empty;
-            result[id] = new ModernCommentAuthor(id, name, initials, userId, providerId);
+            var native = new SlideCommentNativeAuthor(id, name, initials, userId, providerId)
+            {
+                Attributes = ReadNativeAttributes(authorEl, _ => true),
+                ExtensionXml = ReadNativeExtension(authorEl)
+            };
+            result[id] = new ModernCommentAuthor(id, name, initials, userId, providerId, native);
         }
 
         return result;
@@ -1066,7 +1072,8 @@ public static class PptxPackageReader
                 Initials = author.Initials,
                 Text = ReadModernCommentText(cmEl),
                 DateTime = created,
-                IsResolved = string.Equals(cmEl.Attribute("status")?.Value, "resolved", StringComparison.OrdinalIgnoreCase),
+                IsResolved = string.Equals(cmEl.Attribute("status")?.Value, "resolved", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(cmEl.Attribute("status")?.Value, "closed", StringComparison.OrdinalIgnoreCase),
                 Xemu = ParseLong(posEl?.Attribute("x")?.Value),
                 Yemu = ParseLong(posEl?.Attribute("y")?.Value),
                 Idx = comments.Count + 1,
@@ -1079,6 +1086,7 @@ public static class PptxPackageReader
                 ModernAnchorXml = anchorEl?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
                 ModernTextBodyXml = cmEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
                 CanEditModernTextBody = ModernCommentTextCodec.CanEdit(cmEl.Element(P188 + "txBody")),
+                NativeMetadata = ReadCommentNativeMetadata(cmEl, authorMap),
             };
             comment.Mentions.AddRange(ModernCommentTextCodec.ReadMentions(cmEl.Element(P188 + "txBody")));
 
@@ -1098,12 +1106,64 @@ public static class PptxPackageReader
                     DateTime = ParseDateTime(replyEl.Attribute("created")?.Value),
                     ModernTextBodyXml = replyEl.Element(P188 + "txBody")?.ToString(SaveOptions.DisableFormatting) ?? string.Empty,
                     CanEditModernTextBody = ModernCommentTextCodec.CanEdit(replyEl.Element(P188 + "txBody")),
+                    NativeMetadata = ReadCommentNativeMetadata(replyEl, authorMap),
                 });
                 comment.Replies[^1].Mentions.AddRange(ModernCommentTextCodec.ReadMentions(replyEl.Element(P188 + "txBody")));
             }
 
             comments.Add(comment);
         }
+    }
+
+    private static SlideCommentNativeMetadata ReadCommentNativeMetadata(
+        XElement element, Dictionary<string, ModernCommentAuthor> authors)
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "id", "authorId", "status", "created", "startDate", "dueDate", "assignedTo", "complete", "title"
+        };
+        var extra = ReadNativeAttributes(element, a =>
+            a.Name.Namespace != XNamespace.None || !known.Contains(a.Name.LocalName));
+        var assignedTo = element.Attribute("assignedTo")?.Value;
+        var assignedAuthors = (assignedTo ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(authors.ContainsKey)
+            .Select(id => authors[id])
+            .Select(a => a.Native!)
+            .ToArray();
+        return new SlideCommentNativeMetadata
+        {
+            StartDate = element.Attribute("startDate")?.Value,
+            DueDate = element.Attribute("dueDate")?.Value,
+            AssignedTo = assignedTo,
+            Complete = element.Attribute("complete")?.Value,
+            Title = element.Attribute("title")?.Value,
+            Status = element.Attribute("status")?.Value,
+            ExtensionXml = ReadNativeExtension(element),
+            ExtraAttributes = extra,
+            Author = authors.TryGetValue(element.Attribute("authorId")?.Value ?? string.Empty, out var author)
+                ? author.Native : null,
+            AssignedAuthors = assignedAuthors
+        };
+    }
+
+    private static XAttribute[] NativeNamespaces(XElement element) => element.AncestorsAndSelf()
+        .SelectMany(e => e.Attributes().Where(a => a.IsNamespaceDeclaration))
+        .GroupBy(a => a.Name).Select(g => g.First()).ToArray();
+
+    private static SlideCommentNativeAttribute[] ReadNativeAttributes(XElement element, Func<XAttribute, bool> include) =>
+        NativeNamespaces(element).Concat(element.Attributes().Where(a => !a.IsNamespaceDeclaration && include(a)))
+            .Select(a => new SlideCommentNativeAttribute(a.Name.ToString(), a.Value)).ToArray();
+
+    private static string ReadNativeExtension(XElement element)
+    {
+        if (element.Element(P188 + "extLst") is not { } source)
+            return string.Empty;
+        var extension = new XElement(source);
+        foreach (var ns in NativeNamespaces(element))
+            if (extension.Attribute(ns.Name) is null)
+                extension.Add(new XAttribute(ns));
+        return extension.ToString(SaveOptions.DisableFormatting);
     }
 
     private static XElement? ReadModernAnchorElement(XElement commentEl)

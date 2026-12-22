@@ -1165,6 +1165,7 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = current.ResolvedDateTime,
             ResolvedBy = current.ResolvedBy,
             UsesModernCommentSchema = current.UsesModernCommentSchema,
+            NativeMetadata = current.NativeMetadata,
             ModernCommentId = current.ModernCommentId,
             ModernAuthorId = current.ModernAuthorId,
             ModernAuthorUserId = current.ModernAuthorUserId,
@@ -4195,6 +4196,7 @@ public static class PresentationReviewWorkflowPlanner
             ResolvedDateTime = comment.ResolvedDateTime,
             ResolvedBy = comment.ResolvedBy,
             UsesModernCommentSchema = comment.UsesModernCommentSchema,
+            NativeMetadata = comment.NativeMetadata,
             ModernCommentId = comment.ModernCommentId,
             ModernAuthorId = comment.ModernAuthorId,
             ModernAuthorUserId = comment.ModernAuthorUserId,
@@ -4264,6 +4266,7 @@ public static class PresentationReviewWorkflowPlanner
             target.Replies.Add(new SlideCommentReply
             {
                 AuthorId = reply.AuthorId,
+                NativeMetadata = reply.NativeMetadata,
                 ModernReplyId = reply.ModernReplyId,
                 ModernAuthorId = reply.ModernAuthorId,
                 ModernAuthorUserId = reply.ModernAuthorUserId,
