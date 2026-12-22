@@ -251,6 +251,10 @@ public sealed partial class DocumentView
             var spacing = ResolveParagraphFmt(paragraph);
             var address = paint && path is not null
                 ? NestedParagraphAddress(path, row, cellIndex, paragraphIndex) : null;
+            var text = paragraph.PlainText;
+            var caretBoundaries = address is null ? null
+                : System.Globalization.StringInfo.ParseCombiningCharacters(text).ToHashSet();
+            caretBoundaries?.Add(text.Length);
             var offset = 0;
             if (spacing.SpaceBeforeIsSet)
                 y += Math.Max(0, spacing.SpaceBeforePt) * PxPerPoint;
@@ -264,13 +268,14 @@ public sealed partial class DocumentView
                 foreach (var item in line.Items)
                 {
                     offset = item.SourceStart;
-                    if (address is not null)
+                    if (address is not null && caretBoundaries!.Contains(offset))
                         _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
                     if (paint && address is not null && item.Equation is { } equation && item.EquationPlan is { } plan)
                         _nestedEquationVisuals.Add(new(blockIndex, address, paragraph, offset,
                             new Rect(x, y, item.Width, line.Height), cellRect, equation, plan,
                             ResolveRunFmt(paragraph.Runs[item.RunIndex], paragraph)));
-                    else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak)
+                    else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
+                        && !item.IsTextElementContinuation)
                     {
                         var run = paragraph.Runs[item.RunIndex];
                         var format = ResolveRunFmt(run, paragraph);
@@ -295,7 +300,7 @@ public sealed partial class DocumentView
                                     _nestedLinks.Add(new(bounds, link));
                             }
                         }
-                        _markers.Add((x, y, item.Ch.ToString(), format));
+                        _markers.Add((x, y, item.TextElement ?? item.Ch.ToString(), format));
                     }
                     offset = item.SourceEnd;
                     x += item.Width;
@@ -304,7 +309,7 @@ public sealed partial class DocumentView
                 // of a different length than their cached source. Keep stops in model offsets.
                 if (lineIndex == lines.Count - 1)
                     offset = paragraph.Runs.Sum(run => run.Text.Length);
-                if (address is not null)
+                if (address is not null && caretBoundaries!.Contains(offset))
                     _nestedCaretStops.Add(new(blockIndex, address, paragraph, offset, new Rect(x, y, 0, line.Height), cellRect));
                 y += line.Height;
             }

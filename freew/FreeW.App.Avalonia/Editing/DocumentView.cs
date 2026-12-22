@@ -30679,7 +30679,10 @@ public sealed partial class DocumentView : Control
         ClearEquationSelection();
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
         {
-            MoveNestedTo(nested with { Offset = Math.Clamp(nested.Offset + delta, 0, nestedParagraph.PlainText.Length) }, extend);
+            var text = nestedParagraph.PlainText;
+            var offset = delta < 0 ? DocumentTextElements.Previous(text, nested.Offset)
+                : delta > 0 ? DocumentTextElements.Next(text, nested.Offset) : nested.Offset;
+            MoveNestedTo(nested with { Offset = offset }, extend);
             InvalidateVisual();
             CaretMoved?.Invoke();
             return;
