@@ -69,6 +69,40 @@ public sealed class SlideCanvasAvaloniaTests
     }
 
     [Fact]
+    public async Task BuildOverlaysHideAvaloniaMathUntilItsParagraphIsVisible()
+    {
+        await Run(() =>
+        {
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+                ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+                Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+                TextBody = new TextBody { Paragraphs = {
+                    new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24,
+                        Color = new ThemeAwareColor(SrgbColor.Black) } } },
+                    new Paragraph { Runs = { new Run { Text = "x+1", FontSizePt = 24,
+                        Color = new ThemeAwareColor(new SrgbColor(255, 0, 0)),
+                        Math = new MathRunInfo { RawXml = "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>x+1</m:t></m:r></m:oMath>" } } } }
+                } }
+            };
+            var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+            var deck = MakePresentation(p => { p.Slides[0].Shapes.Clear(); p.Slides[0].Shapes.Add(overlays[0]); });
+            var slide = deck.Slides[0];
+            var canvas = new SlideCanvas { Presentation = deck, Slide = slide };
+            static bool HasRed(byte[] pixels) => Enumerable.Range(0, pixels.Length / 4).Any(i =>
+                pixels[i * 4 + 2] > pixels[i * 4 + 1] + 70 && pixels[i * 4 + 2] > pixels[i * 4] + 70);
+            var hidden = RenderPixels(canvas, 960, 540);
+            var reference = SlideCloner.CloneShape(overlays[0]);
+            reference.TextBody!.Paragraphs[1].Runs[0].Math = null;
+            slide.Shapes[0] = reference;
+            Assert.Equal(RenderPixels(canvas, 960, 540), hidden);
+            slide.Shapes[0] = overlays[1];
+            Assert.True(HasRed(RenderPixels(canvas, 960, 540)));
+        });
+    }
+
+    [Fact]
     public async Task BuildOverlaysKeepAvaloniaParagraphPositions()
     {
         await Run(() =>

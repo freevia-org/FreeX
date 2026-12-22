@@ -11,6 +11,36 @@ namespace FreeP.App.Host.Tests;
 public sealed class ParagraphBulletOpacityRasterTests
 {
     [StaFact]
+    public void BuildOverlaysHideWpfMathUntilItsParagraphIsVisible()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var shape = new SlideShape
+        {
+            Id = 7, OffsetXEmu = 80 * 9525, OffsetYEmu = 80 * 9525,
+            ExtentCxEmu = 600 * 9525, ExtentCyEmu = 300 * 9525,
+            Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance,
+            TextBody = new TextBody { Paragraphs = {
+                new Paragraph { Runs = { new Run { Text = "First paragraph", FontSizePt = 24 } } },
+                new Paragraph { Runs = { new Run { Text = "x+1", FontSizePt = 24,
+                    Color = new ThemeAwareColor(new SrgbColor(255, 0, 0)),
+                    Math = new MathRunInfo { RawXml = "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>x+1</m:t></m:r></m:oMath>" } } } }
+            } }
+        };
+        var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
+        slide.Shapes.Add(overlays[0]);
+        byte[] Render() => Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false));
+        var hidden = Render();
+        var reference = SlideCloner.CloneShape(overlays[0]);
+        reference.TextBody!.Paragraphs[1].Runs[0].Math = null;
+        slide.Shapes[0] = reference;
+        Assert.Equal(Render(), hidden);
+        slide.Shapes[0] = overlays[1];
+        Assert.True(RedStrength(Render()) > 200);
+    }
+
+    [StaFact]
     public void BuildOverlaysKeepWpfParagraphPositions()
     {
         var deck = Presentation.CreateEmpty();
