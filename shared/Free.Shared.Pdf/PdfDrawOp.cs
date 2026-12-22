@@ -216,6 +216,9 @@ public sealed record PdfText(
 {
     public PdfColor? StrokeColor { get; init; }
     public double StrokeWidth { get; init; }
+    public PdfDashPattern? StrokeDash { get; init; }
+    public PdfStrokeCap? StrokeCap { get; init; }
+    public PdfStrokeJoin? StrokeJoin { get; init; }
     public bool FillText { get; init; } = true;
     public double HorizontalScale { get; init; } = 1;
     /// <summary>Horizontal displacement per unit of upward PDF text coordinates.</summary>
@@ -303,6 +306,9 @@ public readonly record struct PdfPathPoint(double X, double Y);
 /// painted and skipped portions, matching DrawingML preset dash semantics after host mapping.
 /// </summary>
 public sealed record PdfDashPattern(IReadOnlyList<double> Segments, double Phase = 0);
+
+public enum PdfStrokeCap { Flat, Round, Square }
+public enum PdfStrokeJoin { Miter, Round, Bevel }
 
 public sealed record PdfPathSegment(
     PdfPathSegmentKind Kind,

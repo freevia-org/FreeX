@@ -5,6 +5,18 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class RunTextEffectVisualPlannerTests
 {
+    [Fact]
+    public void Outline_PreservesSquareCap()
+    {
+        var plan = RunTextEffectVisualPlanner.Build(
+            ((RunTextEffects?)null).WithOutline(new TextOutlineEffect
+            {
+                Cap = "sq", Fill = TextFillEffect.Solid(TextEffectColor.FromRgb("123456"))
+            }), Scheme);
+        plan!.Outline!.SquareCap.Should().BeTrue();
+        plan.Outline.RoundCap.Should().BeFalse();
+    }
+
     private static readonly ThemeColorScheme Scheme = DocumentTheme.Default.ColorScheme;
     private const double DipPerPoint = 96.0 / 72.0;
 

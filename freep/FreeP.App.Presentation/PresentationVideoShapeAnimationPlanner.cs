@@ -1,12 +1,16 @@
 using FreeP.Core.Model;
 using Free.Shared.Drawing;
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace FreeP.App.Compositor;
 
-/// <summary>One shape's state in slide coordinates (DIPs); scale is about the shape center.</summary>
+/// <summary>One shape's state in slide coordinates (DIPs); scale and rotation are about the shape center.</summary>
 public sealed record PresentationVideoShapeAnimationState(
     uint ShapeId, double Opacity, double TranslateXDip, double TranslateYDip, double ScaleX, double ScaleY)
 {
+    public double RotationDegrees { get; init; }
     public IReadOnlyList<PresentationVideoCharacterState> CharacterRanges { get; init; } = [];
 }
 
@@ -55,6 +59,13 @@ public sealed class PresentationVideoShapeAnimationPlan
         var result = new List<PresentationVideoShapeAnimationState>();
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
+            var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
+            if (spin is not null)
+            {
+                var frame = Sample(spin, elapsedMs);
+                result.Add(new(group.Key, 1, 0, 0, 1, 1) { RotationDegrees = frame.RotationDegrees });
+                continue;
+            }
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
                 .GroupBy(track => (track.Playback.Animation.CharacterRangeStart!.Value, track.Playback.Animation.CharacterRangeEnd!.Value))
                 .OrderBy(range => range.Key.Item1).ToArray();
@@ -106,6 +117,7 @@ public static class PresentationVideoShapeAnimationPlanner
     /// <summary>
     /// Supports whole top-level shapes and nonoverlapping character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
+    /// Standalone whole-shape Spin emphasis is also supported.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -157,8 +169,10 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? "Hidden, grouped or composite targets cannot be sampled as a single draw operation."
                 : animation.Kind == AnimationKind.Motion
                     ? !IsValidPath(animation.Motion) ? "Motion path is missing or unsupported." : null
+                : animation.Kind == AnimationKind.Emphasis && animation.Preset == AnimationPreset.Spin
+                    ? !IsRepresentableSpin(animation) ? "Native Spin rotation or timing cannot be represented by its preset option." : null
                 : animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit)
-                    ? "Only entrance, exit and motion are supported."
+                    ? "Only entrance, exit, motion and standalone Spin are supported."
                 : animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade or AnimationPreset.FlyIn or AnimationPreset.Zoom)
                     ? "Effect is not supported by video sampling." : null;
             if (reason is not null)
@@ -197,6 +211,12 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
+            if (group.Any(track => track.Playback.Animation.Kind == AnimationKind.Emphasis))
+            {
+                if (group.Count() != 1)
+                    diagnostics.Add(new(group.Key, "Spin cannot be composed with other tracks on the same shape."));
+                continue;
+            }
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
                 .GroupBy(track => (Start: track.Playback.Animation.CharacterRangeStart!.Value, End: track.Playback.Animation.CharacterRangeEnd!.Value))
                 .OrderBy(range => range.Key.Start).ToArray();
@@ -238,6 +258,17 @@ public static class PresentationVideoShapeAnimationPlanner
                 long passEnd = Math.Min(end, start + track.Playback.DurationMs);
                 required.Add((int)start);
                 required.Add((int)passEnd);
+                if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Spin &&
+                    !AddSpinCheckpoints(track, start, passEnd, required, limit))
+                {
+                    diagnostics.Add(new(track.Playback.Animation.ShapeId,
+                        "Spin cannot be sampled at the available time resolution or sample budget."));
+                    return Finish([]);
+                }
+                if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Spin &&
+                    !track.Playback.AutoReverse && passEnd < track.EndMs &&
+                    passEnd == start + track.Playback.DurationMs)
+                    required.Add((int)passEnd - 1);
                 if (track.Playback.EffectKind == SlideShowShapeAnimationEffectKind.Appear)
                     required.Add((int)start + 1);
                 else
@@ -264,6 +295,79 @@ public static class PresentationVideoShapeAnimationPlanner
             new(durationMs, slideWidthDip, slideHeightDip, tracks, offsets, diagnostics);
     }
 
+    private static bool IsRepresentableSpin(ShapeAnimation animation)
+    {
+        if (animation.PreservedSpinRotationXml is null) return true;
+        try
+        {
+            XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+            var root = XElement.Parse(animation.PreservedSpinRotationXml);
+            var rotations = root.Elements().ToArray();
+            if (root.Name != p + "childTnLst" || rotations.Length != 1 || rotations[0].Name != p + "animRot")
+                return false;
+            var rotation = rotations[0];
+            var targets = rotation.Descendants(p + "spTgt").ToArray();
+            if (rotation.Attribute("from") is not null || rotation.Attribute("to") is not null ||
+                rotation.Elements().Count() != 1 || rotation.Element(p + "cBhvr") is not { } behavior ||
+                targets.Length != 1 || behavior.Element(p + "tgtEl")?.Element(p + "spTgt") != targets[0] ||
+                targets[0].HasElements || !string.IsNullOrWhiteSpace(targets[0].Value) ||
+                targets[0].Attributes().Any(a => !a.IsNamespaceDeclaration && a.Name != "spid") ||
+                targets[0].Attribute("spid")?.Value != animation.ShapeId.ToString(CultureInfo.InvariantCulture) ||
+                !int.TryParse(rotation.Attribute("by")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int by))
+                return false;
+            var timings = behavior.Elements(p + "cTn").ToArray();
+            if (timings.Length != 1) return false;
+            var timing = timings[0];
+            int nativeDuration = animation.PreservedSpinDurationMs ?? animation.DurationMs;
+            if (animation.DurationMs < SlideShowPlaybackPlanner.MinShapeAnimationDurationMs ||
+                !int.TryParse(timing.Attribute("dur")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int duration) ||
+                duration != nativeDuration ||
+                timing.Attributes().Any(a => !a.IsNamespaceDeclaration && a.Name != "id" && a.Name != "dur" &&
+                    a.Name != "fill" && a.Name != "autoRev") ||
+                (timing.Attribute("fill") is { } fill && fill.Value != "hold") ||
+                (timing.Attribute("autoRev") is { } reverse &&
+                    (reverse.Value is not ("0" or "1" or "false" or "true") ||
+                     (reverse.Value is "1" or "true") != animation.AutoReverse)) ||
+                timing.Elements().Any(e => e.Name != p + "stCondLst" ||
+                    e.Elements().Any(c => c.Name != p + "cond" || c.HasElements ||
+                        c.Attributes().Any(a => a.Name != "delay") || c.Attribute("delay")?.Value != "0")))
+                return false;
+            double degrees = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 0).RotationDegrees;
+            return by == degrees * 60000;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
+    private static bool AddSpinCheckpoints(PresentationVideoShapeAnimationPlan.Track track,
+        long start, long end, SortedSet<int> offsets, int limit)
+    {
+        // Bound angular travel, not just endpoint pixels: two turns can otherwise alias to a still.
+        var playback = track.Playback;
+        long passIndex = (start - track.StartMs) / playback.DurationMs;
+        bool reverse = playback.AutoReverse && passIndex % 2 != 0;
+        double Angle(long time)
+        {
+            double progress = (time - start) / (double)playback.DurationMs;
+            if (reverse) progress = 1 - progress;
+            return playback.RotationDegrees * SlideShowPlaybackPlanner.ApplyTimingEasing(
+                progress, playback.Acceleration, playback.Deceleration);
+        }
+        var intervals = new Stack<(long Start, long End)>();
+        intervals.Push((start, end));
+        while (intervals.TryPop(out var interval))
+        {
+            if (Math.Abs(Angle(interval.End) - Angle(interval.Start)) <= 90 + 1e-8) continue;
+            long middle = interval.Start + (interval.End - interval.Start) / 2;
+            if (middle == interval.Start || (!offsets.Contains((int)middle) && offsets.Count >= limit)) return false;
+            offsets.Add((int)middle);
+            intervals.Push((interval.Start, middle));
+            intervals.Push((middle, interval.End));
+        }
+        return true;
+    }
     private static bool ValidVisibility(IEnumerable<PresentationVideoShapeAnimationPlan.Track> tracks)
     {
         var ordered = tracks.OrderBy(track => track.StartMs).ToArray();

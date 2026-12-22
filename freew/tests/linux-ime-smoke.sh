@@ -49,6 +49,11 @@ sleep 1
 ibus engine m17n:hi:itrans || true
 sleep 1
 [[ $(ibus engine 2>/dev/null || true) == m17n:hi:itrans ]] || { echo 'IBus engine lost after editor focus'; exit 1; }
+# XIM clients can start with input mode either enabled or disabled. Exercise both
+# states and require a transliterated commit from at least one in the saved file.
+xdotool type --clearmodifiers --delay 180 namaste
+xdotool key space
+sleep 1
 xdotool key --clearmodifiers ctrl+space
 sleep 1
 xdotool type --clearmodifiers --delay 180 namaste

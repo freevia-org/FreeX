@@ -216,6 +216,9 @@ public static class PortablePdfWriter
                     if (strokePattern is not null) AppendStrokePattern(content, strokePattern.ResourceName);
                     else AppendRgb(content, colorOverride ?? textStroke, "RG");
                     content.AppendLine($"{FormatNumber(text.StrokeWidth)} w");
+                    if (text.StrokeCap is { } cap) content.AppendLine($"{(cap == PdfStrokeCap.Round ? 1 : cap == PdfStrokeCap.Square ? 2 : 0)} J");
+                    if (text.StrokeJoin is { } join) content.AppendLine($"{(join == PdfStrokeJoin.Round ? 1 : join == PdfStrokeJoin.Bevel ? 2 : 0)} j");
+                    AppendDashPattern(content, text.StrokeDash);
                     content.AppendLine(text.FillText ? "2 Tr" : "1 Tr");
                 }
                 if (text.FillText || (text.StrokeColor is not null && text.StrokeWidth > 0))

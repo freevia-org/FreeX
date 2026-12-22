@@ -341,6 +341,150 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
+    public void StandaloneSpinUsesSlideshowTimingAndDoesNotFadeTheShape()
+    {
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", DelayMs = 100, DurationMs = 400,
+            RepeatCount = 2, AutoReverse = true
+        };
+        slide.Animations.Add(animation);
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender);
+        Assert.Equal(0, State(plan, 0, 1).RotationDegrees);
+        Assert.Equal(90, State(plan, 300, 1).RotationDegrees, 3);
+        Assert.Equal(180, State(plan, 500, 1).RotationDegrees, 3);
+        Assert.Equal(90, State(plan, 700, 1).RotationDegrees, 3);
+        Assert.Equal(0, State(plan, 900, 1).RotationDegrees, 3);
+        Assert.All(plan.SampleAt(300), state => Assert.Equal(1, state.Opacity));
+        Assert.Contains(300, plan.SampleOffsetsMs);
+    }
+
+    [Fact]
+    public void NativeSpinMustMatchTheModeledOption()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        string Rotation(string by, string duration = "500", string timing = "") => $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"{by}\"><p:cBhvr><p:cTn id=\"3\" dur=\"{duration}\" {timing}/><p:tgtEl><p:spTgt spid=\"1\"/></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", PreservedSpinRotationXml = Rotation("10800000")
+        };
+        slide.Animations.Add(animation);
+        Assert.True(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("-10800000");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("5400000");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", "250");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", timing: "repeatCount=\"2000\"");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000", timing: "autoRev=\"1\"");
+        Assert.False(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = Rotation("10800000");
+        animation.PreservedSpinDurationMs = 500;
+        animation.DurationMs = 1000;
+        Assert.True(Plan(slide).CanRender);
+        animation.PreservedSpinRotationXml = "<broken";
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void NativeSpinRejectsSubShapeTargets()
+    {
+        const string ns = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        var slide = SlideWithShapes(1);
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin, EffectSubtype = "halfSpin"
+        };
+        slide.Animations.Add(animation);
+        foreach (var target in new[] { "graphicEl", "oleChartEl", "subSp", "txEl" })
+        {
+            animation.PreservedSpinRotationXml =
+                $"<p:childTnLst xmlns:p=\"{ns}\"><p:animRot by=\"10800000\"><p:cBhvr><p:cTn id=\"3\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"1\"><p:{target}/></p:spTgt></p:tgtEl></p:cBhvr></p:animRot></p:childTnLst>";
+            Assert.False(Plan(slide).CanRender);
+        }
+    }
+
+    [Fact]
+    public void RepeatedNonReversingSpinSamplesBeforeReset()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", DurationMs = 50, RepeatCount = 2
+        });
+        var plan = Plan(slide, budget: 20);
+        Assert.True(plan.CanRender);
+        Assert.Contains(49, plan.SampleOffsetsMs);
+        Assert.Contains(50, plan.SampleOffsetsMs);
+        Assert.Equal(176.4, State(plan, 49, 1).RotationDegrees, 3);
+        Assert.Equal(0, State(plan, 50, 1).RotationDegrees, 3);
+        Assert.False(Plan(slide, budget: plan.SampleOffsetsMs.Count - 1).CanRender);
+    }
+
+    [Fact]
+    public void TwoSpinsRequireAngularCheckpointsEvenOnAShortTimeline()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "twoSpins", DurationMs = 50
+        });
+        var plan = Plan(slide, budget: 20);
+        Assert.True(plan.CanRender);
+        var angles = plan.SampleOffsetsMs.Select(t => State(plan, t, 1).RotationDegrees).ToArray();
+        Assert.Contains(angles, angle => angle > 0 && angle < 180);
+        Assert.True(angles.Zip(angles.Skip(1), (a, b) => Math.Abs(b - a)).All(delta => delta <= 90.00001));
+        Assert.False(Plan(slide, budget: 3).CanRender);
+    }
+
+    [Fact]
+    public void SpinCannotSilentlyOverrideAnotherTrackOnTheSameShape()
+    {
+        var slide = SlideWithShapes(1, 2);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        Assert.False(Plan(slide).CanRender);
+        slide.Animations[1].ShapeId = 2;
+        Assert.True(Plan(slide).CanRender);
+        slide.Animations[0].Preset = AnimationPreset.Teeter;
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void SpinTransformRotatesAtTheOwnedDrawOperationCenter()
+    {
+        var shape = new DrawOp.Shape
+        {
+            SlideOwnedShapeId = 1, ShapeId = 1, BoundsDip = new(10, 20, 80, 40)
+        };
+        var state = new PresentationVideoShapeAnimationState(1, 1, 0, 0, 1, 1)
+            { RotationDegrees = 90 };
+        var states = new Dictionary<uint, PresentationVideoShapeAnimationState> { [1] = state };
+        Assert.True(PresentationVideoAnimationTimeline.TryGetTransform(shape, states, out _, out var matrix));
+        Assert.Equal(50, 50 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(40, 50 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+        Assert.Equal(50, 60 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(50, 60 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+        Assert.False(PresentationVideoAnimationTimeline.TryGetTransform(
+            new DrawOp.Shape { ShapeId = 1, BoundsDip = shape.BoundsDip }, states, out _, out _));
+    }
+
+    [Fact]
     public void EmptyMotionAndUnmodeledEffectsAreNotTreatedAsStatic()
     {
         var slide = SlideWithShapes(1, 2);
