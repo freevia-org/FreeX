@@ -503,6 +503,10 @@ public sealed partial class FormulaEvaluator
                     // position (not a variadic scalar list), so materialize the union into one
                     // synthetic RangeValue here instead of spreading it across expandedArgs.
                     expandedArgs.Add(MaterializeUnionRangeValue(structuredUnion));
+                else if (functionName == "TAKE" && argIndex is 1 or 2 &&
+                         arg is not OmittedArgumentNode && value is BlankValue)
+                    // An explicit blank count is zero. An omitted slot retains the full axis.
+                    expandedArgs.Add(new NumberValue(0));
                 else
                     expandedArgs.Add(value);
             }
