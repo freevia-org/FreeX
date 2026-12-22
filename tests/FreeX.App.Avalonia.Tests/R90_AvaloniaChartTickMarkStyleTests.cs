@@ -133,7 +133,9 @@ public sealed class R90_AvaloniaChartTickMarkStyleTests
 
             var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 100);
             var acrossPlot = canvas.Children.OfType<Line>()
+                // The category-axis rule also spans the plot. Exclude it from the gridline count.
                 .Where(line => Math.Abs(line.StartPoint.Y - line.EndPoint.Y) < 1e-9 &&
+                               Math.Abs(line.StartPoint.Y - layout.CategoryAxis!.LinePosition) > 1e-9 &&
                                Math.Abs(line.StartPoint.X - layout.PlotArea.Left) < 1e-9 &&
                                Math.Abs(line.EndPoint.X - layout.PlotArea.Right) < 1e-9)
                 .ToArray();
