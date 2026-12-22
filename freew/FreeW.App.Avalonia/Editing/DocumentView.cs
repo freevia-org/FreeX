@@ -3870,12 +3870,14 @@ public sealed partial class DocumentView : Control
                 var widthPt = Math.Max(1, runEndX - runStartX) / PxPerPoint;
                 var heightPt = Math.Max(1, runLineHeight) / PxPerPoint;
                 var bottomPt = pageHeightPt - (yWithinPagePx + Math.Max(1, runLineHeight)) / PxPerPoint;
-                pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfFillRect(
-                    Math.Max(0, xPt),
-                    bottomPt,
-                    widthPt,
-                    heightPt,
-                    ParseColor(decorationPlan.BackgroundColorHex)));
+                var background = ParseColor(decorationPlan.BackgroundColorHex);
+                if (DrawingObjectParagraphDecorations.ShadeRecipe(decorationPlan.CharacterShadingPattern) is { } recipe)
+                    pagesOps[runPageIndex].Add(new PdfFillRectPattern(
+                        Math.Max(0, xPt), bottomPt, widthPt, heightPt,
+                        new PdfPatternFill(PdfPatternKind.Dot, PdfColor.Black, background, 1 / PxPerPoint) { CustomRecipe = recipe }));
+                else
+                    pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfFillRect(
+                        Math.Max(0, xPt), bottomPt, widthPt, heightPt, background));
             }
 
             AddPdfTextEffects(pagesOps[runPageIndex], new Free.Shared.Pdf.PdfText(
@@ -15399,6 +15401,7 @@ public sealed partial class DocumentView : Control
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
         var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
         var effectRuns = new List<TextEffectGlyphRun>();
+        var shadingBrushes = new Dictionary<(ShadingPattern Pattern, string? Color), IBrush>();
         TextEffectGlyphRun? currentEffectRun = null;
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
@@ -15430,9 +15433,23 @@ public sealed partial class DocumentView : Control
 
             // Character shading takes precedence over highlight; both fill behind glyphs.
             if (decorationPlan.HasBackground)
-                context.FillRectangle(
-                    BrushFor(decorationPlan.BackgroundColorHex),
-                    new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
+            {
+                var bounds = new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight);
+                if (DrawingObjectParagraphDecorations.ShadeRecipe(decorationPlan.CharacterShadingPattern) is { } recipe)
+                {
+                    var key = (decorationPlan.CharacterShadingPattern, decorationPlan.BackgroundColorHex);
+                    if (!shadingBrushes.TryGetValue(key, out var fill))
+                    {
+                        fill = BuildAvaloniaPatternBrush(recipe, Brushes.Black, BrushFor(decorationPlan.BackgroundColorHex));
+                        shadingBrushes.Add(key, fill);
+                    }
+                    // Keep the tile origin stable across adjacent glyphs.
+                    using var glyphClip = context.PushClip(bounds);
+                    context.FillRectangle(fill, new Rect(0, pc.Y, Math.Max(1, Bounds.Width), pc.LineHeight));
+                }
+                else
+                    context.FillRectangle(BrushFor(decorationPlan.BackgroundColorHex), bounds);
+            }
 
             // AV-COMMENT: a subtle amber background tint behind glyphs anchored by a review comment, so
             // the commented range reads as one region (the underline + margin marker are drawn after the
