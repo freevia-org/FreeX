@@ -547,6 +547,9 @@
   <data name="AltText_ShapeSelectionRequired_Message" xml:space="preserve"><value>Select a shape or WordArt first, then choose Alt Text.</value></data>
   <data name="Shell_ZoomIn_Label" xml:space="preserve"><value>Zoom in</value></data>
   <data name="Shell_ZoomOut_Label" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="PrintPreview_PreviousPage_Label" xml:space="preserve"><value>Previous page</value></data>
+  <data name="PrintPreview_NextPage_Label" xml:space="preserve"><value>Next page</value></data>
+  <data name="PrintPreview_PageNumber_Label" xml:space="preserve"><value>Page number</value></data>
   <data name="Design_Colors_Title" xml:space="preserve"><value>Colors</value></data>
   <data name="Design_Fonts_Title" xml:space="preserve"><value>Fonts</value></data>
   <data name="Design_ParagraphSpacing_Title" xml:space="preserve"><value>Paragraph Spacing</value></data>
