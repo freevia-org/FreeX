@@ -744,42 +744,7 @@ public static class SlideShowHostPlanner
     {
         ArgumentNullException.ThrowIfNull(slide);
         ArgumentNullException.ThrowIfNull(slidePoint);
-
-        var triggerShapeIds = slide.Animations
-            .Where(a => a.TriggerShapeId is not null && !a.HasUnsupportedTextTarget)
-            .Select(a => a.TriggerShapeId!.Value)
-            .Distinct();
-
-        foreach (var shapeId in triggerShapeIds)
-        {
-            var shape = FindShapeById(slide.Shapes, shapeId);
-            if (shape is not null && HitTestShape(shape, slidePoint))
-            {
-                return shapeId;
-            }
-        }
-
-        return null;
-    }
-
-    private static SlideShape? FindShapeById(
-        IReadOnlyList<SlideShape> shapes,
-        uint shapeId)
-    {
-        foreach (var shape in shapes)
-        {
-            if (shape.Id == shapeId)
-                return shape;
-
-            if (shape.Children.Count > 0)
-            {
-                var child = FindShapeById(shape.Children, shapeId);
-                if (child is not null)
-                    return child;
-            }
-        }
-
-        return null;
+        return SlideShowTriggerHitTestPlanner.HitTest(slide, slidePoint);
     }
 
     private static bool TryGetZoomTargetSlideIndex(

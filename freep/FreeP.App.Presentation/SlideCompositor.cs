@@ -406,7 +406,7 @@ public static class SlideCompositor
             absCy = (long)Math.Round(child.ExtentCyEmu * scaleY);
         }
 
-        if (group.RotationDeg == 0)
+        if (group.RotationDeg == 0 && !group.FlipH && !group.FlipV)
         {
             return identityBounds ? child : child.WithTransformedBounds(absX, absY, absCx, absCy);
         }
@@ -426,6 +426,8 @@ public static class SlideCompositor
         double sin = Math.Sin(radians);
         double dx = childCenterX - groupCenterX;
         double dy = childCenterY - groupCenterY;
+        if (group.FlipH) dx = -dx;
+        if (group.FlipV) dy = -dy;
         double rotatedCenterX = groupCenterX + dx * cos - dy * sin;
         double rotatedCenterY = groupCenterY + dx * sin + dy * cos;
 
@@ -433,7 +435,9 @@ public static class SlideCompositor
         long rotatedOffY = (long)Math.Round(rotatedCenterY - absCy / 2.0);
 
         var transformed = child.WithTransformedBounds(rotatedOffX, rotatedOffY, absCx, absCy);
-        transformed.RotationDeg = child.RotationDeg + group.RotationDeg;
+        transformed.RotationDeg = group.RotationDeg + (group.FlipH ^ group.FlipV ? -child.RotationDeg : child.RotationDeg);
+        transformed.FlipH = child.FlipH ^ group.FlipH;
+        transformed.FlipV = child.FlipV ^ group.FlipV;
         return transformed;
     }
 
