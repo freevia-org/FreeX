@@ -28,6 +28,49 @@ public sealed class ChartPerSeriesAdornmentTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReorderedComboAreas_KeepTrendlinesAndErrorBarsOnTheirOwnGeometry(bool secondary)
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ComboAreaSeriesIndexes = [1];
+            c.ShowSecondaryAxis = secondary;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.ShowLinearTrendline = true;
+            c.SeriesTrendlines =
+            [
+                new ChartSeriesTrendline { SeriesIndex = 0, Name = "Columns" },
+                new ChartSeriesTrendline { SeriesIndex = 1, Name = "Area" },
+            ];
+            c.ShowErrorBars = true;
+            c.SeriesErrorBars =
+            [
+                new ChartSeriesErrorBars { SeriesIndex = 0, Kind = ChartErrorBarKind.FixedValue, Value = 2 },
+                new ChartSeriesErrorBars { SeriesIndex = 1, Kind = ChartErrorBarKind.FixedValue, Value = 5 },
+            ];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "Columns", 10, 20, 30), Series(1, "Area", 4, 8, 12)], Inset));
+        layout.Series.Select(s => s.SeriesIndex).Should().Equal(1, 0);
+        var area = layout.Series.Single(s => s.SeriesIndex == 1);
+        var columns = layout.Series.Single(s => s.SeriesIndex == 0);
+        area.UsesSecondaryAxis.Should().Be(secondary);
+        area.Trendline!.Style!.TrendlineName.Should().Be("Area");
+        columns.Trendline!.Style!.TrendlineName.Should().Be("Columns");
+        foreach (var whisker in area.ErrorBars!.Whiskers)
+            whisker.Center.Should().Be(area.Points.Single(p => p.PointIndex == whisker.PointIndex).Position);
+        foreach (var whisker in columns.ErrorBars!.Whiskers)
+        {
+            var bar = columns.Bars.Single(b => b.PointIndex == whisker.PointIndex);
+            whisker.Center.X.Should().BeApproximately(bar.Rect.Center.X, 0.001);
+            whisker.Center.Y.Should().BeApproximately(bar.Rect.Top, 0.001);
+        }
+        area.ErrorBars.Whiskers.Should().HaveCount(3);
+        columns.ErrorBars.Whiskers.Should().HaveCount(3);
+    }
+
+    [Theory]
     [InlineData(ChartType.Line)]
     [InlineData(ChartType.Column)]
     [InlineData(ChartType.Bar)]
