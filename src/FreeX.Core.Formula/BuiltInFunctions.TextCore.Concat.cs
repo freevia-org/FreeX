@@ -30,12 +30,9 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Concatenate(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (FirstError(args) is { } e) return e;
-
         // Excel's dynamic-array CONCATENATE broadcasts range/array arguments element-wise
-        // (equally-shaped ranges pair up cell-by-cell; a scalar broadcasts across every cell;
-        // mismatched non-1x1 shapes yield #VALUE!) via the shared MapScalarArgs helper. With no
-        // range arguments at all, this collapses to a single ordinary scalar concatenation.
+        // via MapScalarArgs, including #N/A padding on unequal axes. Evaluate errors in argument
+        // order for each cell, even when a later argument is a scalar error.
         return MapScalarArgs(args, scalarArgs =>
         {
             if (FirstError(scalarArgs) is { } cellError) return cellError;
