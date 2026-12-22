@@ -520,7 +520,9 @@ public static class PrintPreviewInstructionBuilder
                         AddRichTextBoxText(instructions, textBox, richText, textMeasurer);
                     else if (!string.IsNullOrEmpty(textBox.Text))
                         instructions.Add(PrintPreviewPaintInstruction.TextRun(new LayoutPoint(textBox.TextBounds.Left, textBox.TextBounds.Top),
-                            textBox.TextBounds.Width, textBox.Text, textBox.Font, textBox.HorizontalAlignment switch
+                            textBox.TextBounds.Width, textBox.Text,
+                            textBox.ForceBlackText ? textBox.Font with { Color = new PresentationRgb(0, 0, 0) } : textBox.Font,
+                            textBox.HorizontalAlignment switch
                             {
                                 DrawingShapeTextHAlign.Center => PageTextAlignment.Center,
                                 DrawingShapeTextHAlign.Right => PageTextAlignment.Right,

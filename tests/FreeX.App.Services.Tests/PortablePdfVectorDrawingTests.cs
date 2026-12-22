@@ -944,6 +944,27 @@ public sealed class PortablePdfVectorDrawingTests
         text.Face.Should().Be(PdfFontFace.BoldItalic);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_TextBoxHonorsBlackAndWhitePrinting(bool blackAndWhite)
+    {
+        var workbook = new Workbook { Name = "TextBoxPrintColor.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.PrintBlackAndWhite = blackAndWhite;
+        sheet.TextBoxes.Add(new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 180, Height = 80,
+            Text = "Printed box", TextBold = true, TextColor = new CellColor(12, 34, 56)
+        });
+        var text = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfText>().Single(t => t.Text == "Printed box");
+        text.Color.Should().Be(blackAndWhite ? PdfColor.Black : new PdfColor(12, 34, 56));
+        text.Face.Should().Be(PdfFontFace.Bold);
+    }
+
     [Fact]
     public void BuildWithPageSetup_ThreeDBarFacetsFollowNegativeValues()
     {
