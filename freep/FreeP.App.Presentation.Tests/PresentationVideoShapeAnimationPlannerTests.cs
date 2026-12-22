@@ -7,6 +7,168 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
     [Fact]
+    public void CharacterRangesSampleIndependentlyWithoutChangingTheBody()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Shapes[0].Text = "ABCD";
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 400
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = 2, CharacterRangeEnd = 3,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Appear,
+            Trigger = AnimationTrigger.WithPrevious, DurationMs = 400
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Exit, Preset = AnimationPreset.Fade,
+            Trigger = AnimationTrigger.AfterPrevious, DurationMs = 400
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var initial = State(plan, 0, 1);
+        Assert.Equal(1, initial.Opacity);
+        Assert.Equal(0, initial.CharacterRanges[0].Opacity);
+        var middle = State(plan, 200, 1);
+        Assert.Equal(0.5, middle.CharacterRanges[0].Opacity, 3);
+        Assert.Equal(1, middle.CharacterRanges[1].Opacity);
+        Assert.Equal(0.5, State(plan, 600, 1).CharacterRanges[0].Opacity, 3);
+        Assert.Equal(0, State(plan, 900, 1).CharacterRanges[0].Opacity);
+        Assert.Equal(1, State(plan, 900, 1).CharacterRanges[1].Opacity);
+        Assert.Contains(200, plan.SampleOffsetsMs);
+    }
+
+    [Fact]
+    public void CharacterTargetsRejectEffectRenderedText()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape { Id = 777, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525 };
+        shape.Text = "ABCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 777, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        Assert.True(PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck).CanRender);
+
+        shape.TextBody!.Paragraphs[0].Runs[0].TextShadow = new RunTextShadow();
+        var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
+        Assert.False(plan.CanRender);
+        Assert.Contains(plan.Diagnostics, d => d.ShapeId == 777 && d.Reason.Contains("layout"));
+    }
+
+    [Theory]
+    [InlineData(0, 1, 1, 2, AnimationPreset.Fade)]
+    [InlineData(0, 1, 2, 3, AnimationPreset.FlyIn)]
+    [InlineData(0, 1, 3, 5, AnimationPreset.Appear)]
+    [InlineData(0, 1, 2, 2, AnimationPreset.Wipe)]
+    public void InvalidOrOverlappingCharacterTargetsAreRejected(
+        int firstStart, int firstEnd, int secondStart, int secondEnd, AnimationPreset preset)
+    {
+        var slide = SlideWithShapes(1);
+        slide.Shapes[0].Text = "ABCD";
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = (uint)firstStart, CharacterRangeEnd = (uint)firstEnd,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = (uint)secondStart, CharacterRangeEnd = (uint)secondEnd,
+            Kind = AnimationKind.Entrance, Preset = preset
+        });
+        var plan = Plan(slide);
+        Assert.False(plan.CanRender);
+        Assert.NotEmpty(plan.Diagnostics);
+    }
+
+    [Fact]
+    public void WholeShapeAndCharacterTracksCannotBeSilentlyCombined()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Shapes[0].Text = "AB";
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Exit, Preset = AnimationPreset.Appear,
+            CharacterRangeStart = 0, CharacterRangeEnd = 0
+        });
+        Assert.False(Plan(slide).CanRender);
+    }
+
+    [Fact]
+    public void CharacterClipsRejectFailedOrOverlappingNativeMeasurements()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Shapes[0].Text = "ABCD";
+        var state = new PresentationVideoShapeAnimationState(1, 1, 0, 0, 1, 1)
+        {
+            CharacterRanges = [new(0, 1, 0), new(2, 3, 0.5)]
+        };
+        using var valid = new SlideShowCharacterRangeMeasure((_, start, _) =>
+            [new(start == 0 ? 10 : 30, 10, 10, 10)]);
+        var clips = PresentationVideoCharacterClips.Resolve(slide, state, valid, 50, 30);
+        Assert.Equal(2, clips.Ranges.Count);
+        Assert.Equal(0.5, clips.Ranges[1].Opacity);
+        Assert.Equal(1300, clips.Unanimated.Sum(r => r.Width * r.Height));
+
+        using var overlap = new SlideShowCharacterRangeMeasure((_, _, _) => [new(10, 10, 10, 10)]);
+        using var missing = new SlideShowCharacterRangeMeasure((_, _, _) => null);
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() => PresentationVideoCharacterClips.Resolve(slide, state, overlap, 50, 30));
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() => PresentationVideoCharacterClips.Resolve(slide, state, missing, 50, 30));
+    }
+
+    [Fact]
+    public void ComposedUnsupportedTextLayoutIsRejectedBeforeRendering()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape { Id = 777, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525 };
+        shape.Text = "AB\tCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 777, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
+        Assert.False(plan.CanRender);
+        Assert.Contains(plan.Diagnostics, d => d.Reason.Contains("layout"));
+    }
+
+    [Theory]
+    [InlineData("isometricTopUp", false)]
+    [InlineData("isometricRightUp", false)]
+    [InlineData("orthographicFront", true)]
+    public void CharacterTargetsRejectNonidentityTextProjection(string camera, bool supported)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape
+        {
+            Id = 777, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
+            Effects = new ShapeEffects { Scene3d = new Scene3dInfo { CameraPreset = camera } }
+        };
+        shape.Text = "ABCD";
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 777, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+        });
+        var plan = PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120, deck);
+        Assert.Equal(supported, plan.CanRender);
+        Assert.Equal(supported, PresentationVideoShapeAnimationPlanner.Plan(slide, 2000, 800, 600, 120).CanRender);
+        if (!supported) Assert.Contains(plan.Diagnostics, d => d.Reason.Contains("layout"));
+    }
+
+    [Fact]
     public void EntranceAndExitUseSlideshowStepTimingAndPreserveVisibility()
     {
         var slide = SlideWithShapes(1, 2);

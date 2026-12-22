@@ -45,6 +45,14 @@ public static class SlideShowCharacterRangeGeometry
             && !(char.IsHighSurrogate(text[last]) && last + 1 < text.Length && char.IsLowSurrogate(text[last + 1]));
     }
 
+    public static bool CanMeasure(DrawOp.Shape op, SlideShape shape) =>
+        op.Text is { } text && text.ColumnCount == 1 && text.VerticalType == TextVerticalType.Horizontal
+        && text.WarpPreset is null && op.RotationDeg == 0 && !op.FlipH && !op.FlipV
+        && ShapeTransformPlanner.PlanShapeTextRenderTransform(op).IsIdentity
+        && !text.Paragraphs.Any(p => p.Runs.Count == 0 || p.BulletKind != BulletKind.None
+            || p.TabStops.Count != 0 || p.Runs.Any(r => r.IsMathRun || r.BaselineOffset is not null || r.Text.Contains('\t')))
+        && string.Join("\n", text.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))) == shape.PlainText;
+
     public static SlideShowCharacterRangeMeasure Create<T>(
         Presentation presentation, Slide slide,
         Func<TextParagraphMeasurementRequest, bool, LayoutRect, TextNativeMeasurement<T>> measure,
@@ -73,14 +81,9 @@ public static class SlideShowCharacterRangeGeometry
                     if (!plans.TryGetValue(shape, out var plan))
                     {
                         plans.Add(shape, null);
-                        if (!ops.TryGetValue(shape.Id, out var op) || op.Text is not { } text
-                            || text.ColumnCount != 1 || text.VerticalType != TextVerticalType.Horizontal
-                            || text.WarpPreset is not null || op.RotationDeg != 0 || op.FlipH || op.FlipV
-                            || text.Paragraphs.Any(p => p.Runs.Count == 0 || p.BulletKind != BulletKind.None
-                                || p.TabStops.Count != 0 || p.Runs.Any(r => r.IsMathRun || r.BaselineOffset is not null || r.Text.Contains('\t')))
-                            || string.Join("\n", text.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))) != shape.PlainText)
+                        if (!ops.TryGetValue(shape.Id, out var op) || !CanMeasure(op, shape))
                             return null;
-                        plan = TextLayoutPlanner.PlanMeasuredBodyText(text, op.BoundsDip,
+                        plan = TextLayoutPlanner.PlanMeasuredBodyText(op.Text!, op.BoundsDip,
                             request => Measure(request, op.UseImportedIncreasingCircleTextRaster, op.BoundsDip));
                         plans[shape] = plan;
                     }
