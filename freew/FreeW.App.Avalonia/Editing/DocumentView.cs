@@ -15401,7 +15401,6 @@ public sealed partial class DocumentView : Control
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
         var effectPlans = new Dictionary<RunTextEffects, RunTextEffectVisualPlan?>(ReferenceEqualityComparer.Instance);
         var effectRuns = new List<TextEffectGlyphRun>();
-        var shadingBrushes = new Dictionary<(ShadingPattern Pattern, string? Color), IBrush>();
         TextEffectGlyphRun? currentEffectRun = null;
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
@@ -15433,25 +15432,9 @@ public sealed partial class DocumentView : Control
 
             // Character shading takes precedence over highlight; both fill behind glyphs.
             if (decorationPlan.HasBackground)
-            {
-                var background = BrushFor(decorationPlan.BackgroundColorHex);
-                var key = (Pattern: decorationPlan.CharacterShadingPattern, Color: decorationPlan.BackgroundColorHex);
-                if (!shadingBrushes.TryGetValue(key, out var fill))
-                {
-                    fill = DrawingObjectParagraphDecorations.ShadeRecipe(key.Pattern) is { } recipe
-                        ? BuildAvaloniaPatternBrush(recipe, Brushes.Black, background) : background;
-                    shadingBrushes.Add(key, fill);
-                }
-                var bounds = new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight);
-                if (decorationPlan.CharacterShadingPattern is ShadingPattern.Pct10 or ShadingPattern.Pct25 or ShadingPattern.Pct50)
-                {
-                    // Keep the tile origin stable across adjacent glyphs.
-                    using var glyphClip = context.PushClip(bounds);
-                    context.FillRectangle(fill, new Rect(0, pc.Y, Math.Max(1, Bounds.Width), pc.LineHeight));
-                }
-                else
-                    context.FillRectangle(fill, bounds);
-            }
+                context.FillRectangle(
+                    BrushFor(decorationPlan.BackgroundColorHex),
+                    new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
             // AV-COMMENT: a subtle amber background tint behind glyphs anchored by a review comment, so
             // the commented range reads as one region (the underline + margin marker are drawn after the
