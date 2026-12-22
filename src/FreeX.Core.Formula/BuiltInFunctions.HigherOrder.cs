@@ -65,7 +65,7 @@ public static partial class BuiltInFunctions
                 if (missing) { result[r, c] = ErrorValue.NA; continue; }
                 var value = ctx.InvokeLambda(lambda, invokeArgs);
                 if (!TryUnwrapLambdaCell(ref value)) return ErrorValue.Calc;
-                result[r, c] = value;
+                result[r, c] = value is LambdaValue ? ErrorValue.Calc : value;
             }
         return new RangeValue(result);
     }
@@ -141,6 +141,7 @@ public static partial class BuiltInFunctions
                 {
                     acc = ctx.InvokeLambda(lambda, [acc, flat[flatIndex]]);
                     if (!TryUnwrapLambdaCell(ref acc)) return ErrorValue.Calc;
+                    if (acc is LambdaValue) acc = ErrorValue.Calc;
                     result[r, c] = acc;
                 }
                 flatIndex++;
@@ -166,7 +167,7 @@ public static partial class BuiltInFunctions
             for (int c = 0; c < cols; c++) rowCells[0, c] = rv.At(r + 1, c + 1);
             var value = ctx.InvokeLambda(lambda, [new RangeValue(rowCells)]);
             if (!TryUnwrapLambdaCell(ref value)) return ErrorValue.Calc;
-            result[r, 0] = value;
+            result[r, 0] = value is LambdaValue ? ErrorValue.Calc : value;
         }
         return new RangeValue(result);
     }
@@ -189,7 +190,7 @@ public static partial class BuiltInFunctions
             for (int r = 0; r < rows; r++) colCells[r, 0] = rv.At(r + 1, c + 1);
             var value = ctx.InvokeLambda(lambda, [new RangeValue(colCells)]);
             if (!TryUnwrapLambdaCell(ref value)) return ErrorValue.Calc;
-            result[0, c] = value;
+            result[0, c] = value is LambdaValue ? ErrorValue.Calc : value;
         }
         return new RangeValue(result);
     }

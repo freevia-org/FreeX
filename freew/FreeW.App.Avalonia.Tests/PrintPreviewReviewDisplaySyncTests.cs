@@ -52,6 +52,34 @@ public sealed class PrintPreviewReviewDisplaySyncTests
             .First(control => AutomationProperties.GetAutomationId(control) == "PrintPreviewDocumentView");
     }
 
+    [Fact]
+    public Task PrintPreviewDialog_NavigatesRenderedPagesAndKeepsZoomWithinBounds() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Add(new Paragraph("Second page")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true }
+            });
+            var dialog = new PrintPreviewDialog(document, "Test.docx");
+            dialog.Show();
+            dialog.UpdateLayout();
+            var preview = FindPreviewDocumentView(dialog);
+            preview.PageCount.Should().BeGreaterThan(1);
+            var secondTop = preview.PreviewPageTopDip(1);
+            preview.PreviewPageAtDip(secondTop - 0.1).Should().Be(0);
+            preview.PreviewPageAtDip(secondTop).Should().Be(1);
+            dialog.GoToPage(1);
+            dialog.CurrentPageIndex.Should().Be(1);
+            dialog.SetZoom(10);
+            dialog.ZoomScale.Should().Be(ZoomLevels.Max);
+            dialog.SetZoom(0);
+            dialog.ZoomScale.Should().Be(ZoomLevels.Min);
+            dialog.GoToPage(-1);
+            dialog.CurrentPageIndex.Should().Be(0);
+            dialog.Close();
+        }, CancellationToken.None);
+
     // ── The defect: preview must honour the live editor's No Markup setting, not All Markup ────
 
     [Fact]

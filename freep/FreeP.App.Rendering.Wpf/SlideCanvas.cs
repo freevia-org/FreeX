@@ -551,13 +551,20 @@ public sealed partial class SlideCanvas : FrameworkElement
             {
                 if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
                 {
-                    RenderVideoCharacterShape(dc, characterShape, state);
+                    dc.PushClip(new RectangleGeometry(new Rect(0, 0, _slideWidthDip, _slideHeightDip)));
+                    dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
+                    RenderVideoCharacterShape(dc, characterShape, state, matrix);
+                    dc.Pop();
+                    dc.Pop();
                     continue;
                 }
                 if (state!.Opacity <= 0) continue;
                 dc.PushOpacity(state.Opacity);
                 dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
-                RenderCommand(dc, command);
+                if (state.ParagraphRanges.Count > 0 && command.Operation is DrawOp.Shape paragraphShape)
+                    RenderShape(dc, paragraphShape, command.SuppressShapeText, textOverride:
+                        PresentationVideoParagraphLayerPlanner.PlanTextLayout(Slide!, paragraphShape, state.ParagraphRanges));
+                else RenderCommand(dc, command);
                 dc.Pop();
                 dc.Pop();
             }
@@ -570,10 +577,10 @@ public sealed partial class SlideCanvas : FrameworkElement
         dc.Pop();
     }
 
-    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state)
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state, ShapeAffineTransform transform)
     {
         using var measure = CreateCharacterRangeMeasure(Presentation!, Slide!);
-        var clips = PresentationVideoCharacterClips.Resolve(Slide!, state, measure, _slideWidthDip, _slideHeightDip);
+        var clips = PresentationVideoCharacterClips.Resolve(Slide!, state, measure, _slideWidthDip, _slideHeightDip, transform);
         RenderShape(dc, shape, suppressText: true);
         void Text(IReadOnlyList<LayoutRect> rects, double opacity)
         {
@@ -686,7 +693,8 @@ public sealed partial class SlideCanvas : FrameworkElement
 
     // ── AutoShape ──────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false,
+        ResolvedTextLayout? textOverride = null)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -731,7 +739,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
             RenderText(
                 dc,
-                shape.Text,
+                textOverride ?? shape.Text,
                 bounds,
                 shape.SmartArtRole == SmartArtSemanticRole.FollowNode,
                 shape.UseImportedIncreasingCircleTextRaster);
@@ -1609,7 +1617,13 @@ public sealed partial class SlideCanvas : FrameworkElement
                     bounds,
                     useImportedAptosRasterScale,
                     useImportedAptosBodyRasterScale,
-                    useImportedIncreasingCircleText)));
+                    useImportedIncreasingCircleText)),
+            (opacity, draw) =>
+            {
+                dc.PushOpacity(opacity);
+                try { draw(); }
+                finally { dc.Pop(); }
+            });
     }
 
     private static void DrawPlainParagraphWpf(
@@ -1684,6 +1698,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         TextBulletPlacement bullet,
         bool useNativeBulletMarkerFallback)
     {
+        if (bullet.Alpha == 0) return;
         if (bullet.Image is { Bytes.Length: > 0 } image)
         {
             try
@@ -1693,7 +1708,9 @@ public sealed partial class SlideCanvas : FrameworkElement
                 var bitmap = DecodePicture(image.Bytes);
 
                 double size = Math.Max(1.0, bullet.FontSizePt * (96.0 / 72.0));
-                dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
+                dc.PushOpacity(bullet.Alpha / 255.0);
+                try { dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size)); }
+                finally { dc.Pop(); }
             }
             catch
             {
@@ -1704,7 +1721,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         }
 
         DrawBulletWpf(dc, bullet.Text, bullet.FontFamily, bullet.FontSizePt,
-            bullet.Color, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
+            bullet.Color, bullet.Alpha, bullet.X, bullet.Y, useNativeBulletMarkerFallback);
     }
 
     private static void DrawBulletWpf(
@@ -1713,6 +1730,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         string fontFamily,
         double fontSizePt,
         SrgbColor color,
+        byte alpha,
         double x,
         double y,
         bool useNativeBulletMarkerFallback)
@@ -1727,7 +1745,7 @@ public sealed partial class SlideCanvas : FrameworkElement
                     : fontFamily),
             FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         double emPx = fontSizePt * (96.0 / 72.0);
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         if (brush.CanFreeze) brush.Freeze();
 
         // WPF's fallback chain can measure the Office bullet family but drops the

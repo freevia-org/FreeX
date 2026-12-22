@@ -390,13 +390,20 @@ public sealed partial class SlideCanvas : Control
                 {
                     if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
                     {
-                        RenderVideoCharacterShape(context, characterShape, state);
+                        using (context.PushClip(new Rect(0, 0, _slideWidthDip, _slideHeightDip)))
+                        using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
+                            RenderVideoCharacterShape(context, characterShape, state, transform);
                         continue;
                     }
                     if (state!.Opacity <= 0) continue;
                     using (context.PushOpacity(state.Opacity))
                     using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
-                        RenderCommand(context, command);
+                    {
+                        if (state.ParagraphRanges.Count > 0 && command.Operation is DrawOp.Shape paragraphShape)
+                            RenderShape(context, paragraphShape, command.SuppressShapeText, textOverride:
+                                PresentationVideoParagraphLayerPlanner.PlanTextLayout(_slide!, paragraphShape, state.ParagraphRanges));
+                        else RenderCommand(context, command);
+                    }
                 }
                 else RenderCommand(context, command);
             }
@@ -410,10 +417,10 @@ public sealed partial class SlideCanvas : Control
             RenderRulers(context, CurrentTransform, renderW, renderH);
     }
 
-    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state)
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state, ShapeAffineTransform transform)
     {
         using var measure = CreateCharacterRangeMeasure(_presentation!, _slide!);
-        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip);
+        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip, transform);
         RenderShape(dc, shape, suppressText: true);
         void Text(IReadOnlyList<LayoutRect> rects, double opacity)
         {
@@ -600,7 +607,8 @@ public sealed partial class SlideCanvas : Control
 
     // ── AutoShape ────────────────────────────────────────────────────────────
 
-    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false)
+    private static void RenderShape(DrawingContext dc, DrawOp.Shape shape, bool suppressText, bool textOnly = false,
+        ResolvedTextLayout? textOverride = null)
     {
         if (shape.Geometry.Contours.Count == 0 && shape.Text is null
             && (shape.ElbowRouteDip is null || shape.ElbowRouteDip.Count < 2)) return;
@@ -641,7 +649,7 @@ public sealed partial class SlideCanvas : Control
 
             RenderText(
                 dc,
-                shape.Text,
+                textOverride ?? shape.Text,
                 bounds,
                 shape.UseImportedIncreasingCircleTextRaster);
 
@@ -1831,7 +1839,11 @@ public sealed partial class SlideCanvas : Control
                     if (paragraph.IndentDip > 0 && formatted.MaxTextWidth > 0)
                         formatted.MaxTextWidth = placement.MaxWidthDip;
                     dc.DrawText(formatted, new Point(placement.X, placement.Y + originOffsetY));
-                }));
+                }),
+            (opacity, draw) =>
+            {
+                using (dc.PushOpacity(opacity)) draw();
+            });
     }
 
     // Fixed-size Aptos bodies use Arial on this host. The measured fallback keeps
@@ -1859,6 +1871,7 @@ public sealed partial class SlideCanvas : Control
     /// </summary>
     private static void DrawBulletPlacementAvalonia(DrawingContext dc, TextBulletPlacement bullet)
     {
+        if (bullet.Alpha == 0) return;
         if (bullet.Image is { Bytes.Length: > 0 } image)
         {
             try
@@ -1866,7 +1879,8 @@ public sealed partial class SlideCanvas : Control
                 using var ms = new MemoryStream(image.Bytes);
                 using var bitmap = new Bitmap(ms);
                 double size = Math.Max(1.0, bullet.FontSizePt * (96.0 / 72.0));
-                dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
+                using (dc.PushOpacity(bullet.Alpha / 255.0))
+                    dc.DrawImage(bitmap, new Rect(bullet.X, bullet.Y, size, size));
             }
             catch
             {
@@ -1877,7 +1891,7 @@ public sealed partial class SlideCanvas : Control
         }
 
         DrawBulletAvalonia(dc, bullet.Text, bullet.FontFamily, bullet.FontSizePt,
-            bullet.Color, bullet.X, bullet.Y);
+            bullet.Color, bullet.Alpha, bullet.X, bullet.Y);
     }
 
     private static void DrawBulletAvalonia(
@@ -1886,6 +1900,7 @@ public sealed partial class SlideCanvas : Control
         string fontFamily,
         double fontSizePt,
         SrgbColor color,
+        byte alpha,
         double x,
         double y)
     {
@@ -1898,7 +1913,7 @@ public sealed partial class SlideCanvas : Control
             FontStyle.Normal,
             FontWeight.Normal,
             FontStretch.Normal);
-        var brush = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
         var ft = new FormattedText(bulletText,
             System.Globalization.CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight,

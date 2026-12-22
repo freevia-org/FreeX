@@ -27,8 +27,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
         public required LayoutRect AuthoredBounds { get; init; }
         public VideoView? VideoView { get; init; }
         public PresentationMediaTranscriptTrackDescriptor? CaptionTrack { get; set; }
-        public Border? CaptionHost { get; set; }
-        public TextBlock? CaptionText { get; set; }
+        public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
+        public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
     }
 
     private readonly Panel _overlay;
@@ -112,9 +112,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
             if (slot.VideoView is not null)
                 ApplyVideoViewBounds(slot.VideoView, placement.MediaBounds);
 
-            if (slot.CaptionHost is not null && slot.CaptionText is not null)
-                ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, placement);
         }
+        UpdateCaptions();
     }
 
     public void EnterSlide(
@@ -153,7 +152,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
 
             IMediaPlaybackSession? session = null;
             VideoView? view = null;
-            Border? captionHost = null;
             SlideShowMediaPlaybackHandle? playback = null;
             EventHandler<MediaPlaybackState>? stateChanged = null;
             try
@@ -185,12 +183,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 });
                 session.StateChanged += stateChanged;
 
-                TextBlock? captionText = null;
-                if (entry.CaptionTrack is not null)
-                {
-                    (captionHost, captionText) = CreateCaptionView(plan.Bounds);
-                }
-
                 playback = PlaybackSession.Register(shape.Id, entry.Media, port);
                 var slot = new MediaSlot
                 {
@@ -201,8 +193,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     AuthoredBounds = plan.Bounds,
                     VideoView = view,
                     CaptionTrack = entry.CaptionTrack,
-                    CaptionHost = captionHost,
-                    CaptionText = captionText,
                 };
                 _slots.Add(slot);
                 ApplyPlaybackSnapshot(slot, PlaybackSession.Snapshot(playback));
@@ -216,8 +206,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     _slots.RemoveAll(slot => ReferenceEquals(slot.Playback, playback));
                     PlaybackSession.Unregister(playback);
                 }
-                if (captionHost is not null)
-                    _overlay.Children.Remove(captionHost);
                 if (view is not null)
                     _overlay.Children.Remove(view);
                 session?.Dispose();
@@ -258,11 +246,18 @@ internal sealed partial class AvaloniaSlideShowMediaController
     }
 
     public bool TrySeek(uint shapeId, TimeSpan position) =>
-        _playback.TrySeek(shapeId, position);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
 
     /// <summary>Seeks an active media session to a named authored bookmark.</summary>
     public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        _playback.TrySeekToBookmark(shapeId, bookmarkName);
+        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+
+    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    {
+        if (succeeded)
+            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
+        return succeeded;
+    }
 
     public bool TrySetVolume(uint shapeId, int volume) =>
         _playback.TrySetVolume(shapeId, volume);
@@ -351,7 +346,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
             Background = Brushes.Black,
             Opacity = 0.82,
             Child = text,
-            IsVisible = false,
+            IsVisible = true,
             IsHitTestVisible = false,
             ZIndex = 10,
         };
@@ -389,7 +384,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
     {
         foreach (var slot in _slots)
         {
-            if (slot.CaptionHost is null || slot.CaptionText is null)
+            if (slot.CaptionTrack is null)
                 continue;
 
             var projection = SlideShowMediaInteractionPlanner.PlanCaptionProjection(
@@ -401,13 +396,26 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 _interaction.SlideWidthDip,
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
-                _interaction.CanvasHeight);
-            ApplyCaptionText(slot.CaptionText, projection.Cue);
-            if (projection.Placement is { } placement)
+                _interaction.CanvasHeight,
+                slot.CaptionDisplay);
+            var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
+            foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
-                ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, placement);
+                _overlay.Children.Remove(slot.CaptionViews[index].Host);
+                slot.CaptionViews.Remove(index);
             }
-            slot.CaptionHost.IsVisible = projection.Cue is not null;
+            for (var order = 0; order < projection.Views.Count; order++)
+            {
+                var view = projection.Views[order];
+                if (!slot.CaptionViews.TryGetValue(view.CueIndex, out var controls))
+                {
+                    controls = CreateCaptionView(view.Placement.MediaBounds);
+                    slot.CaptionViews.Add(view.CueIndex, controls);
+                    ApplyCaptionText(controls.Text, view.Cue);
+                }
+                controls.Host.ZIndex = 10 + order;
+                ApplyCaptionPlacement(controls.Host, controls.Text, view.Placement);
+            }
         }
     }
 
@@ -416,6 +424,13 @@ internal sealed partial class AvaloniaSlideShowMediaController
         PresentationMediaTranscriptCueDescriptor? cue)
     {
         text.Inlines?.Clear();
+        text.TextAlignment = cue is null ? TextAlignment.Center :
+            PresentationMediaTranscriptPlanner.ResolveTextAlignment(cue) switch
+            {
+                PresentationMediaTranscriptCueAlignment.Left => TextAlignment.Left,
+                PresentationMediaTranscriptCueAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Center
+            };
         if (cue is null)
         {
             text.Text = string.Empty;
@@ -497,11 +512,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 continue;
             }
 
-            if (slot.CaptionHost is not null)
-                _overlay.Children.Remove(slot.CaptionHost);
+            ClearCaptionViews(slot);
             slot.CaptionTrack = null;
-            slot.CaptionHost = null;
-            slot.CaptionText = null;
         }
     }
 
@@ -512,8 +524,15 @@ internal sealed partial class AvaloniaSlideShowMediaController
         slot.Session.Dispose();
         if (slot.VideoView is not null)
             _overlay.Children.Remove(slot.VideoView);
-        if (slot.CaptionHost is not null)
-            _overlay.Children.Remove(slot.CaptionHost);
+        ClearCaptionViews(slot);
+    }
+
+    private void ClearCaptionViews(MediaSlot slot)
+    {
+        foreach (var view in slot.CaptionViews.Values)
+            _overlay.Children.Remove(view.Host);
+        slot.CaptionViews.Clear();
+        slot.CaptionDisplay.Reset();
     }
 
     private void OnSessionFailed(object? sender, MediaPlaybackFailure failure) => LastFailure = failure;
@@ -552,8 +571,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
         ApplyVideoViewBounds(
             slot.VideoView,
             projection.Placement.MediaBounds);
-        if (slot.CaptionHost is not null && slot.CaptionText is not null)
-            ApplyCaptionPlacement(slot.CaptionHost, slot.CaptionText, projection.Placement);
         slot.VideoView.IsVisible = projection.ShowVisual;
     }
 

@@ -101,8 +101,32 @@ public sealed partial class DocumentView
     private double NestedTablesHeight(TableCell cell, int blockIndex, double width) =>
         OrderedCellTables(cell).Sum(item => LayoutNestedTable(item.Table, blockIndex, 0, 0, width, false, 0));
 
+    private sealed record NestedRowGroup(int Start, int End, double Height);
+    private sealed record NestedTableFlow(IReadOnlyList<double> RowHeights, IReadOnlyList<NestedRowGroup> Groups);
+
+    private NestedTableFlow MeasureNestedTableFlow(Table table, int blockIndex, double width)
+    {
+        var heights = new List<double>();
+        LayoutNestedTable(table, blockIndex, 0, 0, width, false, 0, measuredRowHeights: heights);
+        var groups = new List<NestedRowGroup>();
+        for (var start = 0; start < heights.Count;)
+        {
+            var end = start;
+            for (var row = start; row <= end; row++)
+            {
+                foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+                    if (cell.Cell.VerticalMerge == VerticalMergeState.Restart)
+                        end = Math.Max(end, ResolveVerticalMergeEndRow(table, row, cell.StartColumn));
+            }
+            groups.Add(new(start, end, heights.Skip(start).Take(end - start + 1).Sum()));
+            start = end + 1;
+        }
+        return new(heights, groups);
+    }
+
     private double LayoutNestedTable(Table table, int blockIndex, double left, double top, double width, bool paint, int depth,
-        IReadOnlyList<NestedCellStep>? path = null)
+        IReadOnlyList<NestedCellStep>? path = null, List<double>? measuredRowHeights = null,
+        IReadOnlyList<(double XShift, double Y)>? rowPositions = null)
     {
         // Bound recursion even for malformed or cyclic in-memory documents.
         if (depth >= 32)
@@ -124,11 +148,14 @@ public sealed partial class DocumentView
         for (var index = 0; index < columns; index++)
             offsets[index + 1] = offsets[index] + widths[index];
 
-        var y = top;
+        var rowHeights = new double[table.Rows.Count];
+        var measuredRows = new List<List<(TableCell Cell, int Index, int Column, double X, double Width,
+            double LeftPad, double TopPad, double InnerWidth, double RequiredHeight)>>();
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
             var row = table.Rows[rowIndex];
-            var cells = new List<(TableCell Cell, int Index, double X, double Width, double LeftPad, double TopPad, double InnerWidth)>();
+            var cells = new List<(TableCell Cell, int Index, int Column, double X, double Width,
+                double LeftPad, double TopPad, double InnerWidth, double RequiredHeight)>();
             var rowHeight = Build("Ag", RunFormatting.Default).Height;
             foreach (var projected in TableGridProjection.ProjectRow(row))
             {
@@ -140,30 +167,64 @@ public sealed partial class DocumentView
                 var innerWidth = Math.Max(10, cellWidth - (margins.LeftPt + margins.RightPt) * PxPerPoint);
                 var height = LayoutNestedCell(projected.Cell, blockIndex, 0, 0, innerWidth, false, depth)
                     + (margins.TopPt + margins.BottomPt) * PxPerPoint;
-                rowHeight = Math.Max(rowHeight, height);
-                cells.Add((projected.Cell, projected.CellIndex, left + offsets[projected.StartColumn], cellWidth,
-                    margins.LeftPt * PxPerPoint, margins.TopPt * PxPerPoint, innerWidth));
+                if (projected.Cell.VerticalMerge != VerticalMergeState.Restart)
+                    rowHeight = Math.Max(rowHeight, height);
+                cells.Add((projected.Cell, projected.CellIndex, projected.StartColumn,
+                    left + offsets[projected.StartColumn], cellWidth,
+                    margins.LeftPt * PxPerPoint, margins.TopPt * PxPerPoint, innerWidth, height));
             }
-            rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight);
+            rowHeights[rowIndex] = ApplyAuthoredTableRowHeight(row, rowHeight);
+            measuredRows.Add(cells);
+        }
+
+        // A restart's content belongs to the entire span, not just its first row.
+        // Grow the last non-exact row only when the combined region is too short.
+        for (var rowIndex = 0; rowIndex < measuredRows.Count; rowIndex++)
+        {
+            foreach (var cell in measuredRows[rowIndex].Where(cell => cell.Cell.VerticalMerge == VerticalMergeState.Restart))
+            {
+                var regionHeight = TableCellVerticalLayoutPlanner.ResolveRegionHeight(table, rowHeights, rowIndex, cell.Column);
+                var deficit = cell.RequiredHeight - regionHeight;
+                if (deficit <= 0)
+                    continue;
+                var endRow = ResolveVerticalMergeEndRow(table, rowIndex, cell.Column);
+                for (var target = endRow; target >= rowIndex; target--)
+                {
+                    if (table.Rows[target].HeightRule == TableRowHeightRule.Exact)
+                        continue;
+                    rowHeights[target] += deficit;
+                    break;
+                }
+            }
+        }
+
+        measuredRowHeights?.AddRange(rowHeights);
+        var y = top;
+        for (var rowIndex = 0; rowIndex < measuredRows.Count; rowIndex++)
+        {
+            var row = table.Rows[rowIndex];
+            var paintY = rowPositions is null ? y : rowPositions[rowIndex].Y;
+            var xShift = rowPositions is null ? 0 : rowPositions[rowIndex].XShift;
             if (paint)
             {
-                foreach (var cell in cells)
+                foreach (var cell in measuredRows[rowIndex])
                 {
                     var border = TableCellBorderVisualPlanner.Build(cell.Cell.Borders, PxPerPoint);
-                    var rect = new Rect(cell.X, y, cell.Width, rowHeight);
+                    var regionHeight = TableCellVerticalLayoutPlanner.ResolveRegionHeight(table, rowHeights, rowIndex, cell.Column);
+                    var rect = new Rect(cell.X + xShift, paintY, cell.Width, regionHeight);
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
                     _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
                         table.Formatting.Borders || _showTableGridlines, border.HasVisibleEdges ? border : null));
-                    var contentHeight = LayoutNestedCell(cell.Cell, blockIndex, 0, 0, cell.InnerWidth, false, depth);
                     var margins = cell.Cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
                     var offset = TableCellVerticalLayoutPlanner.ResolveContentOffset(cell.Cell.VerticalAlignment,
-                        rowHeight, contentHeight, (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
-                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + cell.LeftPad, y + cell.TopPad + offset,
+                        regionHeight, cell.RequiredHeight - (margins.TopPt + margins.BottomPt) * PxPerPoint,
+                        (margins.TopPt + margins.BottomPt) * PxPerPoint / 2);
+                    LayoutNestedCell(cell.Cell, blockIndex, cell.X + xShift + cell.LeftPad, paintY + cell.TopPad + offset,
                         cell.InnerWidth, true, depth, path, rowIndex, cell.Index, rect);
                 }
             }
-            y += rowHeight;
+            y += rowHeights[rowIndex];
         }
         return y - top;
     }

@@ -133,7 +133,8 @@ public static partial class BuiltInFunctions
 
             double orderRaw = sortOrderRaws.Count == 1 ? sortOrderRaws[0] : sortOrderRaws[k];
             if (!double.IsFinite(orderRaw)) return ErrorValue.Value;
-            int order = (int)orderRaw;
+            // Excel floors sort_order, including negative fractional values.
+            int order = (int)Math.Floor(orderRaw);
             if (order != 1 && order != -1) return ErrorValue.Value;
 
             keys[k] = (idx, order);

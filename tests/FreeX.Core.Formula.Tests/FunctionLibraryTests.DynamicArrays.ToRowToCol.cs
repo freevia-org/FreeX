@@ -104,12 +104,12 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void TorowAndTocol_IgnoreScalarErrorsLikeSingleCellArrays()
+    public void TorowAndTocol_PropagateScalarErrorsEvenWhenIgnoringArrayErrors()
     {
         var sheet = MakeSheet();
 
-        _eval.Evaluate("=TOROW(NA(),2)", sheet).Should().Be(ErrorValue.Calc);
-        _eval.Evaluate("=TOCOL(NA(),2)", sheet).Should().Be(ErrorValue.Calc);
+        _eval.Evaluate("=TOROW(NA(),2)", sheet).Should().Be(ErrorValue.NA);
+        _eval.Evaluate("=TOCOL(NA(),2)", sheet).Should().Be(ErrorValue.NA);
         _eval.Evaluate("=TOROW(NA())", sheet).Should().Be(ErrorValue.NA);
         _eval.Evaluate("=TOCOL(NA())", sheet).Should().Be(ErrorValue.NA);
     }

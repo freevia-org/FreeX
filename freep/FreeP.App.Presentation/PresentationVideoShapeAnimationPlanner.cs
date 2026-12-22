@@ -12,6 +12,7 @@ public sealed record PresentationVideoShapeAnimationState(
 {
     public double RotationDegrees { get; init; }
     public IReadOnlyList<PresentationVideoCharacterState> CharacterRanges { get; init; } = [];
+    public IReadOnlyList<PresentationVideoParagraphRangeState> ParagraphRanges { get; init; } = [];
 }
 
 public sealed record PresentationVideoCharacterState(uint Start, uint End, double Opacity);
@@ -60,10 +61,18 @@ public sealed class PresentationVideoShapeAnimationPlan
         foreach (var group in _tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
             var spin = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
-            if (spin is not null)
+            double rotation = spin is null ? 0 : Sample(spin, elapsedMs).RotationDegrees;
+            var paragraphs = group.Where(track => track.Playback.Animation.ParagraphRangeStart.HasValue)
+                .GroupBy(track => (track.Playback.Animation.ParagraphRangeStart!.Value, track.Playback.Animation.ParagraphRangeEnd!.Value))
+                .OrderBy(range => range.Key.Item1).ToArray();
+            if (paragraphs.Length > 0)
             {
-                var frame = Sample(spin, elapsedMs);
-                result.Add(new(group.Key, 1, 0, 0, 1, 1) { RotationDegrees = frame.RotationDegrees });
+                result.Add(new(group.Key, 1, 0, 0, 1, 1)
+                {
+                    RotationDegrees = rotation,
+                    ParagraphRanges = paragraphs.Select(range => new PresentationVideoParagraphRangeState(
+                        range.Key.Item1, range.Key.Item2, SampleVisibility(range, elapsedMs))).ToArray()
+                });
                 continue;
             }
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
@@ -73,12 +82,13 @@ public sealed class PresentationVideoShapeAnimationPlan
             {
                 result.Add(new(group.Key, 1, 0, 0, 1, 1)
                 {
+                    RotationDegrees = rotation,
                     CharacterRanges = ranges.Select(range => new PresentationVideoCharacterState(
                         range.Key.Item1, range.Key.Item2, SampleVisibility(range, elapsedMs))).ToArray()
                 });
                 continue;
             }
-            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+            var visibility = group.Where(track => track.Playback.Animation.Kind is not (AnimationKind.Motion or AnimationKind.Emphasis))
                 .OrderBy(track => track.StartMs).ToArray();
             var motion = group.FirstOrDefault(track => track.Playback.Animation.Kind == AnimationKind.Motion);
             var visibleTrack = visibility.LastOrDefault(track => track.StartMs <= elapsedMs)
@@ -87,7 +97,7 @@ public sealed class PresentationVideoShapeAnimationPlan
             var transform = motion is not null && elapsedMs >= motion.StartMs ? Sample(motion, elapsedMs) : visual;
             result.Add(new(group.Key, visual?.Opacity ?? 1,
                 transform?.TranslateXDip ?? 0, transform?.TranslateYDip ?? 0,
-                transform?.ScaleX ?? 1, transform?.ScaleY ?? 1));
+                transform?.ScaleX ?? 1, transform?.ScaleY ?? 1) { RotationDegrees = rotation });
         }
         return result;
     }
@@ -115,9 +125,9 @@ public static class PresentationVideoShapeAnimationPlanner
     private const int TargetIntervalMs = 125;
 
     /// <summary>
-    /// Supports whole top-level shapes and nonoverlapping character-range Appear/Fade
+    /// Supports whole top-level shapes and nonoverlapping paragraph/character-range Appear/Fade
     /// entrances and exits. Whole shapes also support FlyIn, Zoom and one motion path.
-    /// Standalone whole-shape Spin emphasis is also supported.
+    /// One whole-shape Spin can compose with visibility, translation or character fades.
     /// Unsupported or ambiguous tracks invalidate the entire plan rather than silently
     /// exporting a static or partially animated slide.
     /// </summary>
@@ -134,7 +144,7 @@ public static class PresentationVideoShapeAnimationPlanner
         var diagnostics = new List<PresentationVideoShapeAnimationDiagnostic>();
         var tracks = new List<PresentationVideoShapeAnimationPlan.Track>();
         var shapes = slide.Shapes.GroupBy(shape => shape.Id).ToDictionary(group => group.Key, group => group.ToArray());
-        var textOps = presentation is not null && slide.Animations.Any(a => a.HasCharacterRange)
+        var textOps = presentation is not null && slide.Animations.Any(a => a.HasCharacterRange || a.ParagraphRangeStart.HasValue || a.ParagraphRangeEnd.HasValue)
             ? SlideCompositor.Compose(presentation, slide, includeBackground: false, includeTemplateShapes: false)
                 .OfType<DrawOp.Shape>().Where(op => op.ShapeId != 0).GroupBy(op => op.ShapeId)
                 .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single())
@@ -142,8 +152,9 @@ public static class PresentationVideoShapeAnimationPlanner
         foreach (var animation in slide.Animations)
         {
             string? reason = animation.TriggerShapeId is not null ? "Interactive shape triggers require an input policy."
-                : animation.HasUnsupportedTextTarget || animation.ParagraphRangeStart.HasValue ||
-                  animation.ParagraphRangeEnd.HasValue ? "Malformed or paragraph text target is not supported."
+                : animation.HasUnsupportedTextTarget ||
+                  animation.ParagraphRangeStart.HasValue != animation.ParagraphRangeEnd.HasValue
+                    ? "Malformed text target is not supported."
                 : animation.RawPresetClass is not null ? "Unmodeled authored preset."
                 : animation.PreservedIterationXml is not null ||
                   (animation.BehaviorAutoReverse is { } flags &&
@@ -151,6 +162,13 @@ public static class PresentationVideoShapeAnimationPlanner
                     ? "Text iteration or mixed behavior timing is not supported."
                 : animation.ShapeId == 0 || !shapes.TryGetValue(animation.ShapeId, out var matches) || matches.Length != 1
                     ? "Target must be a unique top-level shape."
+                : animation.ParagraphRangeStart is uint paragraphStart &&
+                    (!IsValidParagraphTarget(matches![0], paragraphStart, animation.ParagraphRangeEnd!.Value, textOps))
+                    ? "Paragraph target or text layout is invalid or unsupported."
+                : animation.ParagraphRangeStart.HasValue &&
+                    (animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit) ||
+                     animation.Preset is not (AnimationPreset.Appear or AnimationPreset.Fade))
+                    ? "Only paragraph-range Appear and Fade entrances/exits are supported."
                 : animation.HasCharacterRange && (matches![0].Kind != SlideShapeKind.AutoShape ||
                     matches[0].IsHidden || matches[0].RotationDeg != 0 || matches[0].FlipH || matches[0].FlipV ||
                     !Scene3dProjectionPlanner.Plan(new(0, 0, 1, 1), matches[0].Effects?.Scene3d?.CameraPreset).IsIdentity ||
@@ -211,10 +229,22 @@ public static class PresentationVideoShapeAnimationPlanner
 
         foreach (var group in tracks.GroupBy(track => track.Playback.Animation.ShapeId))
         {
-            if (group.Any(track => track.Playback.Animation.Kind == AnimationKind.Emphasis))
+            int spins = group.Count(track => track.Playback.Animation.Kind == AnimationKind.Emphasis);
+            if (spins > 1 || (spins > 0 && group.Any(track => track.Playback.Animation.Preset == AnimationPreset.Zoom)))
             {
-                if (group.Count() != 1)
-                    diagnostics.Add(new(group.Key, "Spin cannot be composed with other tracks on the same shape."));
+                diagnostics.Add(new(group.Key, "Multiple Spins or Spin with Zoom cannot be composed by the video sampler."));
+                continue;
+            }
+            var paragraphs = group.Where(track => track.Playback.Animation.ParagraphRangeStart.HasValue)
+                .GroupBy(track => (Start: track.Playback.Animation.ParagraphRangeStart!.Value, End: track.Playback.Animation.ParagraphRangeEnd!.Value))
+                .OrderBy(range => range.Key.Start).ToArray();
+            if (paragraphs.Length > 0)
+            {
+                if (group.Any(track => !track.Playback.Animation.ParagraphRangeStart.HasValue &&
+                        track.Playback.Animation.Kind != AnimationKind.Emphasis) ||
+                    paragraphs.Where((range, i) => i > 0 && range.Key.Start <= paragraphs[i - 1].Key.End).Any() ||
+                    paragraphs.Any(range => !ValidVisibility(range)))
+                    diagnostics.Add(new(group.Key, "Conflicting paragraph-range tracks cannot be composed by the video sampler."));
                 continue;
             }
             var ranges = group.Where(track => track.Playback.Animation.HasCharacterRange)
@@ -222,13 +252,13 @@ public static class PresentationVideoShapeAnimationPlanner
                 .OrderBy(range => range.Key.Start).ToArray();
             if (ranges.Length > 0)
             {
-                if (group.Any(track => !track.Playback.Animation.HasCharacterRange) ||
+                if (group.Any(track => !track.Playback.Animation.HasCharacterRange && track.Playback.Animation.Kind != AnimationKind.Emphasis) ||
                     ranges.Where((range, i) => i > 0 && range.Key.Start <= ranges[i - 1].Key.End).Any() ||
                     ranges.Any(range => !ValidVisibility(range)))
                     diagnostics.Add(new(group.Key, "Conflicting character-range tracks cannot be composed by the video sampler."));
                 continue;
             }
-            var visibility = group.Where(track => track.Playback.Animation.Kind != AnimationKind.Motion)
+            var visibility = group.Where(track => track.Playback.Animation.Kind is not (AnimationKind.Motion or AnimationKind.Emphasis))
                 .OrderBy(track => track.StartMs).ToArray();
             var motions = group.Where(track => track.Playback.Animation.Kind == AnimationKind.Motion).ToArray();
             if (motions.Length > 1 || visibility.Length > 2 ||
@@ -379,6 +409,35 @@ public static class PresentationVideoShapeAnimationPlanner
     private static bool IsValidCharacterTarget(SlideShape shape, uint start, uint end) =>
         SlideShowCharacterRangeGeometry.IsValid(shape, start, end) &&
         shape.PlainText.AsSpan((int)start, (int)(end - start + 1)).ContainsAnyExcept('\n');
+
+    private static bool IsValidParagraphTarget(SlideShape shape, uint start, uint end, Dictionary<uint, DrawOp.Shape>? textOps)
+    {
+        try
+        {
+            PresentationVideoParagraphLayerPlanner.PlanOpacities(shape, [new(start, end, 1)]);
+            return textOps is null || (textOps.TryGetValue(shape.Id, out var op) &&
+                IsSupportedParagraphTransform(shape, op) &&
+                op.Text is { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } text &&
+                text.Paragraphs.Count == shape.TextBody!.Paragraphs.Count &&
+                text.Paragraphs.All(p => TextLayoutPlanner.PlanParagraphRenderRoute(p, text) == TextParagraphRenderRoute.Plain));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSupportedParagraphTransform(SlideShape shape, DrawOp.Shape op)
+    {
+        // Paragraph opacity is applied in text-layout coordinates before the normal
+        // shape transform. No axis-aligned clipping or rotated bounding box is needed.
+        var bounds = op.BoundsDip;
+        return double.IsFinite(shape.RotationDeg) && op.RotationDeg == shape.RotationDeg &&
+            !op.FlipH && !op.FlipV && string.IsNullOrEmpty(op.Effects?.Scene3dCameraPreset) &&
+            double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
+            double.IsFinite(bounds.Width) && bounds.Width > 0 &&
+            double.IsFinite(bounds.Height) && bounds.Height > 0;
+    }
 
     private static bool IsValidPath(MotionPath? path) =>
         path is not null && string.Equals(path.Origin, "parent", StringComparison.OrdinalIgnoreCase) &&

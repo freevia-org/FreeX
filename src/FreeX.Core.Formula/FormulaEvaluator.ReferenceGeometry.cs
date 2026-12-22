@@ -223,6 +223,14 @@ public sealed partial class FormulaEvaluator
         {
             case "OFFSET": return ResolveOffsetGeometry(node, context, names, depth, budget);
             case "INDEX": return ResolveIndexGeometry(node, context, names, depth, budget);
+            case "XLOOKUP":
+            {
+                var value = EvaluateXlookupAsReference(node, context);
+                if (value is ErrorValue error) return GeometryError(error);
+                if (value is not RangeValue range) return GeometryUnsupported();
+                return GeometryFromCoordinates(range.SheetName, range.StartRow, range.StartCol,
+                    range.StartRow + (uint)range.RowCount - 1, range.StartCol + (uint)range.ColCount - 1, context);
+            }
             case "NA":
             {
                 var value = EvaluateNode(node, context);

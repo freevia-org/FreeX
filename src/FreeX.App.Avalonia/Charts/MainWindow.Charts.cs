@@ -405,6 +405,9 @@ public sealed partial class MainWindow
         _selectedDrawingObjectId = chart.Id;
         _selectedChartElementChartId = chart.Id;
         _selectedChartElement = element is { IsChartArea: false } ? element : null;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Chart);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(status ?? UiText.Format("ChartLoc_SelectedChart", ChartDisplayName(chart)));
     }
 
@@ -452,6 +455,12 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
+        _selectedDrawingObjectKind = SelectionPaneObjectKind.Chart;
+        _selectedDrawingObjectId = command.ChartId;
+        _selectedChartElementChartId = command.ChartId;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Chart);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(UiText.Format("ChartLoc_InsertedChartFrom", chartType, FormatCellReference(range.Start)));
     }
 

@@ -660,6 +660,15 @@ public static partial class BuiltInFunctions
 
         int kIndex = needsK ? args.Count - 1 : -1;
 
+        // Functions 1–13 use the reference form. Computed arrays and scalar values
+        // are accepted by the array form (14–19), but Excel rejects them here.
+        if (!needsK)
+            for (int i = 2; i < args.Count; i++)
+                if (args[i] is not ErrorValue &&
+                    args[i] is not RangeValue { IsSheetReference: true } &&
+                    args[i] is not UnionValue)
+                    return ErrorValue.Value;
+
         if (funcNum == 3)
             return AggregateCountA(args, ctx, kIndex, ignoreErrors, ignoreHiddenRows, ignoreNestedAggregates);
         if (funcNum is >= 1 and <= 11)
