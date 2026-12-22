@@ -41,7 +41,6 @@ internal sealed partial class BackstageView : Window
     private readonly AvaloniaSisterBackstageTheme BackstageTheme;
     private readonly IBrush LinkBrush;
     private static readonly IBrush TileBorderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xD0, 0xD7, 0xE5));
-    private static readonly IBrush TileInnerBorderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xE2, 0xE6, 0xEF));
     private static readonly IBrush SeparatorBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD));
     private static readonly IBrush WpfScrollTrackBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0));
     private static readonly IBrush WpfScrollThumbBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xCD, 0xCD, 0xCD));
@@ -189,7 +188,6 @@ internal sealed partial class BackstageView : Window
     private Control BuildNewPane()
     {
         // The shared template gallery: built-in templates plus the user's personal .dotx/.dotm files.
-        // This renderer draws plain page tiles; the page-one miniature marks are WPF-only for now.
         var gallery = _session.BuildTemplateGallery();
         var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
         content.Children.Add(CreateHeading(gallery.Heading));
@@ -209,7 +207,7 @@ internal sealed partial class BackstageView : Window
                 var tiles = new WrapPanel { Orientation = Orientation.Horizontal };
                 foreach (var tile in section.Tiles)
                 {
-                    var control = CreateTemplateTile(tile.Caption, tile.Invoke);
+                    var control = CreateTemplateTile(tile);
                     control.Margin = new Thickness(0, 0, 18, 14);
                     AutomationProperties.SetAutomationId(control, tile.AutomationId);
                     AutomationProperties.SetName(control, tile.Caption);
@@ -874,7 +872,7 @@ internal sealed partial class BackstageView : Window
         return scroll;
     }
 
-    private Control CreateTemplateTile(string caption, Action action)
+    private Control CreateTemplateTile(FreeWTemplateTile tile)
     {
         var preview = new Border
         {
@@ -883,30 +881,38 @@ internal sealed partial class BackstageView : Window
             Background = Brushes.White,
             BorderBrush = TileBorderBrush,
             BorderThickness = new Thickness(1),
-            Child = new Border
-            {
-                Margin = new Thickness(18),
-                Background = Brushes.White,
-                BorderBrush = TileInnerBorderBrush,
-                BorderThickness = new Thickness(1),
-            },
+            Child = new TemplateThumbnail(tile.Thumbnail, PrimaryInk, SecondaryInk, LinkBrush),
         };
         var stack = new StackPanel
         {
-            Margin = new Thickness(0, 0, 18, 0),
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Width = BackstageTheme.TileWidth,
         };
         stack.Children.Add(preview);
         stack.Children.Add(new TextBlock
         {
-            Text = caption,
+            Text = tile.Caption,
             Foreground = PrimaryInk,
             FontSize = 13,
             Margin = new Thickness(0, 8, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
         });
-        stack.PointerPressed += (_, _) => action();
-        return stack;
+        var button = new Button
+        {
+            Content = stack,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        button.Click += (_, _) =>
+        {
+            try { tile.Invoke(); }
+            catch (Exception ex) { RibbonCommandFaultReporter.Report(ex, tile.AutomationId); }
+        };
+        return button;
     }
 
     private Control BuildSaveAsInlineEditor(
