@@ -50,7 +50,67 @@ public sealed record SlideShowMediaPlaybackProjectionPlan(
 
 public sealed record SlideShowMediaCaptionProjectionPlan(
     PresentationMediaTranscriptCueDescriptor? Cue,
-    PresentationMediaOverlayPlacement? Placement);
+    PresentationMediaOverlayPlacement? Placement)
+{
+    public IReadOnlyList<SlideShowMediaCaptionViewPlan> Views { get; init; } = [];
+}
+
+public sealed record SlideShowMediaCaptionViewPlan(
+    int CueIndex, PresentationMediaTranscriptCueDescriptor Cue, PresentationMediaOverlayPlacement Placement);
+
+/// <summary>Per-playback display offsets, retained until a cue expires or playback seeks.</summary>
+public sealed class SlideShowCaptionDisplayState
+{
+    private PresentationMediaTranscriptTrackDescriptor? _track;
+    private TimeSpan? _position;
+    private readonly Dictionary<int, (double X, double Y)> _offsets = new();
+
+    public void Reset()
+    {
+        _track = null;
+        _position = null;
+        _offsets.Clear();
+    }
+
+    internal void Begin(PresentationMediaTranscriptTrackDescriptor? track, TimeSpan? position)
+    {
+        if (!ReferenceEquals(_track, track) || position is null || (_position is { } previous && position < previous))
+            Reset();
+        _track = track;
+        _position = position;
+    }
+
+    internal bool TryRestore(int index, PresentationMediaOverlayPlacement proposed,
+        out PresentationMediaOverlayPlacement restored)
+    {
+        restored = proposed;
+        if (!_offsets.TryGetValue(index, out var offset))
+            return false;
+        var media = proposed.MediaBounds;
+        var box = proposed.CaptionBounds;
+        restored = proposed with
+        {
+            CaptionBounds = box with
+            {
+                X = Math.Clamp(box.X + offset.X * media.Width, media.X, Math.Max(media.X, media.X + media.Width - box.Width)),
+                Y = Math.Clamp(box.Y + offset.Y * media.Height, media.Y, Math.Max(media.Y, media.Y + media.Height - box.Height))
+            }
+        };
+        return true;
+    }
+
+    internal void Complete(IEnumerable<(int Index, PresentationMediaOverlayPlacement Proposed,
+        PresentationMediaOverlayPlacement Resolved)> placements)
+    {
+        _offsets.Clear();
+        foreach (var (index, proposed, resolved) in placements)
+        {
+            var media = proposed.MediaBounds;
+            _offsets[index] = ((resolved.CaptionBounds.X - proposed.CaptionBounds.X) / Math.Max(1, media.Width),
+                (resolved.CaptionBounds.Y - proposed.CaptionBounds.Y) / Math.Max(1, media.Height));
+        }
+    }
+}
 
 public readonly record struct SlideShowMediaTrimWindow(
     TimeSpan Start,
@@ -172,14 +232,18 @@ public static class SlideShowMediaInteractionPlanner
         double slideWidthDip,
         double slideHeightDip,
         double canvasWidth,
-        double canvasHeight)
+        double canvasHeight,
+        SlideShowCaptionDisplayState? displayState = null)
     {
-        var cue = playbackPosition is { } position
-            ? PresentationMediaTranscriptPlanner.FindActiveCue(captionTrack, position)
-            : null;
+        displayState?.Begin(captionTrack, playbackPosition);
+        var active = playbackPosition is { } position
+            ? PresentationMediaTranscriptPlanner.FindActiveCues(captionTrack, position)
+            : [];
+        var cue = active.Count > 0 ? active[0].Cue : null;
         if (activeSlide is null
             || SlideShapeTraversal.FindById(activeSlide, shapeId) is not { Media: not null } shape)
         {
+            displayState?.Reset();
             return new(cue, null);
         }
 
@@ -189,16 +253,64 @@ public static class SlideShowMediaInteractionPlanner
             slideHeightDip,
             canvasWidth,
             canvasHeight);
-        return new(
-            cue,
-            PresentationMediaTranscriptPlanner.PlanOverlayPlacement(
+        var placement = PresentationMediaTranscriptPlanner.PlanOverlayPlacement(
                 new PresentationMediaOverlayPlacementRequest(
                     bounds,
                     canvasWidth,
                     canvasHeight,
                     useFullScreen,
                     cue,
-                    captionTrack?.Regions)));
+                    captionTrack?.Regions));
+        var proposedViews = active.Select(item => (item.Index, item.Cue,
+            Placement: PresentationMediaTranscriptPlanner.PlanOverlayPlacement(
+                new PresentationMediaOverlayPlacementRequest(bounds, canvasWidth, canvasHeight,
+                    useFullScreen, item.Cue, captionTrack?.Regions)))).ToArray();
+        var views = new Dictionary<int, SlideShowMediaCaptionViewPlan>();
+        var placements = new List<(int Index, PresentationMediaOverlayPlacement Proposed, PresentationMediaOverlayPlacement Resolved)>();
+        // Reserve retained positions before placing newly active cues.
+        foreach (var item in proposedViews.OrderByDescending(item => displayState is not null &&
+                     displayState.TryRestore(item.Index, item.Placement, out _)))
+        {
+            var proposed = item.Placement;
+            var restored = proposed;
+            displayState?.TryRestore(item.Index, proposed, out restored);
+            var resolved = AvoidCaptionCollisions(restored, views.Values.Select(view => view.Placement.CaptionBounds),
+                item.Cue.WritingMode != PresentationMediaTranscriptCueWritingMode.Horizontal);
+            views.Add(item.Index, new(item.Index, item.Cue, resolved));
+            placements.Add((item.Index, proposed, resolved));
+        }
+        displayState?.Complete(placements);
+        return new(cue, placement) { Views = proposedViews.Select(item => views[item.Index]).ToArray() };
+    }
+
+    // Keep the authored anchor unless it collides. Search along the block axis, preferring
+    // the leading direction for horizontal cues. This is a bounded approximation of WebVTT layout.
+    private static PresentationMediaOverlayPlacement AvoidCaptionCollisions(
+        PresentationMediaOverlayPlacement placement, IEnumerable<LayoutRect> occupied, bool vertical)
+    {
+        var boxes = occupied.ToArray();
+        var original = placement.CaptionBounds;
+        var media = placement.MediaBounds;
+        static bool Intersects(LayoutRect a, LayoutRect b) =>
+            a.X < b.X + b.Width && a.X + a.Width > b.X && a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
+        if (!boxes.Any(box => Intersects(original, box)))
+            return placement;
+
+        var candidates = boxes.SelectMany(box => vertical
+            ? new[] { box.X - original.Width, box.X + box.Width }
+            : new[] { box.Y - original.Height, box.Y + box.Height })
+            .Distinct()
+            .OrderBy(value => Math.Abs(value - (vertical ? original.X : original.Y)))
+            .ThenBy(value => value);
+        foreach (var value in candidates)
+        {
+            var moved = vertical ? original with { X = value } : original with { Y = value };
+            if (moved.X < media.X || moved.Y < media.Y || moved.X + moved.Width > media.X + media.Width ||
+                moved.Y + moved.Height > media.Y + media.Height || boxes.Any(box => Intersects(moved, box)))
+                continue;
+            return placement with { CaptionBounds = moved };
+        }
+        return placement;
     }
 
     public static SlideShowMediaClickPlan PlanClick(
