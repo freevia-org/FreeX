@@ -4861,13 +4861,22 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(rule);
 
-        var command = CreateSetSelectedRangeDataValidationCommand(rule);
-        if (command is null)
+        var source = rule.CloneWithNewIdentity(GetCurrentSelectedRanges()[0]);
+        IWorkbookCommand CreateCommand()
+        {
+            var rebased = DataValidationService.RebaseRule(source, GetCurrentSelectedRanges()[0], ActiveSheet.Name);
+            return CreateSetSelectedRangeDataValidationCommand(rebased)
+                ?? new CompositeWorkbookCommand("Data Validation", []);
+        }
+
+        if (CreateSetSelectedRangeDataValidationCommand(source) is null)
             return WorkbookDataValidationMutationResult.NoMutation();
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
         if (!result.Success)
             return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: false);
+        if (result.IsNoOp)
+            return WorkbookDataValidationMutationResult.NoMutation();
 
         ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
         return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: true);
@@ -4891,7 +4900,26 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(existingRule);
 
+        var source = rule.CloneWithNewIdentity(GetCurrentSelectedRanges()[0]);
+        var match = existingRule.CloneWithNewIdentity(existingRule.AppliesTo, existingRule.AdditionalRanges);
+        IWorkbookCommand CreateCommand()
+        {
+            var rebased = DataValidationService.RebaseRule(source, GetCurrentSelectedRanges()[0], ActiveSheet.Name);
+            return CreateMatchingDataValidationCommand(rebased, match);
+        }
+
         var activeSheetId = ActiveSheet.Id;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, CreateCommand);
+        if (!result.Success)
+            return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: false);
+        if (result.IsNoOp)
+            return WorkbookDataValidationMutationResult.NoMutation();
+        ApplySuccessfulWorkbookMetadataResult(activeSheetId);
+        return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: true);
+    }
+
+    private IWorkbookCommand CreateMatchingDataValidationCommand(DataValidation rule, DataValidation existingRule)
+    {
         var selectedRanges = GetCurrentSelectedRanges();
         var commands = new List<IWorkbookCommand>();
         foreach (var sheetId in CurrentGroupedEditSheetIds())
@@ -4946,13 +4974,7 @@ public sealed partial class WorkbookSession : IDisposable
             commands.AddRange(matches);
         }
 
-        var command = ToCommand("Data Validation", commands);
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
-        if (!result.Success)
-            return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: false);
-
-        ApplySuccessfulWorkbookMetadataResult(activeSheetId);
-        return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: true);
+        return ToCommand("Data Validation", commands);
     }
 
     public WorkbookCellEditResult PasteLinkFromClipboardAtActiveCell(
@@ -5316,13 +5338,17 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookDataValidationMutationResult ClearSelectedRangeDataValidation()
     {
-        var command = CreateClearSelectedRangeDataValidationCommand();
-        if (command is null)
+        if (CreateClearSelectedRangeDataValidationCommand() is null)
             return WorkbookDataValidationMutationResult.NoMutation();
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        var result = _cellEditService.ExecuteRepeatableEditCommand(
+            Workbook,
+            () => CreateClearSelectedRangeDataValidationCommand()
+                ?? new CompositeWorkbookCommand("Clear Data Validation", []));
         if (!result.Success)
             return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: false);
+        if (result.IsNoOp)
+            return WorkbookDataValidationMutationResult.NoMutation();
 
         ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
         return WorkbookDataValidationMutationResult.FromEditResult(result, mutated: true);
