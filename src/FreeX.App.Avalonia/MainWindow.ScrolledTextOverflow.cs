@@ -23,7 +23,8 @@ public sealed partial class MainWindow
         IReadOnlyList<ColMetric> columns,
         IReadOnlyDictionary<uint, double> rowTops,
         IReadOnlyDictionary<uint, double> columnLefts,
-        double zoom)
+        double zoom,
+        bool splitBand = false)
     {
         var sheet = _session.ActiveSheet;
         if (sheet.GetContentUsedRange() is not { } used)
@@ -31,8 +32,8 @@ public sealed partial class MainWindow
 
         // Overflow cannot cross a frozen or split divider. Only the scrolling band can
         // have a source beyond the displayed columns.
-        var pinned = _session.Viewport.SplitPanes?.LeftColumns.Count ?? 0;
-        var frozen = _session.GetEffectiveFrozenCols();
+        var pinned = splitBand ? 0 : _session.Viewport.SplitPanes?.LeftColumns.Count ?? 0;
+        var frozen = splitBand ? 0 : _session.GetEffectiveFrozenCols();
         var first = 0;
         while (first < columns.Count && (first < pinned || columns[first].Col <= frozen))
             first++;
@@ -41,7 +42,9 @@ public sealed partial class MainWindow
 
         var firstCol = columns[first].Col;
         var lastCol = columns[^1].Col;
-        var minimumCol = Math.Max(frozen, pinned > 0 ? columns[pinned - 1].Col : 0u) + 1;
+        var minimumCol = splitBand
+            ? _session.Viewport.SplitPanes?.Column ?? 1u
+            : Math.Max(frozen, pinned > 0 ? columns[pinned - 1].Col : 0u) + 1;
         var searchLeft = firstCol > minimumCol && used.Start.Col < firstCol;
         var searchRight = lastCol < used.End.Col;
         if (!searchLeft && !searchRight)
