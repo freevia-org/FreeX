@@ -269,16 +269,6 @@ public static partial class BuiltInFunctions
             .Replace("\r", "");
         string whitespaceStripped = text;
 
-        // A literal '.' that is neither the declared decimal_separator nor the declared
-        // group_separator is not a valid character in NUMBERVALUE's input text -- e.g.
-        // NUMBERVALUE("3.5","X","Y") must reject the stray '.' as #VALUE!, not silently
-        // parse it as a decimal point via the later InvariantCulture double.TryParse (which
-        // treats "." as a decimal point regardless of what decSep/grpSep were declared).
-        // Only check when neither separator IS "." -- when either one legitimately uses '.'
-        // the normal group-strip/decSep-substitution below handles it correctly.
-        if (decSep != "." && grpSep != "." && text.Contains('.', StringComparison.Ordinal))
-            return ErrorValue.Value;
-
         var decimalIndex = text.IndexOf(decSep, StringComparison.Ordinal);
         if (decimalIndex >= 0 &&
             text.IndexOf(grpSep, decimalIndex + decSep.Length, StringComparison.Ordinal) >= 0)
@@ -295,6 +285,10 @@ public static partial class BuiltInFunctions
         // Measured against Excel: a trailing sign is #VALUE! ("5-"), "$" and "(...)" are accepted
         // alongside any number of percent signs, and exponent overflow is #VALUE! rather than #NUM!.
         if (ExcelNumberTextGrammar.TryParseLenient(text, out var v))
+            return double.IsFinite(v) ? NumberResult(v) : ErrorValue.Value;
+
+        // Excel also accepts ordinary grouped numeric syntax when the supplied separators leave it intact.
+        if (ExcelNumberTextGrammar.TryParseStrict(text, out v))
             return double.IsFinite(v) ? NumberResult(v) : ErrorValue.Value;
 
         // Excel also recognizes date/time text with custom separators. A declared decimal
