@@ -13,6 +13,43 @@ namespace FreeP.App.Avalonia.Tests;
 public sealed class VideoCharacterRangeRasterTests
 {
     [Fact]
+    public async Task SpinRotatesCharacterClipsWithTheShape()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var deck = Presentation.CreateEmpty();
+            var slide = deck.Slides[0];
+            var shape = new SlideShape
+            {
+                Id = 7, OffsetXEmu = 250 * 9525, OffsetYEmu = 200 * 9525,
+                ExtentCxEmu = 400 * 9525, ExtentCyEmu = 150 * 9525,
+                TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "FIRST SECOND", FontSizePt = 30 } } } } }
+            };
+            slide.Shapes.Add(shape);
+            using var measure = SlideCanvas.CreateCharacterRangeMeasure(deck, slide);
+            var rects = Assert.IsAssignableFrom<IReadOnlyList<LayoutRect>>(measure.Measure(shape, 0, 4));
+            byte[] Render(double opacity) => Pixels(SlideRenderer.RenderAnimatedToBytes(deck, 0, 960, 540,
+                [new(7, 1, 0, 0, 1, 1) { RotationDegrees = 90, CharacterRanges = [new(0, 4, opacity)] }]));
+            var hidden = Render(0);
+            var shown = Render(1);
+            int changed = 0, outside = 0;
+            double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
+            for (int y = 0; y < 540; y++)
+            for (int x = 0; x < 960; x++)
+            {
+                int i = (y * 960 + x) * 4;
+                if (hidden.AsSpan(i, 4).SequenceEqual(shown.AsSpan(i, 4))) continue;
+                changed++;
+                if (!rects.Any(r => x >= (725 - r.Y - r.Height) * sx - 3 && x <= (725 - r.Y) * sx + 3 &&
+                                    y >= (r.X - 175) * sy - 3 && y <= (r.X + r.Width - 175) * sy + 3)) outside++;
+            }
+            Assert.True(changed > 10);
+            Assert.Equal(0, outside);
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task NativeMeasurementFailureIsReportedBeforeRendering()
     {
         var ran = await HeadlessUiThread.Run(() =>

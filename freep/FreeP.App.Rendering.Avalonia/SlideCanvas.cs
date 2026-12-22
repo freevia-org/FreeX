@@ -390,7 +390,8 @@ public sealed partial class SlideCanvas : Control
                 {
                     if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
                     {
-                        RenderVideoCharacterShape(context, characterShape, state);
+                        using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
+                            RenderVideoCharacterShape(context, characterShape, state);
                         continue;
                     }
                     if (state!.Opacity <= 0) continue;

@@ -447,21 +447,112 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
-    public void SpinCannotSilentlyOverrideAnotherTrackOnTheSameShape()
+    public void SpinComposesWithFadeAndMotionAtTheirOwnTimes()
     {
         var slide = SlideWithShapes(1, 2);
+        var path = new MotionPath();
+        path.Segments.Add(MotionPathSegment.MoveTo(0, 0));
+        path.Segments.Add(MotionPathSegment.LineTo(0.5, 0.25));
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 400
         });
         slide.Animations.Add(new ShapeAnimation
         {
-            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade
+            ShapeId = 1, Kind = AnimationKind.Motion, Motion = path,
+            Trigger = AnimationTrigger.WithPrevious, DurationMs = 400
         });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", Trigger = AnimationTrigger.WithPrevious, DelayMs = 100, DurationMs = 400
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var beforeSpin = State(plan, 100, 1);
+        Assert.Equal(0.25, beforeSpin.Opacity, 3);
+        Assert.Equal(0, beforeSpin.RotationDegrees, 3);
+        var middle = State(plan, 300, 1);
+        Assert.Equal(0.75, middle.Opacity, 3);
+        Assert.Equal(300, middle.TranslateXDip, 3);
+        Assert.Equal(112.5, middle.TranslateYDip, 3);
+        Assert.Equal(90, middle.RotationDegrees, 3);
+        var end = State(plan, 500, 1);
+        Assert.Equal(1, end.Opacity);
+        Assert.Equal(400, end.TranslateXDip, 3);
+        Assert.Equal(180, end.RotationDegrees, 3);
+        Assert.Contains(100, plan.SampleOffsetsMs);
+        Assert.Contains(300, plan.SampleOffsetsMs);
+    }
+
+    [Fact]
+    public void SpinComposesWithCharacterFadeWithoutFadingTheBody()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Shapes[0].Text = "ABCD";
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, CharacterRangeStart = 0, CharacterRangeEnd = 1,
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = 400
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", Trigger = AnimationTrigger.WithPrevious, DurationMs = 400
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        var middle = State(plan, 200, 1);
+        Assert.Equal(1, middle.Opacity);
+        Assert.Equal(0.5, Assert.Single(middle.CharacterRanges).Opacity, 3);
+        Assert.Equal(90, middle.RotationDegrees, 3);
+        var shape = new DrawOp.Shape { SlideOwnedShapeId = 1, BoundsDip = new(10, 20, 80, 40) };
+        Assert.True(PresentationVideoAnimationTimeline.TryGetTransform(shape,
+            new Dictionary<uint, PresentationVideoShapeAnimationState> { [1] = middle }, out _, out var matrix));
+        Assert.Equal(50, 50 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(40, 50 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+        Assert.Equal(50, 60 * matrix.M11 + 40 * matrix.M21 + matrix.OffsetX, 3);
+        Assert.Equal(50, 60 * matrix.M12 + 40 * matrix.M22 + matrix.OffsetY, 3);
+    }
+
+    [Fact]
+    public void SpinPreservesFlyInTranslationAndVisibility()
+    {
+        var slide = SlideWithShapes(1);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.FlyIn,
+            EffectSubtype = "fromLeft", DurationMs = 400
+        });
+        var baseline = Plan(slide);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin,
+            EffectSubtype = "halfSpin", Trigger = AnimationTrigger.WithPrevious, DurationMs = 400
+        });
+        var mixed = Plan(slide);
+        Assert.True(mixed.CanRender, string.Join("; ", mixed.Diagnostics));
+        var expected = State(baseline, 200, 1);
+        var actual = State(mixed, 200, 1);
+        Assert.Equal(expected.Opacity, actual.Opacity, 3);
+        Assert.Equal(expected.TranslateXDip, actual.TranslateXDip, 3);
+        Assert.Equal(expected.TranslateYDip, actual.TranslateYDip, 3);
+        Assert.Equal(90, actual.RotationDegrees, 3);
+    }
+
+    [Fact]
+    public void AmbiguousSpinCombinationsAreRejected()
+    {
+        var slide = SlideWithShapes(1, 2);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin });
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin });
         Assert.False(Plan(slide).CanRender);
         slide.Animations[1].ShapeId = 2;
         Assert.True(Plan(slide).CanRender);
         slide.Animations[0].Preset = AnimationPreset.Teeter;
+        Assert.False(Plan(slide).CanRender);
+        slide.Animations[0].Preset = AnimationPreset.Spin;
+        slide.Animations[1] = new ShapeAnimation { ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Zoom };
         Assert.False(Plan(slide).CanRender);
     }
 

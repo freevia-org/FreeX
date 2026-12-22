@@ -551,7 +551,9 @@ public sealed partial class SlideCanvas : FrameworkElement
             {
                 if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
                 {
+                    dc.PushTransform(new MatrixTransform(new Matrix(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.OffsetX, matrix.OffsetY)));
                     RenderVideoCharacterShape(dc, characterShape, state);
+                    dc.Pop();
                     continue;
                 }
                 if (state!.Opacity <= 0) continue;
