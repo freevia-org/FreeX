@@ -416,7 +416,7 @@ public static class PresentationVideoShapeAnimationPlanner
         {
             PresentationVideoParagraphLayerPlanner.PlanOpacities(shape, [new(start, end, 1)]);
             return textOps is null || (textOps.TryGetValue(shape.Id, out var op) &&
-                ShapeTransformPlanner.PlanShapeTextRenderTransform(op).IsIdentity &&
+                IsSupportedParagraphTransform(shape, op) &&
                 op.Text is { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } text &&
                 text.Paragraphs.Count == shape.TextBody!.Paragraphs.Count &&
                 text.Paragraphs.All(p => TextLayoutPlanner.PlanParagraphRenderRoute(p, text) == TextParagraphRenderRoute.Plain));
@@ -425,6 +425,18 @@ public static class PresentationVideoShapeAnimationPlanner
         {
             return false;
         }
+    }
+
+    private static bool IsSupportedParagraphTransform(SlideShape shape, DrawOp.Shape op)
+    {
+        // Paragraph opacity is applied in text-layout coordinates before the normal
+        // shape transform. No axis-aligned clipping or rotated bounding box is needed.
+        var bounds = op.BoundsDip;
+        return double.IsFinite(shape.RotationDeg) && op.RotationDeg == shape.RotationDeg &&
+            !op.FlipH && !op.FlipV && string.IsNullOrEmpty(op.Effects?.Scene3dCameraPreset) &&
+            double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
+            double.IsFinite(bounds.Width) && bounds.Width > 0 &&
+            double.IsFinite(bounds.Height) && bounds.Height > 0;
     }
 
     private static bool IsValidPath(MotionPath? path) =>

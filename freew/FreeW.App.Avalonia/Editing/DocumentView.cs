@@ -1267,6 +1267,27 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    internal double PreviewPageTopDip(int pageIndex)
+    {
+        var count = PageCount;
+        return _surfacePlan.RenderedPageTopDip(Math.Clamp(pageIndex, 0, Math.Max(0, count - 1)));
+    }
+
+    internal int PreviewPageAtDip(double y)
+    {
+        var low = 0;
+        var high = Math.Max(0, PageCount - 1);
+        while (low < high)
+        {
+            var middle = low + (high - low + 1) / 2;
+            if (PreviewPageTopDip(middle) <= y)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+        return low;
+    }
+
     /// <summary>Zero-based page index of the current caret position (for "Page X of Y" in the status bar).</summary>
     public int CaretPageIndex
     {

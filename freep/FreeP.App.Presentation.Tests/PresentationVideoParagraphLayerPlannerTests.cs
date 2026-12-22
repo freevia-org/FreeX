@@ -95,9 +95,12 @@ public sealed class PresentationVideoParagraphLayerPlannerTests
     public void UnsupportedLayoutsAndUnmaskableContentAreRejected()
     {
         var shape = Shape();
-        shape.RotationDeg = 10;
+        shape.RotationDeg = double.NaN;
         Assert.Throws<NotSupportedException>(() => PresentationVideoParagraphLayerPlanner.Plan(shape, [new(0, 0, 1)]));
         shape.RotationDeg = 0;
+        shape.FlipH = true;
+        Assert.Throws<NotSupportedException>(() => PresentationVideoParagraphLayerPlanner.Plan(shape, [new(0, 0, 1)]));
+        shape.FlipH = false;
         shape.TextBody!.Paragraphs[0].BulletKind = BulletKind.Image;
         Assert.Throws<NotSupportedException>(() => PresentationVideoParagraphLayerPlanner.Plan(shape, [new(0, 0, 1)]));
         shape.TextBody.Paragraphs[0].BulletKind = BulletKind.None;
