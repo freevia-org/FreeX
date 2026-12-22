@@ -607,6 +607,9 @@ public static partial class BuiltInFunctions
         number = 0;
         error = ErrorValue.Value;
 
+        // ISODD and ISEVEN reject logical values, including those read from cells.
+        if (value is BoolValue) return false;
+
         double numeric;
         try
         {
