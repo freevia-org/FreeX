@@ -149,8 +149,9 @@ public sealed class MergedCellAnchorInteractionTests
     {
         cell.Bounds.Width.Should().BeGreaterThan(0);
         cell.Bounds.Height.Should().BeGreaterThan(0);
+        // Avoid the selection border and fill handle, which have separate double-click actions.
         return cell.TranslatePoint(
-            new Point(Math.Min(20, cell.Bounds.Width / 2), Math.Min(8, cell.Bounds.Height / 2)), window)!.Value;
+            new Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2), window)!.Value;
     }
 
     private static void Click(MainWindow window, Control cell, RawInputModifiers modifiers) =>
