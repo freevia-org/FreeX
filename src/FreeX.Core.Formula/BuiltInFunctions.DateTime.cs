@@ -89,49 +89,33 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Date(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args[2] is ErrorValue e2) return e2;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        return MapDateTimeTernaryArgs(args, (year, month, day) => DateScalar(year, ToNumber(month), ToNumber(day), uses1904DateSystem));
+        return MapDateTimeTernaryArgs(args, (year, month, day) => DateScalar(year, month, day, uses1904DateSystem));
     }
 
     private static ScalarValue MapDateTimeTernaryArgs(
         IReadOnlyList<ScalarValue> args,
-        Func<ScalarValue, ScalarValue, ScalarValue, ScalarValue> map)
+        Func<double, double, double, ScalarValue> map)
     {
-        RangeValue? range = null;
-        foreach (var arg in args)
+        return MapScalarArgs(args, values =>
         {
-            if (arg is not RangeValue argRange)
-                continue;
-
-            range = argRange;
-            break;
-        }
-
-        if (range is null) return map(args[0], args[1], args[2]);
-
-        for (int i = 0; i < 3; i++)
-        {
-            if (args[i] is RangeValue argRange &&
-                (argRange.RowCount != range.RowCount || argRange.ColCount != range.ColCount))
-                return ErrorValue.Value;
-        }
-
-        var cells = new ScalarValue[range.RowCount, range.ColCount];
-        for (int r = 0; r < range.RowCount; r++)
-            for (int c = 0; c < range.ColCount; c++)
-                cells[r, c] = map(DateTimeArgAt(args[0], r, c), DateTimeArgAt(args[1], r, c), DateTimeArgAt(args[2], r, c));
-        return new RangeValue(cells);
+            try
+            {
+                // Coerce in argument order so each spilled cell retains its own first error.
+                Span<double> numbers = stackalloc double[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    if (values[i] is ErrorValue error) return error;
+                    numbers[i] = ToNumber(values[i]);
+                }
+                return map(numbers[0], numbers[1], numbers[2]);
+            }
+            catch (FormulaEvalException ex) { return new ErrorValue(ex.ErrorCode); }
+        });
     }
 
-    private static ScalarValue DateTimeArgAt(ScalarValue value, int row, int col) =>
-        value is RangeValue range ? range.Cells[row, col] : value;
-
-    private static ScalarValue DateScalar(ScalarValue yearValue, double rawMonth, double rawDay, bool uses1904DateSystem)
+    private static ScalarValue DateScalar(double rawYear, double rawMonth, double rawDay, bool uses1904DateSystem)
     {
-        double rawYear = ToNumber(yearValue);
         if (!double.IsFinite(rawYear) || !double.IsFinite(rawMonth) || !double.IsFinite(rawDay))
             return ErrorValue.Num;
         if (rawYear < 0) return ErrorValue.Num; // measured: DATE(-0.5,1,1) is #NUM! (the year is not truncated towards 0 first)
@@ -459,15 +443,11 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue TimeFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args[2] is ErrorValue e2) return e2;
-        return MapDateTimeTernaryArgs(args, (hour, minute, second) => TimeScalar(hour, ToNumber(minute), ToNumber(second)));
+        return MapDateTimeTernaryArgs(args, TimeScalar);
     }
 
-    private static ScalarValue TimeScalar(ScalarValue hourValue, double rawM, double rawS)
+    private static ScalarValue TimeScalar(double rawH, double rawM, double rawS)
     {
-        double rawH = ToNumber(hourValue);
         if (!double.IsFinite(rawH) || !double.IsFinite(rawM) || !double.IsFinite(rawS)) return ErrorValue.Num;
         // Excel floors each component (TIME(0,0,-0.5) is #NUM!) and lets them offset one another:
         // TIME(12,-30,0) is 11:30 and TIME(-1,90,0) is 00:30; only a negative total is #NUM!.

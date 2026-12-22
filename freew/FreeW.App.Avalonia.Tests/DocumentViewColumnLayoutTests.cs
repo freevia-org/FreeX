@@ -430,10 +430,15 @@ public sealed class DocumentViewColumnLayoutTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(18)]
-    [InlineData(-18)]
-    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(double firstLineIndent)
+    [InlineData(0, false, false)]
+    [InlineData(18, false, false)]
+    [InlineData(-18, false, false)]
+    [InlineData(18, true, false)]
+    [InlineData(-18, true, false)]
+    [InlineData(18, false, true)]
+    [InlineData(-18, true, true)]
+    public async Task Default_widow_control_never_strands_a_single_line_at_a_page_boundary(
+        double firstLineIndent, bool tabbed, bool equation)
     {
         // Word's default widow/orphan control (omitted w:widowControl) never leaves one line of a
         // paragraph alone at the bottom (orphan) or top (widow) of a page. Sweep the amount of filler
@@ -443,7 +448,7 @@ public sealed class DocumentViewColumnLayoutTests
         int[] defaultLinesPerPage = [];
         var ran = await OnUiThread(() =>
         {
-            static int[] LinesPerPage(int fillerCount, ParagraphFormatting formatting)
+            int[] LinesPerPage(int fillerCount, int extraSpacing, ParagraphFormatting formatting)
             {
                 var doc = TextDocument.CreateEmpty();
                 doc.Blocks.Clear();
@@ -455,13 +460,23 @@ public sealed class DocumentViewColumnLayoutTests
                 doc.Page.MarginBottomPt = 36;
 
                 for (var index = 0; index < fillerCount; index++)
-                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
+                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}.")
+                    {
+                        Formatting = index == fillerCount - 1
+                            ? ParagraphFormatting.Default with { SpaceAfterPt = extraSpacing, SpaceAfterIsSet = true }
+                            : ParagraphFormatting.Default
+                    });
 
-                doc.Blocks.Add(new Paragraph(string.Join(" ", Enumerable.Repeat(
-                    "Widow and orphan control keeps two lines together on both sides of a break.", 4)))
+                var sample = tabbed
+                    ? "Widow\t12.34\t56.78 and orphan control keeps two lines together on both sides of a break."
+                    : "Widow and orphan control keeps two lines together on both sides of a break.";
+                var paragraph = new Paragraph(string.Join(" ", Enumerable.Repeat(sample, 4)))
                 {
                     Formatting = formatting
-                });
+                };
+                if (equation)
+                    paragraph.Runs.Insert(0, Run.FromEquation(new Equation([MathRun.Fraction("a", "b")])));
+                doc.Blocks.Add(paragraph);
 
                 var view = new DocumentView();
                 view.LoadDocument(doc);
@@ -480,18 +495,23 @@ public sealed class DocumentViewColumnLayoutTests
 
             var formatting = ParagraphFormatting.Default with
             {
-                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent
+                IndentLeftPt = 24, FirstLineIndentPt = firstLineIndent,
+                TabStops = [new TabStop(90, TabStopAlignment.Right), new TabStop(150, TabStopAlignment.Decimal)]
             };
             var widowOff = formatting with { WidowControl = false, WidowControlIsSet = true };
             for (var fillerCount = 1; fillerCount < 16; fillerCount++)
             {
-                var offPages = LinesPerPage(fillerCount, widowOff);
-                if (offPages.Length == 2 && (offPages[0] == 1 || offPages[1] == 1))
+                for (var spacing = 0; spacing < (tabbed || equation ? 14 : 1); spacing += 2)
                 {
-                    strandedWithoutWidowControl = true;
-                    defaultLinesPerPage = LinesPerPage(fillerCount, formatting);
-                    break;
+                    var offPages = LinesPerPage(fillerCount, spacing, widowOff);
+                    if (offPages.Length >= 2 && offPages.Any(lines => lines == 1))
+                    {
+                        strandedWithoutWidowControl = true;
+                        defaultLinesPerPage = LinesPerPage(fillerCount, spacing, formatting);
+                        break;
+                    }
                 }
+                if (strandedWithoutWidowControl) break;
             }
         });
 
