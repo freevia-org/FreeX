@@ -5,6 +5,27 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class TableRowFragmentPlannerTests
 {
     [Fact]
+    public void Plan_ProtectsParagraphWidowsAndOrphans()
+    {
+        var cell = new TableRowFragmentCell([10, 10, 10, 10, 10], 0, 0,
+            [new(0, 5, WidowControl: true, KeepLinesTogether: false)]);
+        var plan = TableRowFragmentPlanner.Plan([cell], _ => 40);
+        plan!.FragmentHeights.Should().Equal(30, 20);
+        var disabled = cell with { Paragraphs = [new(0, 5, false, false)] };
+        TableRowFragmentPlanner.Plan([disabled], _ => 40)!.FragmentHeights.Should().Equal(40, 10);
+    }
+
+    [Fact]
+    public void Plan_MovesKeepLinesParagraphToNextPageButSplitsOversizedAtTop()
+    {
+        var cell = new TableRowFragmentCell([10, 10, 10], 0, 0,
+            [new(0, 3, WidowControl: true, KeepLinesTogether: true)]);
+        TableRowFragmentPlanner.Plan([cell], i => i == 0 ? 25 : 40)!.FragmentHeights.Should().Equal(0, 30);
+        TableRowFragmentPlanner.Plan([cell], _ => 25, firstFragmentAtPageTop: true)!
+            .FragmentHeights.Should().Equal(20, 10);
+    }
+
+    [Fact]
     public void PlaceWithinSegments_RespectsAlignmentAndSkipsUnusableTails()
     {
         TableRowFragmentPlanner.PlaceWithinSegments([20, 20, 20], [50, 60], 15)

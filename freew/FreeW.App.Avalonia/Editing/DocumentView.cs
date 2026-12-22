@@ -13321,7 +13321,8 @@ public sealed partial class DocumentView : Control
             var currentSlot = _layoutTextAreaHeight > 0 ? SlotAt(_layoutContentY) : 0;
             var currentBand = _footnoteBandHeightByPage.TryGetValue(currentSlot / _layoutSlotsPerPage, out var bandHeight)
                 ? bandHeight : 0;
-            (List<double> Heights, Dictionary<int, NestedTableFlow> Nested) MeasureCellFlow(
+            (List<double> Heights, Dictionary<int, NestedTableFlow> Nested,
+                List<TableRowParagraphFlow> Paragraphs) MeasureCellFlow(
                 TableCell cell, int startCol, int span, List<List<CellWrappedLine>> paragraphs,
                 List<(double Before, double After)> spacings)
             {
@@ -13332,6 +13333,7 @@ public sealed partial class DocumentView : Control
                 var flows = tables.ToDictionary(item => item.Index,
                     item => MeasureNestedTableFlow(item.Table, blockIndex, width));
                 var heights = new List<double>();
+                var paragraphFlows = new List<TableRowParagraphFlow>();
                 var nestedIndex = 0;
                 void AddNestedThrough(int paragraphIndex)
                 {
@@ -13345,12 +13347,20 @@ public sealed partial class DocumentView : Control
                 {
                     AddNestedThrough(index);
                     var lines = paragraphs[index];
+                    if (lines.Count > 1)
+                    {
+                        var formatting = index < cell.Paragraphs.Count
+                            ? ResolveParagraphFmt(cell.Paragraphs[index]) : ParagraphFormatting.Default;
+                        paragraphFlows.Add(new(heights.Count, lines.Count,
+                            DocumentParagraphPaginationPlanner.IsWidowControlEffective(formatting),
+                            formatting.KeepLinesTogether));
+                    }
                     heights.AddRange(lines.Select((line, lineIndex) => Math.Max(0.01, line.Height
                         + (lineIndex == 0 ? spacings[index].Before : 0)
                         + (lineIndex == lines.Count - 1 ? spacings[index].After : 0))));
                 }
                 AddNestedThrough(int.MaxValue);
-                return (heights, flows);
+                return (heights, flows, paragraphFlows);
             }
 
             if (reservedContentY is null && _viewMode == DocumentViewMode.PrintLayout
@@ -13366,7 +13376,8 @@ public sealed partial class DocumentView : Control
                     var margins = ResolveCellMargins(cell.Cell);
                     var flow = MeasureCellFlow(cell.Cell, cell.StartCol, cell.Span, cell.CellParas, cell.ParagraphSpacings);
                     nestedFlows.Add(flow.Nested);
-                    return new TableRowFragmentCell(flow.Heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint);
+                    return new TableRowFragmentCell(flow.Heights, margins.TopPt * PxPerPoint, margins.BottomPt * PxPerPoint,
+                        flow.Paragraphs);
                 }).ToArray();
                 var headers = Enumerable.Range(0, r)
                     .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
@@ -13391,7 +13402,8 @@ public sealed partial class DocumentView : Control
                     var page = slot / _layoutSlotsPerPage;
                     var band = _footnoteBandHeightByPage.TryGetValue(page, out var value) ? value : 0;
                     return CurrentSectionTextHeight - band - start % _layoutTextAreaHeight;
-                });
+                }, firstFragmentAtPageTop: fragmentStarts[0] % _layoutTextAreaHeight < 0.0001
+                    || SlotAt(fragmentStarts[0]) > SlotAt(savedY));
                 if (fragments is null || fragments.FragmentHeights.Count < 2)
                 {
                     fragments = null;
@@ -13512,6 +13524,8 @@ public sealed partial class DocumentView : Control
                 {
                     for (var index = 0; index < fragments.FragmentHeights.Count; index++)
                     {
+                        if (fragments.FragmentHeights[index] <= 0)
+                            continue;
                         var fragmentRect = new Rect(
                             cellX + ColumnLeftFor(fragmentStarts[index]) - ColumnLeftFor(rowContentY),
                             ContentYToPageSpaceY(fragmentStarts[index]), cellWidth, fragments.FragmentHeights[index]);
