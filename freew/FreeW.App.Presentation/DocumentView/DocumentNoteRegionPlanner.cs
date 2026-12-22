@@ -387,7 +387,7 @@ public static class DocumentNoteRegionPlanner
                 // estimate; the document-wide default body size is not the footnote size.
                 var run = DocumentRunFormattingResolver.Resolve(document, paragraph, textRun);
                 if (run.FontSizePt is not { } sizePt || sizePt <= 0
-                    || (textRun.Formatting.FontSizePt is null && !StyleChainSetsFontSize(document, paragraph.StyleId)))
+                    || !DocumentRunFormattingResolver.HasAuthoredFontSize(document, paragraph, textRun))
                     return NoteTextMetrics.Default;
 
                 var paragraphFormatting = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
@@ -429,20 +429,6 @@ public static class DocumentNoteRegionPlanner
         }
 
         return null;
-    }
-
-    private static bool StyleChainSetsFontSize(TextDocument document, string? styleId)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (!string.IsNullOrWhiteSpace(styleId)
-            && seen.Add(styleId)
-            && document.Styles.TryGetValue(styleId, out var style))
-        {
-            if (style.Run.FontSizePt is > 0)
-                return true;
-            styleId = style.BasedOnStyleId;
-        }
-        return false;
     }
 
     /// <summary>
