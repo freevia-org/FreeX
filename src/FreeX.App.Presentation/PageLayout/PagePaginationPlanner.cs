@@ -501,13 +501,13 @@ public static class PagePaginationPlanner
             printRange,
             printTitleRows,
             PageAxisPaginationRules.UnboundedAxisCapacity(printRange.Start.Row, printRange.End.Row),
-            PageAxisPaginationRules.MergeBreaks(rowPageBreaks, accumulatedRowBreaks),
+            PageAxisPaginationRules.MergePrintBreaks(scaleToFit, true, rowPageBreaks, accumulatedRowBreaks),
             isRowHidden);
         var columnPlans = PrintLayoutPlanner.BuildColumnPlans(
             printRange,
             printTitleColumns,
             PageAxisPaginationRules.UnboundedAxisCapacity(printRange.Start.Col, printRange.End.Col),
-            PageAxisPaginationRules.MergeBreaks(columnPageBreaks, accumulatedColumnBreaks),
+            PageAxisPaginationRules.MergePrintBreaks(scaleToFit, false, columnPageBreaks, accumulatedColumnBreaks),
             isColumnHidden);
 
         var effectiveScale = CalculateEffectiveScalePercent(scaleToFit, rowPlans.Count, columnPlans.Count);

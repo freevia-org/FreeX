@@ -138,8 +138,8 @@ public static class SheetPdfPageSetupResolver
         var accumulatedColumnBreaks = PageAxisPaginationRules.ComputeAccumulationBreakPoints(
             printRange.Start.Col, printRange.End.Col, sheet.PrintTitleColumns, sheet.IsColEffectivelyHidden, ColumnSize, columnBodyBudget);
 
-        var rowBreaks = PageAxisPaginationRules.MergeBreaks(sheet.RowPageBreaks, accumulatedRowBreaks);
-        var columnBreaks = PageAxisPaginationRules.MergeBreaks(sheet.ColumnPageBreaks, accumulatedColumnBreaks);
+        var rowBreaks = PageAxisPaginationRules.MergePrintBreaks(sheet.ScaleToFit, true, sheet.RowPageBreaks, accumulatedRowBreaks);
+        var columnBreaks = PageAxisPaginationRules.MergePrintBreaks(sheet.ScaleToFit, false, sheet.ColumnPageBreaks, accumulatedColumnBreaks);
 
         var unboundedCapacity = new WorkbookExportPrintPageCapacity(
             PageAxisPaginationRules.UnboundedAxisCapacity(printRange.Start.Row, printRange.End.Row),
