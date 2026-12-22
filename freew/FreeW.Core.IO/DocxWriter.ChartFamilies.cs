@@ -119,8 +119,8 @@ public static partial class DocxWriter
     }
 
     /// <summary>
-    /// Builds the c:bubbleChart: each series carries c:xVal / c:yVal like a scatter series plus a literal
-    /// c:bubbleSize (a c:numLit, since sizes have no column in the companion workbook).
+    /// Builds the c:bubbleChart: each series carries c:xVal / c:yVal and a size
+    /// reference to its own column in the companion workbook.
     /// </summary>
     private static XElement BuildBubbleChart(Chart chart, long xAxisId, long yAxisId)
     {
@@ -130,16 +130,13 @@ public static partial class DocxWriter
         {
             var series = chart.Series[i];
             var ser = BuildScatterSeries(chart, series, i);
-            var sizes = new XElement(C + "numLit",
-                new XElement(C + "formatCode", "General"),
-                new XElement(C + "ptCount", new XAttribute("val", series.Values.Count)));
-            for (var point = 0; point < series.Values.Count; point++)
-            {
-                sizes.Add(new XElement(C + "pt", new XAttribute("idx", point),
-                    new XElement(C + "v", ChartKindNormalizer.BubbleSizeAt(series, point).ToString(CultureInfo.InvariantCulture))));
-            }
-
-            ser.Add(new XElement(C + "bubbleSize", sizes));
+            var sizes = Enumerable.Range(0, series.Values.Count)
+                .Select(point => ChartKindNormalizer.BubbleSizeAt(series, point)).ToArray();
+            var column = BubbleSizeColumn(chart, i);
+            ser.Add(new XElement(C + "bubbleSize",
+                new XElement(C + "numRef",
+                    new XElement(C + "f", $"Sheet1!${column}$2:${column}${Math.Max(2, sizes.Length + 1)}"),
+                    BuildNumCache(sizes))));
             ser.Add(new XElement(C + "bubble3D", new XAttribute("val", "0")));
             root.Add(ser);
         }
