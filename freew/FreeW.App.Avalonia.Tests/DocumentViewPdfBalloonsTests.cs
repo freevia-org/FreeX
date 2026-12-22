@@ -88,6 +88,43 @@ public sealed class DocumentViewPdfBalloonsTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_HeaderAndFooterComments_FollowEachRenderedOccurrence() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph(string.Concat(Enumerable.Repeat("body words ", 1800))));
+            var header = new HeaderFooter();
+            var headerParagraph = new Paragraph();
+            headerParagraph.Runs.Add(new Run("HeaderAnchorUnique") { CommentId = 0 });
+            headerParagraph.Runs.Add(Run.CommentReference(0));
+            header.Paragraphs.Add(headerParagraph);
+            document.FinalSectionHeadersFooters.Header = header;
+            var footer = new HeaderFooter();
+            var footerParagraph = new Paragraph();
+            footerParagraph.Runs.Add(new Run("FooterAnchorUnique") { CommentId = 1 });
+            footerParagraph.Runs.Add(Run.CommentReference(1));
+            footer.Paragraphs.Add(footerParagraph);
+            document.FinalSectionHeadersFooters.Footer = footer;
+            document.Comments[0] = new Comment(0, CommentMarker, "Carol", "C");
+            document.Comments[1] = new Comment(1, "FooterBalloonUnique", "Dan", "D");
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyShowMarkupBalloons(true);
+            var pages = view.BuildPdfContent().Pages;
+            Assert.True(pages.Count > 1);
+            foreach (var page in pages)
+            {
+                var text = page.Ops.OfType<PdfText>().Select(op => op.Text).ToArray();
+                Assert.Contains(text, value => value.Contains("HeaderAnchorUnique"));
+                Assert.Contains(text, value => value.Contains("FooterAnchorUnique"));
+                Assert.Contains(text, value => value.Contains(CommentMarker));
+                Assert.Contains(text, value => value.Contains("FooterBalloonUnique"));
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ContinuedEndnoteComment_UsesRenderedAnchorPage() =>
         Session.Dispatch(() =>
         {

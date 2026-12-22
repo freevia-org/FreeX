@@ -5058,6 +5058,45 @@ public sealed partial class DocumentView : Control
         var firstNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
         var lastNoteByRun = new Dictionary<Run, NoteRenderItem>(ReferenceEqualityComparer.Instance);
         var firstNoteByComment = new Dictionary<int, NoteRenderItem>();
+        var headerByRun = new Dictionary<Run, List<(int Page, double Y)>>(ReferenceEqualityComparer.Instance);
+        var headerByComment = new Dictionary<int, List<(int Page, double Y)>>();
+        var headerByParagraph = new Dictionary<Paragraph, List<(int Page, double Y)>>(ReferenceEqualityComparer.Instance);
+        var headerOccurrences = _headerFooterItems
+            .Where(item => item.OwnerTarget is not null)
+            .Select(item => (Item: item, Page: RenderedPageIndexForPoint(item.X, item.Y)))
+            .Where(item => item.Page >= 0 && item.Page < pageCount)
+            .GroupBy(item => (Target: item.Item.OwnerTarget!.Value, item.Page));
+        foreach (var occurrence in headerOccurrences)
+        {
+            if (GetHfParagraph(occurrence.Key.Target) is not { } paragraph)
+                continue;
+            var items = occurrence.Select(item => item.Item).OrderBy(item => item.ModelStartOffset).ToList();
+            var page = occurrence.Key.Page;
+            double Position(HfRenderItem item) =>
+                (item.Y + item.LineHeight / 2 - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+            var offset = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                var item = items.LastOrDefault(candidate => candidate.ModelStartOffset <= offset);
+                if (item is not null && run.Text.Length > 0
+                    && !IsTextHiddenInCurrentView(ResolveRunFmt(run, paragraph)))
+                {
+                    if (!headerByRun.TryGetValue(run, out var positions))
+                        headerByRun[run] = positions = [];
+                    positions.Add((page, Position(item)));
+                    if (run.CommentId is { } commentId)
+                    {
+                        if (!headerByComment.TryGetValue(commentId, out var comments))
+                            headerByComment[commentId] = comments = [];
+                        comments.Add((page, Position(item)));
+                    }
+                }
+                offset += run.Text.Length;
+            }
+            if (!headerByParagraph.TryGetValue(paragraph, out var paragraphs))
+                headerByParagraph[paragraph] = paragraphs = [];
+            paragraphs.Add((page, Position(items[^1])));
+        }
         foreach (var item in _noteItems)
         {
             if (item.SourceRun is not { } run)
@@ -5082,6 +5121,12 @@ public sealed partial class DocumentView : Control
 
         var totalBlocks = Math.Max(1, _doc.Blocks.Count);
         var byPage = new Dictionary<int, List<(ReviewBalloonSource Source, double? Y)>>();
+        void AddBalloon(int page, ReviewBalloonSource source, double? y)
+        {
+            if (!byPage.TryGetValue(page, out var list))
+                byPage[page] = list = [];
+            list.Add((source, y));
+        }
         foreach (var source in sources)
         {
             PlacedChar? anchor = null;
@@ -5121,6 +5166,23 @@ public sealed partial class DocumentView : Control
                 }
             }
 
+            if (anchor is null && noteAnchor is null)
+            {
+                List<(int Page, double Y)>? positions = null;
+                if (source.CommentId is { } headerComment)
+                    headerByComment.TryGetValue(headerComment, out positions);
+                else if (source.AnchorRun is { } headerRun)
+                    headerByRun.TryGetValue(headerRun, out positions);
+                else if (source.AnchorParagraph is { } headerParagraph)
+                    headerByParagraph.TryGetValue(headerParagraph, out positions);
+                if (positions is not null)
+                {
+                    foreach (var position in positions.DistinctBy(position => position.Page))
+                        AddBalloon(position.Page, source, position.Y);
+                    continue;
+                }
+            }
+
             var pageIndex = anchor is { } placed
                 ? Math.Clamp(RenderedPageIndexForPoint(placed.X, placed.Y), 0, pageCount - 1)
                 : noteAnchor is { } note
@@ -5131,9 +5193,7 @@ public sealed partial class DocumentView : Control
                 : noteAnchor is { } notePoint
                     ? (notePoint.Y + Build("Ag", notePoint.Fmt).Height / 2 - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint
                 : null;
-            if (!byPage.TryGetValue(pageIndex, out var list))
-                byPage[pageIndex] = list = [];
-            list.Add((source, y));
+            AddBalloon(pageIndex, source, y);
         }
 
         var options = new ReviewBalloonLayoutOptions(
