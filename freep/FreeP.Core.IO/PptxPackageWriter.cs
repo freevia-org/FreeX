@@ -5763,8 +5763,6 @@ public static class PptxPackageWriter
         Dictionary<string, string>? hlinkRelIds = null,
         List<Slide>? allSlides = null)
     {
-        if (run.Text == "\n") return new XElement(A + "br");
-
         // Theme 21: math run — re-emit the preserved OMML XML verbatim.
         // The raw XML is the entire element (a14:m or mc:AlternateContent); parse it back
         // to an XElement so it slots cleanly into the parent a:p's element list.
@@ -5929,6 +5927,9 @@ public static class PptxPackageWriter
             var hlinkEl = BuildHlinkClickEl(run.Hyperlink, hlinkRelIds, allSlides);
             if (hlinkEl is not null) rPr.Add(hlinkEl);
         }
+
+        if (run.Text == "\n")
+            return new XElement(A + "br", rPr.HasAttributes || rPr.HasElements ? rPr : null);
 
         return new XElement(A + "r", rPr, new XElement(A + "t", run.Text));
     }
