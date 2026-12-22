@@ -72,6 +72,7 @@ public readonly record struct TextBulletPlacement(
     double Y)
 {
     public bool IsImage => Image is not null;
+    public byte Alpha { get; init; } = 255;
 }
 
 public readonly record struct TextTabSegmentPlacement(
@@ -621,6 +622,7 @@ public static class TextLayoutPlanner
         double spaceScale = plan.FontScale * baselineFontScale;
         return new ResolvedParagraph
         {
+            RenderOpacity = paragraph.RenderOpacity,
             Runs = paragraph.Runs.Select(run => new ResolvedRun
             {
                 Text = run.Text,
@@ -656,6 +658,7 @@ public static class TextLayoutPlanner
             TabStops = paragraph.TabStops,
             BulletText = paragraph.BulletText,
             BulletColor = paragraph.BulletColor,
+            BulletAlpha = paragraph.BulletAlpha,
             BulletFontFamily = paragraph.BulletFontFamily,
             BulletFontSizePt = paragraph.BulletFontSizePt * fontScale,
             BulletImage = paragraph.BulletImage,
@@ -740,6 +743,7 @@ public static class TextLayoutPlanner
 
         return new ResolvedParagraph
         {
+            RenderOpacity = paragraph.RenderOpacity,
             Runs = new[]
             {
                 new ResolvedRun
@@ -775,6 +779,7 @@ public static class TextLayoutPlanner
             TabStops = paragraph.TabStops,
             BulletText = paragraph.BulletText,
             BulletColor = paragraph.BulletColor,
+            BulletAlpha = paragraph.BulletAlpha,
             BulletFontFamily = paragraph.BulletFontFamily,
             BulletFontSizePt = paragraph.BulletFontSizePt,
             IndentDip = paragraph.IndentDip,
@@ -1793,7 +1798,7 @@ public static class TextLayoutPlanner
             paragraph.BulletColor,
             paragraph.BulletImage,
             paragraphX - paragraph.HangingDip,
-            paragraphY);
+            paragraphY) { Alpha = paragraph.BulletAlpha };
     }
 
     private static double AdvanceToTabStop(

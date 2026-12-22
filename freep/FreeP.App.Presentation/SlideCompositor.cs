@@ -3101,6 +3101,7 @@ public static class SlideCompositor
                 // Wave 19A:
                 BulletText       = marker.Text,
                 BulletColor      = bulletColor,
+                BulletAlpha      = marker.Color?.Alpha ?? 255,
                 BulletFontFamily = bulletFontFamily,
                 BulletFontSizePt = bulletFontSizePt,
                 IndentDip        = indentDip,
