@@ -390,8 +390,9 @@ public sealed partial class SlideCanvas : Control
                 {
                     if (state!.CharacterRanges.Count > 0 && command.Operation is DrawOp.Shape characterShape)
                     {
+                        using (context.PushClip(new Rect(0, 0, _slideWidthDip, _slideHeightDip)))
                         using (context.PushTransform(new Matrix(transform.M11, transform.M12, transform.M21, transform.M22, transform.OffsetX, transform.OffsetY)))
-                            RenderVideoCharacterShape(context, characterShape, state);
+                            RenderVideoCharacterShape(context, characterShape, state, transform);
                         continue;
                     }
                     if (state!.Opacity <= 0) continue;
@@ -411,10 +412,10 @@ public sealed partial class SlideCanvas : Control
             RenderRulers(context, CurrentTransform, renderW, renderH);
     }
 
-    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state)
+    private void RenderVideoCharacterShape(DrawingContext dc, DrawOp.Shape shape, PresentationVideoShapeAnimationState state, ShapeAffineTransform transform)
     {
         using var measure = CreateCharacterRangeMeasure(_presentation!, _slide!);
-        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip);
+        var clips = PresentationVideoCharacterClips.Resolve(_slide!, state, measure, _slideWidthDip, _slideHeightDip, transform);
         RenderShape(dc, shape, suppressText: true);
         void Text(IReadOnlyList<LayoutRect> rects, double opacity)
         {

@@ -125,6 +125,21 @@ public sealed class PresentationVideoShapeAnimationPlannerTests
     }
 
     [Fact]
+    public void CharacterClipComplementIncludesSourceOutsideTheSlideThatRotatesIntoView()
+    {
+        var slide = SlideWithShapes(1);
+        var state = new PresentationVideoShapeAnimationState(1, 1, 0, 0, 1, 1)
+            { CharacterRanges = [new(0, 1, 0)] };
+        using var measure = new SlideShowCharacterRangeMeasure((_, _, _) => [new(10, 10, 10, 10)]);
+        // (x, y) maps to (40 - y, x); source (5, -5) is visible at (45, 5).
+        var clips = PresentationVideoCharacterClips.Resolve(slide, state, measure, 50, 30, new(0, 1, -1, 0, 40, 0));
+        Assert.Contains(clips.Unanimated, r => r.X <= 5 && r.X + r.Width > 5 && r.Y <= -5 && r.Y + r.Height > -5);
+        Assert.Equal(1400, clips.Unanimated.Sum(r => r.Width * r.Height), 3);
+        Assert.Throws<PresentationVideoCharacterMeasurementException>(() =>
+            PresentationVideoCharacterClips.Resolve(slide, state, measure, 50, 30, new(0, 0, 0, 0, 0, 0)));
+    }
+
+    [Fact]
     public void ComposedUnsupportedTextLayoutIsRejectedBeforeRendering()
     {
         var deck = Presentation.CreateEmpty();

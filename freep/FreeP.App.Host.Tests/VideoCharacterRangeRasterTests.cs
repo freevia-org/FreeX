@@ -13,6 +13,31 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoCharacterRangeRasterTests
 {
     [StaFact]
+    public void RotatedUnanimatedTextCanEnterFromOutsideTheSlide()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape
+        {
+            Id = 7, OffsetXEmu = -120 * 9525, OffsetYEmu = 200 * 9525,
+            ExtentCxEmu = 400 * 9525, ExtentCyEmu = 150 * 9525,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "FIRST SECOND", FontSizePt = 30 } } } } }
+        };
+        slide.Shapes.Add(shape);
+        var hidden = Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false,
+            [new(7, 1, 0, 0, 1, 1) { RotationDegrees = 90, CharacterRanges = [new(6, 11, 0)] }]));
+        shape.TextBody = null;
+        var blank = Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false,
+            [new(7, 1, 0, 0, 1, 1) { RotationDegrees = 90 }]));
+        // After the quarter turn, source x < 0 maps to slide y < 195.
+        int rows = (int)(190 * 540d / (deck.SlideSizeCyEmu / 9525d));
+        int visible = 0;
+        for (int i = 0; i < rows * 960 * 4; i += 4)
+            if (!hidden.AsSpan(i, 4).SequenceEqual(blank.AsSpan(i, 4))) visible++;
+        Assert.True(visible > 10);
+    }
+
+    [StaFact]
     public void SpinRotatesCharacterClipsWithTheShape()
     {
         var deck = Presentation.CreateEmpty();
