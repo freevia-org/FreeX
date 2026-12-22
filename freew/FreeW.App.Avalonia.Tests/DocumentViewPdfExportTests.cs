@@ -48,7 +48,31 @@ public sealed class DocumentViewPdfExportTests
             return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
         }
 
-        (Gap(true) - Gap(false)).Should().BeApproximately(suppressed ? 0 : 42, 0.5);
+        (Gap(true) - Gap(false)).Should().BeApproximately(suppressed ? 0 : 24, 0.5);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(30, 12, 30)]
+    [InlineData(12, 30, 30)]
+    [InlineData(0, 15, 15)]
+    [InlineData(15, 0, 15)]
+    public Task AdjacentParagraphs_UseTheLargerSpacing(double after, double before, double expected) => Session.Dispatch(() =>
+    {
+        double Gap(double firstAfter, double secondBefore)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("A") { Formatting = ParagraphFormatting.Default with
+                { SpaceAfterPt = firstAfter, SpaceAfterIsSet = true } });
+            doc.Blocks.Add(new Paragraph("B") { Formatting = ParagraphFormatting.Default with
+                { SpaceBeforePt = secondBefore, SpaceBeforeIsSet = true } });
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            return text.Single(item => item.Text == "A").Y - text.Single(item => item.Text == "B").Y;
+        }
+
+        (Gap(after, before) - Gap(0, 0)).Should().BeApproximately(expected, 0.5);
     }, CancellationToken.None);
 
     [Fact]

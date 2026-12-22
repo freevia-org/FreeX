@@ -828,6 +828,9 @@ public interface IEvalContext
     /// <summary>Returns the current evaluation sheet (the formula's host sheet), or null when no sheet context.</summary>
     Model.Sheet? CurrentSheet { get; }
 
+    /// <summary>Scope used for unqualified defined names, independent of the formula host sheet.</summary>
+    Model.SheetId? NameLookupSheetId => CurrentSheet?.Id;
+
     /// <summary>Optional per-call application context for view-dependent formula results.</summary>
     FormulaEvaluationOptions? EvaluationOptions => null;
 

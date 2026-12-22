@@ -63,6 +63,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// band shift may cross because the owning command resizes it afterwards.
     /// </summary>
     internal int? AllowedStructuredTableId { get; init; }
+    internal bool MoveContainedStructuredTables { get; init; }
 
     public InsertCellsCommand(SheetId sheetId, GridRange range, InsertCellsShiftDirection direction)
     {
@@ -228,7 +229,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
 
             // G3: see the Shift-Right branch above for why this band-scoped operation must refuse
             // rather than silently shift AutoFilter/table state it cannot safely relocate.
-            if (AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId))
+            if (AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId, MoveContainedStructuredTables))
                 return new CommandOutcome(false,
                     "This operation is not allowed. The operation is attempting to shift cells in a table or AutoFilter range on your worksheet.");
 
@@ -1166,7 +1167,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// placed on Sheet2, Excel's default "New Worksheet" destination) — mirrors the same N33
     /// workbook-wide rationale in RowColumnShiftHelpers.AddressState.cs's CapturePivotTables.
     /// </summary>
-    internal static bool AutoFilterOverlapsBand(Workbook workbook, Sheet sheet, CellShiftRegion band, int? allowedStructuredTableId = null)
+    internal static bool AutoFilterOverlapsBand(
+        Workbook workbook, Sheet sheet, CellShiftRegion band, int? allowedStructuredTableId = null,
+        bool moveContainedTables = false, bool deleting = false)
     {
         if (AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var autoFilterRange) &&
             RangeIntersectsBand(autoFilterRange, band))
@@ -1179,6 +1182,12 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             // Table-scoped row/column insert/delete (InsertTableRowsCommand & co.) shifts exactly one
             // table's own cells and resizes that table itself, so it exempts the table it owns.
             if (allowedStructuredTableId == table.Id)
+                continue;
+            // A table-scoped totals toggle can move an entire lower table when its
+            // columns fit inside the shifted band. The caller also moves its range.
+            if (moveContainedTables && table.Range.Start.Col >= band.StartCol &&
+                table.Range.End.Col <= band.EndCol &&
+                (deleting ? table.Range.Start.Row > band.StartRow : table.Range.Start.Row >= band.StartRow))
                 continue;
             if (RangeIntersectsBand(table.Range, band))
                 return true;
@@ -2028,6 +2037,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// band shift may cross because the owning command resizes it afterwards.
     /// </summary>
     internal int? AllowedStructuredTableId { get; init; }
+    internal bool MoveContainedStructuredTables { get; init; }
 
     public DeleteCellsCommand(SheetId sheetId, GridRange range, DeleteCellsShiftDirection direction)
     {
@@ -2172,7 +2182,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
 
             // G3: see InsertCellsCommand.AutoFilterOverlapsBand — this band-scoped shift cannot
             // safely relocate AutoFilter.Reference/FilterHiddenRows, so refuse rather than corrupt.
-            if (InsertCellsCommand.AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId))
+            if (InsertCellsCommand.AutoFilterOverlapsBand(ctx.Workbook, sheet, shiftRegion, AllowedStructuredTableId, MoveContainedStructuredTables, deleting: true))
                 return new CommandOutcome(false,
                     "This operation is not allowed. The operation is attempting to shift cells in a table or AutoFilter range on your worksheet.");
 

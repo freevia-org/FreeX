@@ -155,16 +155,16 @@ public sealed partial class FormulaEvaluator
     {
         isFormula = false;
         var workbook = context.CurrentWorkbook;
-        var sheet = context.CurrentSheet;
-        if (workbook is null || sheet is null) return false;
+        var scope = context.NameLookupSheetId;
+        if (workbook is null || scope is not { } sheetId) return false;
 
-        if (workbook.ScopedNamedFormulas.ContainsKey((name, sheet.Id)))
+        if (workbook.ScopedNamedFormulas.ContainsKey((name, sheetId)))
         {
             isFormula = true;
             return true;
         }
 
-        return workbook.ScopedNamedRanges.ContainsKey((name, sheet.Id));
+        return workbook.ScopedNamedRanges.ContainsKey((name, sheetId));
     }
 
     /// <summary>
@@ -188,7 +188,7 @@ public sealed partial class FormulaEvaluator
         // reflects the formula's real defining scope, not just the calling cell's sheet.
         FreeX.Core.Model.SheetId? scopeSheetId =
             IsSheetScopedName(name, context, out var isScopedFormula) && isScopedFormula
-                ? context.CurrentSheet!.Id
+                ? context.NameLookupSheetId
                 : null;
 
         result = EvaluateNamedFormulaText(name, formulaText, context, scopeSheetId);
@@ -223,7 +223,10 @@ public sealed partial class FormulaEvaluator
         {
             var ast = GetOrParseFormula(formulaText);
             ast = ApplyRelativeNameAnchor(ast, context);
-            return EvaluateNamedFormulaAst(ast, context);
+            // Excel writes a sheet qualifier for a local name captured by a definition.
+            // Unqualified names inside the definition refer to workbook names, independently
+            // of the sheet containing the formula that invokes it.
+            return EvaluateNamedFormulaAst(ast, new NamedFormulaEvalContext(context));
         }
         catch (FormulaEvalException ex)
         {
@@ -390,7 +393,19 @@ public sealed partial class FormulaEvaluator
         range = null!;
         error = null;
 
-        if (!TryEvaluateNamedFormula(name, context, out var result))
+        ScalarValue result;
+        if (context.CurrentWorkbook is { } workbook && context.CurrentSheet is { } sheet)
+        {
+            var text = workbook.TryGetNamedFormulaText(name, sheet.Id);
+            if (text is not null)
+            {
+                var scope = workbook.ScopedNamedFormulas.ContainsKey((name, sheet.Id)) ? sheet.Id : (FreeX.Core.Model.SheetId?)null;
+                result = EvaluateNamedFormulaText(name, text, context, scope);
+            }
+            else if (!TryEvaluateNamedFormula(name, context, out result))
+                return false;
+        }
+        else if (!TryEvaluateNamedFormula(name, context, out result))
             return false;
 
         if (result is RangeValue rangeValue)
