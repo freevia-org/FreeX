@@ -5,6 +5,32 @@ namespace FreeW.App.Presentation.Tests.DocumentView;
 
 public sealed class FootnoteContinuationTextTests
 {
+    [Theory]
+    [InlineData(23, 23, 2)]
+    [InlineData(80, 80, 1)]
+    public void Continuations_KeepTerminalEmptyParagraph(double firstHeight, double nextHeight, int pageCount)
+    {
+        var document = new TextDocument();
+        var note = new Footnote(1);
+        note.Content.Add(new Paragraph("Text"));
+        note.Content.Add(new Paragraph());
+        document.Footnotes[1] = note;
+
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [1], 1, 480, firstHeight, nextHeight);
+        var fragments = plan.Pages.SelectMany(page => page.Fragments).ToArray();
+        plan.Pages.Should().HaveCount(pageCount);
+        string.Concat(fragments.Select(fragment => fragment.Text + fragment.BoundarySeparator)).Should().Be("Text\n");
+        fragments[^1].EndsNote.Should().BeTrue();
+        if (pageCount == 2)
+        {
+            fragments[0].EndsNote.Should().BeFalse();
+            fragments[1].Text.Should().BeEmpty();
+            fragments[1].SourceOffset.Should().Be(5);
+        }
+        else
+            fragments[0].Text.Should().Be("Text\n");
+    }
+
     [Fact]
     public void MeasuredBands_BreakAtWordsUsingGlyphWidths()
     {
