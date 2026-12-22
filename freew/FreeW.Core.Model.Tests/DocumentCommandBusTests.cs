@@ -1025,6 +1025,39 @@ public class DocumentCommandBusTests
     }
 
     [Fact]
+    public void MergeCellsVertical_PreservesContentAndNestedTablesAcrossUndoRedo()
+    {
+        var (doc, bus) = New();
+        var table = Table.Create(3, 2);
+        table.Rows[0].Cells[0] = new TableCell("First");
+        table.Rows[1].Cells[0] = new TableCell("Second");
+        table.Rows[2].Cells[0] = new TableCell("Third");
+        var nested = Table.Create(1, 1);
+        table.Rows[1].Cells[0].NestedTables.Add(nested);
+        table.Rows[1].Cells[0].NestedTableParagraphOffsets.Add(1);
+        doc.Blocks.Add(table);
+
+        bus.Execute(new MergeCellsVerticalCommand(0, 0, 0, 2));
+        var head = table.Rows[0].Cells[0];
+        head.Paragraphs.Select(p => p.PlainText).Should().Equal("First", "Second", "Third");
+        head.NestedTables.Should().ContainSingle();
+        head.NestedTables[0].Should().NotBeSameAs(nested);
+        head.NestedTableParagraphOffsets.Should().Equal(2);
+        table.Rows[1].Cells[0].NestedTables.Should().BeEmpty();
+        table.Rows[1].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal(string.Empty);
+        table.Rows[0].Cells[1].VerticalMerge.Should().Be(VerticalMergeState.None);
+
+        bus.Undo();
+        head.Paragraphs.Select(p => p.PlainText).Should().Equal("First");
+        table.Rows[1].Cells[0].Paragraphs.Select(p => p.PlainText).Should().Equal("Second");
+        table.Rows[1].Cells[0].NestedTables.Should().ContainSingle().Which.Should().BeSameAs(nested);
+        table.Rows[1].Cells[0].NestedTableParagraphOffsets.Should().Equal(1);
+        bus.Redo();
+        head.Paragraphs.Select(p => p.PlainText).Should().Equal("First", "Second", "Third");
+        head.NestedTables.Should().ContainSingle();
+    }
+
+    [Fact]
     public void SplitCell_UndoesHorizontalMerge_AndIsReversible()
     {
         var (doc, bus) = New();
