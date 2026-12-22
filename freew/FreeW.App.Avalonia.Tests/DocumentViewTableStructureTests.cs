@@ -223,6 +223,59 @@ public sealed class DocumentViewTableStructureTests
     }
 
     [Fact]
+    public async Task NestedVerticalMerges_SpanRowsAndAlignCaretTargets()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var outer = Table.Create(1, 1);
+            var nested = Table.Create(3, 3);
+            var alignments = new[] { TableCellVerticalAlignment.Top, TableCellVerticalAlignment.Center,
+                TableCellVerticalAlignment.Bottom };
+            for (var row = 0; row < 3; row++)
+            {
+                nested.Rows[row].HeightPt = 40;
+                nested.Rows[row].HeightRule = TableRowHeightRule.Exact;
+                for (var col = 0; col < 3; col++)
+                {
+                    var cell = new TableCell($"Merged {col}")
+                    {
+                        VerticalMerge = row == 0 ? VerticalMergeState.Restart : VerticalMergeState.Continue,
+                        VerticalAlignment = alignments[col]
+                    };
+                    nested.Rows[row].Cells[col] = cell;
+                }
+            }
+            outer.Rows[0].Cells[0].NestedTables.Add(nested);
+            doc.Blocks.Add(outer);
+            var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+
+            var field = typeof(DocumentView).GetField("_nestedCaretStops", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var stops = ((System.Collections.IEnumerable)field.GetValue(view)!).Cast<object>().ToArray();
+            var carets = new List<Rect>();
+            for (var col = 0; col < 3; col++)
+            {
+                var paragraph = nested.Rows[0].Cells[col].Paragraphs[0];
+                var stop = stops.First(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item), paragraph));
+                var cellRect = (Rect)stop.GetType().GetProperty("Cell")!.GetValue(stop)!;
+                var caret = (Rect)stop.GetType().GetProperty("Caret")!.GetValue(stop)!;
+                cellRect.Height.Should().BeApproximately(160, 0.1);
+                caret.Top.Should().BeGreaterThanOrEqualTo(cellRect.Top);
+                caret.Bottom.Should().BeLessThanOrEqualTo(cellRect.Bottom + 0.1);
+                carets.Add(caret);
+                stops.Count(item => ReferenceEquals(item.GetType().GetProperty("Paragraph")!.GetValue(item),
+                    nested.Rows[1].Cells[col].Paragraphs[0])).Should().Be(0);
+            }
+            carets[0].Top.Should().BeLessThan(carets[1].Top);
+            carets[1].Top.Should().BeLessThan(carets[2].Top);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task OversizedHeader_ContinuesAcrossPages()
     {
         var ran = await OnUiThread(() =>
