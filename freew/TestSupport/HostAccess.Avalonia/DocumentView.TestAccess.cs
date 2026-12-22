@@ -21,6 +21,11 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal void DrawFloatingGroupsForTest(global::Avalonia.Media.DrawingContext context)
+    {
+        foreach (var group in _floatingGroups)
+            DrawFloatingGroup(context, group);
+    }
     internal IReadOnlyList<(Point Point, string Text, int Offset)> NestedCaretStopsForTest =>
         _nestedCaretStops.Select(stop => (new Point(stop.Caret.X, stop.Caret.Y + stop.Caret.Height / 2),
             stop.Paragraph.PlainText, stop.Offset)).ToArray();
