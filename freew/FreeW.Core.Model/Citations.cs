@@ -298,26 +298,48 @@ public static class Citations
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(field);
-        if (field.Keyword != "BIBLIOGRAPHY" || field.IsLocked || field.NestedFields is { Count: > 0 })
+        if (!TryBuildBibliographyField(document, field, out var paragraphs))
             return cached;
 
+        return string.Join("\n", paragraphs.Skip(1).Select(paragraph => paragraph.PlainText));
+    }
+
+    /// <summary>Builds a bibliography field result, honoring Word's repeated source-tag switches.</summary>
+    public static bool TryBuildBibliographyField(
+        TextDocument document, ComplexField field, out IReadOnlyList<Paragraph> paragraphs, CitationStyle? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(field);
+        paragraphs = [];
+        if (field.Keyword != "BIBLIOGRAPHY" || field.IsLocked || field.NestedFields is { Count: > 0 })
+            return false;
+
+        var tags = new HashSet<string>(StringComparer.Ordinal);
         var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
         for (var index = 0; index < tokens.Count; index++)
         {
             var option = tokens[index];
-            if (option.Length != 2 || option[0] != '\\' || ++index >= tokens.Count)
-                return cached;
+            if (option.Length != 2 || option[0] != '\\' || ++index >= tokens.Count
+                || tokens[index].StartsWith('\\'))
+                return false;
             var value = tokens[index];
             if (char.ToLowerInvariant(option[1]) == 'l' && int.TryParse(value, out _))
                 continue;
+            if (char.ToLowerInvariant(option[1]) == 'm' && !string.IsNullOrWhiteSpace(value))
+            {
+                tags.Add(value);
+                continue;
+            }
             if (option[1] == '*' && (value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
                 || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase)))
                 continue;
-            return cached;
+            return false;
         }
 
-        return string.Join("\n", BuildBibliography(document, document.BibliographyStyle)
-            .Skip(1).Select(paragraph => paragraph.PlainText));
+        if (tags.Any(tag => !document.Sources.Any(source => string.Equals(source.Tag?.Trim(), tag, StringComparison.Ordinal))))
+            return false;
+        paragraphs = BuildBibliography(document, style ?? document.BibliographyStyle, tags.Count == 0 ? null : tags);
+        return true;
     }
 
     private sealed record CitationFieldEntry(
@@ -1363,6 +1385,10 @@ public static class Citations
     /// the heading. Deterministic and side-effect free — it never mutates <paramref name="document"/>.
     /// </summary>
     public static IReadOnlyList<Paragraph> BuildBibliography(TextDocument document, CitationStyle style)
+        => BuildBibliography(document, style, null);
+
+    private static IReadOnlyList<Paragraph> BuildBibliography(
+        TextDocument document, CitationStyle style, IReadOnlySet<string>? selectedTags)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -1375,6 +1401,8 @@ public static class Citations
         {
             for (var i = 0; i < document.Sources.Count; i++)
             {
+                if (selectedTags is not null && !selectedTags.Contains(document.Sources[i].Tag?.Trim() ?? string.Empty))
+                    continue;
                 paragraphs.Add(
                     new Paragraph(FormatBibliographyEntry(document.Sources[i], style, i + 1))
                     {
@@ -1386,6 +1414,7 @@ public static class Citations
         }
 
         var ordered = document.Sources
+            .Where(source => selectedTags is null || selectedTags.Contains(source.Tag?.Trim() ?? string.Empty))
             .OrderBy(ResponsibleName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Title?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Tag?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
