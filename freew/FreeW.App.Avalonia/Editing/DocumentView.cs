@@ -3803,7 +3803,7 @@ public sealed partial class DocumentView : Control
 
         // Group consecutive same-line, same-format glyphs (excluding the page-left offset) into runs.
         var glyphs = _placed
-            .Where(p => !p.Sentinel && p.Ch != '\0' && !p.Fmt.Hidden
+            .Where(p => !p.Sentinel && !p.IsBidiGlyph && p.Ch != '\0' && !p.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(p.Revision).IsTextVisible)
             .Concat(_automaticHyphenGlyphs
                 .Where(glyph => !glyph.Fmt.Hidden
@@ -3843,6 +3843,8 @@ public sealed partial class DocumentView : Control
         LinkInfo? runLink = null;
         var runPageIndex = -1;
         (double Top, double Bottom)? runClip = null;
+        IReadOnlyList<PdfGlyphPlacement>? runGlyphs = null;
+        double? runBaselineDip = null;
 
         void Flush()
         {
@@ -3885,7 +3887,9 @@ public sealed partial class DocumentView : Control
                 VerticalAlign.Subscript => Math.Max(1, runLineHeight) * SubYLowerFraction,
                 _ => 0,
             };
-            var baselineFromTopPt = (yWithinPagePx + drawOffsetDip) / PxPerPoint + fontSizePt;
+            var baselineFromTopPt = runBaselineDip is { } baseline
+                ? (baseline - _surfacePlan.PageTopDip(runPageIndex)) / PxPerPoint
+                : (yWithinPagePx + drawOffsetDip) / PxPerPoint + fontSizePt;
             var yPt = pageHeightPt - baselineFromTopPt + runFmt.PositionPt;
 
             var decorationPlan = RunDecorationVisualPlanner.Build(runFmt, PxPerPoint);
@@ -3911,7 +3915,7 @@ public sealed partial class DocumentView : Control
                 face,
                 color,
                 runText.ToString(),
-                runFmt.FontFamily), runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
+                runFmt.FontFamily) { Glyphs = runGlyphs }, runFmt, (runEndX - runStartX) / PxPerPoint, runLineHeight / PxPerPoint);
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4037,6 +4041,8 @@ public sealed partial class DocumentView : Control
             runText.Clear();
             runFmt = null;
             runLink = null;
+            runGlyphs = null;
+            runBaselineDip = null;
         }
 
         // Glyphs are now in page-space Y (discrete multi-page layout).
@@ -4097,6 +4103,22 @@ public sealed partial class DocumentView : Control
         }
 
         Flush();
+
+        AddPdfBidiLines((page, x, y, width, height, baseline, format, text, glyphs, clip, link) =>
+        {
+            runPageIndex = page;
+            runStartX = x;
+            runEndX = x + width;
+            runY = y;
+            runLineHeight = height;
+            runBaselineDip = baseline;
+            runFmt = format;
+            runText.Append(text);
+            runGlyphs = glyphs;
+            runClip = clip;
+            runLink = link;
+            Flush();
+        });
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var location in Bookmarks.List(_doc))
@@ -4330,15 +4352,41 @@ public sealed partial class DocumentView : Control
 
             foreach (var edge in cellBorderPlan.Edges.Where(edge => edge.IsVisible))
             {
-                AddTableEdge(
-                    ops,
-                    edge.Edge,
-                    edge.ColorHex,
-                    edge.WidthDip,
-                    edge.Style,
-                    sourceRect,
-                    clippedRect,
-                    pageTopDip);
+                var segments = TableCellBorderVisualPlanner.BuildStrokeSegments(edge,
+                    sourceRect.Left, sourceRect.Top, sourceRect.Right, sourceRect.Bottom, -4.0);
+                var color = ParseColor(edge.ColorHex);
+                var width = Math.Max(0.1, edge.WidthDip / PxPerPoint);
+                double Y(double dip) => pageHeightPt - (dip - pageTopDip) / PxPerPoint;
+                PdfPathPoint Point(double x, double y) => new(PdfPageX(x), Y(y));
+
+                if (edge.IsWave || edge.Style is BorderLineStyle.Dashed or BorderLineStyle.Dotted)
+                {
+                    if (segments.Count == 0) continue;
+                    var first = segments[0];
+                    var contour = new PdfPathContour(Point(first.X1Dip, first.Y1Dip),
+                        segments.Select(s => PdfPathSegment.LineTo(Point(s.X2Dip, s.Y2Dip))).ToArray(), false);
+                    PdfDashPattern? dash = edge.Style switch
+                    {
+                        BorderLineStyle.Dashed => new PdfDashPattern([4 * width, 3 * width]),
+                        BorderLineStyle.Dotted => new PdfDashPattern([width, 2 * width]),
+                        _ => null
+                    };
+                    PdfDrawOp stroke = new PdfPath([contour], null, color, width, dash);
+                    if (edge.StrokeOpacity < 1)
+                        stroke = new PdfOpacityGroup(edge.StrokeOpacity, [stroke]);
+                    ops.Add(new PdfClipGroup(0, 0, exportSize.Width, exportSize.Height, [stroke]));
+                }
+                else
+                {
+                    foreach (var segment in segments)
+                    {
+                        var clipped = TableCellBorderVisualPlanner.ClipSegment(segment,
+                            _pageLeft, pageTopDip, pageRightDip, pageBottomDip);
+                        if (clipped is null) continue;
+                        ops.Add(new PdfLine(PdfPageX(clipped.X1Dip), Y(clipped.Y1Dip),
+                            PdfPageX(clipped.X2Dip), Y(clipped.Y2Dip), color, width));
+                    }
+                }
             }
             foreach (var diagonal in cellBorderPlan.Diagonals)
             {
