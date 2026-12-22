@@ -770,7 +770,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             plan.ExtrusionColor.Value.B));
         if (brush.CanFreeze) brush.Freeze();
 
-        var geometry = ContourListToGeometry(shape.Geometry);
+        var geometry = BuildPaintedCoverage(shape);
         dc.PushTransform(new TranslateTransform(plan.DepthOffsetDip, plan.DepthOffsetDip));
         dc.DrawGeometry(brush, null, geometry);
         dc.Pop();
@@ -836,7 +836,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                 return;
             }
 
-            _geometry = ContourListToGeometry(shape.Geometry);
+            _geometry = shape.PathPaints is not null && shape.Effects is not null
+                ? BuildPaintedCoverage(shape) : ContourListToGeometry(shape.Geometry);
         }
 
         public readonly void FillShadow(ShapeShadowPass pass)
@@ -896,7 +897,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             dc.PushTransform(new TranslateTransform(step.OffsetXDip, step.OffsetYDip));
             dc.PushOpacityMask(reflectionMask);
             dc.PushOpacity(step.Opacity);
-            dc.DrawGeometry(reflectionFillBrush, reflectionPen, Geo);
+            DrawPaintedPaths(reflectionFillBrush, reflectionPen);
             dc.Pop();
             dc.Pop();
             dc.Pop();
@@ -923,6 +924,11 @@ public sealed partial class SlideCanvas : FrameworkElement
         {
             var brush = MakeBrush(shape.Fill, bounds);
             var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            DrawPaintedPaths(brush, pen);
+        }
+
+        private readonly void DrawPaintedPaths(Brush? brush, Pen? pen)
+        {
             if (shape.PathPaints is not { } paths)
             {
                 dc.DrawGeometry(brush, pen, Geo);
@@ -967,6 +973,26 @@ public sealed partial class SlideCanvas : FrameworkElement
             if (contourPen.CanFreeze) contourPen.Freeze();
             dc.DrawGeometry(null, contourPen, Geo);
         }
+    }
+
+    internal static Geometry BuildPaintedCoverage(DrawOp.Shape shape)
+    {
+        if (shape.PathPaints is not { } paths)
+            return ContourListToGeometry(shape.Geometry);
+
+        Geometry? coverage = null;
+        var pen = MakePen(shape.Outline);
+        void Include(Geometry geometry) => coverage = coverage is null ? geometry :
+            new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
+        foreach (var path in paths)
+        {
+            var geometry = ContourListToGeometry(path.Geometry);
+            if (path.Fill && shape.Fill is not ResolvedFill.None)
+                Include(geometry);
+            if (path.Stroke && pen is not null)
+                Include(geometry.GetWidenedPathGeometry(pen));
+        }
+        return coverage ?? Geometry.Empty;
     }
 
     internal static Transform ToWpfTransform(ShapeAffineTransform transform)

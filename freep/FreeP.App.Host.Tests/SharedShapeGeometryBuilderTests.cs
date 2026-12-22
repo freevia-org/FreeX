@@ -9,6 +9,30 @@ namespace FreeP.App.Host.Tests;
 /// </summary>
 public sealed class SharedShapeGeometryBuilderTests
 {
+    [StaFact]
+    public void CustomPathEffectCoverage_UnionsOppositeWinding()
+    {
+        static Free.Shared.Drawing.ShapeGeometry Rectangle(bool reverse)
+        {
+            var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+            path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+            path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+            path.Segments.Add(new(CustomSegmentKind.Close));
+            return FreeP.App.Compositor.CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100));
+        }
+        var a = Rectangle(false);
+        var b = Rectangle(true);
+        var shape = new FreeP.App.Compositor.DrawOp.Shape
+        {
+            Fill = new FreeP.App.Compositor.ResolvedFill.Solid(new SrgbColor(0, 0, 0)),
+            PathPaints = [new(a, true, false), new(b, true, false)]
+        };
+        var coverage = FreeP.App.Rendering.Wpf.SlideCanvas.BuildPaintedCoverage(shape);
+        coverage.FillContains(new System.Windows.Point(50, 50)).Should().BeTrue();
+    }
+
     private static readonly LayoutRect Bounds = new(100, 200, 80, 60);
 
     [StaFact]

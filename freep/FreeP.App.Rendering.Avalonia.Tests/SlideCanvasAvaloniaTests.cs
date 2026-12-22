@@ -49,6 +49,30 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 public sealed class SlideCanvasAvaloniaTests
 {
     [Fact]
+    public async Task CustomPathEffectCoverage_UnionsOppositeWinding()
+    {
+        await Run(() =>
+        {
+            static ShapeGeometry Rectangle(bool reverse)
+            {
+                var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+                path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 0, Y: 0));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 0 : 100, Y: reverse ? 100 : 0));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: 100, Y: 100));
+                path.Segments.Add(new(CustomSegmentKind.LineTo, X: reverse ? 100 : 0, Y: reverse ? 0 : 100));
+                path.Segments.Add(new(CustomSegmentKind.Close));
+                return CustomGeometryBuilder.BuildCustom([path], new LayoutRect(0, 0, 100, 100));
+            }
+            var shape = new DrawOp.Shape
+            {
+                Fill = new ResolvedFill.Solid(new SrgbColor(0, 0, 0)),
+                PathPaints = [new(Rectangle(false), true, false), new(Rectangle(true), true, false)]
+            };
+            SlideCanvas.BuildPaintedCoverage(shape)!.FillContains(new global::Avalonia.Point(50, 50)).Should().BeTrue();
+        });
+    }
+
+    [Fact]
     public async Task CustomFullTurnArc_ProducesVisibleAvaloniaEllipse()
     {
         await Run(() =>
