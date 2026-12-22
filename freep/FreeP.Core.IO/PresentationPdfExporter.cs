@@ -1374,6 +1374,7 @@ public static class PresentationPdfExporter
         PdfPathPoint current = new(x, y + height);
         PdfPathPoint? start = null;
         (double X, double Y) currentSource = (0, 0);
+        (double X, double Y) figureSource = (0, 0);
 
         PdfPathPoint Map(double pointX, double pointY) =>
             new(x + (pointX * scaleX), y + height - (pointY * scaleY));
@@ -1397,6 +1398,7 @@ public static class PresentationPdfExporter
                         Flush(closed: false);
                     current = Map(segment.X, segment.Y);
                     currentSource = (segment.X, segment.Y);
+                    figureSource = currentSource;
                     start = current;
                     break;
                 case CustomSegmentKind.LineTo:
@@ -1437,6 +1439,8 @@ public static class PresentationPdfExporter
                 }
                 case CustomSegmentKind.ArcTo:
                 {
+                    if (!DrawingMlCustomArc.IsFinite(segment))
+                        break;
                     EnsureStarted();
                     var arcSegments = BuildArcBezierSegments(currentSource, segment, Map, scaleX, scaleY);
                     if (arcSegments.Count == 0)
@@ -1456,6 +1460,8 @@ public static class PresentationPdfExporter
                 }
                 case CustomSegmentKind.Close:
                     Flush(closed: true);
+                    currentSource = figureSource;
+                    current = Map(currentSource.X, currentSource.Y);
                     break;
             }
         }
@@ -1484,29 +1490,38 @@ public static class PresentationPdfExporter
             Math.Abs(segment.SwAng) < 0.001)
             return Array.Empty<PdfPathSegment>();
 
+        if (!double.IsFinite(segment.StAng))
+            return Array.Empty<PdfPathSegment>();
         var radiusX = segment.WR;
         var radiusY = segment.HR;
-        var startAngle = segment.StAng * Math.PI / 180.0;
-        var sweepAngle = segment.SwAng * Math.PI / 180.0;
-        var centerX = currentSource.X - radiusX * Math.Cos(startAngle);
-        var centerY = currentSource.Y - radiusY * Math.Sin(startAngle);
-        var segmentCount = Math.Max(1, (int)Math.Ceiling(Math.Abs(sweepAngle) / (Math.PI / 2.0)));
-        var angleStep = sweepAngle / segmentCount;
+        var start = segment.StAng % 360;
+        var sweep = DrawingMlCustomArc.BoundedSweep(segment.SwAng);
+        var offset = DrawingMlCustomArc.Offset(radiusX, radiusY, start);
+        var centerX = currentSource.X - offset.X;
+        var centerY = currentSource.Y - offset.Y;
+        var segmentCount = Math.Max(1, (int)Math.Ceiling(Math.Abs(sweep) / 90));
         var result = new List<PdfPathSegment>(segmentCount);
-
         for (var index = 0; index < segmentCount; index++)
         {
-            var a0 = startAngle + angleStep * index;
-            var a1 = a0 + angleStep;
-            var p0 = PointAt(a0);
-            var p3 = PointAt(a1);
-            var k = 4.0 / 3.0 * Math.Tan((a1 - a0) / 4.0);
-            var d0 = DerivativeAt(a0);
-            var d1 = DerivativeAt(a1);
-            var c1 = new PdfPathPoint(p0.X + k * d0.X, p0.Y + k * d0.Y);
-            var c2 = new PdfPathPoint(p3.X - k * d1.X, p3.Y - k * d1.Y);
-
-            result.Add(PdfPathSegment.BezierTo(c1, c2, p3));
+            var a0 = DrawingMlCustomArc.ParameterRadians(radiusX, radiusY, start + sweep * index / segmentCount);
+            var a1 = DrawingMlCustomArc.ParameterRadians(radiusX, radiusY, start + sweep * (index + 1) / segmentCount);
+            var delta = a1 - a0;
+            if (sweep > 0 && delta < 0) delta += 2 * Math.PI;
+            if (sweep < 0 && delta > 0) delta -= 2 * Math.PI;
+            var pieces = Math.Max(1, (int)Math.Ceiling(Math.Abs(delta) / (Math.PI / 2)));
+            for (var piece = 0; piece < pieces; piece++)
+            {
+                var t0 = a0 + delta * piece / pieces;
+                var t1 = a0 + delta * (piece + 1) / pieces;
+                var p0 = PointAt(t0);
+                var p3 = PointAt(t1);
+                var k = 4.0 / 3.0 * Math.Tan((t1 - t0) / 4.0);
+                var d0 = DerivativeAt(t0);
+                var d1 = DerivativeAt(t1);
+                result.Add(PdfPathSegment.BezierTo(
+                    new PdfPathPoint(p0.X + k * d0.X, p0.Y + k * d0.Y),
+                    new PdfPathPoint(p3.X - k * d1.X, p3.Y - k * d1.Y), p3));
+            }
         }
 
         return result;
@@ -1524,14 +1539,14 @@ public static class PresentationPdfExporter
 
     private static (double X, double Y) GetArcEnd((double X, double Y) currentSource, CustomSegment segment)
     {
-        var startAngle = segment.StAng * Math.PI / 180.0;
-        var sweepAngle = segment.SwAng * Math.PI / 180.0;
-        var endAngle = startAngle + sweepAngle;
-        var centerX = currentSource.X - (segment.WR * Math.Cos(startAngle));
-        var centerY = currentSource.Y - (segment.HR * Math.Sin(startAngle));
+        if (!DrawingMlCustomArc.IsFinite(segment))
+            return currentSource;
+        var start = DrawingMlCustomArc.Offset(segment.WR, segment.HR, segment.StAng);
+        var end = DrawingMlCustomArc.Offset(segment.WR, segment.HR,
+            segment.StAng % 360 + DrawingMlCustomArc.BoundedSweep(segment.SwAng));
         return (
-            centerX + (segment.WR * Math.Cos(endAngle)),
-            centerY + (segment.HR * Math.Sin(endAngle)));
+            currentSource.X - start.X + end.X,
+            currentSource.Y - start.Y + end.Y);
     }
 
     private static bool TryGetLineEnds(ShapeOutline? outline, out ShapeLineEnd? begin, out ShapeLineEnd? end)

@@ -1048,13 +1048,16 @@ public partial class FunctionLibraryTests
     [Fact] public void Lcm_DirectNumericText_CoercesValue() =>
         _eval.Evaluate("=LCM(\"6\",8)", MakeSheet()).Should().Be(new NumberValue(24));
 
-    [Fact] public void Lcm_ReferencedLogicalAndText_IgnoresValues()
+    [Fact] public void Lcm_ReferencedLogical_ReturnsValueErrorAndNumericTextCoerces()
     {
         var sheet = MakeSheet(
             (1, 1, new BoolValue(true)),
             (2, 1, new TextValue("6")),
             (3, 1, new NumberValue(8)));
-        _eval.Evaluate("=LCM(A1:A3)", sheet).Should().Be(new NumberValue(8));
+        _eval.Evaluate("=LCM(A1:A3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=LCM(A2:A3)", sheet).Should().Be(new NumberValue(24));
+        _eval.Evaluate("=LCM(A4:A4)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=LCM(A4,2)", sheet).Should().Be(new NumberValue(2));
     }
 
     [Fact] public void Lcm_NegativeArgument_ReturnsNumError() =>
