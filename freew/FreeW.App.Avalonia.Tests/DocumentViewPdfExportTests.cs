@@ -2600,6 +2600,26 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_WrapsSmartArtLabelsWithinTheNode() =>
+        Session.Dispatch(() =>
+        {
+            var art = SmartArt.Create(SmartArtKind.List, ["A long label with several words that should wrap"]);
+            art.LayoutId = "list1";
+            art.WidthPt = 150;
+            art.HeightPt = 100;
+            var document = TextDocument.CreateEmpty();
+            document.Paragraphs.Single().Runs.Add(new Run(string.Empty, RunFormatting.Default) { SmartArt = art });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var labels = FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+                .OfType<PdfText>().Where(text => !string.IsNullOrWhiteSpace(text.Text)).ToList();
+            labels.Count.Should().BeGreaterThan(1);
+            labels.Select(text => text.Y).Distinct().Count().Should().BeGreaterThan(1);
+            string.Join(" ", labels.Select(text => text.Text)).Should().Be("A long label with several words that should wrap");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_NativeSmartArtLayoutsHaveNoDiagnosticFrameOrCaption() =>
         Session.Dispatch(() =>
         {
