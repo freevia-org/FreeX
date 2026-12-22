@@ -7246,7 +7246,7 @@ public sealed partial class DocumentView : Control
                     {
                         foreach (var glyph in cluster.Glyphs)
                         {
-                            glyphs.Add(glyph with { X = (advance + tracking) / fontSizePt + glyph.X * scale });
+                            glyphs.Add(glyph with { X = (advance + tracking) / fontSizePt + glyph.X * scale, TextOffset = cluster.TextOffset });
                             tracking += trackingPt;
                         }
                         advance += cluster.Width * scale;
