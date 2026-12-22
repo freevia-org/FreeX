@@ -10118,7 +10118,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 sparklineEntry.OverrideMin,
                 sparklineEntry.OverrideMax,
                 sparklineEntry.OverrideMaxAbs,
-                sparklineEntry.DateAxisPositions)
+                sparklineEntry.DateAxisPositions,
+                zoomFactor)
             : null;
 
         if (!hasCell)
