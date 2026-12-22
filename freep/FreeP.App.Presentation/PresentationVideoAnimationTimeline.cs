@@ -54,9 +54,13 @@ public static class PresentationVideoAnimationTimeline
             _ => default
         };
         double cx = bounds.X + bounds.Width / 2, cy = bounds.Y + bounds.Height / 2;
-        transform = new(state.ScaleX, 0, 0, state.ScaleY,
-            cx * (1 - state.ScaleX) + state.TranslateXDip,
-            cy * (1 - state.ScaleY) + state.TranslateYDip);
+        double radians = state.RotationDegrees * Math.PI / 180;
+        double cos = Math.Cos(radians), sin = Math.Sin(radians);
+        double m11 = state.ScaleX * cos, m12 = state.ScaleX * sin;
+        double m21 = -state.ScaleY * sin, m22 = state.ScaleY * cos;
+        transform = new(m11, m12, m21, m22,
+            cx - cx * m11 - cy * m21 + state.TranslateXDip,
+            cy - cx * m12 - cy * m22 + state.TranslateYDip);
         return true;
     }
 }
