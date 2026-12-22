@@ -1094,6 +1094,10 @@ public sealed class MergeCellsVerticalCommand(
     // Stores (rowIndex, cellListIndex, previousMergeState) — the cell-list index is resolved per-row
     // via GridColumnToCellIndex so horizontal merges (GridSpan > 1) are accounted for correctly.
     private (int Row, int CellIdx, VerticalMergeState State)[]? _previous;
+    private (TableCell Cell, Paragraph[] Paragraphs, Table[] Tables, int[] Offsets)[]? _contents;
+    private int _survivorParagraphCount;
+    private int _survivorTableCount;
+    private int[]? _survivorOffsets;
 
     public string Label => "Merge Cells";
 
@@ -1117,7 +1121,23 @@ public sealed class MergeCellsVerticalCommand(
         }
 
         _previous = [.. snapshot];
-        table.Rows[first].Cells[_previous[0].CellIdx].VerticalMerge = VerticalMergeState.Restart;
+        var survivor = table.Rows[first].Cells[_previous[0].CellIdx];
+        _survivorParagraphCount = survivor.Paragraphs.Count;
+        _survivorTableCount = survivor.NestedTables.Count;
+        _survivorOffsets = [.. survivor.NestedTableParagraphOffsets];
+        var contents = new List<(TableCell, Paragraph[], Table[], int[])>();
+        for (var r = first + 1; r <= last; r++)
+        {
+            var source = table.Rows[r].Cells[_previous[r - first].CellIdx];
+            contents.Add((source, [.. source.Paragraphs], [.. source.NestedTables], [.. source.NestedTableParagraphOffsets]));
+            AppendCellContent(survivor, source);
+            source.Paragraphs.Clear();
+            source.Paragraphs.Add(new Paragraph(string.Empty));
+            source.NestedTables.Clear();
+            source.NestedTableParagraphOffsets.Clear();
+        }
+        _contents = [.. contents];
+        survivor.VerticalMerge = VerticalMergeState.Restart;
         for (var r = first + 1; r <= last; r++)
             table.Rows[r].Cells[_previous[r - first].CellIdx].VerticalMerge = VerticalMergeState.Continue;
     }
@@ -1127,12 +1147,57 @@ public sealed class MergeCellsVerticalCommand(
         if (_previous is null)
             return;
         if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
+        if (_previous.Length > 0 && _contents is not null && _survivorOffsets is not null)
+        {
+            var head = _previous[0];
+            var survivor = table.Rows[head.Row].Cells[head.CellIdx];
+            survivor.Paragraphs.RemoveRange(_survivorParagraphCount, survivor.Paragraphs.Count - _survivorParagraphCount);
+            survivor.NestedTables.RemoveRange(_survivorTableCount, survivor.NestedTables.Count - _survivorTableCount);
+            survivor.NestedTableParagraphOffsets.Clear();
+            survivor.NestedTableParagraphOffsets.AddRange(_survivorOffsets);
+            foreach (var (cell, paragraphs, tables, offsets) in _contents)
+            {
+                cell.Paragraphs.Clear();
+                cell.Paragraphs.AddRange(paragraphs);
+                cell.NestedTables.Clear();
+                cell.NestedTables.AddRange(tables);
+                cell.NestedTableParagraphOffsets.Clear();
+                cell.NestedTableParagraphOffsets.AddRange(offsets);
+            }
+        }
         foreach (var (row, cellIdx, state) in _previous)
         {
             if (row < table.Rows.Count && cellIdx < table.Rows[row].Cells.Count)
                 table.Rows[row].Cells[cellIdx].VerticalMerge = state;
         }
         _previous = null;
+        _contents = null;
+        _survivorOffsets = null;
+    }
+
+    private static void AppendCellContent(TableCell target, TableCell source)
+    {
+        while (target.NestedTableParagraphOffsets.Count < target.NestedTables.Count)
+            target.NestedTableParagraphOffsets.Add(0);
+        if (target.NestedTableParagraphOffsets.Count > target.NestedTables.Count)
+            target.NestedTableParagraphOffsets.RemoveRange(target.NestedTables.Count,
+                target.NestedTableParagraphOffsets.Count - target.NestedTables.Count);
+        var start = target.Paragraphs.Count;
+        for (var i = 0; i < source.NestedTables.Count; i++)
+        {
+            if (DocumentModelCloner.CloneBlock(source.NestedTables[i], RevisionClonePolicy.Preserve) is not Table table)
+                continue;
+            var offset = Math.Clamp(i < source.NestedTableParagraphOffsets.Count
+                ? source.NestedTableParagraphOffsets[i] : 0, 0, source.Paragraphs.Count);
+            var preceding = source.Paragraphs.Take(offset).Count(p => p.PlainText.Length != 0 || p.Runs.Count != 0);
+            target.NestedTables.Add(table);
+            target.NestedTableParagraphOffsets.Add(start + preceding);
+        }
+        foreach (var paragraph in source.Paragraphs)
+        {
+            if (paragraph.PlainText.Length != 0 || paragraph.Runs.Count != 0)
+                target.Paragraphs.Add(DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve));
+        }
     }
 }
 

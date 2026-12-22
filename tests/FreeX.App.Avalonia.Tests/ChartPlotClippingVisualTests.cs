@@ -16,6 +16,53 @@ public sealed class ChartPlotClippingVisualTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task TrendlinesOverlayLaterSeriesAndKeepAnnotationsOutsidePlotClip() => Session.Dispatch(() =>
+    {
+        var chart = new ChartModel { Type = ChartType.Column, ShowLegend = false };
+        var layout = new ChartLayout
+        {
+            Type = chart.Type, PlotArea = new LayoutRect(40, 40, 140, 100),
+            Series =
+            [
+                new SeriesLayout
+                {
+                    SeriesIndex = 0, Kind = SeriesGeometryKind.Columns,
+                    Bars = [new SeriesBar(0, 75, new LayoutRect(60, 90, 30, 50))],
+                    Trendline = new TrendlineLayout
+                    {
+                        Fit = TrendlineFitKind.Linear, Points = [new(50, 80), new(170, 90)],
+                        Style = new ChartModel { TrendlineThickness = 2 },
+                        AnnotationLines = ["Primary"], AnnotationAnchor = new(8, 8)
+                    },
+                    AdditionalTrendlines = [new TrendlineLayout
+                    {
+                        Fit = TrendlineFitKind.Linear, Points = [new(50, 90), new(170, 100)],
+                        Style = new ChartModel { TrendlineThickness = 4 }
+                    }]
+                },
+                new SeriesLayout
+                {
+                    SeriesIndex = 1, Kind = SeriesGeometryKind.Columns,
+                    Bars = [new SeriesBar(0, 80, new LayoutRect(65, 75, 35, 65))]
+                }
+            ]
+        };
+        var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 240, 200);
+        var lastBar = canvas.Children.OfType<Rectangle>().Single(r => r.Width == 35 && r.Height == 65);
+        var lines = canvas.Children.OfType<Polyline>().ToArray();
+        lines.Length.Should().Be(2);
+        lines[0].StrokeThickness.Should().Be(2);
+        lines[1].StrokeThickness.Should().Be(4);
+        canvas.Children.IndexOf(lines[0]).Should().BeGreaterThan(canvas.Children.IndexOf(lastBar));
+        canvas.Children.IndexOf(lines[1]).Should().BeGreaterThan(canvas.Children.IndexOf(lines[0]));
+        lines.Should().OnlyContain(line => line.Clip is RectangleGeometry);
+        var annotation = canvas.Children.OfType<TextBlock>().Single(t => t.Text == "Primary");
+        annotation.Clip.Should().BeNull();
+        canvas.Children.IndexOf(annotation).Should().BeGreaterThan(canvas.Children.IndexOf(lines[0]));
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task ClippingPreservesPrimitiveCoordinatesAndAnnotationPaintOrder() => Session.Dispatch(() =>
     {
         var chart = new ChartModel { Type = ChartType.Column, ShowLegend = false };

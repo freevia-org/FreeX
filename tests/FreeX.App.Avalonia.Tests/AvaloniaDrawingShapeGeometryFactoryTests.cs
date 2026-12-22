@@ -92,7 +92,7 @@ public sealed class AvaloniaDrawingShapeGeometryFactoryTests
             "shared", "Free.Shared.Drawing.Avalonia", "AvaloniaShapeGeometryAdapter.cs"));
 
         source.Should().Contain("ToGeometry(ShapeGeometry shape, FillRule fillRule = FillRule.EvenOdd)");
-        source.Should().Contain("context.SetFillRule(fillRule);");
+        source.Should().Contain("context.SetFillRule(shape.UseNonZeroFill ? FillRule.NonZero : fillRule);");
     }
     [Theory]
     [InlineData("AvaloniaDrawingShapeGeometryFactory.cs", 1)]
