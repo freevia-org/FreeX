@@ -21380,9 +21380,11 @@ public sealed partial class DocumentView : Control
 
     private void PositionCaretForContextMenu(Point point)
     {
-        if (_hfCaret is not null || !TryHitTest(point, out var position))
+        if (_hfCaret is not null || TryPlaceNestedCaret(point, extend: false) || !TryHitTest(point, out var position))
             return;
 
+        _nestedCaret = null;
+        _nestedBlockAnchor = null;
         if (_cellCaret is not null)
         {
             _cellAnchor = _cellCaret;
@@ -25452,12 +25454,15 @@ public sealed partial class DocumentView : Control
         NormalizeProofingWord(word) is { } normalized && _customDictionary.Contains(normalized);
 
     public string? CurrentProofingWord =>
-        NormalizeProofingWord(SelectedText) ?? WordAtCaret();
+        CurrentProofingDiagnostic?.Word ?? NormalizeProofingWord(SelectedText) ?? WordAtCaret();
 
     public bool CanReplaceCurrentProofingWord(string replacement)
     {
-        if (string.IsNullOrWhiteSpace(replacement) || IsEditingLocked || _hfCaret is not null || _cellCaret is not null)
+        if (string.IsNullOrWhiteSpace(replacement) || IsEditingLocked || _hfCaret is not null)
             return false;
+
+        if (_cellCaret is not null || _nestedCaret is not null)
+            return CurrentProofingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling };
 
         if (NormalizedSelection() is { } selection
             && selection.Start.Block == selection.End.Block
@@ -25472,6 +25477,10 @@ public sealed partial class DocumentView : Control
     {
         if (!CanReplaceCurrentProofingWord(replacement))
             return false;
+
+        if (CurrentProofingDiagnostic is { TableParagraph: { } address } diagnostic)
+            return ApplyProofingReviewReplacements([new ProofingReviewReplacement(
+                diagnostic.BlockIndex, diagnostic.ParagraphOffset, diagnostic.Length, replacement, address)]);
 
         if (NormalizedSelection() is { } selection
             && selection.Start.Block == selection.End.Block
@@ -25494,7 +25503,7 @@ public sealed partial class DocumentView : Control
     public ProofingDiagnostic? CurrentProofingDiagnostic => CurrentProofingDiagnosticAtCaret();
 
     private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider)
+        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words, EffectiveGrammarOptions, SpellingProvider, includeTables: true)
             .Where(IsActiveProofingDiagnostic)
             .ToArray();
 
@@ -25560,7 +25569,7 @@ public sealed partial class DocumentView : Control
             if (start.Block != end.Block || start.Address != end.Address || start.Caret.Y != end.Caret.Y
                 || end.Offset <= start.Offset || end.Caret.X <= start.Caret.X)
                 continue;
-            var matches = nested[(start.Block, start.Address)]
+            var matches = nested[(start.Block, NormalizeProofingAddress(start.Address))]
                 .Where(d => d.ParagraphOffset < end.Offset && start.Offset < d.ParagraphOffset + d.Length)
                 .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
                 .ToArray();
@@ -25578,16 +25587,17 @@ public sealed partial class DocumentView : Control
 
     private ProofingDiagnostic? CurrentProofingDiagnosticAtCaret()
     {
-        if (!SpellCheckEnabled || _cellCaret is not null || _hfCaret is not null)
+        if (!SpellCheckEnabled || _hfCaret is not null)
             return null;
 
-        var caretOffset = Math.Clamp(_caret.Offset, 0, BlockLength(_caret.Block));
+        var position = ProofingReviewCaretPosition;
         // A misspelling wins over a grammar issue covering the same caret, so its suggestions stay reachable.
         return BuildProofingDiagnostics()
             .Where(d =>
-                d.BlockIndex == _caret.Block
-                && caretOffset >= d.ParagraphOffset
-                && caretOffset <= d.ParagraphOffset + d.Length)
+                d.BlockIndex == position.BlockIndex
+                && d.TableParagraph == position.TableParagraph
+                && position.Offset >= d.ParagraphOffset
+                && position.Offset <= d.ParagraphOffset + d.Length)
             .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
             .FirstOrDefault();
     }

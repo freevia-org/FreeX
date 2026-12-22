@@ -27,6 +27,7 @@ public sealed partial class DocumentView
     internal int? NestedCaretOffsetForTest => _nestedCaret?.Offset;
     internal string? NestedCaretTextForTest => _nestedCaret?.Paragraph.PlainText;
     internal bool PlaceNestedCaretForTest(Point point, bool extend = false) => TryPlaceNestedCaret(point, extend);
+    internal void PositionCaretForContextMenuForTest(Point point) => PositionCaretForContextMenu(point);
     internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
     internal IReadOnlyList<(char Glyph, Rect Bounds)> FormattingMarksForTest =>
         VisibleFormattingMarks().Select(mark =>

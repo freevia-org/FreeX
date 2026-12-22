@@ -6,6 +6,81 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionDataValidationMutationTests
 {
     [Fact]
+    public void RepeatValidation_RebasesRelativeFormulasAndTargetsCurrentSelection()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var session = CreateSession(workbook);
+        GridRange At(uint row, uint col)
+        {
+            var cell = new CellAddress(sheet.Id, row, col);
+            return new GridRange(cell, cell);
+        }
+
+        var a1 = At(1, 1);
+        var b2 = At(2, 2);
+        var d4 = At(4, 4);
+        session.SelectRange(a1);
+        session.ApplyDataValidationToSelectedRange(new DataValidation
+        {
+            Type = DvType.Custom,
+            Formula1 = "=A1>0"
+        }).Success.Should().BeTrue();
+        session.SelectRanges(b2, [b2, d4]);
+        session.RepeatLastAction().Success.Should().BeTrue();
+        sheet.DataValidations.Should().Contain(rule =>
+            rule.AppliesTo == b2 && rule.Formula1 == "=B2>0" &&
+            rule.AdditionalRanges.Contains(d4));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.DataValidations.Should().ContainSingle(rule => rule.AppliesTo == a1);
+    }
+
+    [Fact]
+    public void RepeatClearValidation_UsesCurrentSelectionAndGroupedSheets()
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+        var a1 = new CellAddress(first.Id, 1, 1);
+        var b1 = new CellAddress(first.Id, 1, 2);
+        session.SelectRange(new GridRange(a1, b1));
+        session.ApplyDataValidationToSelectedRange(new DataValidation { Type = DvType.List, Formula1 = "Yes,No" })
+            .Success.Should().BeTrue();
+        session.SelectCell(a1);
+        session.ClearSelectedRangeDataValidation().Success.Should().BeTrue();
+        session.SelectCell(b1);
+        session.RepeatLastAction().Success.Should().BeTrue();
+        first.DataValidations.Should().BeEmpty();
+        second.DataValidations.Should().BeEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.DataValidations.Should().NotBeEmpty();
+        second.DataValidations.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void RepeatMatchingValidation_AppliesEditedRuleToNewSelection()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var session = CreateSession(workbook);
+        CellAddress At(uint row, uint col) => new(sheet.Id, row, col);
+        var original = new DataValidation { Type = DvType.List, Formula1 = "Yes,No" };
+        session.SelectCell(At(1, 1));
+        session.ApplyDataValidationToSelectedRange(original).Success.Should().BeTrue();
+        var existing = sheet.DataValidations.Single();
+        session.ApplyDataValidationToSelectedRangeAndMatchingRanges(
+            new DataValidation { Type = DvType.List, Formula1 = "One,Two" }, existing).Success.Should().BeTrue();
+        var c3 = At(3, 3);
+        session.SelectCell(c3);
+        session.RepeatLastAction().Success.Should().BeTrue();
+        sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Start == c3 && rule.Formula1 == "One,Two");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.DataValidations.Should().NotContain(rule => rule.AppliesTo.Start == c3);
+    }
+
+    [Fact]
     public void ApplyDataValidationToSelectedRange_AppliesRulePreservesSelectionAndUndoRedo()
     {
         var workbook = CreateWorkbook();

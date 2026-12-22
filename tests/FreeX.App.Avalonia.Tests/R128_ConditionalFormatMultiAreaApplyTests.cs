@@ -68,6 +68,66 @@ public sealed class R128_ConditionalFormatMultiAreaApplyTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task ClearConditionalFormatsFromSelection_RepeatUsesNewSelection() =>
+        Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("CfRepeatSelection");
+                window.Session.SelectSheet(sheet.Id);
+                var a1 = new CellAddress(sheet.Id, 1, 1);
+                var b1 = new CellAddress(sheet.Id, 1, 2);
+                var c1 = new CellAddress(sheet.Id, 1, 3);
+                var rule = ConditionalFormatPresetFactory.BuildRule(ConditionalFormatPreset.DataBar, new GridRange(a1, c1));
+                window.Session.ExecuteReviewCommand(new ApplyConditionalFormatCommand(sheet.Id, rule)).Success.Should().BeTrue();
+                window.Session.SelectCell(a1);
+                InvokePrivate(window, "ClearConditionalFormatsFromSelection", [], []);
+                window.Session.SelectCell(b1);
+                window.Session.RepeatLastAction().Success.Should().BeTrue();
+                sheet.ConditionalFormats.Should().ContainSingle().Which.AppliesTo.Should().Be(new GridRange(c1, c1));
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                sheet.ConditionalFormats.Should().ContainSingle().Which.AppliesTo.Should().Be(new GridRange(b1, c1));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task ClearConditionalFormatsFromEntireSheet_RepeatUsesActiveSheet() =>
+        Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var first = window.Session.Workbook.AddSheet("CfRepeatFirst");
+                var second = window.Session.Workbook.AddSheet("CfRepeatSecond");
+                foreach (var sheet in new[] { first, second })
+                {
+                    var cell = new CellAddress(sheet.Id, 1, 1);
+                    var rule = ConditionalFormatPresetFactory.BuildRule(ConditionalFormatPreset.DataBar, new GridRange(cell, cell));
+                    window.Session.ExecuteReviewCommand(new ApplyConditionalFormatCommand(sheet.Id, rule)).Success.Should().BeTrue();
+                }
+                window.Session.SelectSheet(first.Id);
+                InvokePrivate(window, "ClearConditionalFormatsFromEntireSheet", [], []);
+                first.ConditionalFormats.Should().BeEmpty();
+                window.Session.SelectSheet(second.Id);
+                window.Session.RepeatLastAction().Success.Should().BeTrue();
+                second.ConditionalFormats.Should().BeEmpty();
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                second.ConditionalFormats.Should().ContainSingle();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task ClearConditionalFormatsFromSelection_MultiAreaSelection_ClearsEveryDisjointArea() =>
         Session.Dispatch(() =>
         {
