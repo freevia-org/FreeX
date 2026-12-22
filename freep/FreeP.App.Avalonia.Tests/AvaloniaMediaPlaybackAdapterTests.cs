@@ -389,6 +389,44 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
     }
 
     [Fact]
+    public void Controller_OverlappingCaptions_ReconcileIndependentStyledViews()
+    {
+        var factory = new FakeBackendFactory();
+        var overlay = new Canvas();
+        var controller = new AvaloniaSlideShowMediaController(overlay, factory);
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.Media, ExtentCxEmu = 9144000, ExtentCyEmu = 6858000,
+            Media = new MediaInfo { IsVideo = true, PlaybackStartMode = MediaPlaybackStartMode.Automatically,
+                Bytes = [1, 2, 3], ContentType = "video/mp4" }
+        });
+        var track = new PresentationMediaTranscriptTrackDescriptor(0, 42, "Video", 0, "English", "en",
+            "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
+            [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
+             new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), "Second")
+             { Spans = [new("Second", Bold: true)], LinePercent = 20 }]);
+        controller.EnterSlide(slide, 960, 720, 960, 720, [track]);
+        var session = factory.Backend.Sessions[0];
+        session.Seek(TimeSpan.FromSeconds(1));
+        controller.RefreshCaptionsForTest();
+        var views = controller.CaptionViewsForTest(42);
+        views.Should().HaveCount(2);
+        views[1].Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontWeight
+            .Should().Be(global::Avalonia.Media.FontWeight.Bold);
+        var hosts = overlay.Children.OfType<Border>().ToArray();
+        hosts.Should().HaveCount(2);
+        Canvas.GetTop(hosts[0]).Should().NotBe(Canvas.GetTop(hosts[1]));
+        session.Seek(TimeSpan.FromSeconds(2));
+        controller.RefreshCaptionsForTest();
+        controller.CaptionViewsForTest(42).Should().ContainSingle();
+        session.Seek(TimeSpan.FromSeconds(3));
+        controller.RefreshCaptionsForTest();
+        overlay.Children.OfType<Border>().Should().BeEmpty();
+        controller.Teardown();
+    }
+
+    [Fact]
     public void Controller_RefreshesCaptionOverlayFromPlaybackPosition()
     {
         var factory = new FakeBackendFactory();

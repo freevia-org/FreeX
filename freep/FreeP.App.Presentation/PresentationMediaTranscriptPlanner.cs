@@ -293,7 +293,7 @@ public static class PresentationMediaTranscriptPlanner
     public const string MissingCaptionContentMessage = "Caption authoring requires typed cues or transcript text.";
     public const string AmbiguousCaptionContentMessage = "Caption authoring accepts either typed cues or transcript text, not both.";
     public const string EmptyCaptionContentMessage = "Caption authoring requires at least one valid cue.";
-    public const string InvalidCaptionCueTimingMessage = "Caption cues must have non-negative, increasing, non-overlapping time ranges.";
+    public const string InvalidCaptionCueTimingMessage = "Caption cues must have non-negative, ordered start times and positive durations.";
     public const string InvalidCaptionSourceMessage = "Internal caption track source must be a relative .vtt, .srt, .ttml, or .dfxp package path or file name.";
     public const string CaptionAuthoringReadyMessage = "Author internal WebVTT, SRT, TTML, or DFXP caption tracks for the selected media.";
     public const string CaptionAuthoringExternalTrackMessage = "External caption links can be inspected, replaced with authored captions, or deleted.";
@@ -640,6 +640,17 @@ public static class PresentationMediaTranscriptPlanner
 
         return track.Cues.FirstOrDefault(cue =>
             position >= cue.StartTime && position < cue.EndTime);
+    }
+
+    public static IReadOnlyList<(int Index, PresentationMediaTranscriptCueDescriptor Cue)> FindActiveCues(
+        PresentationMediaTranscriptTrackDescriptor? track, TimeSpan position)
+    {
+        if (track is null || !track.HasTranscript || position < TimeSpan.Zero)
+            return [];
+
+        return track.Cues.Select((cue, index) => (Index: index, Cue: cue))
+            .Where(item => position >= item.Cue.StartTime && position < item.Cue.EndTime)
+            .ToArray();
     }
 
     public static PresentationMediaCaptionPlacement ComputeCaptionPlacement(
@@ -1081,18 +1092,18 @@ public static class PresentationMediaTranscriptPlanner
 
     private static bool ValidateCaptionCueTiming(IReadOnlyList<PresentationMediaTranscriptCueDescriptor> cues)
     {
-        var previousEnd = TimeSpan.Zero;
+        var previousStart = TimeSpan.Zero;
         for (var index = 0; index < cues.Count; index++)
         {
             var cue = cues[index];
             if (cue.StartTime < TimeSpan.Zero
                 || cue.EndTime <= cue.StartTime
-                || (index > 0 && cue.StartTime < previousEnd))
+                || (index > 0 && cue.StartTime < previousStart))
             {
                 return false;
             }
 
-            previousEnd = cue.EndTime;
+            previousStart = cue.StartTime;
         }
 
         return true;
