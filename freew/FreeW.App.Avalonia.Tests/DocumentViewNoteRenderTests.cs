@@ -54,7 +54,7 @@ public sealed class DocumentViewNoteRenderTests
         });
         Assert.True(ran);
         items!.Single(item => item.Text == "Styled").Format.FontSizePt.Should().Be(11);
-        items.Single(item => item.Text == "Plain").Format.FontSizePt.Should().Be(9);
+        items!.Single(item => item.Text == "Plain").Format.FontSizePt.Should().Be(9);
     }
 
     [Theory]
