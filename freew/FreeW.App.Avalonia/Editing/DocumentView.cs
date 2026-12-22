@@ -1273,6 +1273,9 @@ public sealed partial class DocumentView : Control
         return _surfacePlan.RenderedPageTopDip(Math.Clamp(pageIndex, 0, Math.Max(0, count - 1)));
     }
 
+    internal (double Width, double Height) PreviewPageSizeDip(int pageIndex) =>
+        LayoutPaperSizeAt(Math.Clamp(pageIndex, 0, Math.Max(0, PageCount - 1)));
+
     internal int PreviewPageAtDip(double y)
     {
         var low = 0;

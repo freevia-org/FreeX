@@ -439,10 +439,13 @@ public sealed partial class MainWindow
             return;
 
         var range = _session.SelectedRange;
-        var command = ChartCommandWorkflowPlanner.BuildEmbeddedChartCommand(
+        var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
+        var command = ChartCommandWorkflowPlanner.CreateEmbeddedChartPlan(
             _session.ActiveSheet,
             range,
-            chartType);
+            chartType,
+            new ChartInsertionViewport(_session.Viewport, viewportWidth, viewportHeight),
+            title: null).Command;
         if (lineGrouping != ChartLineGrouping.Standard || lineMarkers)
             command.WithLineSubtype(lineGrouping, lineMarkers);
         if (stockSubtype is { } stock)
