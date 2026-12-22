@@ -139,7 +139,7 @@ public static partial class BuiltInFunctions
 
         if (args[0] is ErrorValue arrayError)
         {
-            if (ignoreErrors) return true;
+            // A scalar error is the argument's error, not an array element to skip.
             error = arrayError;
             return false;
         }
