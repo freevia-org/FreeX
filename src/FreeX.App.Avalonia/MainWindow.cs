@@ -618,6 +618,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly Button _pasteButton = new();
     private readonly DropDownButton _pasteSpecialButton = new();
     private readonly Button _formatPainterButton = new();
+    private bool _formatPainterSuppressNextClickToggle;
     private readonly DropDownButton _autoSumButton = new();
     private readonly MenuItem _autoSumSumFlyoutItem = new();
     private readonly MenuItem _autoSumAverageFlyoutItem = new();
@@ -1179,7 +1180,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 InsertShape = InsertShapeAtActiveCell,
                 InsertTextBox = InsertTextBoxAtActiveCell,
                 InsertFormControl = InsertFormControlAtActiveCell,
-                FormatPainter = () => CaptureFormatPainterSource(persistent: false),
+                FormatPainter = () => FormatPainterButton_Click(null, new RoutedEventArgs()),
                 SetFontSize = ApplyRibbonFontSize,
                 SetFontName = ApplyRibbonFontName,
                 SetPageLayoutScaleWidth = ApplyPageLayoutScaleWidth,
@@ -1805,13 +1806,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         _ribbonCommandRegistry = ribbonCommandRegistry;
         _ribbonControl = ribbon;
+        ConfigureFormatPainterGestures(ribbon);
         ConfigureWorksheetRibbonFlyouts(ribbon);
         ribbon.Loaded += (_, _) => ConfigureWorksheetRibbonFlyouts(ribbon);
         // Narrow windows show groups in compact forms built after this point; give them the same
         // color flyouts and combo focus handling.
         ribbon.AddHandler(
             AvaloniaRibbonRenderer.GroupPresentationShownEvent,
-            (_, args) => ConfigureWorksheetRibbonFlyouts(args.Presentation));
+            (_, args) =>
+            {
+                ConfigureFormatPainterGestures(args.Presentation);
+                ConfigureWorksheetRibbonFlyouts(args.Presentation);
+            });
 
         var formulaBar = BuildToolbar();
 
@@ -3482,8 +3488,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formatPainterButton.Click += FormatPainterButton_Click;
         _formatPainterButton.DoubleTapped += (_, args) =>
         {
+            _formatPainterSuppressNextClickToggle = true;
             CaptureFormatPainterSource(persistent: true);
             args.Handled = true;
+        };
+        // A release outside the button can end the gesture without a Click.
+        // Clear the suppression after the release/capture-loss event finishes routing.
+        _formatPainterButton.PointerCaptureLost += (_, _) =>
+        {
+            if (_formatPainterSuppressNextClickToggle)
+                Dispatcher.UIThread.Post(() => _formatPainterSuppressNextClickToggle = false, DispatcherPriority.Background);
         };
         AutomationProperties.SetAutomationId(_formatPainterButton, "HomeFormatPainterButton");
         AutomationProperties.SetName(_formatPainterButton, UiText.CreateAutomationName(UiText.Get("MainWindow_TooltipTitle_FormatPainter")));
@@ -22611,8 +22625,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void PasteButton_Click(object? sender, RoutedEventArgs e) =>
         RunGuarded(PasteClipboardTextAsync);
 
+    private void ConfigureFormatPainterGestures(Control presentation)
+    {
+        presentation.RemoveHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped);
+        presentation.AddHandler(InputElement.DoubleTappedEvent, FormatPainterRibbonDoubleTapped, RoutingStrategies.Bubble);
+    }
+
+    private void FormatPainterRibbonDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        var button = e.Source as Button ?? (e.Source as Visual)?.GetVisualAncestors().OfType<Button>().FirstOrDefault();
+        if (button is null || !Equals(button.Tag, "Format Painter"))
+            return;
+
+        _formatPainterSuppressNextClickToggle = true;
+        CaptureFormatPainterSource(persistent: true);
+        // A release outside the button can end the gesture without a Click.
+        void ClearAfterCaptureLost(object? _, PointerCaptureLostEventArgs args)
+        {
+            button.PointerCaptureLost -= ClearAfterCaptureLost;
+            Dispatcher.UIThread.Post(() => _formatPainterSuppressNextClickToggle = false, DispatcherPriority.Background);
+        }
+        button.PointerCaptureLost += ClearAfterCaptureLost;
+        e.Handled = true;
+    }
+
     private void FormatPainterButton_Click(object? sender, RoutedEventArgs e)
     {
+        if (_formatPainterSuppressNextClickToggle)
+        {
+            _formatPainterSuppressNextClickToggle = false;
+            return;
+        }
+
         // Matches Excel/WPF's FormatPainterBtn_Click: clicking the already-armed Format Painter
         // button (single-shot or double-clicked/locked) CANCELS it instead of re-capturing a new
         // source from the current selection (R68-commands-format-painter-6-2).
