@@ -13620,6 +13620,8 @@ public sealed partial class DocumentView : Control
                 : fragmentStarts[^1] + fragments.FragmentHeights[^1];
         }
 
+        var lastTableSlot = -1;
+        int SlotAt(double y) => Math.Max(0, (int)Math.Floor(y / _layoutTextAreaHeight));
         for (var r = 0; r < table.Rows.Count; r++)
         {
             if (plannedPagesByFirstSourceRow.TryGetValue(r, out var plannedPage))
@@ -13644,7 +13646,31 @@ public sealed partial class DocumentView : Control
                 }
             }
 
+            if (hasFragmentableOversizedRow && _viewMode == DocumentViewMode.PrintLayout
+                && _layoutTextAreaHeight > 0 && rowHeights[r] <= CurrentSectionTextHeight)
+            {
+                var headerRows = Enumerable.Range(0, r)
+                    .TakeWhile(index => table.Rows[index].IsRepeatingHeader || (index == 0 && table.Formatting.RepeatHeaderRow))
+                    .ToArray();
+                var headerHeight = headerRows.Sum(index => rowHeights[index]);
+                var reserved = ReserveContentY(rowHeights[r]);
+                if (headerHeight > 0 && headerHeight + rowHeights[r] <= CurrentSectionTextHeight
+                    && lastTableSlot >= 0 && SlotAt(reserved) > lastTableSlot)
+                {
+                    var headerY = ReserveContentY(headerHeight + rowHeights[r]);
+                    foreach (var header in headerRows)
+                    {
+                        RenderTableRow(header, headerY);
+                        headerY += rowHeights[header];
+                    }
+                    RenderTableRow(r, headerY);
+                    lastTableSlot = SlotAt(_layoutContentY - 0.000001);
+                    continue;
+                }
+            }
             RenderTableRow(r);
+            if (_layoutTextAreaHeight > 0)
+                lastTableSlot = SlotAt(_layoutContentY - 0.000001);
         }
 
         if (floatingVisualYOffsetDip is > 0)

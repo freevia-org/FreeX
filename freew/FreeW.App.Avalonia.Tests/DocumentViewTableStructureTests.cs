@@ -182,7 +182,7 @@ public sealed class DocumentViewTableStructureTests
         {
             var doc = TextDocument.CreateEmpty();
             doc.Blocks.Clear();
-            var table = Table.Create(2, 2);
+            var table = Table.Create(70, 2);
             table.Rows[0].IsRepeatingHeader = true;
             table.Rows[1].AllowBreakAcrossPages = allowBreak;
             table.Rows[0].Cells[0] = new TableCell("Header");
@@ -191,13 +191,15 @@ public sealed class DocumentViewTableStructureTests
             for (var i = 0; i < 100; i++)
                 cell.Paragraphs.Add(new Paragraph($"Line {i:D3}"));
             table.Rows[1].Cells[1] = new TableCell("Short cell");
+            for (var row = 2; row < table.Rows.Count; row++)
+                table.Rows[row].Cells[0] = new TableCell($"Following row {row}");
             doc.Blocks.Add(table);
 
             var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
             view.LoadDocument(doc);
             view.Measure(new Size(900, 6000));
             var hits = GetTableCellHits(view);
-            var bodyPages = hits.Where(hit => hit.Row == 1)
+            var bodyPages = hits.Where(hit => hit.Row > 0)
                 .Select(hit => PageIndexFromPageSpaceY(doc, hit.Rect.Y)).Distinct().Order().ToArray();
             bodyPages.Length.Should().BeGreaterThan(1);
             if (!allowBreak)
