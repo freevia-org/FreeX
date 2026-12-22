@@ -1424,7 +1424,7 @@ internal sealed class HeaderFooterPaginator(
             var endnoteIds = model.Endnotes.Keys.OrderBy(id => id).ToList();
             noteRows = noteRows
                 .Concat(DocumentNoteRegionPlanner
-                    .BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isSyntheticPage: false)
+                    .BuildEndnoteRegion(model, endnoteIds, pageNumber: 1, contentWidth, isSyntheticPage: false, WpfNoteTextMeasure.Measure)
                     .Rows)
                 .ToList();
         }
@@ -1555,7 +1555,7 @@ internal sealed class HeaderFooterPaginator(
                 model.Endnotes.Keys.OrderBy(id => id).ToList(),
                 pageNumber: inner.PageCount,
                 contentWidth,
-                isSyntheticPage: false);
+                isSyntheticPage: false, WpfNoteTextMeasure.Measure);
             var contentBottom = size.Height - PageLayout.PointsToDip(page.MarginBottomPt);
             var nextContentY = Math.Max(
                 PageLayout.PointsToDip(page.MarginTopPt),
