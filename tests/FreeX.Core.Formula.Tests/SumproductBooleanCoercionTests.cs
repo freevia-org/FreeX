@@ -43,9 +43,10 @@ public class SumproductBooleanCoercionTests
     }
 
     [Fact]
-    public void Sumproduct_DirectLogicalScalar_PreservesScalarCoercion()
+    public void Sumproduct_DirectLogicalScalar_IsZeroUntilCoerced()
     {
-        _eval.Evaluate("=SUMPRODUCT(TRUE,2)", MakeSheet()).Should().Be(new NumberValue(2));
+        _eval.Evaluate("=SUMPRODUCT(TRUE,2)", MakeSheet()).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=SUMPRODUCT(--TRUE,2)", MakeSheet()).Should().Be(new NumberValue(2));
     }
 
     [Fact]

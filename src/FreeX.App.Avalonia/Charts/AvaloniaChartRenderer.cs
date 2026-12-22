@@ -2148,16 +2148,16 @@ public sealed class AvaloniaChartRenderer
         var labelFontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal, isSecondary);
         var showLabels = horizontal ? _chart.ShowXAxisLabels : _chart.ShowYAxisLabels;
 
-        if (!drawsAxisLine)
+        if (drawsAxisLine)
         {
-            // No axis rule to draw.
+            // The rule spans the scale, including the half-category slots beyond the outer ticks.
+            if (horizontal)
+                AddLine(canvas, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax, axis.LinePosition,
+                    axisLineBrush, axisLineThickness);
+            else
+                AddLine(canvas, axis.LinePosition, axis.Scale.ScreenMin, axis.LinePosition, axis.Scale.ScreenMax,
+                    axisLineBrush, axisLineThickness);
         }
-        else if (horizontal)
-            AddLine(canvas, FirstTickPos(axis), axis.LinePosition, LastTickPos(axis), axis.LinePosition,
-                axisLineBrush, axisLineThickness);
-        else
-            AddLine(canvas, axis.LinePosition, FirstTickPos(axis), axis.LinePosition, LastTickPos(axis),
-                axisLineBrush, axisLineThickness);
 
         var labelAngle = axis.LabelAngle;
         var labelGap = isValueAxis || _chart.Type is ChartType.Scatter or ChartType.Bubble ? TickLength + 1 :
@@ -2340,22 +2340,6 @@ public sealed class AvaloniaChartRenderer
         Canvas.SetLeft(title, bounds.Left);
         Canvas.SetTop(title, bounds.Top);
         canvas.Children.Add(title);
-    }
-
-    private static double FirstTickPos(AxisLayout axis)
-    {
-        var min = double.PositiveInfinity;
-        foreach (var tick in axis.Ticks)
-            min = Math.Min(min, tick.Position);
-        return double.IsInfinity(min) ? axis.LinePosition : min;
-    }
-
-    private static double LastTickPos(AxisLayout axis)
-    {
-        var max = double.NegativeInfinity;
-        foreach (var tick in axis.Ticks)
-            max = Math.Max(max, tick.Position);
-        return double.IsInfinity(max) ? axis.LinePosition : max;
     }
 
     private static void AddTickLabel(
