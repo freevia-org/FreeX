@@ -139,7 +139,7 @@ public sealed record SmartArtTextPaneKeyboardRoute(
     SmartArtNodeEditIntent Intent,
     string Description);
 
-public static class SmartArtEditingPlanner
+public static partial class SmartArtEditingPlanner
 {
     /// <summary>Opens the editable SmartArt outline pane for the selected graphic.</summary>
     public const string OpenTextPaneCommandId = "freep.smartart.text-pane";
@@ -366,10 +366,18 @@ public static class SmartArtEditingPlanner
                 }
             }
 
+            string CreateOutlineId() =>
+                data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
+                existingNodes.Count > 0 && existingNodes.All(n => Guid.TryParse(n.ModelId, out _))
+                    ? NewDiagramId()
+                    : CreateModelId(usedIds);
             var explicitId = NormalizeModelId(row.ModelId);
             var candidateId = explicitId
                 ?? (index < existingNodes.Count ? NormalizeModelId(existingNodes[index].ModelId) : null)
-                ?? CreateModelId(usedIds);
+                ?? CreateOutlineId();
+            if (explicitId is null && data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
+                rows.Skip(index + 1).Any(later => NormalizeModelId(later.ModelId) == candidateId))
+                candidateId = CreateOutlineId();
 
             if (usedIds.Contains(candidateId))
             {
@@ -382,7 +390,7 @@ public static class SmartArtEditingPlanner
                         BuildOutline(data));
                 }
 
-                candidateId = CreateModelId(usedIds);
+                candidateId = CreateOutlineId();
             }
 
             usedIds.Add(candidateId);
@@ -490,6 +498,16 @@ public static class SmartArtEditingPlanner
                 dataPart.Bytes = SerializeXml(sourceDocument);
                 return new(true, "SmartArt text updated without replacing presentation relationships.",
                     dataPart.PartPath, before.Length, 0);
+            }
+
+            if (IsNativeHierarchy3(smartArt.Data, sourceDocument))
+            {
+                if (!TryRewriteHierarchy3(sourceDocument, previousData, smartArt.Data, out var reason))
+                    return new(false, reason, dataPart.PartPath, 0, 0);
+
+                dataPart.Bytes = SerializeXml(sourceDocument);
+                return new(true, "SmartArt hierarchy relationships updated in place.",
+                    dataPart.PartPath, after.Length, 0);
             }
         }
 
@@ -617,7 +635,21 @@ public static class SmartArtEditingPlanner
             // A malformed source cache is replaced by the canonical generated form below.
         }
 
-        var regeneratedDrawing = BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument);
+        IReadOnlyDictionary<uint, string>? cacheIds = null;
+        if (FindDataPart(smartArt) is { } nativePart && nativePart.Bytes.Length > 0)
+        {
+            XDocument? dataDocument = null;
+            try { dataDocument = ParseXml(nativePart.Bytes); }
+            catch (Exception ex) when (ex is FormatException or XmlException) { }
+            if (dataDocument is not null && IsNativeHierarchy3(smartArt.Data, dataDocument))
+            {
+                cacheIds = MapHierarchy3CacheIds(smartArt.Data, dataDocument, shapes);
+                if (cacheIds is null)
+                    return new(false, "Imported hierarchy presentation identity is ambiguous.",
+                        drawingPart.PartPath, CountNodes(smartArt.Data), 0);
+            }
+        }
+        var regeneratedDrawing = BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument, cacheIds);
         SmartArtDrawingProvenance.Clear(regeneratedDrawing);
         drawingPart.Bytes = SerializeXml(regeneratedDrawing);
         smartArt.DrawingPartPath = drawingPart.PartPath;
@@ -1564,6 +1596,9 @@ public static class SmartArtEditingPlanner
             EnumerateNodes(data).Select(n => n.ModelId),
             StringComparer.OrdinalIgnoreCase);
 
+        if (data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
+            existing.Count > 0 && existing.All(id => Guid.TryParse(id, out _)))
+            return NewDiagramId();
         return CreateModelId(existing);
     }
 
@@ -1883,7 +1918,8 @@ public static class SmartArtEditingPlanner
         IReadOnlyList<SlideShape> shapes,
         IReadOnlyList<string> pictureRelIds,
         IReadOnlyList<string> pictureModelIds,
-        XDocument? sourceDocument = null)
+        XDocument? sourceDocument = null,
+        IReadOnlyDictionary<uint, string>? cacheIds = null)
     {
         var shapeElements = new List<XElement>();
         var pictureIndex = 0;
@@ -1898,7 +1934,12 @@ public static class SmartArtEditingPlanner
                 pictureIndex++;
             }
             else
-                shapeElements.Add(BuildDrawingCacheShape(shape));
+            {
+                var element = BuildDrawingCacheShape(shape);
+                if (cacheIds is not null && cacheIds.TryGetValue(shape.Id, out var modelId))
+                    element.SetAttributeValue("modelId", modelId);
+                shapeElements.Add(element);
+            }
         }
 
         var generated = new XDocument(
