@@ -236,7 +236,7 @@ public sealed partial class DocumentView
             var run = paragraph.Runs[item.RunIndex];
             if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null
                 || run.FootnoteId is not null || run.EndnoteId is not null) return null;
-            var link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
+            LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
                 ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
             cells[index] = new Cell(item.Ch, ResolveCellRunFmt(run, paragraph, forceBold),
                 CommentId: run.CommentId, Revision: run.Revision, RevisionAuthor: run.RevisionAuthor,
