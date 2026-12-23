@@ -70,7 +70,8 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
         ObjectDisposedException.ThrowIf(_disposed, this);
         _cancellation.ThrowIfCancellationRequested();
         var progress = double.IsNaN(frame.Progress) ? 0 : Math.Clamp(frame.Progress, 0, 1);
-        if (progress <= 0) return outgoing;
+        // Pan's slideshow starts with a scaled incoming surface already overlapping the viewport.
+        if (progress <= 0 && frame.Kind != TransitionKind.Pan) return outgoing;
         if (progress >= 1) return incoming;
         var result = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         _queue.Add(() =>
