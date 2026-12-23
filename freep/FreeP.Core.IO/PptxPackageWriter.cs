@@ -3362,7 +3362,7 @@ public static class PptxPackageWriter
     private static XElement? BuildPreservedIterationEl(ShapeAnimation anim)
     {
         if (string.IsNullOrWhiteSpace(anim.PreservedIterationXml)
-            || anim.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline))
+            || anim.Preset is not (AnimationPreset.Bold or AnimationPreset.Underline or AnimationPreset.Fade))
         {
             return null;
         }

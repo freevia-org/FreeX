@@ -7865,7 +7865,8 @@ public static class PptxPackageReader
         var preservedFontStyleBehaviorXml = isNativeFontStyle || isNativeBold || isNativeUnderline
             ? BuildPreservedFillBehaviorXml(nativeFontBehavior!)
             : null;
-        var preservedIterationXml = isNativeBold || isNativeUnderline
+        var preservedIterationXml = isNativeBold || isNativeUnderline ||
+            (presetClass is "entr" or "exit" && presetId == 10)
             ? buildPar.Descendants(P + "iterate").FirstOrDefault()
                 ?.ToString(SaveOptions.DisableFormatting)
             : null;

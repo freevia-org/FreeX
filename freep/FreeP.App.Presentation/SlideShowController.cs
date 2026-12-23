@@ -513,9 +513,13 @@ public sealed class SlideShowController
         // text and uses the style fallback. Geometry must not change click sequencing.
         if (slide is not null && anim.PreservedIterationXml is not null &&
             slide.Animations.Count(a => a.ShapeId == anim.ShapeId) == 1 &&
-            slide.Shapes.FirstOrDefault(s => s.Id == anim.ShapeId) is { } shape &&
-            SlideShowBrushUnderlinePlanner.TryPlanTiming(shape, anim, out var brush) && brush is not null)
-            duration = Math.Max(duration, brush.DurationMs);
+            slide.Shapes.FirstOrDefault(s => s.Id == anim.ShapeId) is { } shape)
+        {
+            if (SlideShowBrushUnderlinePlanner.TryPlanTiming(shape, anim, out var brush) && brush is not null)
+                duration = Math.Max(duration, brush.DurationMs);
+            if (SlideShowWordFadePlanner.Plan(shape, anim) is { } words)
+                duration = Math.Max(duration, words.DurationMs);
+        }
         long endMs = (long)startDelayMs + SlideShowRepeatTiming.DurationMs(duration, anim.RepeatCount);
         return endMs >= NeverAutoStartsMs ? NeverAutoStartsMs : (int)endMs;
     }
