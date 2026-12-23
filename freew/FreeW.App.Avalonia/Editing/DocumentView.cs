@@ -29049,8 +29049,53 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null)
             return SelectedShapeComplexFields();
 
+        if (_hfCaret is not null)
+            return SelectedHeaderFooterComplexFields();
+
+        if (_nestedCaret is not null)
+        {
+            if (!HasNestedSelection())
+                return [];
+            var nested = new List<Run>();
+            foreach (var range in NestedSelectionRanges())
+                AddComplexFieldsInModelRange(range.Paragraph, range.Start, range.End, nested);
+            return nested;
+        }
+
         var selected = SelectedCellComplexFields();
         return selected.Count > 0 ? selected : SelectedBodyComplexFields();
+    }
+
+    private IReadOnlyList<Run> SelectedHeaderFooterComplexFields()
+    {
+        if (_hfCaret is not { } caret
+            || NormalizedHfSelection() is not { } selection
+            || ResolveHfStore(caret.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
+            return [];
+
+        var selected = new List<Run>();
+        for (var index = selection.Start.ParagraphIndex; index <= selection.End.ParagraphIndex; index++)
+        {
+            var paragraph = story.Paragraphs[index];
+            var start = index == selection.Start.ParagraphIndex ? selection.Start.Offset : 0;
+            var end = index == selection.End.ParagraphIndex ? selection.End.Offset : paragraph.PlainText.Length;
+            AddComplexFieldsInModelRange(paragraph, start, end, selected);
+        }
+        return selected;
+    }
+
+    private static void AddComplexFieldsInModelRange(Paragraph paragraph, int start, int end, List<Run> selected)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var length = run.Text.Length;
+            if (run.ComplexField is not null
+                && (length == 0 ? offset >= start && offset < end : offset < end && offset + length > start))
+                selected.Add(run);
+            offset += length;
+        }
     }
 
     private IReadOnlyList<Run> SelectedShapeComplexFields()
