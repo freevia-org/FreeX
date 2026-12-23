@@ -859,6 +859,10 @@ public sealed partial class MainWindow
 
     internal Task ShowSpellingDialogForTestAsync() => ShowSpellingDialogAsync();
 
+    internal Task CheckFormulaErrorsForTestAsync() => CheckFormulaErrorsAsync();
+
+    internal Task EvaluateFormulaForTestAsync() => ShowEvaluateFormulaDialogAsync();
+
     internal Task ShowInsertCellsDialogForTestAsync() => ShowInsertCellsDialogAsync();
 
     internal Task ShowDeleteCellsDialogForTestAsync() => ShowDeleteCellsDialogAsync();
