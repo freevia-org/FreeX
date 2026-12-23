@@ -2184,17 +2184,54 @@ public sealed partial class WorkbookSession : IDisposable
         return _cellEditService.FindGoalSeekProposal(Workbook, request);
     }
 
+    private sealed class RejectedDataTableCommand(string message) : IWorkbookCommand
+    {
+        public string Label => "Data Table";
+        public CommandOutcome Apply(ICommandContext ctx) => new(false, message);
+        public void Revert(ICommandContext ctx) { }
+    }
+
     public WorkbookCellEditResult ExecuteDataTablePlan(DataTablePlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        var table = plan.TableRange;
-        if (table.Start.Row < table.End.Row && table.Start.Col < table.End.Col &&
-            AuthorizeProtectedEdit([new GridRange(new CellAddress(table.Start.Sheet, table.Start.Row + 1, table.Start.Col + 1), table.End)], grouped: false) is { } failure)
+        WorkbookCellEditResult? AuthorizeTable(GridRange table) =>
+            table.Start.Row < table.End.Row && table.Start.Col < table.End.Col
+                ? AuthorizeProtectedEdit(
+                    [new GridRange(new CellAddress(table.Start.Sheet, table.Start.Row + 1, table.Start.Col + 1), table.End)],
+                    grouped: false)
+                : null;
+
+        if (AuthorizeTable(plan.TableRange) is { } failure)
             return failure;
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, plan.CreateCommand());
-        if (!result.Success)
+        var initial = true;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initial)
+            {
+                initial = false;
+                return plan.CreateCommand();
+            }
+
+            // Repeat Last uses the current selection and its formula cell. The input cells
+            // remain on the original worksheet, where Data Tables require them to reside.
+            var range = SelectedRange;
+            if (range.Start.Sheet != plan.TableRange.Start.Sheet)
+                return new RejectedDataTableCommand("Data Table cells must be on one sheet.");
+
+            var rebound = DataTablePlanner.CreatePlan(
+                Workbook.GetSheet(range.Start.Sheet), range,
+                plan.RowInputCell?.ToA1(), plan.ColumnInputCell?.ToA1());
+            if (rebound.Plan is not { } current)
+                return new RejectedDataTableCommand(rebound.StatusText);
+
+            if (AuthorizeTable(range) is { } denied)
+                return new RejectedDataTableCommand(denied.ErrorMessage ?? "The Data Table range is protected.");
+
+            return current.CreateCommand();
+        });
+        if (!result.Success || result.IsNoOp)
             return result;
 
         ApplySuccessfulRangeEditResult(result, plan.OutputRange);
