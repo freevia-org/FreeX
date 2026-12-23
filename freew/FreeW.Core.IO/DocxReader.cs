@@ -7769,40 +7769,53 @@ public static partial class DocxReader
     }
 
     /// <summary>
-    /// Reads the literal string cache (c:strRef/c:strCache or a bare c:strCache) under <paramref name="parent"/>
-    /// into an ordered list of values by c:pt/@idx. Returns an empty list when the parent or cache is absent.
+    /// Reads string references, literal lists and inline series names. Cache points are indexed, not positional.
     /// </summary>
     private static List<string> ReadStringCache(XElement? parent)
     {
-        var cache = parent?.Descendants(C + "strCache").FirstOrDefault();
-        return ReadCachePoints(cache).Select(p => p.Value).ToList();
+        if (parent?.Element(C + "v") is { } value)
+            return [value.Value];
+        var cache = parent?.Descendants(C + "strCache").FirstOrDefault()
+            ?? parent?.Descendants(C + "strLit").FirstOrDefault();
+        return ReadCacheValues(cache).Select(value => value ?? string.Empty).ToList();
     }
 
-    /// <summary>Reads the literal number cache (c:numRef/c:numCache) under <paramref name="parent"/> into ordered doubles.</summary>
+    /// <summary>Reads numeric references or literal lists, retaining missing point positions as zero.</summary>
     private static List<double> ReadNumberCache(XElement? parent)
     {
-        var cache = parent?.Descendants(C + "numCache").FirstOrDefault();
-        return ReadCachePoints(cache)
+        var cache = parent?.Descendants(C + "numCache").FirstOrDefault()
+            ?? parent?.Descendants(C + "numLit").FirstOrDefault();
+        return ReadCacheValues(cache)
             // r547: IsFinite -- an overflowing cached value parses as true with Infinity, and the
             // chart planners treat a missing point as 0 already.
-            .Select(p => double.TryParse(p.Value, System.Globalization.NumberStyles.Any,
+            .Select(value => double.TryParse(value, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : 0)
             .ToList();
     }
 
     /// <summary>
-    /// Returns a chart cache's points ordered by their c:pt/@idx (the OOXML cache is index-addressed, so we
-    /// sort to be robust against out-of-order or sparse points). Each point's text is its c:v value.
+    /// Retains holes in index-addressed chart data. Bound declared counts and indices so a malformed
+    /// cache cannot force a huge allocation.
     /// </summary>
-    private static IEnumerable<(int Idx, string Value)> ReadCachePoints(XElement? cache)
+    private static List<string?> ReadCacheValues(XElement? cache)
     {
         if (cache is null)
             return [];
-        return cache.Elements(C + "pt")
-            .Select(pt => (
-                Idx: int.TryParse(pt.Attribute("idx")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) ? idx : 0,
-                Value: pt.Element(C + "v")?.Value ?? string.Empty))
-            .OrderBy(p => p.Idx);
+        const int maxPoints = 100_000;
+        var values = new List<string?>();
+        if (int.TryParse(cache.Element(C + "ptCount")?.Attribute("val")?.Value,
+            NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count <= maxPoints)
+            values.AddRange(new string?[count]);
+        foreach (var point in cache.Elements(C + "pt"))
+        {
+            if (!int.TryParse(point.Attribute("idx")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= maxPoints)
+                continue;
+            while (values.Count <= index)
+                values.Add(null);
+            values[index] = point.Element(C + "v")?.Value;
+        }
+        return values;
     }
 
     /// <summary>Maps relationship id -> media part path from word/_rels/document.xml.rels.</summary>
