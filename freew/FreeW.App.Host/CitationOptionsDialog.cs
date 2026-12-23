@@ -8,7 +8,7 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
 {
     private readonly CitationFieldOptions[] _options;
     private readonly ComboBox _source = new();
-    private readonly TextBox _pages = new(), _prefix = new(), _suffix = new();
+    private readonly TextBox _pages = new(), _volume = new(), _prefix = new(), _suffix = new();
     private readonly CheckBox _author = new() { Content = UiText.Get("CitationOptions_SuppressAuthor_Label") };
     private readonly CheckBox _year = new() { Content = UiText.Get("CitationOptions_SuppressYear_Label") };
     private readonly CheckBox _title = new() { Content = UiText.Get("CitationOptions_SuppressTitle_Label") };
@@ -36,6 +36,7 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
         _source.SelectedIndex = 0;
         Add(UiText.Get("CitationOptions_Source_Label"), _source);
         Add(UiText.Get("CitationOptions_Pages_Label"), _pages);
+        Add(UiText.Get("CitationOptions_Volume_Label"), _volume);
         Add(UiText.Get("CitationOptions_Prefix_Label"), _prefix);
         Add(UiText.Get("CitationOptions_Suffix_Label"), _suffix);
         panel.Children.Add(_author);
@@ -63,7 +64,7 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
 
     private void Save() => _options[_index] = _options[_index] with
     {
-        Pages = _pages.Text, Prefix = _prefix.Text, Suffix = _suffix.Text,
+        Pages = _pages.Text, Volume = _volume.Text, Prefix = _prefix.Text, Suffix = _suffix.Text,
         SuppressAuthor = _author.IsChecked == true, SuppressYear = _year.IsChecked == true,
         SuppressTitle = _title.IsChecked == true
     };
@@ -72,6 +73,7 @@ internal sealed class CitationOptionsDialog : Free.Shared.Ribbon.Wpf.DialogWindo
     {
         var option = _options[_index];
         _pages.Text = option.Pages;
+        _volume.Text = option.Volume;
         _prefix.Text = option.Prefix;
         _suffix.Text = option.Suffix;
         _author.IsChecked = option.SuppressAuthor;

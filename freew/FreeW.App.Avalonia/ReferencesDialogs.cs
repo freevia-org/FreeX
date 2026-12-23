@@ -751,7 +751,7 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
         var entry = SourceManagementDialogPlanner.ProjectEntry(source);
         _entryBaseline = entry;
         _fields = SourceManagementDialogPlanner
-            .BuildEntryFieldPlans(entry)
+            .BuildEntryFieldPlans(entry, includeLocale: true)
             .ToDictionary(plan => plan.Field, plan => NewField(plan.Text));
 
         _typeBox.ItemsSource = _typeChoices;
@@ -824,7 +824,7 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
         AddLabeledRow(_grid, 0, SourceManagementDialogPlanner.SourceTypeLabel, _typeBox);
 
         var row = 1;
-        foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry()))
+        foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry(), includeLocale: true))
         {
             if (!_fields.TryGetValue(plan.Field, out var field))
             {

@@ -5,6 +5,25 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class SourceManagementDialogPlannerTests
 {
     [Fact]
+    public void SourceLocale_IsEditableAndSurvivesTypeChangesAndCopies()
+    {
+        var source = new Source { Tag = "Work", Title = "Title", LocaleId = "1036" };
+        var entry = SourceManagementDialogPlanner.ProjectEntry(source);
+        SourceManagementDialogPlanner.BuildEntryFieldPlans(entry)
+            .Single(plan => plan.Field == SourceManagementSourceField.LocaleId).Text.Should().Be("1036");
+        SourceManagementDialogPlanner.BuildEntryFieldPlans(
+                SourceManagementDialogPlanner.ProjectEntry(null), includeLocale: true)
+            .Should().Contain(plan => plan.Field == SourceManagementSourceField.LocaleId);
+        var changed = SourceManagementDialogPlanner.CreateEntry(SourceType.WebSite,
+            new Dictionary<SourceManagementSourceField, string?> { [SourceManagementSourceField.Title] = "Title" }, entry);
+        var rebuilt = SourceManagementDialogPlanner.BuildSource(changed, source).CloneWithTag("Other");
+        rebuilt.LocaleId.Should().Be("1036");
+        var edited = SourceManagementDialogPlanner.CreateEntry(SourceType.Book,
+            new Dictionary<SourceManagementSourceField, string?> { [SourceManagementSourceField.LocaleId] = "1033" }, entry);
+        SourceManagementDialogPlanner.BuildSource(edited, source).LocaleId.Should().Be("1033");
+    }
+
+    [Fact]
     public void ManageSourcesDialogVisualMetrics_PreserveSharedWpfAuthorityGeometry()
     {
         ManageSourcesDialogVisualMetrics.ListMinimumWidth.Should().Be(220);
