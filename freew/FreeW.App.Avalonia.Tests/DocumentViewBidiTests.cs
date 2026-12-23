@@ -7,6 +7,44 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewBidiTests
 {
+    [Theory]
+    [InlineData(ReviewDisplayMode.NoMarkup, RevisionKind.Deleted)]
+    [InlineData(ReviewDisplayMode.Original, RevisionKind.Inserted)]
+    public async Task Hidden_revisions_do_not_break_bidi_shaping_or_leak_into_pdf(
+        ReviewDisplayMode mode, RevisionKind hiddenKind)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { Rtl = true } };
+            paragraph.Runs.Add(new Run("X") { Revision = hiddenKind });
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 A"));
+            paragraph.Runs.Add(new Run("Z") { Revision = hiddenKind });
+            paragraph.Runs.Add(new Run("BC \u05d2\u05d3"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyDisplayForReview(mode);
+            view.Measure(new Size(800, 2000));
+
+            var glyphs = view.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            glyphs[0].Width.Should().Be(0);
+            glyphs[5].Width.Should().Be(0);
+            glyphs[1].X.Should().BeGreaterThan(glyphs[2].X);
+            glyphs[4].X.Should().BeLessThan(glyphs[6].X);
+            view.MoveCaretToBlockForTest(0, 6);
+            var caret = view.CaretRectForTest!.Value;
+            var hit = view.HitTextOffsetForTest(new Point(glyphs[6].X + glyphs[6].Width * 0.2,
+                caret.Y + caret.Height / 2))!.Value;
+            hit.Offset.Should().Be(6);
+            var pdfText = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            pdfText.Should().Be("\u05d0\u05d1 ABC \u05d2\u05d3");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Bidi_revisions_keep_visual_order_and_review_export_visibility()
     {
