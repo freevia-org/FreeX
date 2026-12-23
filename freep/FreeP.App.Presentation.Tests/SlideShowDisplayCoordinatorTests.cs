@@ -54,6 +54,16 @@ public sealed class SlideShowDisplayCoordinatorTests
     }
 
     [Fact]
+    public void Display_ImmediateAdvanceYieldsToTheHost()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var plan = coordinator.PlanDisplay(MakeDisplay(autoAdvanceAfterMs: 0));
+
+        plan.Operations.Single(op => op.Kind == SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer)
+            .Interval.Should().Be(TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
     public void Display_WithoutSlide_StillCancelsPriorWorkButDoesNotArmPlayback()
     {
         var coordinator = new SlideShowDisplayCoordinator();

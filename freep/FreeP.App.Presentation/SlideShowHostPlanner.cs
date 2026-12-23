@@ -647,7 +647,7 @@ public static class SlideShowHostPlanner
             };
         }
         int? autoAdvanceAfterMs = presentation.UseSlideTimings &&
-            slide.Transition?.AdvanceAfterMs is int advMs && advMs > 0
+            slide.Transition?.AdvanceAfterMs is int advMs && advMs >= 0
             ? advMs
             : null;
 

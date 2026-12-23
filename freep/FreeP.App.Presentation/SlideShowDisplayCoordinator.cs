@@ -127,7 +127,8 @@ public sealed class SlideShowDisplayCoordinator
 
             if (display.AutoAdvanceAfterMs is int advanceAfterMs)
             {
-                var interval = TimeSpan.FromMilliseconds(advanceAfterMs);
+                // Yield to the host dispatcher even for an immediate advance.
+                var interval = TimeSpan.FromMilliseconds(Math.Max(1, advanceAfterMs));
                 _autoAdvanceDisplayVersion = displayVersion;
                 _autoAdvanceInterval = interval;
                 operations.Add(new(

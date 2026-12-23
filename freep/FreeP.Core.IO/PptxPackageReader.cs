@@ -7334,7 +7334,7 @@ public static class PptxPackageReader
         t.AdvanceOnClick = transEl.Attribute("advClick")?.Value != "0";
 
         // advTm (auto-advance)
-        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm > 0)
+        if (int.TryParse(transEl.Attribute("advTm")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var advTm) && advTm >= 0)
             t.AdvanceAfterMs = advTm;
 
         // EB2: Find the effect child element across P, P14, and P159 namespaces.

@@ -151,6 +151,32 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Fact]
+    public void ZeroAdvanceTimingSurvivesPptxAndRemainsDistinctFromManualAdvance()
+    {
+        var pres = MakePresentation(1);
+        pres.UseSlideTimings = true;
+        pres.Slides[0].Transition = new SlideTransition { AdvanceAfterMs = 0, AdvanceOnClick = false };
+
+        using var stream = new MemoryStream();
+        FreeP.Core.IO.PptxPackageWriter.Write(pres, stream);
+        stream.Position = 0;
+        var reopened = FreeP.Core.IO.PptxPackageReader.Read(stream);
+        reopened.Slides[0].Transition!.AdvanceAfterMs.Should().Be(0);
+        reopened.Slides[0].Transition!.AdvanceOnClick.Should().BeFalse();
+
+        var controller = new SlideShowController(reopened.Slides, startIndex: 0);
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().Be(0);
+        reopened.UseSlideTimings = false;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+        reopened.UseSlideTimings = true;
+        reopened.Slides[0].Transition!.AdvanceAfterMs = null;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+    }
+
+    [Fact]
     public void BuildDisplayPlan_UseSlideTimingsFalseDisablesAutomaticAdvance()
     {
         var pres = MakePresentation(1);
