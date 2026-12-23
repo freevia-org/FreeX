@@ -83,9 +83,10 @@ public sealed class SlideShowControllerTests
         SlideShowAnimationBuildPlanner.IsParagraphBuild(slide, shape.Id).Should().BeTrue();
         var overlays = SlideShowAnimationBuildPlanner.CreateParagraphShapes(shape);
         overlays.Should().HaveCount(2);
-        overlays[0].TextBody!.Paragraphs.Should().ContainSingle();
-        overlays[0].PlainText.Should().Be("First");
-        overlays[1].PlainText.Should().Be("Second");
+        overlays[0].TextBody!.Paragraphs.Should().HaveCount(2);
+        overlays[1].TextBody!.Paragraphs.Should().HaveCount(2);
+        overlays[0].TextBody!.Paragraphs[1].Runs[0].TextFill.Should().NotBeNull();
+        overlays[1].TextBody!.Paragraphs[0].Runs[0].TextFill.Should().NotBeNull();
         overlays[0].Fill.Should().BeNull();
         overlays[0].Outline.Should().BeNull();
         overlays[0].Effects.Should().BeNull();
