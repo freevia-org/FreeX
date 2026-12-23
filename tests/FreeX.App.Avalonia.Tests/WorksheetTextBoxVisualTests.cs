@@ -65,10 +65,12 @@ public sealed class WorksheetTextBoxVisualTests
             var method = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow).GetMethod(
                 "CreateDrawingObjectVisual", BindingFlags.NonPublic | BindingFlags.Static)!;
             var grid = (Grid)method.Invoke(null, [plan, 200d, 100d, WorkbookTheme.Office, false, 1d, true])!;
-            var text = grid.Children.Last();
+            var text = (Grid)grid.Children.Last();
+            text.ClipToBounds.Should().BeTrue();
+            grid.ClipToBounds.Should().BeFalse("shape effects may extend beyond the text bounds");
             if (horizontal || vertical)
             {
-                var textLayer = (Grid)text;
+                var textLayer = text;
                 textLayer.Width.Should().Be(200);
                 textLayer.Height.Should().Be(100);
                 textLayer.Children.Should().ContainSingle();
@@ -83,6 +85,32 @@ public sealed class WorksheetTextBoxVisualTests
             {
                 text.RenderTransform.Should().BeNull();
             }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task WorksheetShapeClipsLongRichTextToItsBounds()
+    {
+        return Session.Dispatch(() =>
+        {
+            var document = new DrawingShapeTextDocument(Enumerable.Range(0, 12)
+                .Select(index => new DrawingShapeTextParagraph(
+                    [new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, $"Paragraph {index}")]))
+                .ToArray());
+            var bounds = new DrawingObjectBounds(SelectionPaneObjectKind.Shape, Guid.NewGuid(), "Shape",
+                1, 1, 0, 0, 100, 25, ShapeKind: DrawingShapeKind.Rectangle, ShapeText: document.PlainText)
+            { ShapeTextDocument = document };
+            var plan = new DrawingObjectRenderPlan(bounds, DrawingObjectRenderPrimitiveKind.Shape);
+            var method = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow).GetMethod(
+                "CreateDrawingObjectVisual", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var visual = (Grid)method.Invoke(null, [plan, 100d, 25d, WorkbookTheme.Office, false, 1d, true])!;
+            var textLayer = (Grid)visual.Children.Last();
+            textLayer.ClipToBounds.Should().BeTrue();
+            textLayer.Width.Should().Be(100);
+            textLayer.Height.Should().Be(25);
+            ((StackPanel)textLayer.Children.Single()).Children.Should().HaveCount(12);
+            visual.ClipToBounds.Should().BeFalse();
             return true;
         }, CancellationToken.None);
     }
