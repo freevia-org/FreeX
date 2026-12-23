@@ -42,6 +42,7 @@ internal sealed class HumanInputGuard : IDisposable
     /// <summary>Blocks until nobody has touched the keyboard or mouse for <paramref name="quiet"/>.</summary>
     public void WaitForQuiet(TimeSpan quiet)
     {
+        WaitWhileLocked();
         var announced = false;
         while (IdleFor < quiet)
         {
@@ -58,6 +59,48 @@ internal sealed class HumanInputGuard : IDisposable
         {
             Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} The PC is idle again; resuming.");
         }
+    }
+
+    /// <summary>
+    /// True while the workstation is locked (or the secure desktop is up): no input reaches the
+    /// session then, so a long idle time does not mean the harness can take the foreground.
+    /// </summary>
+    public static bool IsWorkstationLocked()
+    {
+        var desktop = OpenInputDesktop(0, false, DesktopReadObjects);
+        if (desktop == IntPtr.Zero)
+        {
+            return true;
+        }
+
+        try
+        {
+            var name = new char[256];
+            return GetUserObjectInformation(desktop, UoiName, name, name.Length * 2, out _)
+                && !new string(name).TrimEnd('\0').Equals("Default", StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            CloseDesktop(desktop);
+        }
+    }
+
+    /// <summary>Blocks while the workstation is locked, then until it has been unlocked for a short while.</summary>
+    public static void WaitWhileLocked()
+    {
+        if (!IsWorkstationLocked())
+        {
+            return;
+        }
+
+        Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} The PC is locked; waiting until it is unlocked.");
+        while (IsWorkstationLocked())
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(30));
+        }
+
+        Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} The PC is unlocked; resuming.");
+        Thread.Sleep(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>Throws when a person used the keyboard or mouse after <paramref name="sinceTicks"/>.</summary>
@@ -171,6 +214,11 @@ internal sealed class HumanInputGuard : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref Msg msg);
     [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    private const uint DesktopReadObjects = 0x0001;
+    private const int UoiName = 2;
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetUserObjectInformation(IntPtr obj, int index, [Out] char[] info, int length, out int needed);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
 }
 
