@@ -103,6 +103,11 @@ public sealed partial class DocumentView
             {
                 var start = elements[first];
                 var placed = _placed[index + start.Start];
+                if (!policy.RevisionDecision(placed.Revision).IsTextVisible)
+                {
+                    first++;
+                    continue;
+                }
                 var format = PdfFormat(placed);
                 var typeface = fonts.Resolve(format, ElementText(index, start));
                 var last = first + 1;
@@ -118,7 +123,9 @@ public sealed partial class DocumentView
                         ? Math.Abs(next.X + next.Width - previous.X) < 0.75
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
                     var nextPlaced = _placed[index + next.Start];
-                    if (next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
+                    if (next.Start != previous.Start + previous.Length
+                        || !policy.RevisionDecision(nextPlaced.Revision).IsTextVisible
+                        || next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
                         || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision
                         || !ReferenceEquals(fonts.Resolve(format, ElementText(index, next)), typeface))
                         break;
