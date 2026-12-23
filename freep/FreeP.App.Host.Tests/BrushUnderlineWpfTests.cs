@@ -21,7 +21,7 @@ public sealed class BrushUnderlineWpfTests
         var slide = deck.Slides[0];
         var shape = new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
             OffsetYEmu = 40 * 9525, ExtentCxEmu = 850 * 9525, ExtentCyEmu = 100 * 9525,
-            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Brush on underline for a normal sentence", FontSizePt = 24 } } } } } };
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Brush on underline for a normal sentence", FontFamily = "Arial", FontSizePt = 24, Strikethrough = true } } } } } };
         slide.Shapes.Add(shape);
         var animation = PresentationAnimationCommandPlanner.BuildUnderlineAnimation(7);
         slide.Animations.Add(animation);
@@ -39,31 +39,52 @@ public sealed class BrushUnderlineWpfTests
                 (bitmap, plan) => (FrameworkElement)create.Invoke(window, [bitmap, 960d, 540d, plan])!,
                 e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
             var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)), deck, targets.BuildAvailability());
+            static byte[] Pixels(BitmapSource target)
+            {
+                var pixels = new byte[960 * 540 * 4];
+                target.CopyPixels(pixels, 960 * 4, 0);
+                return pixels;
+            }
             byte[] Frame()
             {
                 canvas.Measure(new Size(960, 540));
                 canvas.Arrange(new Rect(0, 0, 960, 540));
                 var target = new RenderTargetBitmap(960, 540, 96, 96, PixelFormats.Pbgra32);
                 target.Render(canvas);
-                var pixels = new byte[960 * 540 * 4];
-                target.CopyPixels(pixels, 960 * 4, 0);
-                return pixels;
+                return Pixels(target);
             }
+            var reference = SlideCloner.CloneShape(shape);
+            reference.Fill = null;
+            reference.Outline = null;
+            reference.Effects = null;
+            var underlined = SlideCloner.CloneShape(reference);
+            underlined.TextBody!.Paragraphs[0].Runs[0].Underline = true;
+            var plainPixels = Pixels((BitmapSource)render.Invoke(window, [slide, reference, 960d, 540d])!);
+            var underlinePixels = Pixels((BitmapSource)render.Invoke(window, [slide, underlined, 960d, 540d])!);
             var before = Frame();
+            Assert.NotEmpty(operations);
             foreach (var op in operations) targets.Resolve(op)!.Opacity = op.Playback.BrushUnderlineHideOriginal ? 0 : 1;
             var after = Frame();
             double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
-            int changed = 0, outside = 0;
+            int underlineCount = 0, outside = 0, mismatched = 0;
             for (int y = 0; y < 540; y++)
             for (int x = 0; x < 960; x++)
             {
                 int i = (y * 960 + x) * 4;
-                if (before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4))) continue;
-                changed++;
-                if (!letters.Any(l => x >= l.Bounds.X * sx - 2 && x <= (l.Bounds.X + l.Bounds.Width) * sx + 2 &&
-                                      y >= l.Bounds.Y * sy - 2 && y <= (l.Bounds.Y + l.Bounds.Height) * sy + 2)) outside++;
+                bool inText = letters.Any(l => x >= l.Bounds.X * sx - 2 && x <= (l.Bounds.X + l.Bounds.Width) * sx + 2 &&
+                                               y >= l.Bounds.Y * sy - 2 && y <= (l.Bounds.Y + l.Bounds.Height) * sy + 2);
+                bool interior = letters.Any(l => x >= l.Bounds.X * sx + 2 && x < (l.Bounds.X + l.Bounds.Width) * sx - 2 &&
+                                                 y >= l.Bounds.Y * sy + 2 && y < (l.Bounds.Y + l.Bounds.Height) * sy - 2);
+                if (interior && plainPixels[i + 3] == 0 && underlinePixels[i + 3] >= 128)
+                {
+                    underlineCount++;
+                    for (int channel = 0; channel < 4; channel++)
+                        if (Math.Abs(after[i + channel] - underlinePixels[i + channel]) > 3) { mismatched++; break; }
+                }
+                if (!before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4)) && !inText) outside++;
             }
-            Assert.True(changed > 10);
+            Assert.True(underlineCount > 10, $"Only {underlineCount} underline reference pixels.");
+            Assert.Equal(0, mismatched);
             Assert.Equal(0, outside);
         }
         finally { window.Close(); }
