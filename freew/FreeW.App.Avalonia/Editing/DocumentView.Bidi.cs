@@ -224,11 +224,24 @@ public sealed partial class DocumentView
         return caretX;
     }
 
-    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, RunFormatting fmt, bool rtl)
+    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, Paragraph paragraph, bool rtl, bool forceBold)
     {
         if (items.Count == 0 || items.Any(item => item.Hidden || item.EmbeddedObject is not null
-                || item.Control is not null || item.IsHardBreak || item.Equation is not null)) return null;
-        var cells = items.Select(item => new Cell(item.Ch, fmt)).ToArray();
+                || item.Control is not null || item.IsHardBreak || item.Equation is not null
+                || item.SourceLength != 1 || item.RunIndex < 0 || item.RunIndex >= paragraph.Runs.Count)) return null;
+        var cells = new Cell[items.Count];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var run = paragraph.Runs[item.RunIndex];
+            if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null
+                || run.FootnoteId is not null || run.EndnoteId is not null) return null;
+            var link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
+                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            cells[index] = new Cell(item.Ch, ResolveCellRunFmt(run, paragraph, forceBold),
+                CommentId: run.CommentId, Revision: run.Revision, RevisionAuthor: run.RevisionAuthor,
+                Link: link, FormatRevision: run.FormatRevision);
+        }
         return CanShapeBidi(cells, 0, cells.Length, rtl) ? ShapeBidiLine(cells, 0, cells.Length, rtl) : null;
     }
 
