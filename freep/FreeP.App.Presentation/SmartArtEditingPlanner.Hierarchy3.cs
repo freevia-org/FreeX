@@ -196,6 +196,16 @@ public static partial class SmartArtEditingPlanner
 
             var remap = templatePoints.Concat(templateEdges).ToDictionary(e => Attr(e, "modelId")!,
                 e => Attr(e, "modelId") == templateId ? id : NewDiagramId(), StringComparer.Ordinal);
+            // Keep the moved text presentation identity so the drawing cache can
+            // carry its authored text formatting and effects into the new role.
+            string[] TextPresentationIds(XElement[] bundle, string owner) => bundle
+                .Where(p => Attr(p, "type") == "pres" && p.Element(Dgm + "prSet") is { } properties &&
+                    Attr(properties, "presAssocID") == owner && Attr(properties, "presName") is "rootText" or "childText")
+                .Select(p => Attr(p, "modelId")!).ToArray();
+            var oldTextIds = TextPresentationIds(oldPoints, id);
+            var templateTextIds = TextPresentationIds(templatePoints, templateId);
+            if (oldTextIds.Length != 1 || templateTextIds.Length != 1) return false;
+            remap[templateTextIds[0]] = oldTextIds[0];
             var movedPoint = new XElement(pointById[id]);
             XElement CloneTemplate(XElement element)
             {
