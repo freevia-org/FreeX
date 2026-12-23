@@ -6,7 +6,7 @@ namespace FreeP.App.Compositor;
 // the body so authored runs stay attached to their text rather than to character offsets.
 internal static class SpeakerNotesTextEditPlanner
 {
-    private sealed record RunSpan(Run Run, int Start, int Length);
+    private sealed record RunSpan(Run Run, int Start, int Length, bool TrimLeadingLf = false);
     internal readonly record struct Change(int Start, int Removed, int Inserted);
 
     internal static string Normalize(string text) =>
@@ -53,7 +53,15 @@ internal static class SpeakerNotesTextEditPlanner
         offset > 0 && offset < text.Length && text[offset - 1] == '\r' && text[offset] == '\n';
 
     internal static string PlainText(TextBody? body) => body is null ? string.Empty
-        : string.Join("\n", body.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => Normalize(r.Text)))));
+        : string.Join("\n", body.Paragraphs.Select(p => Normalize(string.Concat(p.Runs.Select(r => r.Text)))));
+
+    private static string NormalizeRun(string text, ref bool previousCr, out bool trimLeadingLf)
+    {
+        trimLeadingLf = previousCr && text.Length > 0 && text[0] == '\n';
+        if (text.Length > 0)
+            previousCr = text[^1] == '\r';
+        return Normalize(trimLeadingLf ? text[1..] : text);
+    }
 
     // Keep source identities outside the native edit. Newly inserted text can recover
     // deleted source characters only between its surviving neighbors.
@@ -124,12 +132,13 @@ internal static class SpeakerNotesTextEditPlanner
             if (starts.Count > 0)
                 original.Append('\n');
             starts.Add(original.Length);
+            var previousCr = false;
             foreach (var run in paragraph.Runs)
             {
-                var normalizedRun = Normalize(run.Text);
+                var normalizedRun = NormalizeRun(run.Text, ref previousCr, out var trimLeadingLf);
                 if (normalizedRun.Length > 0)
-                    spans.Add(new RunSpan(run, original.Length, normalizedRun.Length));
-                else if (HasPayload(run))
+                    spans.Add(new RunSpan(run, original.Length, normalizedRun.Length, trimLeadingLf));
+                else if (run.Text.Length == 0 && HasPayload(run))
                     emptyRichRuns.Add((run, original.Length));
                 original.Append(normalizedRun);
             }
@@ -236,7 +245,7 @@ internal static class SpeakerNotesTextEditPlanner
                 if (keepPayload && HasPayload(span!.Run))
                 {
                     var rich = TextBodyModelCloner.CloneRun(span.Run);
-                    rich.Text = whole ? span.Run.Text : value;
+                    rich.Text = whole && !span.TrimLeadingLf ? span.Run.Text : value;
                     paragraph.Runs.Add(rich);
                     lastPlainSource = null;
                     continue;
@@ -302,9 +311,10 @@ internal static class SpeakerNotesTextEditPlanner
         {
             if (i > 0)
                 offset++;
+            var previousCr = false;
             foreach (var run in body.Paragraphs[i].Runs)
             {
-                var length = Normalize(run.Text).Length;
+                var length = NormalizeRun(run.Text, ref previousCr, out _).Length;
                 if (length > 0 && HasPayload(run))
                     spans.Add(new RunSpan(run, offset, length));
                 offset += length;
@@ -315,7 +325,7 @@ internal static class SpeakerNotesTextEditPlanner
 
     private static int[] MatchRich(string original, string updated, IReadOnlyList<RunSpan> spans, int offset)
     {
-        if ((long)(original.Length + 1) * (updated.Length + 1) <= 1_000_000)
+        if (string.Equals(original, updated, StringComparison.Ordinal))
             return MatchUnbounded(original, updated);
 
         var result = new int[updated.Length];

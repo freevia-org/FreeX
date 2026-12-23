@@ -235,6 +235,39 @@ public sealed class SpeakerNotesRichTextTests
     }
 
     [Fact]
+    public void SmallReplacementRetainsUniqueMovedField()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "AAAAAAAAAA" });
+        runs.Add(new Run { Text = "X", Field = new FieldRun { FieldType = "custom" } });
+        session.SetCurrentSlideNotesText("XAAAAAAAAAA");
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Field is not null)
+            .Text.Should().Be("X");
+    }
+
+    [Fact]
+    public void CrLfAcrossRunsNormalizesAsOneBreak()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "first\r" });
+        runs.Add(new Run { Text = "\nsecond", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyText("New first\r\nsecond", 4);
+        var notes = session.CurrentSlideNotes!;
+        SpeakerNotesTextEditPlannerTestText(notes).Should().Be("New first\nsecond");
+        notes.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Hyperlink!.Url.Should().Be("https://example.com/");
+    }
+
+    private static string SpeakerNotesTextEditPlannerTestText(TextBody notes) =>
+        string.Join("\n", notes.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))))
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+    [Fact]
     public void MultilineAtomicRunSurvivesAdjacentEdit()
     {
         var session = CreateSession();
