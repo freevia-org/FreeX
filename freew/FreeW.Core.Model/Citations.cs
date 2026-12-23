@@ -1483,6 +1483,7 @@ public static class Citations
         && Same(left.Performer, right.Performer)
         && Same(left.ProducerName, right.ProducerName)
         && Same(left.Writer, right.Writer)
+        && Same(left.LocaleId, right.LocaleId)
         && Same(left.Year, right.Year)
         && Same(left.Month, right.Month)
         && Same(left.Day, right.Day)

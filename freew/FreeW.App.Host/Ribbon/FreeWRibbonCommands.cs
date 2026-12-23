@@ -4350,7 +4350,7 @@ internal static partial class FreeWRibbonCommands
             var typeChoices = SourceManagementDialogPlanner.BuildSourceTypeChoices();
             var entry = SourceManagementDialogPlanner.ProjectEntry(source);
             var fields = SourceManagementDialogPlanner
-                .BuildEntryFieldPlans(entry)
+                .BuildEntryFieldPlans(entry, includeLocale: true)
                 .ToDictionary(plan => plan.Field, plan => NewField(plan.Text));
 
             SourceManagementSourceEntry? result = null;
@@ -4408,7 +4408,7 @@ internal static partial class FreeWRibbonCommands
             void RefreshFields()
             {
                 fieldPanel.Children.Clear();
-                foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry()))
+                foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry(), includeLocale: true))
                 {
                     if (!fields.TryGetValue(plan.Field, out var box))
                     {
