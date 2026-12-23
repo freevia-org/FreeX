@@ -30348,39 +30348,49 @@ public sealed partial class DocumentView : Control
         // undo unit. DeleteSelection enforces the content-control locks, so a selection it refuses to
         // remove leaves the paste refused too.
         var ownsUndoGroup = NormalizedSelection() is not null && !_bus.IsUndoGroupOpen;
+        var originalCaret = _caret;
+        var originalAnchor = _selectionAnchor;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
-        if (NormalizedSelection() is not null)
+        var completed = false;
+        try
         {
-            DeleteSelection();
             if (NormalizedSelection() is not null)
             {
-                if (ownsUndoGroup)
-                    _bus.AbortUndoGroup();
+                DeleteSelection();
+                if (NormalizedSelection() is not null)
+                    return false;
+            }
+
+            if (!_editingSession.TryInsertDocumentAtBodyCaret(
+                    new DocumentTextPosition(_caret.Block, _caret.Offset),
+                    source,
+                    out var insertion,
+                    TrackChangesEnabled))
                 return false;
+
+            completed = true;
+            _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
+            _selectionAnchor = _caret;
+            _pendingRunFmt = null;
+        }
+        finally
+        {
+            if (ownsUndoGroup)
+            {
+                if (completed)
+                    _bus.CommitUndoGroup("Paste");
+                else
+                {
+                    // Aborting only discards history; the deletion must also be reverted.
+                    _bus.RollbackUndoGroup();
+                    _caret = originalCaret;
+                    _selectionAnchor = originalAnchor;
+                    InvalidateLayoutAndVisual();
+                }
             }
         }
 
-        // The paste lands AT the caret, splicing the clipboard's first and last paragraphs into this
-        // one — it used to require an empty destination paragraph, which meant a rich paste anywhere in
-        // real text silently degraded to plain text.
-        if (!_editingSession.TryInsertDocumentAtBodyCaret(
-                new DocumentTextPosition(_caret.Block, _caret.Offset),
-                source,
-                out var insertion,
-                TrackChangesEnabled))
-        {
-            if (ownsUndoGroup)
-                _bus.AbortUndoGroup();
-            return false;
-        }
-
-        if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Paste");
-
-        _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
-        _selectionAnchor = _caret;
-        _pendingRunFmt = null;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
         Focus();
