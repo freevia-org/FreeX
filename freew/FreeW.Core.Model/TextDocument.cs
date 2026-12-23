@@ -1854,6 +1854,9 @@ public sealed class Source
     /// <summary>Original Word bibliography source XML, retained for lossless round trips.</summary>
     public string? BibliographyXml { get; init; }
 
+    /// <summary>Word bibliography source locale (b:LCID), as stored in the source XML.</summary>
+    public string? LocaleId { get; init; }
+
     /// <summary>A short, stable identifier for the source (used to reference it). May be empty.</summary>
     public string Tag { get; init; } = string.Empty;
 
@@ -2063,6 +2066,7 @@ public sealed class Source
     private Source CloneCore(string tag, bool canonicalizeContributors) => new()
     {
         BibliographyXml = BibliographyXml,
+        LocaleId = LocaleId,
         Tag = tag,
         Type = Type,
         Author = Author,

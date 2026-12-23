@@ -834,6 +834,7 @@
   <data name="CitationOptions_Title" xml:space="preserve"><value>Modifier la citation</value></data>
   <data name="CitationOptions_Source_Label" xml:space="preserve"><value>Source</value></data>
   <data name="CitationOptions_Pages_Label" xml:space="preserve"><value>Pages</value></data>
+  <data name="CitationOptions_Volume_Label" xml:space="preserve"><value>Volume</value></data>
   <data name="CitationOptions_Prefix_Label" xml:space="preserve"><value>Préfixe</value></data>
   <data name="CitationOptions_Suffix_Label" xml:space="preserve"><value>Suffixe</value></data>
   <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Masquer l’auteur</value></data>

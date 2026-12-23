@@ -3,6 +3,20 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CitationFieldEditingTests
 {
     [Fact]
+    public void VolumeSwitch_ReadsAttachedAndSeparateValues_AndEditsOnlySelectedSource()
+    {
+        var field = new ComplexField(@" CITATION Smith \v3 \m Jones \v ""IV"" \p 12 ");
+        CitationFieldEditing.TryRead(field, out var options).Should().BeTrue();
+        options[0].Volume.Should().Be("3");
+        options[1].Volume.Should().Be("IV");
+        var changed = options[0] with { Volume = "2" };
+        CitationFieldEditing.TryUpdate(field, 0, changed, out var updated).Should().BeTrue();
+        CitationFieldEditing.TryRead(updated, out var reread).Should().BeTrue();
+        reread[0].Should().Be(changed);
+        reread[1].Should().Be(options[1]);
+    }
+
+    [Fact]
     public void Update_PreservesOtherSourcesAndGlobalSwitches()
     {
         var field = new ComplexField(@" CITATION \l 1033 Smith \p 12 \m Jones \f ""see "" \* MERGEFORMAT ");

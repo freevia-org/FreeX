@@ -6,6 +6,7 @@ using Avalonia.Input;
 
 using FluentAssertions;
 
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -79,6 +80,33 @@ public sealed class R71_RepeatLastRedoPriorityTests
 
             IsBold(window, sheet, 1, 1).Should().BeTrue();
             IsBold(window, sheet, 5, 2).Should().BeTrue();
+        });
+    }
+
+    [Fact]
+    public async Task F4_AfterDataTable_RepeatsOnCurrentSelection()
+    {
+        await Run(async (window, sheet) =>
+        {
+            var originalRange = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 4, 4));
+            var nextRange = new GridRange(new CellAddress(sheet.Id, 2, 6), new CellAddress(sheet.Id, 4, 8));
+            var originalOutput = new CellAddress(sheet.Id, 3, 3);
+            var repeatedOutput = new CellAddress(sheet.Id, 3, 7);
+            sheet.SetFormula(new CellAddress(sheet.Id, 2, 3), "G1*2");
+            var plan = DataTablePlanner.CreatePlan(window.Session.Workbook, sheet.Id,
+                tableRangeText: "B2:D4", rowInputCellText: "", columnInputCellText: "G1").Plan!;
+
+            window.Session.SelectRange(originalRange);
+            window.Session.ExecuteDataTablePlan(plan).Success.Should().BeTrue();
+            var originalFormula = sheet.GetCell(originalOutput)!.FormulaText;
+            window.Session.CanRedo.Should().BeFalse();
+            sheet.SetFormula(new CellAddress(sheet.Id, 2, 7), "G1*3");
+            window.Session.SelectRange(nextRange);
+
+            await Press(window, Key.F4, KeyModifiers.None);
+
+            sheet.GetCell(repeatedOutput).Should().NotBeNull();
+            sheet.GetCell(originalOutput)!.FormulaText.Should().Be(originalFormula);
         });
     }
 

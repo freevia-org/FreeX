@@ -37,9 +37,11 @@ public class BibliographyRoundTripTests
             </b:Sources>
             """);
         var original = doc.Sources.Single();
+        original.LocaleId.Should().Be("1033");
         doc.Sources[0] = new Source
         {
             BibliographyXml = original.BibliographyXml,
+            LocaleId = "1036",
             Tag = original.Tag,
             Type = original.Type,
             Author = original.Author,
@@ -56,7 +58,7 @@ public class BibliographyRoundTripTests
         source.Element(B + "Tag")!.Value.Should().Be("NewTag");
         source.Element(B + "Title")!.Value.Should().Be("New title");
         source.Element(B + "Guid")!.Value.Should().Be("{12345678-1234-1234-1234-123456789ABC}");
-        source.Element(B + "LCID")!.Value.Should().Be("1033");
+        source.Element(B + "LCID")!.Value.Should().Be("1036");
         source.Element(B + "RefOrder")!.Value.Should().Be("7");
         source.Element(B + "CustomField")!.Value.Should().Be("Keep me");
         source.Element(B + "Author")!.Element(B + "Illustrator")!.Value.Should().Be("Studio");

@@ -226,6 +226,11 @@ public static class Citations
                 continue;
             }
 
+            if (entries.Count > 0 && token.Length > 2 && token.StartsWith(@"\v", StringComparison.OrdinalIgnoreCase))
+            {
+                entries[^1] = entries[^1] with { Volume = token[2..] };
+                continue;
+            }
             if (token.Length == 2 && entries.Count > 0)
             {
                 var index = entries.Count - 1;
@@ -259,11 +264,13 @@ public static class Citations
                 case 'f' when entries.Count > 0:
                 case 's' when entries.Count > 0:
                 case 'p' when entries.Count > 0:
+                case 'v' when entries.Count > 0:
                     var entry = entries[^1];
                     entries[^1] = char.ToLowerInvariant(token[1]) switch
                     {
                         'f' => entry with { Prefix = value },
                         's' => entry with { Suffix = value },
+                        'v' => entry with { Volume = value },
                         _ => entry with { Pages = value },
                     };
                     break;
@@ -344,12 +351,13 @@ public static class Citations
 
     private sealed record CitationFieldEntry(
         string Tag, string Prefix = "", string Suffix = "", string Pages = "",
-        bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false);
+        bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false, string Volume = "");
 
     private static string FormatCitationEntry(TextDocument document, Source source, CitationFieldEntry entry)
     {
         var style = document.BibliographyStyle;
-        if (!entry.SuppressAuthor && !entry.SuppressYear && !entry.SuppressTitle && entry.Pages.Length == 0)
+        if (!entry.SuppressAuthor && !entry.SuppressYear && !entry.SuppressTitle
+            && entry.Pages.Length == 0 && entry.Volume.Length == 0)
             return FormatInText(document, source, style);
 
         string result;
@@ -369,13 +377,19 @@ public static class Citations
         }
 
         var pages = entry.Pages.Trim();
-        if (pages.Length == 0)
+        var volume = entry.Volume.Trim();
+        if (pages.Length == 0 && volume.Length == 0)
             return result;
         var locator = pages;
-        if (style is not (CitationStyle.Mla or CitationStyle.Chicago or CitationStyle.Turabian)
+        if (pages.Length > 0 && style is not (CitationStyle.Mla or CitationStyle.Chicago or CitationStyle.Turabian)
             && !pages.StartsWith("p.", StringComparison.OrdinalIgnoreCase)
             && !pages.StartsWith("pp.", StringComparison.OrdinalIgnoreCase))
             locator = (pages.Contains('-') || pages.Contains('\u2013') ? "pp. " : "p. ") + pages;
+        if (volume.Length > 0)
+        {
+            var volumeLabel = "vol. " + volume;
+            locator = locator.Length == 0 ? volumeLabel : volumeLabel + ", " + locator;
+        }
         if (result.Length >= 2 && result[0] == '[' && result[^1] == ']')
             return "[" + result[1..^1] + ", " + locator + "]";
         var separatorBeforePages = style == CitationStyle.Mla ? " " : ", ";
@@ -1469,6 +1483,7 @@ public static class Citations
         && Same(left.Performer, right.Performer)
         && Same(left.ProducerName, right.ProducerName)
         && Same(left.Writer, right.Writer)
+        && Same(left.LocaleId, right.LocaleId)
         && Same(left.Year, right.Year)
         && Same(left.Month, right.Month)
         && Same(left.Day, right.Day)

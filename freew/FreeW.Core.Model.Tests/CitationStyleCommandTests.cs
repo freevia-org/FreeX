@@ -3,6 +3,17 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CitationStyleCommandTests
 {
     [Fact]
+    public void RefreshCitation_ResolvesVolumeForEachSource()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Sm24", Author = "Smith", Year = "2024" });
+        document.Sources.Add(new Source { Tag = "Jo23", Author = "Jones", Year = "2023" });
+        var field = new ComplexField(@" CITATION Sm24 \v3 \p 12 \m Jo23 \v ""IV"" ");
+        Citations.ResolveCitationField(document, field, "cached")
+            .Should().Be("(Smith, 2024, vol. 3, p. 12; Jones, 2023, vol. IV)");
+    }
+
+    [Fact]
     public void RefreshCitation_ResolvesMultipleSourcesAndPerSourceAffixes()
     {
         var document = TextDocument.CreateEmpty();
