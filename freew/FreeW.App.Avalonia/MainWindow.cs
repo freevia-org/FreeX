@@ -1491,7 +1491,8 @@ public sealed partial class MainWindow : Window
                 PrintAsync,
                 _editor.CurrentReviewDisplayState,
                 _editor.ShowMarkupBalloons,
-                _options.PrintBackgroundColorsAndImages).ShowDialog(this);
+                _options.PrintBackgroundColorsAndImages,
+                _editor.CurrentFileName).ShowDialog(this);
         }
         catch (Exception ex)
         {
@@ -1858,6 +1859,7 @@ public sealed partial class MainWindow : Window
 
         var splitEditor = new DocumentView
         {
+            CurrentFileName = _editor.CurrentFileName,
             SpellingProvider = _editor.SpellingProvider,
             ViewMode = _editor.ViewMode,
             ShowGridlines = _editor.ShowGridlines,
@@ -1947,6 +1949,7 @@ public sealed partial class MainWindow : Window
     {
         var snapshot = new DocumentView
         {
+            CurrentFileName = _editor.CurrentFileName,
             Focusable = false,
             IsHitTestVisible = false,
             ViewMode = DocumentViewMode.PrintLayout,
@@ -4652,6 +4655,8 @@ public sealed partial class MainWindow : Window
     {
         RefreshDocumentWindowTitle();
         _editor.CurrentFileName = _fileWorkflow.CurrentFileName;
+        if (_splitEditor is { } split)
+            split.CurrentFileName = _editor.CurrentFileName;
         UpdateStatus();
     }
 

@@ -276,6 +276,27 @@ public sealed class FormatCellsDialogPlannerTests
         result.FontColor.Should().Be(CellColor.Black);
     }
 
+    [Fact]
+    public void CompactFontColor_PreservesSelectedThemeAndAllowsExplicitRgbToUnlinkIt()
+    {
+        var current = CellStyle.Default.Clone();
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2, 0.6);
+        var color = WorkbookTheme.Office.ResolveColor(theme.Slot, theme.Tint);
+        var input = ValidCompactInput() with { CurrentStyle = current, FontColor = color, SelectedFontThemeColor = theme };
+
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out var plan, out _).Should().BeTrue();
+        var linked = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(current);
+        linked.FontThemeColor.Should().Be(theme);
+        linked.ResolveFontColor(WorkbookTheme.Office.WithColor(theme.Slot, new CellColor(12, 34, 56)))
+            .Should().Be(WorkbookTheme.Office.WithColor(theme.Slot, new CellColor(12, 34, 56)).ResolveColor(theme.Slot, theme.Tint));
+
+        input = input with { CurrentStyle = linked, SelectedFontThemeColor = null };
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out plan, out _).Should().BeTrue();
+        var explicitColor = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(linked);
+        explicitColor.FontThemeColor.Should().BeNull();
+        explicitColor.FontColor.Should().Be(color);
+    }
+
     [Theory]
     [InlineData("Single Accounting", true, false)]
     [InlineData("Double Accounting", true, true)]
