@@ -82,6 +82,47 @@ public class ChartRoundTripTests
         return doc;
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ImportedChart_LiteralAndCachedPointsRetainTheirIndices(bool literal, bool numericCategories)
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var path = zip.Entries.Single(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var xml = EntryXml(original, path);
+        var series = xml.Descendants(C + "ser").Single();
+        XElement Point(int index, string value) =>
+            new(C + "pt", new XAttribute("idx", index), new XElement(C + "v", value));
+        XElement Data(string type, params XElement[] points)
+        {
+            var data = new XElement(C + (literal ? type + "Lit" : type + "Cache"),
+                new XElement(C + "ptCount", new XAttribute("val", 4)), points);
+            return literal ? data : new XElement(C + (type + "Ref"), new XElement(C + "f", "Sheet1!A1:A4"), data);
+        }
+
+        series.Element(C + "tx")!.ReplaceNodes(new XElement(C + "v", "Imported"));
+        series.Element(C + "cat")!.ReplaceNodes(numericCategories
+            ? Data("num", Point(2, "3"), Point(0, "1"))
+            : Data("str", Point(2, "C"), Point(0, "A")));
+        series.Element(C + "val")!.ReplaceNodes(Data("num", Point(2, "30"), Point(0, "10")));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var imported = DocxReader.Read(input);
+        var chart = imported.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Series.Single().Name.Should().Be("Imported");
+        var expectedCategories = numericCategories ? new[] { "1", "0", "3", "0" } : ["A", "", "C", ""];
+        chart.Categories.Should().Equal(expectedCategories);
+        chart.Series.Single().Values.Should().Equal(10, 0, 30, 0);
+
+        chart.Title = "Edited";
+        var reopened = RoundTrip(imported).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        reopened.Categories.Should().Equal(expectedCategories);
+        reopened.Series.Single().Values.Should().Equal(10, 0, 30, 0);
+    }
+
     [Fact]
     public void ImportedChart_UnchangedPreservesSourceParts_AndEditsStillWriteNewData()
     {
