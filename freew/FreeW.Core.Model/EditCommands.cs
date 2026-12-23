@@ -5984,6 +5984,7 @@ internal static class SmartArtCommandCopy
 
     public static void Copy(SmartArt source, SmartArt target)
     {
+        target.ImportedDefinitions = source.ImportedDefinitions;
         target.Kind = source.Kind;
         target.WidthPt = source.WidthPt;
         target.HeightPt = source.HeightPt;
