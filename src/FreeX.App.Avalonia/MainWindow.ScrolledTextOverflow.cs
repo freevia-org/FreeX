@@ -155,7 +155,7 @@ public sealed partial class MainWindow
             var sourceWidth = LogicalColumnWidth(sourceCol);
             var sourceLeft = fromLeft ? edge - distance : edge + distance - sourceWidth;
             var padding = CellTextHorizontalPadding * zoom;
-            var indent = GetCellIndentPadding(style) * zoom;
+            var indent = GetCellIndentPadding(style, alignment) * zoom;
             var textLeft = alignment switch
             {
                 CellHAlign.Right => sourceLeft + sourceWidth - padding - indent - textWidth,
