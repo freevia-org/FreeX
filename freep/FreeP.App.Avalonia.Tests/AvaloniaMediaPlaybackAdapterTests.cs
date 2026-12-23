@@ -417,7 +417,8 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
         views[1].TextAlignment.Should().Be(global::Avalonia.Media.TextAlignment.Right);
         var hosts = overlay.Children.OfType<Border>().ToArray();
         hosts.Should().HaveCount(2);
-        Canvas.GetTop(hosts[0]).Should().Be(Canvas.GetTop(hosts[1]));
+        Math.Abs(Canvas.GetTop(hosts[0]) - Canvas.GetTop(hosts[1]))
+            .Should().BeGreaterThanOrEqualTo(Math.Min(hosts[0].Height, hosts[1].Height));
         session.Seek(TimeSpan.FromSeconds(2));
         controller.RefreshCaptionsForTest();
         controller.CaptionViewsForTest(42).Should().ContainSingle();

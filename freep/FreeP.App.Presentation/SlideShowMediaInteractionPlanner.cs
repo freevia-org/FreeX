@@ -277,9 +277,7 @@ public static class SlideShowMediaInteractionPlanner
                 new PresentationMediaOverlayPlacementRequest(bounds, canvasWidth, canvasHeight,
                     useFullScreen, item.Cue, captionTrack?.Regions)))).ToArray();
         var views = new Dictionary<int, SlideShowMediaCaptionViewPlan>();
-        var viewport = occupiedCaptionBounds is { Count: > 0 }
-            ? new LayoutRect(0, 0, Math.Max(1, canvasWidth), Math.Max(1, canvasHeight))
-            : placement.MediaBounds;
+        var viewport = new LayoutRect(0, 0, Math.Max(1, canvasWidth), Math.Max(1, canvasHeight));
         var placements = new List<(int Index, PresentationMediaOverlayPlacement Proposed, PresentationMediaOverlayPlacement Resolved)>();
         // Reserve retained positions before placing newly active cues.
         foreach (var item in proposedViews.OrderByDescending(item => displayState is not null &&
@@ -290,7 +288,7 @@ public static class SlideShowMediaInteractionPlanner
             displayState?.TryRestore(item.Index, proposed, viewport, out restored);
             var localBounds = views.Values.Select(view => view.Placement.CaptionBounds).ToArray();
             var vertical = item.Cue.WritingMode != PresentationMediaTranscriptCueWritingMode.Horizontal;
-            var resolved = AvoidCaptionCollisions(restored, localBounds, proposed.MediaBounds, vertical);
+            var resolved = AvoidCaptionCollisions(restored, localBounds, viewport, vertical);
             if (occupiedCaptionBounds?.Any(box => CaptionBoundsIntersect(resolved.CaptionBounds, box)) == true)
                 resolved = AvoidCaptionCollisions(resolved, occupiedCaptionBounds.Concat(localBounds), viewport, vertical);
             views.Add(item.Index, new(item.Index, item.Cue, resolved));

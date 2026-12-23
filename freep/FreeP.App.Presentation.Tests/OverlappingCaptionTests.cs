@@ -6,6 +6,58 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class OverlappingCaptionTests
 {
     [Fact]
+    public void ExpiredOtherSlot_DoesNotClampAnActiveDisplacedCueBackToItsMedia()
+    {
+        var slide = SmallMediaSlide();
+        var first = new PresentationMediaTranscriptTrackDescriptor(0, 42, "", 0, "", "", "first.vtt", "text/vtt",
+            PresentationMediaTranscriptTrackStatus.Available, "", [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First")]);
+        var second = first with { SlideIndex = 1, Cues = [new(TimeSpan.Zero, TimeSpan.FromSeconds(4), "Second")] };
+        var firstState = new SlideShowCaptionDisplayState();
+        var secondState = new SlideShowCaptionDisplayState();
+
+        SlideShowMediaCaptionProjectionPlan Project(PresentationMediaTranscriptTrackDescriptor track, double time,
+            SlideShowCaptionDisplayState state, IReadOnlyList<Free.Shared.Drawing.LayoutRect>? occupied = null) =>
+            SlideShowMediaInteractionPlanner.PlanCaptionProjection(slide, 42, track, TimeSpan.FromSeconds(time),
+                false, 960, 720, 960, 720, state, occupied);
+
+        var initial = Project(first, 1, firstState);
+        var displaced = Project(second, 1, secondState, initial.Views.Select(view => view.Placement.CaptionBounds).ToArray())
+            .Views.Single().Placement.CaptionBounds;
+        displaced.Y.Should().BeLessThan(initial.Views.Single().Placement.MediaBounds.Y);
+        var expired = Project(first, 2, firstState);
+        expired.Views.Should().BeEmpty();
+        Project(second, 2, secondState, expired.Views.Select(view => view.Placement.CaptionBounds).ToArray())
+            .Views.Single().Placement.CaptionBounds.Should().Be(displaced);
+    }
+
+    [Fact]
+    public void SameTrack_UsesViewportWhenMediaIsTooSmallForOverlappingCues()
+    {
+        var slide = SmallMediaSlide();
+        var track = new PresentationMediaTranscriptTrackDescriptor(0, 42, "", 0, "", "", "captions.vtt", "text/vtt",
+            PresentationMediaTranscriptTrackStatus.Available, "",
+            [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
+             new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), "Second")]);
+        var state = new SlideShowCaptionDisplayState();
+        SlideShowMediaCaptionProjectionPlan At(double time) => SlideShowMediaInteractionPlanner.PlanCaptionProjection(
+            slide, 42, track, TimeSpan.FromSeconds(time), false, 960, 720, 960, 720, state);
+
+        var views = At(1).Views;
+        var first = views[0].Placement.CaptionBounds;
+        var second = views[1].Placement.CaptionBounds;
+        (second.Y + second.Height).Should().BeLessThanOrEqualTo(first.Y);
+        At(2).Views.Single().Placement.CaptionBounds.Should().Be(second);
+    }
+
+    private static Slide SmallMediaSlide()
+    {
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 42, Kind = SlideShapeKind.Media,
+            OffsetYEmu = 200 * 9525, ExtentCxEmu = 400 * 9525, ExtentCyEmu = 40 * 9525, Media = new MediaInfo() });
+        return slide;
+    }
+
+    [Fact]
     public void SeparateAudioSlots_AvoidEachOtherAndKeepTheirPositions()
     {
         var slide = new Slide();
