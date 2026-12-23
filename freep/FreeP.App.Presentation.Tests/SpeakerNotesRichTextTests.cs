@@ -190,6 +190,51 @@ public sealed class SpeakerNotesRichTextTests
     }
 
     [Fact]
+    public void LargeReplacementDoesNotUseRelocatedPlainTextAsAnAnchor()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "plainunique" });
+        runs.Add(new Run { Text = "LINK", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+        runs.Add(new Run { Text = new string('a', 1200) });
+        session.SetCurrentSlideNotesText(new string('b', 1200) + "LINKplainunique");
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Text.Should().Be("LINK");
+    }
+
+    [Fact]
+    public void InvalidNativeHintDoesNotPreventLaterIdentityTracking()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://second.example/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyTextChange("wordword!", 100, 0, 1);
+        pane.ApplyTextChange("word!", 0, 4, 0);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Hyperlink!.Url.Should().Be("https://second.example/");
+    }
+
+    [Fact]
+    public void CrLfBoundaryEditsKeepAdjacentLinkIdentity()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        runs.Add(new Run { Text = "\r\n" });
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://second.example/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyTextChange("word\nword", 4, 1, 0);
+        pane.ApplyTextChange("word", 0, 5, 0);
+        session.CurrentSlideNotes!.Paragraphs.SelectMany(p => p.Runs).Single(r => r.Hyperlink is not null)
+            .Hyperlink!.Url.Should().Be("https://second.example/");
+    }
+
+    [Fact]
     public void MultilineAtomicRunSurvivesAdjacentEdit()
     {
         var session = CreateSession();

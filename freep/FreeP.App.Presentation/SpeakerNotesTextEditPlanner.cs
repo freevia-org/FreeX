@@ -17,7 +17,10 @@ internal static class SpeakerNotesTextEditPlanner
     internal static Change? DescribeChange(string before, string after, int caret)
     {
         before = Normalize(before);
-        caret = Normalize(after[..Math.Clamp(caret, 0, after.Length)]).Length;
+        caret = Math.Clamp(caret, 0, after.Length);
+        if (SplitsCrLf(after, caret))
+            return null;
+        caret = Normalize(after[..caret]).Length;
         after = Normalize(after);
         var suffix = after.Length - caret;
         if (suffix > before.Length || !before.AsSpan(before.Length - suffix).SequenceEqual(after.AsSpan(caret)))
@@ -34,6 +37,9 @@ internal static class SpeakerNotesTextEditPlanner
         if (offset < 0 || removed < 0 || added < 0
             || offset > before.Length - removed || offset > after.Length - added)
             return null;
+        if (SplitsCrLf(before, offset) || SplitsCrLf(before, offset + removed)
+            || SplitsCrLf(after, offset) || SplitsCrLf(after, offset + added))
+            return null;
         var prefix = Normalize(before[..offset]);
         var removedText = Normalize(before.Substring(offset, removed));
         var insertedText = Normalize(after.Substring(offset, added));
@@ -42,6 +48,9 @@ internal static class SpeakerNotesTextEditPlanner
             return null;
         return new Change(prefix.Length, removedText.Length, insertedText.Length);
     }
+
+    private static bool SplitsCrLf(string text, int offset) =>
+        offset > 0 && offset < text.Length && text[offset - 1] == '\r' && text[offset] == '\n';
 
     internal static string PlainText(TextBody? body) => body is null ? string.Empty
         : string.Join("\n", body.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => Normalize(r.Text)))));
@@ -67,12 +76,9 @@ internal static class SpeakerNotesTextEditPlanner
         if (change is not { } edit || edit.Start < 0 || edit.Removed < 0 || edit.Inserted < 0
             || edit.Start > before.Length - edit.Removed || edit.Start > after.Length - edit.Inserted)
             return null;
-        if (previous is null)
-        {
-            if (original != before)
-                return null;
-            previous = Enumerable.Range(0, original.Length).ToArray();
-        }
+        previous ??= original == before
+            ? Enumerable.Range(0, original.Length).ToArray()
+            : MatchRich(original, before, RichSpans(originalBody), 0);
         var oldEnd = edit.Start + edit.Removed;
         var newEnd = edit.Start + edit.Inserted;
         if (previous.Length != before.Length
@@ -329,6 +335,8 @@ internal static class SpeakerNotesTextEditPlanner
         // the bounded character-diff budget. Ambiguous or reordered runs are not guessed.
         foreach (var span in spans)
         {
+            if (!HasPayload(span.Run))
+                continue;
             var start = span.Start - offset;
             if (start < oldPos || span.Length > original.Length - start)
                 continue;
