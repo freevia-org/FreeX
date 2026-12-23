@@ -29224,7 +29224,7 @@ public sealed partial class DocumentView : Control
             selectedFields = [current];
         }
 
-        if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution))
+        if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution, CurrentFileName))
         {
             InvalidateLayoutAndVisual();
             Focus();
@@ -29520,7 +29520,8 @@ public sealed partial class DocumentView : Control
     {
         var result = ReferenceEdits.UpdateComplexFields(
             fields.Select(run => run.ComplexField!).ToArray(),
-            BuildReferenceBlockPageResolution);
+            BuildReferenceBlockPageResolution,
+            fileName: CurrentFileName);
         if (!result.Applied)
             return;
 
@@ -29558,7 +29559,7 @@ public sealed partial class DocumentView : Control
             }
             else if (run.CrossReference is not null)
             {
-                ReferenceEdits.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution);
+                ReferenceEdits.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution, CurrentFileName);
                 run.CrossReference = null;
             }
             run.FieldLocked = false;
@@ -29707,6 +29708,7 @@ public sealed partial class DocumentView : Control
     {
         ReferenceEdits.UpdateFields(
             blockPageResolutionFactory: BuildReferenceBlockPageResolution,
+            fileName: CurrentFileName,
             figurePageTextResolverFactory: BuildTableOfFiguresPageTextResolver,
             authorityPageAddressResolverFactory: BuildTableOfAuthoritiesPageResolver);
         InvalidateVisual();
@@ -29798,6 +29800,7 @@ public sealed partial class DocumentView : Control
             _doc,
             new DocumentFieldDisplayContext(
                 DateTime.Now,
+                FileName: CurrentFileName,
                 PageNumberText: pageNumberText,
                 PageCount: pageCount));
 
