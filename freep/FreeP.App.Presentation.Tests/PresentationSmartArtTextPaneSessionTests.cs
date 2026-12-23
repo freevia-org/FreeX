@@ -8,6 +8,118 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationSmartArtTextPaneSessionTests
 {
+    [Fact]
+    public void ImportedHierarchy3_PromoteDemoteLeafRefreshesNativeRolesAndCache()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        var original = shape.SmartArt!;
+        var root = original.Data!.Nodes.Single(n => n.Text == "CEO");
+        var sales = root.Children.Single(n => n.Text == "VP Sales");
+        var id = sales.ModelId;
+        var rootId = root.ModelId;
+        var dataPath = original.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).PartPath;
+        var originalBytes = original.Parts[dataPath].Bytes.ToArray();
+        session.SelectModel(id);
+
+        void Check(bool promoted)
+        {
+            var art = shape.SmartArt!;
+            var data = art.Data!;
+            var ceo = data.Nodes.Single(n => n.ModelId == rootId);
+            (promoted ? data.Nodes : ceo.Children).Select(n => n.ModelId).Should().Contain(id);
+            (promoted ? ceo.Children : data.Nodes).Select(n => n.ModelId).Should().NotContain(id);
+            XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+            var graph = XDocument.Parse(Encoding.UTF8.GetString(art.Parts[dataPath].Bytes));
+            var points = graph.Descendants(d + "pt").ToDictionary(p => (string)p.Attribute("modelId")!);
+            var incoming = graph.Descendants(d + "cxn").Single(e => ((string?)e.Attribute("type") ?? "parOf") == "parOf" &&
+                (string?)e.Attribute("destId") == id);
+            var parentId = (string)incoming.Attribute("srcId")!;
+            (promoted ? (string?)points[parentId].Attribute("type") == "doc" : parentId == rootId).Should().BeTrue();
+            var textRole = points.Values.Select(p => p.Element(d + "prSet"))
+                .Single(p => (string?)p?.Attribute("presAssocID") == id &&
+                    (string?)p.Attribute("presName") is "rootText" or "childText")!;
+            ((string?)textRole.Attribute("presName")).Should().Be(promoted ? "rootText" : "childText");
+            foreach (var edge in graph.Descendants(d + "cxn"))
+            {
+                points.Should().ContainKey((string)edge.Attribute("srcId")!);
+                points.Should().ContainKey((string)edge.Attribute("destId")!);
+            }
+            foreach (var group in points.Values.Select(p => p.Element(d + "prSet"))
+                         .Where(p => p?.Attribute("presStyleLbl") is not null).Cast<XElement>()
+                         .GroupBy(p => ((string?)p.Attribute("presName"), (string?)p.Attribute("presStyleLbl"))))
+            {
+                group.Select(p => (int)p.Attribute("presStyleIdx")!).Order().Should().Equal(Enumerable.Range(0, group.Count()));
+                group.Should().OnlyContain(p => (int)p.Attribute("presStyleCnt")! == group.Count());
+            }
+            var box = art.FallbackShapes.Single(s => s.PlainText == "VP Sales");
+            var parentBox = art.FallbackShapes.Single(s => s.PlainText == "CEO");
+            if (promoted) box.OffsetYEmu.Should().Be(parentBox.OffsetYEmu);
+            else box.OffsetYEmu.Should().BeGreaterThan(parentBox.OffsetYEmu);
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+            var restoredCeo = reopened.Data!.Nodes.Single(n => n.ModelId == rootId);
+            (promoted ? reopened.Data.Nodes : restoredCeo.Children).Select(n => n.ModelId).Should().Contain(id);
+            var restoredBox = reopened.FallbackShapes.Single(s => s.PlainText == "VP Sales");
+            (restoredBox.OffsetXEmu, restoredBox.OffsetYEmu, restoredBox.ExtentCxEmu, restoredBox.ExtentCyEmu)
+                .Should().Be((box.OffsetXEmu, box.OffsetYEmu, box.ExtentCxEmu, box.ExtentCyEmu));
+        }
+
+        var promote = session.ApplyAction(SmartArtNodeEditKind.Promote);
+        promote.Applied.Should().BeTrue(promote.Message);
+        Check(true);
+        var demote = session.ApplyAction(SmartArtNodeEditKind.Demote);
+        demote.Applied.Should().BeTrue(demote.Message);
+        Check(false);
+        editor.Undo();
+        Check(true);
+        editor.Undo();
+        shape.SmartArt!.Parts[dataPath].Bytes.Should().Equal(originalBytes);
+        editor.Redo();
+        Check(true);
+        editor.Redo();
+        Check(false);
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_RejectsRootAndSubtreeBoundaryEditsAtomically()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        var roots = shape.SmartArt!.Data!.Nodes;
+        var ceo = roots.Single(n => n.Text == "CEO");
+        var marketing = roots.Single(n => n.Text == "VP Marketing");
+        var data = shape.SmartArt.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.ToArray();
+        session.SelectModel(ceo.ModelId);
+        session.ApplyAction(SmartArtNodeEditKind.Promote).Applied.Should().BeFalse();
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeFalse();
+        session.SelectModel(marketing.ModelId);
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeFalse("subtrees cannot cross the bounded leaf boundary");
+        static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
+            nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+        var rows = Flatten(roots).Select(n => new SmartArtTextPaneOutlineRow(n.Text, n.Level, n.IsAssistant, n.ModelId)).ToList();
+        var ceoRow = rows[0];
+        var salesRow = rows[1];
+        rows[0] = salesRow with { Level = 0 };
+        rows[1] = ceoRow with { Level = 1 };
+        rows[2] = rows[2] with { Level = 2 };
+        session.ApplyOutline(rows).Applied.Should().BeFalse("an ancestor cannot be moved under its descendant");
+        shape.SmartArt.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.Should().Equal(data);
+        shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(roots.Select(n => n.ModelId));
+    }
+
     [Theory]
     [InlineData(SmartArtNodeEditKind.AddSiblingAfter)]
     [InlineData(SmartArtNodeEditKind.Remove)]

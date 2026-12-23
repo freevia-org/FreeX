@@ -97,10 +97,12 @@ public static partial class SmartArtEditingPlanner
         catch (InvalidOperationException) { return false; }
         var added = newNodes.Keys.Except(oldNodes.Keys, StringComparer.Ordinal).ToArray();
         var removed = oldNodes.Keys.Except(newNodes.Keys, StringComparer.Ordinal).ToArray();
+        var reparented = oldNodes.Keys.Intersect(newNodes.Keys)
+            .Where(id => oldNodes[id].Parent != newNodes[id].Parent).ToArray();
         if (added.Length + removed.Length > 1 ||
+            reparented.Length > 1 || (reparented.Length != 0 && added.Length + removed.Length != 0) ||
             oldNodes.Keys.Intersect(newNodes.Keys).Any(id =>
-                oldNodes[id].Parent != newNodes[id].Parent ||
-                (oldNodes[id].Parent is null && oldNodes[id].Index != newNodes[id].Index) ||
+                (reparented.Length == 0 && oldNodes[id].Parent is null && oldNodes[id].Index != newNodes[id].Index) ||
                 oldNodes[id].Node.Text != newNodes[id].Node.Text ||
                 oldNodes[id].Node.IsAssistant != newNodes[id].Node.IsAssistant))
             return false;
@@ -116,6 +118,114 @@ public static partial class SmartArtEditingPlanner
         var pointById = pointList.ToDictionary(e => Attr(e, "modelId")!, StringComparer.Ordinal);
         if (oldNodes.Keys.Any(id => !pointById.ContainsKey(id)))
             return false;
+
+        if (reparented.Length == 1)
+        {
+            var id = reparented[0];
+            var oldNode = oldNodes[id];
+            var newNode = newNodes[id];
+            // Only a leaf crossing the root/report boundary is supported. A
+            // destination must already have the corresponding native role.
+            if (oldNode.Node.Children.Count != 0 || newNode.Node.Children.Count != 0 ||
+                oldNode.Node.IsAssistant || oldNode.Node.Picture is not null ||
+                (oldNode.Parent is null) == (newNode.Parent is null) ||
+                (oldNode.Parent is { } op && oldNodes[op].Parent is not null) ||
+                (newNode.Parent is { } np && (newNodes[np].Parent is not null || np == id)))
+                return false;
+
+            bool Bundle(string nodeId, bool template, out XElement[] bundlePoints, out XElement[] bundleEdges)
+            {
+                bundlePoints = [];
+                bundleEdges = [];
+                var isRoot = oldNodes[nodeId].Parent is null;
+                var incoming = edges.Where(e => Type(e) == "parOf" && Attr(e, "destId") == nodeId).ToArray();
+                if (incoming.Length != 1) return false;
+                var parent = Attr(incoming[0], "srcId");
+                if (isRoot
+                    ? parent is null || !pointById.TryGetValue(parent, out var doc) || Attr(doc, "type") != "doc"
+                    : parent != oldNodes[nodeId].Parent)
+                    return false;
+                var ids = new HashSet<string>(StringComparer.Ordinal) { nodeId };
+                foreach (var name in new[] { "parTransId", "sibTransId" })
+                    if (Attr(incoming[0], name) is not { } transition || !pointById.ContainsKey(transition) || !ids.Add(transition))
+                        return false;
+                var presentation = pointList.Where(p => Attr(p, "type") == "pres" &&
+                    ids.Contains(Attr(p.Element(Dgm + "prSet") ?? new XElement("empty"), "presAssocID") ?? "")).ToArray();
+                foreach (var point in presentation)
+                {
+                    var properties = point.Element(Dgm + "prSet")!;
+                    var role = Attr(properties, "presName");
+                    var style = Attr(properties, "presStyleLbl");
+                    if (isRoot && role == "childShape" && template) continue;
+                    if (isRoot
+                        ? role is not ("root" or "rootComposite" or "rootText" or "rootConnector" or "childShape")
+                        : role != "childText" && style?.StartsWith("parChTrans", StringComparison.Ordinal) != true)
+                        return false;
+                    ids.Add(Attr(point, "modelId")!);
+                }
+                if (isRoot && (!presentation.Any(p => Attr(p.Element(Dgm + "prSet")!, "presName") == "rootText") ||
+                               !presentation.Any(p => Attr(p.Element(Dgm + "prSet")!, "presName") == "rootComposite")))
+                    return false;
+                if (!isRoot && (!presentation.Any(p => Attr(p.Element(Dgm + "prSet")!, "presName") == "childText") ||
+                                !presentation.Any(p => Attr(p.Element(Dgm + "prSet")!, "presStyleLbl")?.StartsWith("parChTrans", StringComparison.Ordinal) == true)))
+                    return false;
+                var touching = edges.Where(e => ids.Contains(Attr(e, "srcId") ?? "") ||
+                    ids.Contains(Attr(e, "destId") ?? "") || ids.Contains(Attr(e, "parTransId") ?? "") ||
+                    ids.Contains(Attr(e, "sibTransId") ?? "")).ToArray();
+                if (!template && touching.Any(e => ids.Contains(Attr(e, "srcId") ?? "") &&
+                        !ids.Contains(Attr(e, "destId") ?? "")))
+                    return false;
+                bundlePoints = pointList.Where(p => ids.Contains(Attr(p, "modelId")!)).ToArray();
+                bundleEdges = touching.Where(e => ids.Contains(Attr(e, "destId") ?? "")).ToArray();
+                return bundleEdges.All(e => Type(e) switch
+                {
+                    "parOf" => e == incoming[0],
+                    "presOf" => ids.Contains(Attr(e, "srcId") ?? ""),
+                    "presParOf" => true,
+                    _ => false
+                });
+            }
+
+            var templateId = newNode.Parent is null
+                ? oldNode.Parent
+                : oldNodes.Where(pair => pair.Value.Parent == newNode.Parent && pair.Value.Node.Children.Count == 0)
+                    .OrderBy(pair => pair.Value.Index).Select(pair => pair.Key).FirstOrDefault();
+            if (templateId is null || !Bundle(id, false, out var oldPoints, out var oldEdges) ||
+                !Bundle(templateId, true, out var templatePoints, out var templateEdges))
+                return false;
+
+            var remap = templatePoints.Concat(templateEdges).ToDictionary(e => Attr(e, "modelId")!,
+                e => Attr(e, "modelId") == templateId ? id : NewDiagramId(), StringComparer.Ordinal);
+            var movedPoint = new XElement(pointById[id]);
+            XElement CloneTemplate(XElement element)
+            {
+                var clone = new XElement(element);
+                foreach (var attribute in clone.DescendantsAndSelf().Attributes())
+                    if (remap.TryGetValue(attribute.Value, out var replacement))
+                        attribute.Value = replacement;
+                return clone;
+            }
+            foreach (var edge in oldEdges) edge.Remove();
+            foreach (var point in oldPoints) point.Remove();
+            foreach (var point in templatePoints)
+                points.Add(Attr(point, "modelId") == templateId ? movedPoint : CloneTemplate(point));
+            foreach (var edge in templateEdges)
+            {
+                var clone = CloneTemplate(edge);
+                if (Type(edge) == "presParOf" && !remap.ContainsKey(Attr(edge, "srcId") ?? ""))
+                {
+                    var source = Attr(edge, "srcId");
+                    if (!int.TryParse(Attr(edge, "srcOrd"), NumberStyles.None, CultureInfo.InvariantCulture, out var order))
+                        return false;
+                    foreach (var sibling in connections.Elements(Dgm + "cxn").Where(e =>
+                                 Type(e) == "presParOf" && Attr(e, "srcId") == source))
+                        if (int.TryParse(Attr(sibling, "srcOrd"), out var ordinal) && ordinal > order)
+                            sibling.SetAttributeValue("srcOrd", ordinal + 1);
+                    clone.SetAttributeValue("srcOrd", order + 1);
+                }
+                connections.Add(clone);
+            }
+        }
 
         // A leaf owns its incoming transition points and the presentation points
         // explicitly associated with those three data points.
@@ -213,9 +323,16 @@ public static partial class SmartArtEditingPlanner
         // only for branches with an unambiguous owner.
         foreach (var (id, node) in newNodes)
         {
-            if (node.Parent is null) continue;
+            var parentId = node.Parent;
+            if (parentId is null)
+            {
+                if (reparented.Length == 0) continue;
+                var documents = points.Elements(Dgm + "pt").Where(p => Attr(p, "type") == "doc").ToArray();
+                if (documents.Length != 1) return false;
+                parentId = Attr(documents[0], "modelId");
+            }
             var incoming = connections.Elements(Dgm + "cxn").Where(e =>
-                Type(e) == "parOf" && Attr(e, "srcId") == node.Parent && Attr(e, "destId") == id).ToArray();
+                Type(e) == "parOf" && Attr(e, "srcId") == parentId && Attr(e, "destId") == id).ToArray();
             if (incoming.Length != 1) return false;
             incoming[0].SetAttributeValue("srcOrd", node.Index);
         }
