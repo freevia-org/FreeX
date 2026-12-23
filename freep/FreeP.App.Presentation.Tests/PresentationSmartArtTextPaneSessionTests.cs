@@ -20,6 +20,7 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         var session = CreateSession(editor);
         var art = shape.SmartArt!;
         var roots = art.Data!.Nodes;
+        var originalRootIds = roots.Select(n => n.ModelId).ToArray();
         var sales = roots.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales");
         var original = art.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.ToArray();
         static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
@@ -29,7 +30,7 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         rows.Add(new(sales.Text, 0, sales.IsAssistant, sales.ModelId));
         session.ApplyOutline(rows).Applied.Should().BeFalse();
         shape.SmartArt!.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.Should().Equal(original);
-        shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(roots.Select(n => n.ModelId));
+        shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(originalRootIds);
     }
 
     [Fact]
