@@ -915,81 +915,85 @@ public static partial class DocxReader
             ?? root.Attribute("SelectedStyle")?.Value);
 
         foreach (var element in root.Elements(B + "Source"))
-        {
-            var author = ReadBibliographyAuthor(element);
-            var editors = ReadBibliographyPersonalContributors(element, "Editor");
-            var translators = ReadBibliographyPersonalContributors(element, "Translator");
-            var inventor = ReadBibliographyContributorDisplay(element, "Inventor");
-            var interviewee = ReadBibliographyContributorDisplay(element, "Interviewee");
-            var interviewer = ReadBibliographyContributorDisplay(element, "Interviewer");
-            var artist = ReadBibliographyContributorDisplay(element, "Artist");
-            var composer = ReadBibliographyContributorDisplay(element, "Composer");
-            var conductor = ReadBibliographyContributorDisplay(element, "Conductor");
-            var director = ReadBibliographyContributorDisplay(element, "Director");
-            var performer = ReadBibliographyContributorDisplay(element, "Performer");
-            var producerName = ReadBibliographyContributorDisplay(element, "ProducerName");
-            var writer = ReadBibliographyContributorDisplay(element, "Writer");
-            var dayAccessed = Field(element, "DayAccessed");
-            var monthAccessed = Field(element, "MonthAccessed");
-            var yearAccessed = Field(element, "YearAccessed");
-            var hasStructuredAccessedDate = dayAccessed is not null || monthAccessed is not null;
+            document.Sources.Add(ReadBibliographySource(element));
+    }
 
-            document.Sources.Add(new Source
-            {
-                Tag = Field(element, "Tag") ?? string.Empty,
-                Type = ParseSourceType(Field(element, "SourceType")),
-                Author = author.DisplayText,
-                PersonalAuthors = author.PersonalAuthors,
-                CorporateAuthor = author.CorporateAuthor,
-                Editors = editors,
-                Translators = translators,
-                Title = Field(element, "Title") ?? string.Empty,
-                BookTitle = Field(element, "BookTitle"),
-                ConferenceName = Field(element, "ConferenceName"),
-                Inventor = inventor,
-                Interviewee = interviewee,
-                Interviewer = interviewer,
-                Artist = artist,
-                Composer = composer,
-                Conductor = conductor,
-                Director = director,
-                Performer = performer,
-                ProducerName = producerName,
-                Writer = writer,
-                Year = Field(element, "Year") ?? string.Empty,
-                Month = Field(element, "Month"),
-                Day = Field(element, "Day"),
-                Institution = Field(element, "Institution"),
-                Publisher = Field(element, "Publisher"),
-                City = Field(element, "City"),
-                Edition = Field(element, "Edition"),
-                StandardNumber = Field(element, "StandardNumber"),
-                ChapterNumber = Field(element, "ChapterNumber"),
-                PatentNumber = Field(element, "PatentNumber"),
-                CaseNumber = Field(element, "CaseNumber"),
-                Court = Field(element, "Court"),
-                Reporter = Field(element, "Reporter"),
-                CountryRegion = Field(element, "CountryRegion"),
-                StateProvince = Field(element, "StateProvince"),
-                Medium = Field(element, "Medium"),
-                SourceKind = Field(element, "Type"),
-                AlbumTitle = Field(element, "AlbumTitle"),
-                ProductionCompany = Field(element, "ProductionCompany"),
-                RecordingNumber = Field(element, "RecordingNumber"),
-                Theater = Field(element, "Theater"),
-                ShortTitle = Field(element, "ShortTitle"),
-                Comments = Field(element, "Comments"),
-                Journal = Field(element, "JournalName"),
-                Volume = Field(element, "Volume"),
-                Issue = Field(element, "Issue"),
-                Pages = Field(element, "Pages"),
-                Url = Field(element, "URL"),
-                Accessed = hasStructuredAccessedDate ? null : yearAccessed,
-                AccessedDay = dayAccessed,
-                AccessedMonth = monthAccessed,
-                AccessedYear = yearAccessed,
-            });
-        }
+    internal static Source ReadBibliographySource(XElement element)
+    {
+        var author = ReadBibliographyAuthor(element);
+        var editors = ReadBibliographyPersonalContributors(element, "Editor");
+        var translators = ReadBibliographyPersonalContributors(element, "Translator");
+        var inventor = ReadBibliographyContributorDisplay(element, "Inventor");
+        var interviewee = ReadBibliographyContributorDisplay(element, "Interviewee");
+        var interviewer = ReadBibliographyContributorDisplay(element, "Interviewer");
+        var artist = ReadBibliographyContributorDisplay(element, "Artist");
+        var composer = ReadBibliographyContributorDisplay(element, "Composer");
+        var conductor = ReadBibliographyContributorDisplay(element, "Conductor");
+        var director = ReadBibliographyContributorDisplay(element, "Director");
+        var performer = ReadBibliographyContributorDisplay(element, "Performer");
+        var producerName = ReadBibliographyContributorDisplay(element, "ProducerName");
+        var writer = ReadBibliographyContributorDisplay(element, "Writer");
+        var dayAccessed = Field(element, "DayAccessed");
+        var monthAccessed = Field(element, "MonthAccessed");
+        var yearAccessed = Field(element, "YearAccessed");
+        var hasStructuredAccessedDate = dayAccessed is not null || monthAccessed is not null;
+
+        return new Source
+        {
+            BibliographyXml = element.ToString(SaveOptions.DisableFormatting),
+            Tag = Field(element, "Tag") ?? string.Empty,
+            Type = ParseSourceType(Field(element, "SourceType")),
+            Author = author.DisplayText,
+            PersonalAuthors = author.PersonalAuthors,
+            CorporateAuthor = author.CorporateAuthor,
+            Editors = editors,
+            Translators = translators,
+            Title = Field(element, "Title") ?? string.Empty,
+            BookTitle = Field(element, "BookTitle"),
+            ConferenceName = Field(element, "ConferenceName"),
+            Inventor = inventor,
+            Interviewee = interviewee,
+            Interviewer = interviewer,
+            Artist = artist,
+            Composer = composer,
+            Conductor = conductor,
+            Director = director,
+            Performer = performer,
+            ProducerName = producerName,
+            Writer = writer,
+            Year = Field(element, "Year") ?? string.Empty,
+            Month = Field(element, "Month"),
+            Day = Field(element, "Day"),
+            Institution = Field(element, "Institution"),
+            Publisher = Field(element, "Publisher"),
+            City = Field(element, "City"),
+            Edition = Field(element, "Edition"),
+            StandardNumber = Field(element, "StandardNumber"),
+            ChapterNumber = Field(element, "ChapterNumber"),
+            PatentNumber = Field(element, "PatentNumber"),
+            CaseNumber = Field(element, "CaseNumber"),
+            Court = Field(element, "Court"),
+            Reporter = Field(element, "Reporter"),
+            CountryRegion = Field(element, "CountryRegion"),
+            StateProvince = Field(element, "StateProvince"),
+            Medium = Field(element, "Medium"),
+            SourceKind = Field(element, "Type"),
+            AlbumTitle = Field(element, "AlbumTitle"),
+            ProductionCompany = Field(element, "ProductionCompany"),
+            RecordingNumber = Field(element, "RecordingNumber"),
+            Theater = Field(element, "Theater"),
+            ShortTitle = Field(element, "ShortTitle"),
+            Comments = Field(element, "Comments"),
+            Journal = Field(element, "JournalName"),
+            Volume = Field(element, "Volume"),
+            Issue = Field(element, "Issue"),
+            Pages = Field(element, "Pages"),
+            Url = Field(element, "URL"),
+            Accessed = hasStructuredAccessedDate ? null : yearAccessed,
+            AccessedDay = dayAccessed,
+            AccessedMonth = monthAccessed,
+            AccessedYear = yearAccessed,
+        };
 
         static string? Field(XElement source, string localName)
         {

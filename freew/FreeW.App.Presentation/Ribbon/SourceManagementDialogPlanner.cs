@@ -1064,6 +1064,7 @@ public static class SourceManagementDialogPlanner
             ContributorPreservationPeople(entry.Translator, entry.Translators, existing?.Translators));
         return new Source
         {
+            BibliographyXml = existing?.BibliographyXml,
             Tag = SourceTagIdentity.Canonicalize(entry.Tag),
             Type = type,
             Author = author.DisplayText,
