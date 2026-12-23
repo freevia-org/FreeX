@@ -311,10 +311,13 @@ internal static class PptxColorReader
             _ => OutlineDash.Solid
         };
 
-    private static ShapeLineEnd? TryReadLineEnd(XElement? lineEndElement) =>
-        lineEndElement?.Attribute("type")?.Value?.Trim().ToLowerInvariant() switch
-        {
-            "triangle" => new ShapeLineEnd(ShapeLineEndKind.Triangle),
-            _ => null
-        };
+    private static ShapeLineEnd? TryReadLineEnd(XElement? lineEndElement)
+    {
+        if (ShapeLineEndTokens.ReadKind(lineEndElement?.Attribute("type")?.Value) is not { } kind)
+            return null;
+
+        return new ShapeLineEnd(kind,
+            ShapeLineEndTokens.ReadSize(lineEndElement?.Attribute("w")?.Value),
+            ShapeLineEndTokens.ReadSize(lineEndElement?.Attribute("len")?.Value));
+    }
 }

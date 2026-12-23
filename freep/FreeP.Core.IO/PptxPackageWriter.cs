@@ -5320,7 +5320,10 @@ public static class PptxPackageWriter
     }
 
     private static XElement BuildLineEndEl(string localName, ShapeLineEnd lineEnd) =>
-        new(A + localName, new XAttribute("type", ToLineEndType(lineEnd.Kind)));
+        new(A + localName,
+            new XAttribute("type", ShapeLineEndTokens.WriteKind(lineEnd.Kind)),
+            ShapeLineEndTokens.WriteSize(lineEnd.Width) is { } width ? new XAttribute("w", width) : null,
+            ShapeLineEndTokens.WriteSize(lineEnd.Length) is { } length ? new XAttribute("len", length) : null);
 
     /// <summary>
     /// r192: DrawingML a:rPr/@sz is ST_TextFontSize -- an int in hundredths of a point bounded to
@@ -5339,13 +5342,6 @@ public static class PptxPackageWriter
         var hundredths = Math.Round(Math.Clamp(fontSizePt, 1, 4000) * 100);
         return (int)hundredths;
     }
-
-    private static string ToLineEndType(ShapeLineEndKind kind) =>
-        kind switch
-        {
-            ShapeLineEndKind.Triangle => "triangle",
-            _ => "none"
-        };
 
     private static bool ShouldWriteLineEnds(SlideShape shape) =>
         shape.Kind == SlideShapeKind.Connector
