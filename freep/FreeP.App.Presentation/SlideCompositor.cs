@@ -2343,7 +2343,7 @@ public static class SlideCompositor
                 LineSpacingPointsExact = cellLineSpacing.PointsExact,
                 TabStops = ResolveTabStops(para),
                 DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? body.LstStyle?.ResolveDefaultTabSizeEmu(para.Level)
-                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? 914400) / EmuPerDip
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? DrawingMlCoordinateUnits.EmuPerInch) / EmuPerDip
             });
         }
 
@@ -3121,7 +3121,7 @@ public static class SlideCompositor
                 LineSpacingPointsExact = lineSpacing.PointsExact,
                 TabStops = resolvedTabStops,  // Wave 18B
                 DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? inheritedStyle?.DefaultTabSizeEmu
-                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? 914400) / EmuPerDip,
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? DrawingMlCoordinateUnits.EmuPerInch) / EmuPerDip,
                 // Wave 19A:
                 BulletText       = marker.Text,
                 BulletColor      = bulletColor,
