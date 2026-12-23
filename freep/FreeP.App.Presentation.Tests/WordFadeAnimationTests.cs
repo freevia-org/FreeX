@@ -75,7 +75,12 @@ public sealed class WordFadeAnimationTests
             XDocument doc;
             using (var input = entry.Open()) doc = XDocument.Load(input);
             var timing = doc.Descendants(P + "cTn").Single(t =>
-                t.Element(P + "childTnLst")?.Elements(P + "animEffect").Any() == true);
+                t.Element(P + "childTnLst")?.Elements(P + "set").Any() == true);
+            timing.Element(P + "childTnLst")!.AddFirst(XElement.Parse("""
+                <p:animEffect xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" filter="fade" transition="in">
+                  <p:cBhvr><p:cTn id="9000" dur="400"/><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cBhvr>
+                </p:animEffect>
+                """));
             timing.Element(P + "childTnLst")!.AddBeforeSelf(XElement.Parse(Iterator));
             entry.Delete();
             using var output = zip.CreateEntry("ppt/slides/slide1.xml").Open();
@@ -86,6 +91,10 @@ public sealed class WordFadeAnimationTests
         Assert.NotNull(SlideShowWordFadePlanner.Plan(imported.Slides[0].Shapes[0], animation));
         using var saved = new MemoryStream();
         PptxPackageWriter.Write(imported, saved);
+        using (var zip = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        using (var reader = new StreamReader(zip.GetEntry("ppt/slides/slide1.xml")!.Open()))
+            Assert.Contains(XDocument.Parse(reader.ReadToEnd()).Descendants(P + "animEffect"),
+                e => (string?)e.Attribute("filter") == "fade");
         var again = PptxPackageReader.Read(new MemoryStream(saved.ToArray()));
         Assert.Equal("wd", (string?)XElement.Parse(again.Slides[0].Animations.Single().PreservedIterationXml!).Attribute("type"));
         animation.PreservedIterationXml = Iterator.Replace("wd", "lt");

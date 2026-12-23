@@ -1,0 +1,73 @@
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using FreeP.App.Compositor;
+using FreeP.App.Host;
+using FreeP.App.Rendering.Wpf;
+using FreeP.Core.Model;
+
+namespace FreeP.App.Host.Tests;
+
+public sealed class WordFadeWpfTests
+{
+    [StaFact]
+    public void FirstWordClipRevealsWithoutRevealingTheNextWord()
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        var shape = new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
+            OffsetYEmu = 40 * 9525, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "First two words", FontSizePt = 24, FontFamily = "Arial" } } } } } };
+        slide.Shapes.Add(shape);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
+            Kind = AnimationKind.Entrance, PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
+        var window = new SlideShowWindow(deck, startIndex: 0);
+        try
+        {
+            using var measure = SlideCanvas.CreateCharacterRangeMeasure(deck, slide);
+            var render = typeof(SlideShowWindow).GetMethod("RenderShapeToOverlayBitmap", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var create = typeof(SlideShowWindow).GetMethod("CreateAnimationOverlayElement", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var canvas = new Canvas { Width = 960, Height = 540 };
+            var targets = new SlideShowAnimationTargetRegistry<FrameworkElement>();
+            SlideShowAnimationOverlayMaterializer.Materialize<FrameworkElement, BitmapSource>(
+                SlideShowAnimationOverlayPlanner.Build(deck, slide),
+                s => (BitmapSource?)render.Invoke(window, [slide, s, 960d, 540d]),
+                (bitmap, plan) => (FrameworkElement)create.Invoke(window, [bitmap, 960d, 540d, plan])!,
+                e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
+            var step = Assert.Single(SlideShowController.BuildSteps(slide));
+            var ops = SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability());
+            var words = ops.Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
+            Assert.Equal(3, words.Length);
+            byte[] Frame()
+            {
+                canvas.Measure(new Size(960, 540));
+                canvas.Arrange(new Rect(0, 0, 960, 540));
+                var target = new RenderTargetBitmap(960, 540, 96, 96, PixelFormats.Pbgra32);
+                target.Render(canvas);
+                var pixels = new byte[960 * 540 * 4];
+                target.CopyPixels(pixels, 960 * 4, 0);
+                return pixels;
+            }
+            var before = Frame();
+            targets.Resolve(words[0])!.Opacity = 1;
+            var after = Frame();
+            var first = measure.Measure(shape, 0, 4)!.Single();
+            double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
+            int changed = 0, outside = 0;
+            for (int y = 0; y < 540; y++)
+            for (int x = 0; x < 960; x++)
+            {
+                int i = (y * 960 + x) * 4;
+                if (before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4))) continue;
+                changed++;
+                if (x < first.X * sx - 2 || x > (first.X + first.Width) * sx + 2 ||
+                    y < first.Y * sy - 2 || y > (first.Y + first.Height) * sy + 2) outside++;
+            }
+            Assert.True(changed > 10);
+            Assert.Equal(0, outside);
+        }
+        finally { window.Close(); }
+    }
+}

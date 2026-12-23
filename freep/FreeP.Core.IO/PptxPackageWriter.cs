@@ -3138,7 +3138,7 @@ public static class PptxPackageWriter
         };
         AddRepeatAttributes(cTnAttrs, anim);
 
-        var animEffectEl = BuildWheelSpokeAnimEffectEl(anim, ref nodeId);
+        var animEffectEl = BuildPresetAnimEffectEl(anim, ref nodeId);
         var childTimingItems = new List<object>();
         if (anim.Kind == AnimationKind.Emphasis && anim.Preset == AnimationPreset.Spin &&
             !string.IsNullOrWhiteSpace(anim.PreservedSpinRotationXml))
@@ -3430,13 +3430,17 @@ public static class PptxPackageWriter
             y is not null ? new XAttribute("y", y) : null));
     }
 
-    private static XElement? BuildWheelSpokeAnimEffectEl(ShapeAnimation anim, ref uint nodeId)
+    private static XElement? BuildPresetAnimEffectEl(ShapeAnimation anim, ref uint nodeId)
     {
-        if (anim.Preset != AnimationPreset.Wheel || anim.WheelSpokeCount is not > 0)
-            return null;
+        string? filter = anim.Preset == AnimationPreset.Fade && anim.Kind is AnimationKind.Entrance or AnimationKind.Exit
+            ? "fade"
+            : anim.Preset == AnimationPreset.Wheel && anim.WheelSpokeCount is > 0
+                ? FormattableString.Invariant($"wheel(spokes={anim.WheelSpokeCount.Value})")
+                : null;
+        if (filter is null) return null;
 
         return new XElement(P + "animEffect",
-            new XAttribute("filter", FormattableString.Invariant($"wheel(spokes={anim.WheelSpokeCount.Value})")),
+            new XAttribute("filter", filter),
             new XAttribute("transition", anim.Kind == AnimationKind.Exit ? "out" : "in"),
             new XElement(P + "cBhvr",
                 new XElement(P + "cTn",
