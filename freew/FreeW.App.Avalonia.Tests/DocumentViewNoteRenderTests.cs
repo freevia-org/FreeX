@@ -27,6 +27,31 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewNoteRenderTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScriptBaselines_ArePreservedInPdfNotes(bool endnote)
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var paragraph = new Paragraph();
+            var format = RunFormatting.Default with { FontSizePt = 18 };
+            paragraph.Runs.Add(new Run("Super", format with { VerticalAlign = VerticalAlign.Superscript }));
+            paragraph.Runs.Add(new Run("Sub", format with { VerticalAlign = VerticalAlign.Subscript }));
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            var super = text.Single(item => item.Text == "Super");
+            var sub = text.Single(item => item.Text == "Sub");
+            Assert.True(super.Y > sub.Y, "Subscript must sit below superscript in PDF coordinates.");
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+    }
+
+    [Theory]
     [InlineData(false, VerticalAlign.Superscript)]
     [InlineData(false, VerticalAlign.Subscript)]
     [InlineData(true, VerticalAlign.Superscript)]
