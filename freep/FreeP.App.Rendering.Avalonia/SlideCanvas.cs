@@ -36,6 +36,16 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public sealed partial class SlideCanvas : Control
 {
+    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    {
+        if (!run.Underline) return run.Strikethrough ? TextDecorations.Strikethrough : null;
+        if (!run.Strikethrough) return TextDecorations.Underline;
+        var decorations = new TextDecorationCollection();
+        foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
+        foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+        return decorations;
+    }
+
     public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
 
     /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
@@ -2188,8 +2198,7 @@ public sealed partial class SlideCanvas : Control
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection,
             typeface, emPx, brush);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         return ft;
     }
 
@@ -2278,8 +2287,8 @@ public sealed partial class SlideCanvas : Control
             if (len == 0) continue;
             if (run.Bold)         ft.SetFontWeight(FontWeight.Bold, pos, len);
             if (run.Italic)       ft.SetFontStyle(FontStyle.Italic, pos, len);
-            if (run.Underline)    ft.SetTextDecorations(TextDecorations.Underline, pos, len);
-            if (run.Strikethrough)ft.SetTextDecorations(TextDecorations.Strikethrough, pos, len);
+            if (RunDecorations(run) is { } decorations)
+                ft.SetTextDecorations(decorations, pos, len);
             ft.SetFontFamily(ResolvePowerPointFontFamily(run.FontFamily), pos, len);
             double runFontScale = fontScaleOverride ?? ResolvePowerPointFontScale(run.FontFamily);
             ft.SetFontSize(run.FontSizePt * (96.0 / 72.0) * runFontScale, pos, len);
@@ -2369,8 +2378,7 @@ public sealed partial class SlideCanvas : Control
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection,
             typeface, emPx, brush);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         return ft;
     }
 
