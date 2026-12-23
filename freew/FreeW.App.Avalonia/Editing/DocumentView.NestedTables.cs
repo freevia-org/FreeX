@@ -1520,6 +1520,23 @@ public sealed partial class DocumentView
             return true;
         }
         _nestedPreferredX = null;
+        if (!ctrl && e.Key is Key.Home or Key.End && FindNestedCaretStop(caret) is { } currentLine)
+        {
+            var stops = _nestedCaretStops.Where(stop => stop.Block == currentLine.Block
+                && stop.Address == currentLine.Address && ReferenceEquals(stop.Paragraph, currentLine.Paragraph)
+                && Math.Abs(stop.Caret.Y - currentLine.Caret.Y) < 0.5);
+            var edge = e.Key == Key.Home
+                ? stops.MinBy(stop => stop.Offset) : stops.MaxBy(stop => stop.Offset);
+            if (edge is not null)
+            {
+                _nestedPendingFormat = null;
+                MoveNestedTo(edge, shift);
+                e.Handled = true;
+                InvalidateVisual();
+                CaretMoved?.Invoke();
+                return true;
+            }
+        }
         var length = paragraph.PlainText.Length;
         int WordBoundary(int offset, int direction)
         {
