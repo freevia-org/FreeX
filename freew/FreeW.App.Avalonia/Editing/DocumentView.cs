@@ -7711,7 +7711,8 @@ public sealed partial class DocumentView : Control
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid))
             && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)
                 || ColumnLayoutDiffers(section.Page, _doc.Page)
-                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween))
+                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween
+                || HorizontalMarginsDiffer(section.Page, _doc.Page)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -8191,7 +8192,9 @@ public sealed partial class DocumentView : Control
         for (var page = 0; page < offsets.Length; page++)
         {
             var settings = sections[page].PageSettings;
-            if (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01)
+            // Without a section stack, multi-column layout uses the document's geometry.
+            if (_surfacePlan.PageStack is null &&
+                (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01))
                 settings = _doc.Page;
             var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
             var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
@@ -11055,6 +11058,19 @@ public sealed partial class DocumentView : Control
 
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>
         Math.Abs(first.WidthPt - second.WidthPt) < 0.01 && Math.Abs(first.HeightPt - second.HeightPt) < 0.01;
+
+    private bool HorizontalMarginsDiffer(PageSettings first, PageSettings second)
+    {
+        var mirrored = _doc.Page.MirrorMargins;
+        for (var page = 0; page < (mirrored ? 2 : 1); page++)
+        {
+            var a = PageLayout.MarginsDip(first, page, mirrored);
+            var b = PageLayout.MarginsDip(second, page, mirrored);
+            if (Math.Abs(a.Left - b.Left) >= 0.01 || Math.Abs(a.Right - b.Right) >= 0.01)
+                return true;
+        }
+        return false;
+    }
 
     private static bool ColumnLayoutDiffers(PageSettings first, PageSettings second) =>
         first.ColumnCount != second.ColumnCount
