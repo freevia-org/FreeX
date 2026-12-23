@@ -794,7 +794,7 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
     {
         var values = _fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text);
         values[SourceManagementSourceField.LocaleId] =
-            (_localeBox.SelectedItem as SourceManagementSourceLocaleChoice)?.Id ?? string.Empty;
+            (_localeBox.SelectedItem as SourceManagementLocaleChoice)?.Id ?? string.Empty;
         return SourceManagementDialogPlanner.CreateEntry(SelectedType, values, _entryBaseline);
     }
 
