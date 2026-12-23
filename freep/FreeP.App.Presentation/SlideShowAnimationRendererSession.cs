@@ -30,6 +30,7 @@ public sealed record SlideShowAnimationOverlayShapePlan(
     public bool GroupWholeShape { get; init; }
     public IReadOnlyList<ShapeAnimation> CharacterRanges { get; init; } = [];
     public ShapeAnimation? BrushUnderline { get; init; }
+    public ShapeAnimation? WordFade { get; init; }
 }
 
 public sealed record SlideShowAnimationOverlayPlan(
@@ -49,6 +50,7 @@ public enum SlideShowAnimationPlaybackTargetKind
     Line,
     FontStyle,
     FontSize,
+    WordFade,
     Fallback
 }
 
@@ -65,6 +67,8 @@ public sealed record SlideShowAnimationPlaybackTargetAvailability(
         = new Dictionary<(uint, SlideShowAnimationPlaybackTargetKind), int>();
     public IReadOnlyDictionary<ShapeAnimation, IReadOnlyList<int>> BrushUnderlineOffsets { get; init; }
         = new Dictionary<ShapeAnimation, IReadOnlyList<int>>();
+    public IReadOnlyDictionary<ShapeAnimation, SlideShowWordFadeTiming> WordFadeTimings { get; init; }
+        = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>();
 }
 
 /// <summary>
@@ -83,6 +87,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
     private readonly Dictionary<ShapeAnimation, TElement> _paragraphRanges = new();
     private readonly Dictionary<(uint, SlideShowAnimationPlaybackTargetKind), List<TElement>> _groupedAuxiliary = new();
     private readonly Dictionary<ShapeAnimation, IReadOnlyList<int>> _brushOffsets = new();
+    private readonly Dictionary<ShapeAnimation, SlideShowWordFadeTiming> _wordFades = new();
 
     public void Clear()
     {
@@ -95,6 +100,7 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
         _paragraphRanges.Clear();
         _groupedAuxiliary.Clear();
         _brushOffsets.Clear();
+        _wordFades.Clear();
     }
 
     public void Register(
@@ -137,6 +143,9 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
     public void RegisterBrushUnderline(ShapeAnimation animation, IReadOnlyList<int> offsets) =>
         _brushOffsets[animation] = offsets;
 
+    public void RegisterWordFade(ShapeAnimation animation, SlideShowWordFadeTiming timing) =>
+        _wordFades[animation] = timing;
+
     public bool CanRevealBase(uint shapeId) =>
         !_paragraphs.ContainsKey(shapeId)
         && !_paragraphRanges.Keys.Any(animation => animation.ShapeId == shapeId);
@@ -152,7 +161,8 @@ public sealed class SlideShowAnimationTargetRegistry<TElement>
             _paragraphRanges.Keys.ToHashSet())
         {
             GroupedAuxiliaryCounts = _groupedAuxiliary.ToDictionary(pair => pair.Key, pair => pair.Value.Count),
-            BrushUnderlineOffsets = new Dictionary<ShapeAnimation, IReadOnlyList<int>>(_brushOffsets)
+            BrushUnderlineOffsets = new Dictionary<ShapeAnimation, IReadOnlyList<int>>(_brushOffsets),
+            WordFadeTimings = new Dictionary<ShapeAnimation, SlideShowWordFadeTiming>(_wordFades)
         };
 
     public TElement? Resolve(SlideShowAnimationPlaybackOperation operation)
@@ -251,6 +261,15 @@ public static class SlideShowAnimationOverlayMaterializer
                 }
                 reportBrushDiagnostic?.Invoke(new(shapePlan.ShapeId,
                     "Brush underline cannot be measured or represented; using the existing static style fallback."));
+            }
+            if (shapePlan.WordFade is { } wordFade)
+            {
+                if (measureCharacters is not null && TryMaterializeWordFade(shapePlan, wordFade, measureCharacters,
+                    renderShape, createElement, addElement, targets, ref materializedCount))
+                {
+                    suppressedShapeIds.Add(shapePlan.ShapeId);
+                    continue;
+                }
             }
             if (shapePlan.CharacterRanges.Count > 0)
             {
@@ -362,6 +381,49 @@ public static class SlideShowAnimationOverlayMaterializer
             targets.RegisterGroupedAuxiliary(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.FontStyle, element);
         }
         targets.RegisterBrushUnderline(animation, letters.Select(letter => letter.DelayMs).ToArray());
+        return true;
+    }
+
+    private static bool TryMaterializeWordFade<TElement, TBitmap>(
+        SlideShowAnimationOverlayShapePlan plan, ShapeAnimation animation,
+        Func<SlideShape, uint, uint, IReadOnlyList<LayoutRect>?> measure,
+        Func<SlideShape, TBitmap?> render, Func<TBitmap, SlideShowAnimationOverlayElementPlan, TElement> create,
+        Action<TElement> add, SlideShowAnimationTargetRegistry<TElement> targets, ref int count)
+        where TElement : class where TBitmap : class
+    {
+        var timing = SlideShowWordFadePlanner.Plan(plan.PrimaryShape, animation);
+        if (timing is null) return false;
+        var clips = new List<IReadOnlyList<LayoutRect>>();
+        foreach (var word in timing.Words)
+        {
+            var rects = measure(plan.PrimaryShape, word.Start, word.End);
+            if (rects is null || rects.Count == 0 || rects.Any(r => !double.IsFinite(r.X) || !double.IsFinite(r.Y) ||
+                !double.IsFinite(r.Width) || !double.IsFinite(r.Height) || r.Width <= 0 || r.Height <= 0) ||
+                rects.Any(r => clips.SelectMany(c => c).Any(previous =>
+                    r.X < previous.X + previous.Width && previous.X < r.X + r.Width &&
+                    r.Y < previous.Y + previous.Height && previous.Y < r.Y + r.Height)))
+                return false;
+            clips.Add(rects);
+        }
+        var body = SlideCloner.CloneShape(plan.PrimaryShape);
+        body.TextBody = null;
+        var text = SlideCloner.CloneShape(plan.PrimaryShape);
+        text.Fill = null;
+        text.Outline = null;
+        text.Effects = null;
+        if (render(body) is not { } bodyBitmap || render(text) is not { } textBitmap) return false;
+        var primary = CreateAndAdd(bodyBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.Primary, 1),
+            create, add, ref count);
+        targets.Register(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.Primary, primary);
+        CreateAndAdd(textBitmap, new(plan.ShapeId, null, 1)
+            { ClipRects = clips.SelectMany(c => c).ToArray(), ExcludeClipRects = true, KeepClip = true }, create, add, ref count);
+        foreach (var clip in clips)
+        {
+            var element = CreateAndAdd(textBitmap, new(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.WordFade,
+                animation.Kind == AnimationKind.Entrance ? 0 : 1) { ClipRects = clip, KeepClip = true }, create, add, ref count);
+            targets.RegisterGroupedAuxiliary(plan.ShapeId, SlideShowAnimationPlaybackTargetKind.WordFade, element);
+        }
+        targets.RegisterWordFade(animation, timing);
         return true;
     }
 
@@ -1020,6 +1082,8 @@ public static class SlideShowAnimationOverlayPlanner
                 GroupWholeShape = groupWholeShape,
                 CharacterRanges = characterRanges,
                 BrushUnderline = hasBrush && shapeAnimations.Count == 1
+                    ? shapeAnimations[0] : null,
+                WordFade = shapeAnimations.Count == 1 && SlideShowWordFadePlanner.Plan(shape, shapeAnimations[0]) is not null
                     ? shapeAnimations[0] : null
             });
         }
@@ -1235,6 +1299,16 @@ public static class SlideShowAnimationStepRendererPlanner
             if (playback.Animation.HasUnsupportedTextTarget)
                 continue;
             var shapeId = playback.Animation.ShapeId;
+            if (targets.WordFadeTimings.TryGetValue(playback.Animation, out var timing) &&
+                targets.GroupedAuxiliaryCounts.TryGetValue(
+                (shapeId, SlideShowAnimationPlaybackTargetKind.WordFade), out var wordCount) &&
+                wordCount == timing.Words.Count)
+            {
+                for (int index = 0; index < wordCount; index++)
+                    operations.Add(BuildOperation(SlideShowAnimationPlaybackTargetKind.WordFade,
+                        playback with { DelayMs = (int)Math.Min(int.MaxValue, (long)playback.DelayMs + timing.Words[index].OffsetMs) }, index));
+                continue;
+            }
             if (targets.BrushUnderlineOffsets.TryGetValue(playback.Animation, out var offsets))
             {
                 for (int index = 0; index < offsets.Count; index++)

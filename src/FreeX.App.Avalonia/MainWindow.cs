@@ -19653,7 +19653,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 fontSizeBox.Text = size;
         };
 
-        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"));
+        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"), allowAutomatic: true, theme: _session.Workbook.Theme);
         AutomationProperties.SetName(fontColorBox, UiText.Get("FormatCells_FontColorTitle"));
         AutomationProperties.SetAutomationId(fontColorBox, "FormatCellsFontColorBox");
         var normalFontBox = CreateFormatCellsCheckBox(UiText.Get("FormatCells_NormalFont"), "FormatCellsNormalFontBox", false);
@@ -19672,7 +19672,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             strikethroughBox.IsChecked = normal.Strikethrough;
             superscriptBox.IsChecked = normal.Superscript;
             subscriptBox.IsChecked = normal.Subscript;
-            SelectFormatCellsColor(fontColorBox, normal.FontColor);
+            fontColorBox.SelectAutomaticFontColor();
         };
 
         // Live font preview: a sample TextBlock reflecting bold/italic/underline/size/color as the
@@ -19859,9 +19859,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontColorSyncedText = fontColorTextBox.Text;
         fontColorBox.SelectionChanged += (_, _) =>
         {
-            if (fontColorBox.SelectedColor is not { } pickedFontColor)
+            var choice = fontColorBox.SelectedItem as FormatCellsColorChoice;
+            var pickedFontColor = choice?.Automatic == true ? CellColor.Black : choice?.Color;
+            if (pickedFontColor is not { } color)
                 return;
-            fontColorSyncedText = FormatRgb(pickedFontColor);
+            fontColorSyncedText = FormatRgb(color);
             fontColorTextBox.Text = fontColorSyncedText;
         };
         void CommitFontColorText()
@@ -19930,8 +19932,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderThickness = new Thickness(1),
             };
             AutomationProperties.SetName(fontSwatchButton, fontSwatchLabel);
+            if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                AutomationProperties.SetAutomationId(fontSwatchButton, "FormatCellsAutomaticFontColorButton");
             ToolTip.SetTip(fontSwatchButton, fontSwatchLabel);
-            fontSwatchButton.Click += (_, _) => fontColorBox.SelectColor(fontSwatchColor);
+            fontSwatchButton.Click += (_, _) =>
+            {
+                if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                    fontColorBox.SelectAutomaticFontColor();
+                else
+                    fontColorBox.SelectColor(fontSwatchColor);
+            };
             fontColorPalette.Children.Add(fontSwatchButton);
         }
 
@@ -20480,6 +20490,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontNameText: fontNameBox.Text,
                 FontSizeText: fontSizeBox.Text,
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
+                ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true,
+                SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
                 FillColorText: fillEditor.FillColorTextBox.Text,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
@@ -21420,8 +21432,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         new("Distributed", CellVAlign.Distributed),
     ];
 
-    private FormatCellsColorPicker CreateFormatCellsColorPicker(string noColorLabel, bool includeClear, string moreColorsTitle) =>
-        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle);
+    private FormatCellsColorPicker CreateFormatCellsColorPicker(
+        string noColorLabel, bool includeClear, string moreColorsTitle, bool allowAutomatic = false, WorkbookTheme? theme = null) =>
+        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, allowAutomatic: allowAutomatic, theme: theme);
 
     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices() =>
     [

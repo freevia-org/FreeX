@@ -947,12 +947,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             Duration = new Duration(TimeSpan.FromMilliseconds(durationMs))
         };
-        const int frameCount = 30;
+        const int frameCount = SlideShowDissolveTransitionTiming.StepCount;
         for (var frame = 0; frame <= frameCount; frame++)
         {
             var progress = frame / (double)frameCount;
             animation.KeyFrames.Add(new DiscreteObjectKeyFrame(
-                BuildDissolveTransitionGeometry(w, h, progress),
+                BuildDissolveTransitionGeometry(w, h, SlideShowDissolveTransitionTiming.MaskProgress(progress)),
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * progress))));
         }
 
@@ -2340,7 +2340,11 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.SuppressedShapeIds.Clear();
 
         var overlayPlan = _runtime.AnimationRendererSession.PlanOverlay(slide);
-        if (overlayPlan.Shapes.Count == 0) return;
+        if (overlayPlan.Shapes.Count == 0)
+        {
+            _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
+            return;
+        }
         foreach (var diagnostic in overlayPlan.BrushDiagnostics) ReportBrushDiagnostic(diagnostic);
 
         // Render the whole slide to get per-shape bitmaps via a temporary canvas.
@@ -2353,7 +2357,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _animOverlay.Width  = w;
         _animOverlay.Height = h;
 
-        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0 || p.BrushUnderline is not null)
+        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0 || p.BrushUnderline is not null || p.WordFade is not null)
             ? SlideCanvas.CreateCharacterRangeMeasure(_presentation, slide) : null;
         SlideShowAnimationOverlayMaterializer.Materialize<FrameworkElement, BitmapSource>(
             overlayPlan,
@@ -2379,6 +2383,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 ((Canvas)group).Children.Add(child);
             },
             characters is null ? null : characters.Measure, ReportBrushDiagnostic);
+
+        _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
 
         _slideCanvas.Refresh();
     }

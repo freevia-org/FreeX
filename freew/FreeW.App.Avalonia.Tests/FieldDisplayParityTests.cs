@@ -6,6 +6,91 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class FieldDisplayParityTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Header_and_footer_filename_fields_use_the_active_path(bool footer, bool table)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var simple = Run.FileNameField("old");
+            var complex = Run.ComplexFieldRun(" FILENAME ", "old complex");
+            var locked = Run.FileNameField("frozen");
+            locked.FieldLocked = true;
+            var paragraph = new Paragraph { Runs = { simple, new Run(" / "), complex, new Run(" / "), locked } };
+            HeaderFooter story;
+            if (table)
+            {
+                var grid = Table.Create(1, 1);
+                grid.Rows[0].Cells[0].Paragraphs.Clear();
+                grid.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+                story = new HeaderFooter { Table = grid };
+                story.Paragraphs.Add(paragraph);
+            }
+            else
+            {
+                story = new HeaderFooter();
+                story.Paragraphs.Add(paragraph);
+            }
+            if (footer) document.FinalSectionHeadersFooters.Footer = story;
+            else document.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView { CurrentFileName = "/docs/current.docx" };
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 4000));
+            var screen = string.Concat(view.HeaderFooterItemsFull.Select(item => item.Text));
+            Assert.Contains("/docs/current.docx / /docs/current.docx / frozen", screen);
+            var pdf = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            Assert.Contains("/docs/current.docx / /docs/current.docx / frozen", pdf);
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void File_name_fields_use_the_current_document_path_on_insert_and_update(bool complex)
+    {
+        var document = TextDocument.CreateEmpty();
+        var view = new DocumentView { CurrentFileName = "C:/docs/first.docx" };
+        view.LoadDocument(document);
+        if (complex)
+            view.InsertComplexField("FILENAME");
+        else
+            view.InsertField(RunFieldKind.FileName);
+
+        var field = document.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Single(run => run.FieldKind == RunFieldKind.FileName || run.ComplexField?.Keyword == "FILENAME");
+        Assert.Equal("C:/docs/first.docx", field.Text);
+        view.CurrentFileName = "C:/docs/renamed.docx";
+        view.MoveCaretToBlockForTest(0, 1);
+        view.UpdateFieldAtCaret();
+        Assert.Equal("C:/docs/renamed.docx", field.Text);
+        view.CurrentFileName = "C:/docs/final.docx";
+        view.UpdateFields();
+        Assert.Equal("C:/docs/final.docx", field.Text);
+    }
+
+    [Fact]
+    public void Updating_file_name_respects_locked_fields()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        var simple = Run.FileNameField("cached");
+        simple.FieldLocked = true;
+        var complex = Run.ComplexFieldRun(" FILENAME ", "cached complex",
+            sequence: new ComplexFieldSequenceMetadata(IsLocked: true));
+        document.Blocks.Add(new Paragraph { Runs = { simple, new Run(" / "), complex } });
+        var view = new DocumentView { CurrentFileName = "C:/docs/current.docx" };
+        view.LoadDocument(document);
+        view.UpdateFields();
+        Assert.Equal("cached", simple.Text);
+        Assert.Equal("cached complex", complex.Text);
+    }
+
     [Fact]
     public void ToggleFieldCodeAtCaret_FlipsOnlyTheCurrentField()
     {

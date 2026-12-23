@@ -23,7 +23,8 @@ namespace FreeX.App.Avalonia;
 /// dialog (in <c>MainWindow</c>) share exactly one choice type — the dialog still reads
 /// <c>(box.SelectedItem as FormatCellsColorChoice)?.Color</c>.
 /// </summary>
-internal sealed record FormatCellsColorChoice(string Label, CellColor? Color, bool Clear)
+internal sealed record FormatCellsColorChoice(
+    string Label, CellColor? Color, bool Clear, bool Automatic = false, WorkbookThemeColorReference? ThemeColor = null)
 {
     public override string ToString() => Label;
 }
@@ -46,8 +47,10 @@ internal sealed class FormatCellsColorPicker : Button
     private readonly FormatCellsColorChoice _noColorChoice;
     private readonly bool _includeClear;
     private readonly FormatCellsColorChoice? _clearChoice;
+    private readonly FormatCellsColorChoice? _automaticChoice;
     private readonly string _moreColorsTitle;
     private readonly Action<Func<Task>> _runGuarded;
+    private readonly WorkbookTheme? _theme;
 
     private readonly Border _previewSwatch;
     private readonly TextBlock _previewLabel;
@@ -61,15 +64,21 @@ internal sealed class FormatCellsColorPicker : Button
         string noColorLabel,
         bool includeClear,
         string moreColorsTitle,
-        Action<Func<Task>>? runGuarded = null)
+        Action<Func<Task>>? runGuarded = null,
+        bool allowAutomatic = false,
+        WorkbookTheme? theme = null)
     {
         _recentColors = recentColors ?? throw new ArgumentNullException(nameof(recentColors));
         _showMoreColorsAsync = showMoreColorsAsync ?? throw new ArgumentNullException(nameof(showMoreColorsAsync));
         _moreColorsTitle = moreColorsTitle;
         _runGuarded = runGuarded ?? RunGuardedLocally;
+        _theme = theme;
         _includeClear = includeClear;
         _noColorChoice = new FormatCellsColorChoice(noColorLabel, null, Clear: false);
         _clearChoice = includeClear ? new FormatCellsColorChoice(UiText.Get("FormatCells_NoFill"), null, Clear: true) : null;
+        _automaticChoice = allowAutomatic
+            ? new FormatCellsColorChoice(UiText.Get("FormatCells_AutomaticFontColor"), null, Clear: false, Automatic: true)
+            : null;
         _selected = _noColorChoice;
 
         MinWidth = 180;
@@ -143,6 +152,14 @@ internal sealed class FormatCellsColorPicker : Button
         SetSelected(clearChoice);
     }
 
+    public void SelectAutomaticFontColor()
+    {
+        if (_automaticChoice is not { } choice)
+            throw new InvalidOperationException("This color picker does not support Automatic font color.");
+
+        SetSelected(choice);
+    }
+
     /// <summary>Return to the neutral no-change state without applying a color.</summary>
     public void SelectNoChange() => SetSelected(_noColorChoice);
 
@@ -191,12 +208,16 @@ internal sealed class FormatCellsColorPicker : Button
         // "No change" / "Automatic" entry (always present).
         _flyoutRoot.Children.Add(CreateTextChoiceButton(_noColorChoice, "FormatCellsColorPickerNoColorItem"));
 
+        if (_automaticChoice is { } automaticChoice)
+            _flyoutRoot.Children.Add(CreateTextChoiceButton(automaticChoice, "FormatCellsColorPickerAutomaticItem"));
+
         // "No fill" sentinel where applicable.
         if (_clearChoice is { } clearChoice)
             _flyoutRoot.Children.Add(CreateTextChoiceButton(clearChoice, "FormatCellsColorPickerNoFillItem"));
 
         _flyoutRoot.Children.Add(new TextBlock { Text = UiText.Get("ColorPicker_ThemeAndStandardColors") });
-        _flyoutRoot.Children.Add(BuildSwatchGrid(CellColorPalettePlanner.BuildDefaultSwatches()));
+        _flyoutRoot.Children.Add(BuildSwatchGrid(
+            CellColorPalettePlanner.BuildDefaultSwatches(_theme), "FormatCellsColorPickerSwatch"));
 
         _recentRow = new StackPanel { Spacing = 4 };
         _flyoutRoot.Children.Add(_recentRow);
@@ -261,7 +282,8 @@ internal sealed class FormatCellsColorPicker : Button
             if (automationIdPrefix is { } prefix)
                 AutomationProperties.SetAutomationId(button, $"{prefix}{index}");
 
-            button.Click += (_, _) => SetSelected(new FormatCellsColorChoice(swatch.Hex, swatchColor, Clear: false));
+            button.Click += (_, _) => SetSelected(new FormatCellsColorChoice(
+                swatch.Hex, swatchColor, Clear: false, ThemeColor: swatch.ThemeColor));
             panel.Children.Add(button);
             index++;
         }
