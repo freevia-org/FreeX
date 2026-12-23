@@ -1866,13 +1866,15 @@ public sealed partial class SlideCanvas : Control
                     placement.X,
                     placement.Y,
                     bounds,
-                    renderText),
+                    renderText,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithTabs(
                     dc,
                     paragraph,
                     placement.X,
                     placement.Y,
-                    paragraph.TabStops),
+                    paragraph.TabStops,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithBaseline(
                     dc,
                     paragraph,
@@ -1973,7 +1975,7 @@ public sealed partial class SlideCanvas : Control
     private static void RenderParaWithTabs(
         DrawingContext dc, ResolvedParagraph para,
         double startX, double startY,
-        IReadOnlyList<ResolvedTabStop> tabStops) =>
+        IReadOnlyList<ResolvedTabStop> tabStops, double maxWidth) =>
         // Owns TextLayoutPlanner.PlanTabStops, TextLayoutPlanner.PlanTabLeaderFill(...),
         // and the former DrawTabLeaderAvalonia flow.
         TextNativeRenderSequence.RenderTabs(
@@ -1983,7 +1985,7 @@ public sealed partial class SlideCanvas : Control
             tabStops,
             (run, text, rightToLeft) => BuildNativeTextArtifact(
                 run, text, fontScale: 1.0, rightToLeft),
-            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)));
+            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)), maxWidth);
 
     /// <summary>
     /// Draws plain runs with authored DrawingML baseline offsets while keeping
@@ -2376,18 +2378,18 @@ public sealed partial class SlideCanvas : Control
         ResolvedParagraph para,
         double x, double y,
         LayoutRect shapeBounds,
-        ResolvedTextLayout text)
+        ResolvedTextLayout text,
+        double maxWidth = 0)
     {
-        var placements = TextLayoutPlanner.PlanRunPlacements(
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
             para,
             x,
-            0,
-            (run, rightToLeft) => BuildSingleRunFormattedText(
-                run,
-                ToFlowDirection(rightToLeft)).Width);
+            (run, value, rightToLeft) => BuildSingleRunFormattedText(
+                run.WithText(value),
+                ToFlowDirection(rightToLeft)).Width, maxWidth);
         foreach (var placement in placements)
         {
-            var run = para.Runs[placement.RunIndex];
+            var run = para.Runs[placement.RunIndex].WithText(placement.Text);
             double drawX = placement.X;
 
             var runFt = BuildSingleRunFormattedText(

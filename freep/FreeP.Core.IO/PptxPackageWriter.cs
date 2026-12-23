@@ -1547,7 +1547,7 @@ public static class PptxPackageWriter
             customShowElements.Count > 0
                 ? new XElement(P + "custShowLst", customShowElements)
                 : null,
-            BuildDefaultTextStyleEl());
+            BuildDefaultTextStyleEl(p));
 
         // Emit p14:sectionLst inside p:extLst when sections are present.
         if (p.Sections.Count > 0)
@@ -1820,8 +1820,11 @@ public static class PptxPackageWriter
         return new XElement(P + "spPr", xfrm);
     }
 
-    private static XElement BuildDefaultTextStyleEl()
+    private static XElement BuildDefaultTextStyleEl(Presentation presentation)
     {
+        if (presentation.DefaultTextStyleXml is { } original)
+            return UpdateDefaultTabSizes(XElement.Parse(original), presentation);
+
         var defaultTextStyle = new XElement(P + "defaultTextStyle",
             new XElement(A + "defPPr",
                 new XElement(A + "defRPr", new XAttribute("lang", "en-US"))));
@@ -1840,7 +1843,36 @@ public static class PptxPackageWriter
                     BuildDefaultTextRunPropertiesEl()));
         }
 
-        return defaultTextStyle;
+        return UpdateDefaultTabSizes(defaultTextStyle, presentation);
+    }
+
+    private static XElement UpdateDefaultTabSizes(XElement style, Presentation presentation)
+    {
+        if (style.Element(A + "defPPr") is null && presentation.DefaultTabSizeEmu.HasValue)
+            style.AddFirst(new XElement(A + "defPPr"));
+        if (style.Element(A + "defPPr") is { } defaultParagraph)
+            defaultParagraph.SetAttributeValue("defTabSz", presentation.DefaultTabSizeEmu);
+        for (int level = 0; level < 9; level++)
+        {
+            var element = style.Element(A + $"lvl{level + 1}pPr");
+            if (presentation.DefaultTabSizeByLevelEmu.TryGetValue(level, out var size))
+            {
+                if (element is null)
+                {
+                    element = new XElement(A + $"lvl{level + 1}pPr");
+                    var next = style.Elements().FirstOrDefault(e =>
+                        Enumerable.Range(level + 2, 8 - level).Any(n => e.Name == A + $"lvl{n}pPr") ||
+                        e.Name == A + "extLst");
+                    if (next is null) style.Add(element); else next.AddBeforeSelf(element);
+                }
+                element.SetAttributeValue("defTabSz", size);
+            }
+            else if (element is not null && presentation.DefaultTabSizeEmu.HasValue && presentation.DefaultTextStyleXml is null)
+                element.SetAttributeValue("defTabSz", null);
+            else if (element is not null && presentation.DefaultTextStyleXml is not null)
+                element.SetAttributeValue("defTabSz", null);
+        }
+        return style;
     }
 
     private static XElement BuildDefaultTextRunPropertiesEl() =>
@@ -3652,6 +3684,8 @@ public static class PptxPackageWriter
     {
         if (!levels.HasAny) return null;
         var el = new XElement(elementName);
+        if (levels.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels[i];
@@ -3713,6 +3747,7 @@ public static class PptxPackageWriter
             el.Add(new XAttribute("rtl", rightToLeft.Value ? "1" : "0"));
         if (level.MarginLeftEmu.HasValue) el.Add(new XAttribute("marL", level.MarginLeftEmu.Value));
         if (level.IndentEmu.HasValue)     el.Add(new XAttribute("indent", level.IndentEmu.Value));
+        if (level.DefaultTabSizeEmu is > 0) el.Add(new XAttribute("defTabSz", level.DefaultTabSizeEmu.Value));
 
         // CT_TextParagraphProperties child order: lnSpc -> spcBef -> spcAft -> bullet group
         // -> tabLst -> defRPr. These must be added before the bullet elements below or
@@ -5364,6 +5399,8 @@ public static class PptxPackageWriter
             return new XElement(A + "lstStyle");
 
         var el = new XElement(A + "lstStyle");
+        if (levels?.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels?[i];
@@ -5666,6 +5703,7 @@ public static class PptxPackageWriter
         // Wave 19A: write marL/indent when set
         if (para.MarginLeftEmu.HasValue) { pPr.Add(new XAttribute("marL", para.MarginLeftEmu.Value)); hasPPr = true; }
         if (para.IndentEmu.HasValue)     { pPr.Add(new XAttribute("indent", para.IndentEmu.Value)); hasPPr = true; }
+        if (para.DefaultTabSizeEmu is > 0) { pPr.Add(new XAttribute("defTabSz", para.DefaultTabSizeEmu.Value)); hasPPr = true; }
 
         // BU2: CT_TextParagraphProperties child ORDER per ECMA-376:
         //   lnSpc → spcBef → spcAft → bullet group (buClr/buSz/buFont/buNone/buAutoNum/buChar)
