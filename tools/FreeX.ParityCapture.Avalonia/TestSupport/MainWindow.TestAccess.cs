@@ -857,6 +857,8 @@ public sealed partial class MainWindow
 
     internal Task MergeAcrossSelectedRangeForTestAsync() => MergeAcrossSelectedRangeAsync();
 
+    internal Task ShowSpellingDialogForTestAsync() => ShowSpellingDialogAsync();
+
     internal Task ShowInsertCellsDialogForTestAsync() => ShowInsertCellsDialogAsync();
 
     internal Task ShowDeleteCellsDialogForTestAsync() => ShowDeleteCellsDialogAsync();
