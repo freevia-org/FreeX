@@ -7208,7 +7208,7 @@ public sealed partial class MainWindow : Window,
         if (_notesRefreshing)
             return;
         RecordStartupObservation("notes-text-changed");
-        var result = _notesPaneSession.ApplyText(_notesBox.Text);
+        var result = _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex);
         LastNotesPagePreviewPlan = result.Plan.Preview;
         if (!result.Changed)
             return;

@@ -84,6 +84,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     // every keystroke in the notes pane pushes its own undo entry and the 200-deep cap silently
     // evicts unrelated earlier edits after a single paragraph of typing.
     private int?  _notesCoalesceSlideIndex;
+    private TextBody? _notesCoalesceOriginal;
+    private SpeakerNotesTextEditPlanner.Change? _notesCoalesceChange;
     // True only while this class is itself driving Bus.Undo()/Bus.Execute() to merge a keystroke
     // into the open session. OnBusChangedInvalidateNotesCoalescing uses this to tell "our own
     // merge" apart from any other mutation (a different command, an explicit Undo/Redo, a direct
@@ -110,6 +112,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         // keystroke -- the open session's entry is no longer safely mergeable (it may not even be
         // on top of the undo stack any more), so the next keystroke must start a fresh entry.
         _notesCoalesceSlideIndex = null;
+        _notesCoalesceOriginal = null;
+        _notesCoalesceChange = null;
     }
 
     // ── Public model access ───────────────────────────────────────────────────────
@@ -1984,6 +1988,9 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         SetSlideNotesText(_currentSlideIndex, text);
     }
 
+    internal void SetCurrentSlideNotesText(string? text, SpeakerNotesTextEditPlanner.Change? change) =>
+        SetSlideNotesText(_currentSlideIndex, text, change);
+
     /// <summary>
     /// Replaces speaker notes on an arbitrary slide with plain text. This is the shared
     /// mutation entry point for workflows that can navigate independently of the editor's
@@ -2000,17 +2007,26 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     /// that entry (restoring the pre-session notes) and re-executes with the latest full text, so
     /// the whole uninterrupted typing session collapses into a single undo step.
     /// </remarks>
-    public void SetSlideNotesText(int slideIndex, string? text)
+    public void SetSlideNotesText(int slideIndex, string? text) => SetSlideNotesText(slideIndex, text, null);
+
+    private void SetSlideNotesText(int slideIndex, string? text, SpeakerNotesTextEditPlanner.Change? change)
     {
         if (slideIndex < 0 || slideIndex >= Presentation.Slides.Count)
             return;
 
-        var newNotes = SpeakerNotesTextEditPlanner.Build(text, Presentation.Slides[slideIndex].Notes);
+        var coalescing = _notesCoalesceSlideIndex == slideIndex && Bus.CanUndo;
+        var original = coalescing
+            ? _notesCoalesceOriginal
+            : TextBodyModelCloner.CloneTextBody(Presentation.Slides[slideIndex].Notes);
+        var combined = coalescing ? CombineNotesChanges(_notesCoalesceChange, change) : change;
+        // Always rebuild against the pre-typing snapshot. A temporarily edited field or
+        // equation can then regain its native payload when the user types it back.
+        var newNotes = SpeakerNotesTextEditPlanner.Build(text, original, combined);
 
         _notesCoalescingInProgress = true;
         try
         {
-            if (_notesCoalesceSlideIndex == slideIndex && Bus.CanUndo)
+            if (coalescing)
                 Bus.Undo();
 
             Bus.Execute(new SetSlideNotesCommand(slideIndex, newNotes));
@@ -2021,6 +2037,19 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         }
 
         _notesCoalesceSlideIndex = slideIndex;
+        _notesCoalesceOriginal = original;
+        _notesCoalesceChange = combined;
+    }
+
+    private static SpeakerNotesTextEditPlanner.Change? CombineNotesChanges(
+        SpeakerNotesTextEditPlanner.Change? previous, SpeakerNotesTextEditPlanner.Change? next)
+    {
+        if (previous is not { } a || next is not { } b)
+            return null;
+        var start = Math.Min(a.Start, b.Start);
+        var oldEnd = a.Start + a.Removed + Math.Max(0, b.Start + b.Removed - (a.Start + a.Inserted));
+        var newEnd = Math.Max(a.Start + a.Inserted, b.Start + b.Removed) - b.Removed + b.Inserted;
+        return new SpeakerNotesTextEditPlanner.Change(start, oldEnd - start, newEnd - start);
     }
 
     /// <summary>

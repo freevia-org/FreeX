@@ -7,13 +7,48 @@ namespace FreeP.App.Compositor;
 internal static class SpeakerNotesTextEditPlanner
 {
     private sealed record RunSpan(Run Run, int Start, int Length);
+    internal readonly record struct Change(int Start, int Removed, int Inserted);
 
-    internal static TextBody? Build(string? text, TextBody? existing)
+    internal static string Normalize(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+    // The caret after a native edit disambiguates deletion of identical adjacent text.
+    // Reject the hint if the unchanged suffix does not agree with the previous text.
+    internal static Change? DescribeChange(string before, string after, int caret)
+    {
+        before = Normalize(before);
+        caret = Normalize(after[..Math.Clamp(caret, 0, after.Length)]).Length;
+        after = Normalize(after);
+        var suffix = after.Length - caret;
+        if (suffix > before.Length || !before.AsSpan(before.Length - suffix).SequenceEqual(after.AsSpan(caret)))
+            return null;
+        var prefix = 0;
+        var limit = Math.Min(caret, before.Length - suffix);
+        while (prefix < limit && before[prefix] == after[prefix])
+            prefix++;
+        return new Change(prefix, before.Length - suffix - prefix, caret - prefix);
+    }
+
+    internal static Change? DescribeNativeChange(string before, string after, int offset, int removed, int added)
+    {
+        if (offset < 0 || removed < 0 || added < 0
+            || offset > before.Length - removed || offset > after.Length - added)
+            return null;
+        var prefix = Normalize(before[..offset]);
+        var removedText = Normalize(before.Substring(offset, removed));
+        var insertedText = Normalize(after.Substring(offset, added));
+        if (prefix != Normalize(after[..offset])
+            || Normalize(before[(offset + removed)..]) != Normalize(after[(offset + added)..]))
+            return null;
+        return new Change(prefix.Length, removedText.Length, insertedText.Length);
+    }
+
+    internal static TextBody? Build(string? text, TextBody? existing, Change? change = null)
     {
         if (string.IsNullOrEmpty(text))
             return null;
 
-        var updated = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var updated = Normalize(text);
         var paragraphs = existing?.Paragraphs.ToArray() ?? Array.Empty<Paragraph>();
         var spans = new List<RunSpan>();
         var emptyRichRuns = new List<(Run Run, int Offset)>();
@@ -38,7 +73,7 @@ internal static class SpeakerNotesTextEditPlanner
         if (string.Equals(oldText, updated, StringComparison.Ordinal))
             return TextBodyModelCloner.CloneTextBody(existing);
 
-        var matches = MatchCharacters(oldText, updated);
+        var matches = MatchCharacters(oldText, updated, change);
         var body = TextBodyModelCloner.CloneTextBody(existing) ?? new TextBody();
         body.Paragraphs.Clear();
 
@@ -73,10 +108,9 @@ internal static class SpeakerNotesTextEditPlanner
         while (lineStart <= updated.Length)
         {
             var lineEnd = updated.IndexOf('\n', lineStart);
-            // A matched newline inside a run is an authored soft break, not a paragraph.
+            // Newlines inside an authored run belong to that run, including atomic payloads.
             while (lineEnd >= 0 && matches[lineEnd] >= 0
-                && sourceAt[matches[lineEnd]] is { } breakSpan
-                && breakSpan.Run.Text == "\n")
+                && sourceAt[matches[lineEnd]] is not null)
                 lineEnd = updated.IndexOf('\n', lineEnd + 1);
             if (lineEnd < 0)
                 lineEnd = updated.Length;
@@ -193,7 +227,31 @@ internal static class SpeakerNotesTextEditPlanner
 
     // Match the common edges first (the usual keystroke), then a bounded LCS for
     // replacements with multiple edits. Large replacements retain only the edges.
-    private static int[] MatchCharacters(string original, string updated)
+    private static int[] MatchCharacters(string original, string updated, Change? change)
+    {
+        if (change is not { } edit || edit.Start < 0 || edit.Removed < 0 || edit.Inserted < 0
+            || edit.Start > original.Length - edit.Removed || edit.Start > updated.Length - edit.Inserted)
+            return MatchUnbounded(original, updated);
+
+        var oldEnd = edit.Start + edit.Removed;
+        var newEnd = edit.Start + edit.Inserted;
+        if (!original.AsSpan(0, edit.Start).SequenceEqual(updated.AsSpan(0, edit.Start))
+            || !original.AsSpan(oldEnd).SequenceEqual(updated.AsSpan(newEnd)))
+            return MatchUnbounded(original, updated);
+
+        var middle = MatchUnbounded(original.Substring(edit.Start, edit.Removed),
+            updated.Substring(edit.Start, edit.Inserted));
+        var result = new int[updated.Length];
+        for (var i = 0; i < edit.Start; i++)
+            result[i] = i;
+        for (var i = 0; i < middle.Length; i++)
+            result[edit.Start + i] = middle[i] < 0 ? -1 : edit.Start + middle[i];
+        for (var i = newEnd; i < updated.Length; i++)
+            result[i] = oldEnd + i - newEnd;
+        return result;
+    }
+
+    private static int[] MatchUnbounded(string original, string updated)
     {
         var matches = new int[updated.Length];
         Array.Fill(matches, -1);

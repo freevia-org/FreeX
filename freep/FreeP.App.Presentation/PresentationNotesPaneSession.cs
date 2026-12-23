@@ -33,16 +33,28 @@ public sealed class PresentationNotesPaneSession
                 editor.CurrentSlideIndex));
     }
 
-    public PresentationNotesPaneMutationResult ApplyText(string? text)
+    public PresentationNotesPaneMutationResult ApplyText(string? text, int? caret = null)
+        => ApplyTextCore(text, caret, null);
+
+    public PresentationNotesPaneMutationResult ApplyTextChange(string? text, int offset, int removed, int added)
+        => ApplyTextCore(text, null, (offset, removed, added));
+
+    private PresentationNotesPaneMutationResult ApplyTextCore(
+        string? text, int? caret, (int Offset, int Removed, int Added)? nativeChange)
     {
         var editor = _getEditor();
         var normalized = text ?? string.Empty;
-        var changed = !string.Equals(
-            normalized,
-            FormatText(editor.CurrentSlideNotes),
-            StringComparison.Ordinal);
+        var previous = FormatText(editor.CurrentSlideNotes);
+        var changed = !string.Equals(normalized, previous, StringComparison.Ordinal);
         if (changed)
-            editor.SetCurrentSlideNotesText(normalized);
+        {
+            var change = nativeChange is { } edit
+                ? SpeakerNotesTextEditPlanner.DescribeNativeChange(previous, normalized, edit.Offset, edit.Removed, edit.Added)
+                : caret is { } position
+                    ? SpeakerNotesTextEditPlanner.DescribeChange(previous, normalized, position)
+                    : null;
+            editor.SetCurrentSlideNotesText(normalized, change);
+        }
 
         return new PresentationNotesPaneMutationResult(changed, BuildProjection());
     }

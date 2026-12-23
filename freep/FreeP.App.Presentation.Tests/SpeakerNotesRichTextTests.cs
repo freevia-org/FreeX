@@ -103,4 +103,65 @@ public sealed class SpeakerNotesRichTextTests
         runs.Should().ContainSingle(r => r.Field is not null);
         string.Concat(runs.Select(r => r.Text)).Should().Be("Before liXnk 7 x+1 after");
     }
+
+    [Fact]
+    public void DeletingFirstIdenticalWordKeepsTheSecondLink()
+    {
+        var session = CreateSession();
+        var paragraph = session.CurrentSlideNotes!.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        paragraph.Runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://second.example/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyText("word", 0);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single().Hyperlink!.Url
+            .Should().Be("https://second.example/");
+        session.Undo();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Should().HaveCount(2);
+        session.Redo();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single().Hyperlink!.Url
+            .Should().Be("https://second.example/");
+    }
+
+    [Fact]
+    public void MultilineAtomicRunSurvivesAdjacentEdit()
+    {
+        var session = CreateSession();
+        var paragraph = session.CurrentSlideNotes!.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run { Text = "Before " });
+        paragraph.Runs.Add(new Run { Text = "first\nsecond", Field = new FieldRun { FieldType = "custom" } });
+        paragraph.Runs.Add(new Run { Text = " after" });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyText("New Before first\nsecond after", 4);
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Single(r => r.Field is not null).Text.Should().Be("first\nsecond");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TypingThenRevertingInsideAtomicRunRestoresPayload(bool editMath)
+    {
+        var session = CreateSession();
+        var paragraph = session.CurrentSlideNotes!.Paragraphs.Single();
+        paragraph.Runs.Single(r => r.Field is not null).Text = "123";
+        var pane = new PresentationNotesPaneSession(() => session);
+        var original = PresentationNotesPaneSession.FormatText(session.CurrentSlideNotes);
+        var at = original.IndexOf(editMath ? "x+1" : "123", StringComparison.Ordinal) + 1;
+        pane.ApplyText(original.Insert(at, "X"), at + 1);
+        pane.ApplyText(original, at);
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Should().ContainSingle(r => r.Field is not null);
+        runs.Should().ContainSingle(r => r.Math is not null);
+        session.Undo();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Should().ContainSingle(r => r.Field is not null);
+        session.Redo();
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(session.Presentation, stream);
+        stream.Position = 0;
+        var reopened = PptxPackageReader.Read(stream).Slides[0].Notes!.Paragraphs.Single().Runs;
+        reopened.Single(r => r.Field is not null).Text.Should().Be("123");
+        reopened.Single(r => r.Math is not null).Text.Should().Be("x+1");
+    }
 }
