@@ -4991,7 +4991,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("Bold: boldBox.IsChecked == true");
         source.Should().Contain("FontNameText: fontNameBox.Text");
         source.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
-        source.Should().Contain("SelectFormatCellsColor(fontColorBox, normal.FontColor)");
+        source.Should().Contain("fontColorBox.SelectAutomaticFontColor();");
+        source.Should().Contain("ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true");
         source.Should().Contain("MergeCells: mergeCellsBox.IsChecked == true");
         source.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
         source.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
