@@ -63,5 +63,6 @@ public sealed class FormatCellsAutomaticFontColorTests
             window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
         }
+        return true;
     }, CancellationToken.None);
 }
