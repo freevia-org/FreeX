@@ -81,6 +81,9 @@ public readonly record struct TextTabSegmentPlacement(
     double X,
     TabStopLeader Leader = TabStopLeader.None);
 
+public readonly record struct TextEffectRunPlacement(
+    int RunIndex, string Text, double X, bool RightToLeft);
+
 /// <summary>
 /// Renderer-neutral visual placement for one paragraph run.  <see cref="RunIndex"/>
 /// remains the logical model index while the returned sequence is in visual order.
@@ -1636,6 +1639,39 @@ public static class TextLayoutPlanner
     /// WPF and Avalonia use this same geometry and only translate the direction flag to their
     /// native text API.
     /// </summary>
+    public static IReadOnlyList<TextEffectRunPlacement> PlanEffectRunPlacements(
+        ResolvedParagraph paragraph, double startX,
+        Func<ResolvedRun, string, bool, double> measureText)
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        ArgumentNullException.ThrowIfNull(measureText);
+        bool Direction(ResolvedRun run, string value) =>
+            run.RightToLeft ?? ResolveRunRightToLeft(paragraph.RightToLeft, value);
+
+        if (!HasTabCharacters(paragraph))
+            return PlanRunPlacements(paragraph, startX, 0,
+                    (run, rtl) => measureText(run, run.Text, rtl))
+                .Select(p => new TextEffectRunPlacement(p.RunIndex, paragraph.Runs[p.RunIndex].Text, p.X, p.RightToLeft))
+                .ToArray();
+
+        var tabs = PlanTabStops(paragraph, startX,
+            (run, value) => measureText(run, value, Direction(run, value)));
+        var result = new List<TextEffectRunPlacement>();
+        double previousEnd = startX;
+        foreach (var segment in tabs.Segments)
+        {
+            var run = paragraph.Runs[segment.RunIndex];
+            bool rtl = Direction(run, segment.Text);
+            var leader = PlanTabLeaderFill(segment.Leader, previousEnd, segment.X,
+                glyph => measureText(run, glyph.ToString(), rtl));
+            if (leader.ShouldDraw)
+                result.Add(new(segment.RunIndex, leader.Text, leader.StartX, rtl));
+            result.Add(new(segment.RunIndex, segment.Text, segment.X, rtl));
+            previousEnd = segment.X + measureText(run, segment.Text, rtl);
+        }
+        return result;
+    }
+
     public static IReadOnlyList<TextRunPlacement> PlanRunPlacements(
         ResolvedParagraph paragraph,
         double startX,

@@ -325,6 +325,18 @@ public static class PptxPackageReader
         var presRoot = presXml.Root;
         var presDir = GetDirectoryName(presPath);
 
+        if (presRoot.Element(P + "defaultTextStyle") is { } defaultStyle)
+        {
+            presentation.DefaultTextStyleXml = defaultStyle.ToString(SaveOptions.DisableFormatting);
+            if (ParseLongNullable(defaultStyle.Element(A + "defPPr")?.Attribute("defTabSz")?.Value) is > 0 and { } defaultTab)
+                presentation.DefaultTabSizeEmu = defaultTab;
+            for (int level = 0; level < 9; level++)
+            {
+                if (ParseLongNullable(defaultStyle.Element(A + $"lvl{level + 1}pPr")?.Attribute("defTabSz")?.Value) is > 0 and { } levelTab)
+                    presentation.DefaultTabSizeByLevelEmu[level] = levelTab;
+            }
+        }
+
         // Slide size
         var sldSz = presRoot.Element(P + "sldSz");
         if (sldSz is not null)

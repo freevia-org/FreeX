@@ -8,6 +8,67 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class DefaultTabSizeParityTests
 {
     [Fact]
+    public void EffectAndWordArtSegmentsUseTheSameTabGeometry()
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            DefaultTabSizeDip = 48,
+            Runs = new[] { new ResolvedRun { Text = "A\tB\tC" } },
+            TabStops = new[] { new ResolvedTabStop { PositionDip = 60 } }
+        };
+        var segments = TextLayoutPlanner.PlanEffectRunPlacements(
+            paragraph, 100, (_, value, _) => value.Length * 10);
+        segments.Should().Equal(
+            new TextEffectRunPlacement(0, "A", 100, false),
+            new TextEffectRunPlacement(0, "B", 160, false),
+            new TextEffectRunPlacement(0, "C", 196, false));
+    }
+
+    [Fact]
+    public void PresentationDefaultsAndTableStopsResolveAfterPptxReload()
+    {
+        var presentation = new Presentation { DefaultTabSizeEmu = 457200 };
+        presentation.DefaultTabSizeByLevelEmu[1] = 228600;
+        var slide = new Slide();
+        presentation.Slides.Add(slide);
+        var body = new TextBody();
+        var paragraph = new Paragraph { Level = 1 };
+        paragraph.Runs.Add(new Run { Text = "A\tB" });
+        paragraph.TabStops.Add(new TabStop { PositionEmu = 685800, Alignment = TabStopAlignment.Right });
+        body.Paragraphs.Add(paragraph);
+        var table = new TableShape();
+        table.ColumnWidthsEmu.Add(2000000);
+        var row = new TableRow { HeightEmu = 1000000 };
+        row.Cells.Add(new TableCell { TextBody = body });
+        table.Rows.Add(row);
+        slide.Shapes.Add(new SlideShape
+        {
+            Id = 2, Kind = SlideShapeKind.Table, Table = table,
+            ExtentCxEmu = 2000000, ExtentCyEmu = 1000000
+        });
+
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(presentation, output);
+        output.Position = 0;
+        var loaded = PptxPackageReader.Read(output);
+        loaded.ResolveDefaultTabSizeEmu(0).Should().Be(457200);
+        loaded.ResolveDefaultTabSizeEmu(1).Should().Be(228600);
+        var cell = SlideCompositor.Compose(loaded, loaded.Slides[0])
+            .OfType<DrawOp.Table>().Single().Cells.Single().Text!.Paragraphs.Single();
+        cell.DefaultTabSizeDip.Should().Be(24);
+        cell.TabStops.Should().ContainSingle();
+        cell.TabStops[0].PositionDip.Should().Be(72);
+        cell.TabStops[0].Alignment.Should().Be(TabStopAlignment.Right);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var reopened = PptxPackageReader.Read(saved);
+        reopened.ResolveDefaultTabSizeEmu(0).Should().Be(457200);
+        reopened.ResolveDefaultTabSizeEmu(1).Should().Be(228600);
+    }
+
+    [Fact]
     public void TabPlannerUsesAuthoredIntervalAfterExplicitStops()
     {
         var paragraph = new ResolvedParagraph

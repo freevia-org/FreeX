@@ -2240,17 +2240,15 @@ public sealed partial class SlideCanvas : FrameworkElement
         ResolvedTextLayout text,
         LayoutRect shapeBounds)
     {
-        var placements = TextLayoutPlanner.PlanRunPlacements(
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
             para,
             x,
-            0,
-            (run, rightToLeft) => BuildSingleRunFormattedText(
-                run,
-                0,
+            (run, value, rightToLeft) => BuildSingleRunFormattedText(
+                run.WithText(value), 0,
                 ToFlowDirection(rightToLeft)).Width);
         foreach (var placement in placements)
         {
-            var run = para.Runs[placement.RunIndex];
+            var run = para.Runs[placement.RunIndex].WithText(placement.Text);
 
             var runFt2 = BuildSingleRunFormattedText(
                 run,

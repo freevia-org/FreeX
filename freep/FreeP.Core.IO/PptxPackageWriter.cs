@@ -1547,7 +1547,7 @@ public static class PptxPackageWriter
             customShowElements.Count > 0
                 ? new XElement(P + "custShowLst", customShowElements)
                 : null,
-            BuildDefaultTextStyleEl());
+            BuildDefaultTextStyleEl(p));
 
         // Emit p14:sectionLst inside p:extLst when sections are present.
         if (p.Sections.Count > 0)
@@ -1820,8 +1820,11 @@ public static class PptxPackageWriter
         return new XElement(P + "spPr", xfrm);
     }
 
-    private static XElement BuildDefaultTextStyleEl()
+    private static XElement BuildDefaultTextStyleEl(Presentation presentation)
     {
+        if (presentation.DefaultTextStyleXml is { } original)
+            return UpdateDefaultTabSizes(XElement.Parse(original), presentation);
+
         var defaultTextStyle = new XElement(P + "defaultTextStyle",
             new XElement(A + "defPPr",
                 new XElement(A + "defRPr", new XAttribute("lang", "en-US"))));
@@ -1840,7 +1843,36 @@ public static class PptxPackageWriter
                     BuildDefaultTextRunPropertiesEl()));
         }
 
-        return defaultTextStyle;
+        return UpdateDefaultTabSizes(defaultTextStyle, presentation);
+    }
+
+    private static XElement UpdateDefaultTabSizes(XElement style, Presentation presentation)
+    {
+        if (style.Element(A + "defPPr") is null && presentation.DefaultTabSizeEmu.HasValue)
+            style.AddFirst(new XElement(A + "defPPr"));
+        if (style.Element(A + "defPPr") is { } defaultParagraph)
+            defaultParagraph.SetAttributeValue("defTabSz", presentation.DefaultTabSizeEmu);
+        for (int level = 0; level < 9; level++)
+        {
+            var element = style.Element(A + $"lvl{level + 1}pPr");
+            if (presentation.DefaultTabSizeByLevelEmu.TryGetValue(level, out var size))
+            {
+                if (element is null)
+                {
+                    element = new XElement(A + $"lvl{level + 1}pPr");
+                    var next = style.Elements().FirstOrDefault(e =>
+                        Enumerable.Range(level + 2, 8 - level).Any(n => e.Name == A + $"lvl{n}pPr") ||
+                        e.Name == A + "extLst");
+                    if (next is null) style.Add(element); else next.AddBeforeSelf(element);
+                }
+                element.SetAttributeValue("defTabSz", size);
+            }
+            else if (element is not null && presentation.DefaultTabSizeEmu.HasValue && presentation.DefaultTextStyleXml is null)
+                element.SetAttributeValue("defTabSz", null);
+            else if (element is not null && presentation.DefaultTextStyleXml is not null)
+                element.SetAttributeValue("defTabSz", null);
+        }
+        return style;
     }
 
     private static XElement BuildDefaultTextRunPropertiesEl() =>
