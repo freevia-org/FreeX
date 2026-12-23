@@ -28962,10 +28962,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         var block = _doc.Blocks[_caret.Block];
-        if (!TableOfContents.IsTocParagraph(block) && !Citations.IsBibliographyParagraph(block)
-            && !DocumentIndex.IsIndexParagraph(block) && !TableOfFigures.IsTableOfFiguresParagraph(block)
-            && !TableOfAuthorities.IsTableOfAuthoritiesParagraph(block)
-            && block is not Paragraph { SpanningFieldOwner.Keyword: "BIBLIOGRAPHY" })
+        if (!DocumentReferenceEditingCoordinator.IsGeneratedReferenceBlock(block))
             return false;
 
         if (!IsEditingLocked && ReferenceEdits.RefreshGeneratedReferences(

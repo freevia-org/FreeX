@@ -290,6 +290,12 @@ public sealed class DocumentReferenceEditingCoordinator
         RefreshGeneratedReferenceRegions(blockPageResolutionFactory, null,
             figurePageTextResolverFactory, authorityPageAddressResolverFactory);
 
+    public static bool IsGeneratedReferenceBlock(Block block) =>
+        TableOfContents.IsTocParagraph(block) || Citations.IsBibliographyParagraph(block)
+        || DocumentIndex.IsIndexParagraph(block) || TableOfFigures.IsTableOfFiguresParagraph(block)
+        || TableOfAuthorities.IsTableOfAuthoritiesParagraph(block)
+        || block is Paragraph { SpanningFieldOwner.Keyword: "BIBLIOGRAPHY" };
+
     public DocumentFieldUpdateResult UpdateFields(
         Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null,
         Func<ToaCitationPageResolver?>? authorityPageResolverFactory = null,
