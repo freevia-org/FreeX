@@ -1278,6 +1278,11 @@ public sealed class DocumentEditingSession
     {
         ArgumentNullException.ThrowIfNull(section);
         result = default;
+        if (range.IsCollapsed && range.Start.BlockIndex >= 0 && range.Start.BlockIndex < Document.Blocks.Count &&
+            Document.Blocks[range.Start.BlockIndex] is Paragraph bookmarked &&
+            (bookmarked.BookmarkNames.Count != 0 || bookmarked.BookmarkBoundaries.Count != 0))
+            return TryInsertRichBodySectionBreak(range, section, out result);
+
         if (!TryResolveBodySpan(range, requireStructuralEdit: false, out var span, allowFlowBreaks: true))
             return TryInsertRichBodySectionBreak(range, section, out result);
 
@@ -1347,7 +1352,6 @@ public sealed class DocumentEditingSession
         if (!range.IsCollapsed || range.Start.BlockIndex < 0 || range.Start.BlockIndex >= Document.Blocks.Count ||
             Document.Blocks[range.Start.BlockIndex] is not Paragraph source ||
             ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
-            source.BookmarkBoundaries.Count != 0 || source.BookmarkNames.Count != 0 ||
             source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField ||
             source.DropCap is not null || source.Frame is not null || source.FrameHorizontalAlignment is not null ||
             source.LegacyTextBoxFrame is not null || source.PreservedNumbering is not null ||
@@ -1357,9 +1361,12 @@ public sealed class DocumentEditingSession
         var offset = Math.Clamp(range.Start.Offset, 0, source.PlainText.Length);
         var first = CreateParagraph(source, keepStyle: true);
         var second = CreateParagraph(source, keepStyle: true);
+        var boundaries = new (bool First, int RunIndex)[source.Runs.Count + 1];
         var position = 0;
-        foreach (var run in source.Runs)
+        for (var index = 0; index < source.Runs.Count; index++)
         {
+            var run = source.Runs[index];
+            boundaries[index] = position < offset ? (true, first.Runs.Count) : (false, second.Runs.Count);
             var end = position + run.Text.Length;
             if (end <= offset && position < offset)
                 first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
@@ -1374,6 +1381,31 @@ public sealed class DocumentEditingSession
                 second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[local..]));
             }
             position = end;
+        }
+        boundaries[^1] = (false, second.Runs.Count);
+
+        foreach (var boundary in source.BookmarkBoundaries)
+        {
+            var target = boundaries[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)];
+            var paragraph = target.First ? first : second;
+            paragraph.BookmarkBoundaries.Add(boundary with { RunIndex = target.RunIndex });
+            if (boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name is { } name &&
+                source.BookmarkNames.Contains(name) && !paragraph.BookmarkNames.Contains(name))
+                paragraph.BookmarkNames.Add(name);
+        }
+
+        // A newly authored whole-paragraph bookmark has no explicit boundaries. After a split it
+        // must span both paragraphs, rather than being duplicated or shortened to one half.
+        foreach (var name in source.BookmarkNames)
+        {
+            if (source.BookmarkBoundaries.Any(boundary =>
+                boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name))
+                continue;
+
+            var key = Guid.NewGuid().ToString("N");
+            first.BookmarkNames.Add(name);
+            first.BookmarkBoundaries.Insert(0, new BookmarkBoundary(key, BookmarkBoundaryKind.Start, 0, name));
+            second.BookmarkBoundaries.Add(new BookmarkBoundary(key, BookmarkBoundaryKind.End, second.Runs.Count));
         }
 
         first.SectionBreak = section;
