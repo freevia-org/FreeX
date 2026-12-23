@@ -9,6 +9,66 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationSmartArtTextPaneSessionTests
 {
     [Fact]
+    public void ImportedHierarchy3_MixedCacheRunsAndEffectsReachLiveDrawOpsAfterMovesAndReload()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var art = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+        XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var part = art.Parts[art.DrawingPartPath!];
+        var xml = XDocument.Parse(Encoding.UTF8.GetString(part.Bytes));
+        var box = xml.Descendants(dsp + "sp").Single(s => string.Concat(s.Descendants(a + "t").Select(t => t.Value)) == "VP Sales");
+        var run = box.Descendants(a + "r").Single();
+        var second = new XElement(run);
+        run.Element(a + "t")!.Value = "VP ";
+        run.Element(a + "rPr")!.SetAttributeValue("sz", 3100);
+        run.Element(a + "rPr")!.SetAttributeValue("b", 1);
+        second.Element(a + "t")!.Value = "Sales";
+        second.Element(a + "rPr")!.SetAttributeValue("sz", 1800);
+        second.Element(a + "rPr")!.SetAttributeValue("b", 0);
+        run.AddAfterSelf(second);
+        var props = box.Element(dsp + "spPr")!;
+        props.Element(a + "effectLst")?.Remove();
+        props.Add(new XElement(a + "effectLst", new XElement(a + "glow", new XAttribute("rad", 12345),
+            new XElement(a + "srgbClr", new XAttribute("val", "12AB34")))));
+        part.Bytes = Encoding.UTF8.GetBytes(xml.ToString());
+
+        Presentation Reload()
+        {
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            return PptxPackageReader.Read(stream);
+        }
+
+        void Check(Presentation deck)
+        {
+            var op = SlideCompositor.Compose(deck, deck.Slides[1]).OfType<DrawOp.Shape>().Single(s =>
+                s.Text is not null && string.Concat(s.Text.Paragraphs.SelectMany(p => p.Runs).Select(r => r.Text)) == "VP Sales");
+            var runs = op.Text!.Paragraphs.SelectMany(p => p.Runs).ToArray();
+            runs.Select(r => (r.Text, r.FontSizePt, r.Bold)).Should().Equal(("VP ", 31d, true), ("Sales", 18d, false));
+            op.Effects!.HasGlow.Should().BeTrue();
+        }
+
+        presentation = Reload();
+        Check(presentation);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        session.SelectModel(shape.SmartArt!.Data!.Nodes.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales").ModelId);
+        var promote = session.ApplyAction(SmartArtNodeEditKind.Promote);
+        promote.Applied.Should().BeTrue($"{promote.Message}; data: {session.LastDataPartRewriteResult}; drawing: {session.LastDrawingCacheRegenerationResult}");
+        Check(presentation);
+        Check(Reload());
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeTrue();
+        Check(presentation);
+        Check(Reload());
+    }
+
+    [Fact]
     public void ImportedHierarchy3_PromoteDemotePreservesAuthoredCacheFormattingAcrossSaveReopen()
     {
         var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");

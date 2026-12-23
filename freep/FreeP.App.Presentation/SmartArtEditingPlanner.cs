@@ -649,6 +649,7 @@ public static partial class SmartArtEditingPlanner
                         drawingPart.PartPath, CountNodes(smartArt.Data), 0);
             }
         }
+        ApplyHierarchy3AuthoredVisuals(smartArt, shapes, cacheIds, sourceDocument);
         var regeneratedDrawing = BuildDrawingCacheDocument(shapes, pictureRelIds, pictureModelIds, sourceDocument, cacheIds);
         SmartArtDrawingProvenance.Clear(regeneratedDrawing);
         drawingPart.Bytes = SerializeXml(regeneratedDrawing);
@@ -2057,6 +2058,15 @@ public static partial class SmartArtEditingPlanner
         var generatedBody = generatedShape.Element(Dsp + "txBody");
         if (sourceBody is null || generatedBody is null)
             return;
+
+        // Generated boxes may have one run even when the native body has many.
+        // Preserve the complete body when the logical text is unchanged.
+        static string Text(XElement body) => string.Concat(body.Descendants(A + "t").Select(t => t.Value));
+        if (Text(sourceBody) == Text(generatedBody))
+        {
+            generatedBody.ReplaceWith(new XElement(sourceBody));
+            return;
+        }
 
         foreach (var name in new[] { A + "bodyPr", A + "lstStyle" })
         {

@@ -4078,8 +4078,8 @@ public static class PptxPackageReader
             || nodeShapes.Count + templateShapes.Count + connectorShapes.Count != smart.FallbackShapes.Count)
             return false;
 
-        if (smart.FallbackShapes.Any(HasUnsupportedSmartArtShapeEffects)
-            || HasUnsupportedSmartArtDrawingEffects(smart))
+        if (smart.FallbackShapes.Any(HasUnsupportedHierarchy3ShapeEffects)
+            || HasUnsupportedHierarchy3DrawingEffects(smart))
             return false;
 
         var cachedNodeTexts = nodeShapes.Select(shape => shape.PlainText)
@@ -4090,6 +4090,23 @@ public static class PptxPackageReader
             return false;
 
         return connectorShapes.All(shape => string.IsNullOrWhiteSpace(shape.PlainText));
+    }
+
+    private static bool HasUnsupportedHierarchy3ShapeEffects(SlideShape shape)
+    {
+        var effects = shape.Effects;
+        return effects is not null && (effects.BevelTop is not null || effects.BevelBottom is not null ||
+            effects.ExtrusionHeightEmu != 0 || effects.ContourWidthEmu != 0 || effects.Scene3d is not null ||
+            !string.IsNullOrWhiteSpace(effects.PrstMaterial) || effects.ExtrusionColor is not null || effects.ContourColor is not null);
+    }
+
+    private static bool HasUnsupportedHierarchy3DrawingEffects(SmartArtShape smart)
+    {
+        if (smart.DrawingPartPath is not { } path || !smart.Parts.TryGetValue(path, out var part)) return false;
+        var doc = OpcXml.TryLoadXml(part.Bytes);
+        return doc is null || doc.Descendants(A + "effectDag").Any() || doc.Descendants(A + "effectLst")
+            .SelectMany(e => e.Elements()).Any(e => e.Name != A + "glow" && e.Name != A + "outerShdw" &&
+                e.Name != A + "innerShdw" && e.Name != A + "softEdge");
     }
 
     private static bool CanUseCycle2NodeAndArrowCache(SmartArtShape smart, SmartArtData data)

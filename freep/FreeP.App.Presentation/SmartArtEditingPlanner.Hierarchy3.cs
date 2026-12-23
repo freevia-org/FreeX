@@ -6,6 +6,47 @@ namespace FreeP.App.Compositor;
 
 public static partial class SmartArtEditingPlanner
 {
+    // The live layout owns geometry; the native cache owns authored text runs
+    // and effects. Pair them by presentation identity, never by text alone.
+    internal static void ApplyHierarchy3AuthoredVisuals(SmartArtShape smart, IReadOnlyList<SlideShape> shapes,
+        IReadOnlyDictionary<uint, string>? cacheIds, XDocument? drawing)
+    {
+        if (cacheIds is null || drawing?.Root?.Element(Dsp + "spTree") is not { } tree)
+            return;
+        var elements = tree.Elements().Where(IsDrawingShapeElement).ToArray();
+        if (elements.Length != smart.FallbackShapes.Count ||
+            elements.Any(e => e.Name != Dsp + "sp" && e.Name != Dsp + "cxnSp"))
+            return;
+        var sources = new Dictionary<string, SlideShape>(StringComparer.Ordinal);
+        for (int i = 0; i < elements.Length; i++)
+            if ((string?)elements[i].Attribute("modelId") is { } id && !sources.TryAdd(id, smart.FallbackShapes[i]))
+                return;
+        foreach (var shape in shapes)
+        {
+            if (!cacheIds.TryGetValue(shape.Id, out var id) || !sources.TryGetValue(id, out var source) ||
+                source.PlainText != shape.PlainText)
+                continue;
+            var copy = SlideCloner.CloneShape(source);
+            if (copy.TextBody is not null) shape.TextBody = copy.TextBody;
+            shape.Effects = copy.Effects;
+        }
+    }
+
+    internal static void ApplyHierarchy3AuthoredVisuals(SmartArtShape smart, IReadOnlyList<SlideShape> shapes)
+    {
+        if (smart.Data is not { } data || !data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) ||
+            smart.DrawingPartPath is not { } path || !smart.Parts.TryGetValue(path, out var drawingPart) ||
+            FindDataPart(smart) is not { } dataPart)
+            return;
+        try
+        {
+            var dataXml = ParseXml(dataPart.Bytes);
+            if (!IsNativeHierarchy3(data, dataXml)) return;
+            ApplyHierarchy3AuthoredVisuals(smart, shapes, MapHierarchy3CacheIds(data, dataXml, shapes), ParseXml(drawingPart.Bytes));
+        }
+        catch (Exception ex) when (ex is FormatException or System.Xml.XmlException) { }
+    }
+
     private static string NewDiagramId() => Guid.NewGuid().ToString("B").ToUpperInvariant();
 
     private static bool IsNativeHierarchy3(SmartArtData data, XDocument document) =>
