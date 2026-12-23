@@ -7534,6 +7534,8 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedAutomationCells.Clear();
+        _nestedAutomationText.Clear();
         _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
@@ -9166,6 +9168,8 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedAutomationCells.Clear();
+        _nestedAutomationText.Clear();
         _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
@@ -13302,7 +13306,8 @@ public sealed partial class DocumentView : Control
                 var prCellHeight = prParagraphs.Sum(paragraph =>
                 {
                     var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW).Sum(line => line.Height)
+                    return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW, useRunFormatting: true,
+                            forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
                         + spacing.Before + spacing.After;
                 }) + NestedTablesHeight(cell, blockIndex, prInnerW) + prVerticalPad;
                 if (prCellHeight > prRowHeight)
@@ -13460,7 +13465,8 @@ public sealed partial class DocumentView : Control
                         : 0d).ToList();
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
-                    WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]))).ToList();
+                    WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
+                        useRunFormatting: true, forceBold: cellAppearance.EffectiveBold)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = lines.Sum(l => l.Height)
                     + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After)
@@ -13696,6 +13702,7 @@ public sealed partial class DocumentView : Control
 
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
                 // above) drives both the vertical-alignment free-space math and the content origin.
+                var cellEffectiveBold = EffectiveFillFor(r, cellIndex).EffectiveBold;
                 var paintMargins = ResolveCellMargins(cellModel);
                 var topPad = paintMargins.TopPt * PxPerPoint;
                 var leftPad = paintMargins.LeftPt * PxPerPoint;
@@ -13825,8 +13832,9 @@ public sealed partial class DocumentView : Control
                         lastPaintY = paintY;
                         var lineHeight = line.Height;
                         var tx = rect.Left + leftPad + markerInset + position.XShift;
-                        var bidi = line.AutomaticHyphenWidth == 0
-                            ? ShapeCellBidiLine(line.Items, fmt, cellParagraphFormat.Rtl) : null;
+                        var bidi = line.AutomaticHyphenWidth == 0 && pIdx < cellModel.Paragraphs.Count
+                            ? ShapeCellBidiLine(line.Items, cellModel.Paragraphs[pIdx], cellParagraphFormat.Rtl,
+                                cellEffectiveBold) : null;
                         if (bidi is not null)
                         {
                             var remaining = Math.Max(0, cellWidth - leftPad - paintMargins.RightPt * PxPerPoint
@@ -13863,13 +13871,15 @@ public sealed partial class DocumentView : Control
                             var ch = item.Ch;
                             var w = item.Width;
                             var hidden = item.Hidden;
-                            var itemFmt = item.Equation is not null && pIdx < cellModel.Paragraphs.Count
-                                ? ResolveRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx]) : fmt;
+                            var itemFmt = pIdx < cellModel.Paragraphs.Count
+                                ? ResolveCellRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx],
+                                    cellEffectiveBold) : fmt;
                             var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             var sourceRun = pIdx < cellModel.Paragraphs.Count
                                 ? cellModel.Paragraphs[pIdx].Runs[item.RunIndex] : null;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, paintY, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
+                                CommentId: sourceRun?.CommentId,
                                 Link: sourceRun is not null && (!string.IsNullOrEmpty(sourceRun.HyperlinkUrl)
                                     || !string.IsNullOrEmpty(sourceRun.HyperlinkAnchor))
                                     ? new LinkInfo(sourceRun.HyperlinkUrl, sourceRun.HyperlinkAnchor, sourceRun.HyperlinkTooltip) : null,
@@ -13877,6 +13887,8 @@ public sealed partial class DocumentView : Control
                                 IsTextElementContinuation: item.IsTextElementContinuation, Equation: item.Equation,
                                 EquationPlan: item.EquationPlan, Revision: sourceRun?.Revision ?? RevisionKind.None,
                                 RevisionAuthor: sourceRun?.RevisionAuthor,
+                                HasFormatRevision: sourceRun?.FormatRevision is not null,
+                                FormatRevisionAuthor: sourceRun?.FormatRevision?.Author,
                                 FootnoteId: sourceRun?.FootnoteId, EndnoteId: sourceRun?.EndnoteId,
                                 PageFieldRun: sourceRun is not null && (IsLivePageField(sourceRun) || IsLivePageReference(sourceRun)) ? sourceRun : null,
                                 SourceRun: sourceRun));
@@ -14818,12 +14830,19 @@ public sealed partial class DocumentView : Control
         return TableColumnLayoutPlanner.BuildContentAutoFitWidths(table, availableWidthDip, measurements);
     }
 
+    private RunFormatting ResolveCellRunFmt(Run run, Paragraph paragraph, bool forceBold)
+    {
+        var format = ResolveRunFmt(run, paragraph);
+        return forceBold ? format with { Bold = true } : format;
+    }
+
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
         Paragraph paragraph,
         RunFormatting fmt,
         double maxInner,
-        bool useRunFormatting = false)
+        bool useRunFormatting = false,
+        bool forceBold = false)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
@@ -14835,7 +14854,7 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
-            var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
+            var runFmt = useRunFormatting ? ResolveCellRunFmt(run, paragraph, forceBold) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.Equation is { } equation)
             {
@@ -14863,7 +14882,8 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            var hidden = IsTextHiddenInCurrentView(ResolveRunFmt(run, paragraph));
+            var hidden = IsTextHiddenInCurrentView(runFmt);
+            var revisionVisible = CurrentReviewDisplayPolicy.IsRevisionTextVisible(run.Revision);
             // A table cell paints through this wrap-measurement path, not DisplayCells -- so a simple
             // RunFieldKind field (DATE/PAGE/AUTHOR/...) inside a cell needs the same live-vs-locked
             // resolution DisplayCells applies for the body, or it stays frozen at its cached text there
@@ -14902,7 +14922,7 @@ public sealed partial class DocumentView : Control
                     && !char.IsControl(text[elementStart]);
                 var continuation = shaped && textIndex != elementStart;
                 var element = shaped && !continuation ? text[elementStart..elementEnd] : null;
-                var width = hidden || isHardBreak || continuation ? 0
+                var width = hidden || !revisionVisible || isHardBreak || continuation ? 0
                     : Build(element ?? glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 items.Add(new CellWrappedItem(
                     glyph,

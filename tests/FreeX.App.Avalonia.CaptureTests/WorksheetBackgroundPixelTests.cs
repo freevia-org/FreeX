@@ -196,4 +196,63 @@ public sealed class WorksheetBackgroundPixelTests
             }
             return true;
         }, CancellationToken.None);
+
+    [Fact]
+    public Task WorksheetShape_ClipsRichTextToItsRenderedBounds() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.ShowHeadings = false;
+                sheet.ShowGridlines = false;
+                var document = new DrawingShapeTextDocument(Enumerable.Range(0, 12)
+                    .Select(_ => new DrawingShapeTextParagraph(
+                        [new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "MMMMMMMM",
+                            style: new DrawingShapeTextRunStyle(FontSizePoints: 10, Bold: true, Color: new CellColor(255, 0, 0)))])));
+                sheet.DrawingShapes.Add(new DrawingShapeModel
+                {
+                    Anchor = new CellAddress(sheet.Id, 2, 2),
+                    Width = 120, Height = 30, Kind = DrawingShapeKind.Rectangle,
+                    FillColor = new CellColor(0, 0, 255), ShapeTextDocument = document
+                });
+                window.Session.UpdateViewportSize(180, 400);
+                var root = new global::Avalonia.Controls.Grid { Children = { window.RebuildSheetGridForTest() } };
+                root.Measure(new Size(400, 180));
+                root.Arrange(new Rect(0, 0, 400, 180));
+                using var rendered = new RenderTargetBitmap(new PixelSize(400, 180), new Vector(96, 96));
+                rendered.Render(root);
+                using var png = new MemoryStream();
+                rendered.Save(png);
+                using var bitmap = SKBitmap.Decode(png.ToArray());
+                var fill = new List<(int X, int Y)>();
+                var text = new List<(int X, int Y)>();
+                for (var y = 0; y < bitmap.Height; y++)
+                for (var x = 0; x < bitmap.Width; x++)
+                {
+                    var pixel = bitmap.GetPixel(x, y);
+                    if (pixel.Blue > 240 && pixel.Red < 20 && pixel.Green < 20) fill.Add((x, y));
+                    if (pixel.Red > 200 && pixel.Green < 80 && pixel.Blue < 80) text.Add((x, y));
+                }
+                fill.Should().NotBeEmpty("the authored shape fill must render");
+                text.Should().NotBeEmpty("the authored rich text must render");
+                var left = fill.Min(p => p.X);
+                var right = fill.Max(p => p.X);
+                var top = fill.Min(p => p.Y);
+                var bottom = fill.Max(p => p.Y);
+                // The rectangle geometry is inset from its layout bounds by the outline.
+                var outside = text.Count(p => p.X < left - 3 || p.X > right + 3 ||
+                    p.Y < top - 3 || p.Y > bottom + 3);
+                outside.Should().Be(0, "rich text must stay inside the shape with fill bounds {0},{1} to {2},{3} and text bounds {4},{5} to {6},{7}",
+                    left, top, right, bottom, text.Min(p => p.X), text.Min(p => p.Y), text.Max(p => p.X), text.Max(p => p.Y));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
 }
