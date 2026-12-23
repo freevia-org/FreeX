@@ -3567,7 +3567,8 @@ public static class SmartArtLayoutEngine
                 visibleData.Nodes.Add(visibleNode);
         }
 
-        if (visibleData.Nodes.Count != 2)
+        if (visibleData.Nodes.Count != 2 ||
+            visibleData.Nodes.Any(root => root.Children.Count > 2 || root.Children.Any(child => child.Children.Count > 0)))
             return LayoutHorizontalHierarchy(visibleData, fx, fy, fcx, fcy, stylePlan);
 
         var rootW = Math.Max((long)(fcx * 0.25243), 1L);

@@ -1,11 +1,109 @@
 using Free.Shared.Shell;
 using FreeP.Core.IO;
+using FreeP.Core.Model;
 using System.Text;
+using System.Xml.Linq;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationSmartArtTextPaneSessionTests
 {
+    [Theory]
+    [InlineData(SmartArtNodeEditKind.AddSiblingAfter)]
+    [InlineData(SmartArtNodeEditKind.Remove)]
+    [InlineData(SmartArtNodeEditKind.MoveDown)]
+    public void ImportedHierarchy3_SiblingEditsPreserveNativeGraphAcrossUndoAndReopen(SmartArtNodeEditKind kind)
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var original = shape.SmartArt!;
+        static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
+            nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+        var target = Flatten(original.Data!.Nodes).Single(n => n.Text == "VP Sales");
+        var dataPath = original.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).PartPath;
+        var originalBytes = original.Parts[dataPath].Bytes.ToArray();
+        var otherParts = original.Parts.Where(p => p.Key != dataPath && p.Key != original.DrawingPartPath)
+            .ToDictionary(p => p.Key, p => p.Value.Bytes.ToArray());
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        session.SelectModel(target.ModelId);
+
+        var result = session.ApplyAction(kind);
+        result.Applied.Should().BeTrue(result.Message);
+        var changed = shape.SmartArt!;
+        var expected = Flatten(changed.Data!.Nodes).Select(n => (n.ModelId, n.Text)).ToArray();
+        changed.Parts[dataPath].Bytes.Should().NotEqual(originalBytes);
+        foreach (var (key, bytes) in otherParts)
+            changed.Parts[key].Bytes.Should().Equal(bytes);
+
+        XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+        var graph = XDocument.Parse(Encoding.UTF8.GetString(changed.Parts[dataPath].Bytes));
+        var points = graph.Descendants(d + "pt").ToDictionary(p => (string)p.Attribute("modelId")!);
+        points.Values.Should().Contain(p => (string?)p.Attribute("type") == "doc");
+        points.Values.Should().Contain(p => (string?)p.Attribute("type") == "pres");
+        foreach (var edge in graph.Descendants(d + "cxn"))
+        {
+            points.Should().ContainKey((string)edge.Attribute("srcId")!);
+            points.Should().ContainKey((string)edge.Attribute("destId")!);
+        }
+        XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        var cache = XDocument.Parse(Encoding.UTF8.GetString(changed.Parts[changed.DrawingPartPath!].Bytes));
+        var cacheIds = cache.Descendants(dsp + "sp").Select(s => (string)s.Attribute("modelId")!).ToArray();
+        cacheIds.Should().NotBeEmpty().And.OnlyHaveUniqueItems();
+        foreach (var id in cacheIds)
+            ((string?)points[id].Attribute("type")).Should().Be("pres");
+        var parent = Flatten(changed.Data.Nodes).Single(n => n.Children.Any(c => c.ModelId == target.ModelId) ||
+            (kind == SmartArtNodeEditKind.Remove && n.Children.Any(c => c.Text == "VP Engineering")));
+        foreach (var (child, index) in parent.Children.Select((child, index) => (child, index)))
+        {
+            var edge = graph.Descendants(d + "cxn").Single(e => ((string?)e.Attribute("type") ?? "parOf") == "parOf" &&
+                (string?)e.Attribute("srcId") == parent.ModelId && (string?)e.Attribute("destId") == child.ModelId);
+            ((string?)edge.Attribute("srcOrd")).Should().Be(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        editor.Undo();
+        shape.SmartArt!.Parts[dataPath].Bytes.Should().Equal(originalBytes);
+        editor.Redo();
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(presentation, stream);
+        stream.Position = 0;
+        var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+        Flatten(reopened.Data!.Nodes).Select(n => (n.ModelId, n.Text)).Should().Equal(expected);
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_OutlineInsertUsesNewIdentityAndRejectsSubtreeRemoval()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
+            nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+        var nodes = Flatten(shape.SmartArt!.Data!.Nodes).ToArray();
+        var root = nodes.Single(n => n.Text == "CEO");
+        session.SelectModel(root.ModelId);
+        session.ApplyAction(SmartArtNodeEditKind.Remove).Applied.Should().BeFalse();
+        Flatten(shape.SmartArt.Data.Nodes).Select(n => n.ModelId).Should().Equal(nodes.Select(n => n.ModelId));
+
+        var rows = nodes.Select(n => new SmartArtTextPaneOutlineRow(n.Text, n.Level, n.IsAssistant, n.ModelId)).ToList();
+        rows.Insert(Array.FindIndex(nodes, n => n.Text == "VP Sales") + 1,
+            new SmartArtTextPaneOutlineRow("VP Operations", 1, false, null));
+        var result = session.ApplyOutline(rows);
+        result.Applied.Should().BeTrue(result.Message);
+        var inserted = Flatten(shape.SmartArt.Data!.Nodes).Single(n => n.Text == "VP Operations");
+        Guid.TryParse(inserted.ModelId, out _).Should().BeTrue();
+        editor.Undo();
+        Flatten(shape.SmartArt.Data!.Nodes).Select(n => n.ModelId).Should().Equal(nodes.Select(n => n.ModelId));
+        editor.Redo();
+        Flatten(shape.SmartArt.Data!.Nodes).Single(n => n.Text == "VP Operations").ModelId.Should().Be(inserted.ModelId);
+    }
+
     [Fact]
     public void Refresh_ProjectsRendererReadyPaneStateAndNormalizesSelection()
     {
