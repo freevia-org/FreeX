@@ -148,6 +148,14 @@ public static partial class SmartArtEditingPlanner
                 oldNodes[id].Node.IsAssistant != newNodes[id].Node.IsAssistant))
             return false;
 
+        // A reparent may shift sibling indices, but must not also reorder
+        // unrelated siblings. Compare relative order after excluding the moved leaf.
+        if (reparented.Length == 1 && oldNodes.Keys.Where(id => id != reparented[0])
+            .GroupBy(id => oldNodes[id].Parent)
+            .Any(group => !group.OrderBy(id => oldNodes[id].Index)
+                .SequenceEqual(group.OrderBy(id => newNodes[id].Index))))
+            return false;
+
         static string? Attr(XElement element, string name) => (string?)element.Attribute(name);
         static string? Type(XElement element) => Attr(element, "type") ?? "parOf";
         var pointList = points.Elements(Dgm + "pt").ToArray();
@@ -159,6 +167,15 @@ public static partial class SmartArtEditingPlanner
         var pointById = pointList.ToDictionary(e => Attr(e, "modelId")!, StringComparer.Ordinal);
         if (oldNodes.Keys.Any(id => !pointById.ContainsKey(id)))
             return false;
+
+        var changedPresentationParents = new HashSet<string>(StringComparer.Ordinal);
+        void MarkPresentationParents(IEnumerable<XElement> removedEdges, IEnumerable<XElement> removedPoints)
+        {
+            var ids = removedPoints.Select(p => Attr(p, "modelId")).ToHashSet(StringComparer.Ordinal);
+            foreach (var edge in removedEdges.Where(e => Type(e) == "presParOf"))
+                if (Attr(edge, "srcId") is { } source && !ids.Contains(source))
+                    changedPresentationParents.Add(source);
+        }
 
         if (reparented.Length == 1)
         {
@@ -256,6 +273,7 @@ public static partial class SmartArtEditingPlanner
                         attribute.Value = replacement;
                 return clone;
             }
+            MarkPresentationParents(oldEdges, oldPoints);
             foreach (var edge in oldEdges) edge.Remove();
             foreach (var point in oldPoints) point.Remove();
             foreach (var point in templatePoints)
@@ -266,6 +284,8 @@ public static partial class SmartArtEditingPlanner
                 if (Type(edge) == "presParOf" && !remap.ContainsKey(Attr(edge, "srcId") ?? ""))
                 {
                     var source = Attr(edge, "srcId");
+                    if (source is null) return false;
+                    changedPresentationParents.Add(source);
                     if (!int.TryParse(Attr(edge, "srcOrd"), NumberStyles.None, CultureInfo.InvariantCulture, out var order))
                         return false;
                     foreach (var sibling in connections.Elements(Dgm + "cxn").Where(e =>
@@ -316,6 +336,7 @@ public static partial class SmartArtEditingPlanner
         {
             if (!TryLeaf(removed[0], out var ownedPoints, out var ownedEdges))
                 return false;
+            MarkPresentationParents(ownedEdges, ownedPoints);
             foreach (var edge in ownedEdges) edge.Remove();
             foreach (var point in ownedPoints) point.Remove();
         }
@@ -358,6 +379,8 @@ public static partial class SmartArtEditingPlanner
                 if (Type(edge) == "presParOf" && !remap.ContainsKey(Attr(edge, "srcId") ?? ""))
                 {
                     var source = Attr(edge, "srcId");
+                    if (source is null) return false;
+                    changedPresentationParents.Add(source);
                     if (!int.TryParse(Attr(edge, "srcOrd"), NumberStyles.None, CultureInfo.InvariantCulture, out var order))
                         return false;
                     foreach (var sibling in connections.Elements(Dgm + "cxn").Where(e =>
@@ -412,6 +435,20 @@ public static partial class SmartArtEditingPlanner
             var ordered = branches.OrderBy(e => newNodes[owners[Attr(e, "destId")!]].Index)
                 .ThenBy(e => int.Parse(Attr(e, "srcOrd")!, CultureInfo.InvariantCulture)).ToArray();
             for (var i = 0; i < ordered.Length; i++) ordered[i].SetAttributeValue("srcOrd", orders[i]);
+        }
+
+        // Removed branches leave holes at their former presentation parent.
+        // Compact only touched parents, including non-node presentation children.
+        foreach (var source in changedPresentationParents)
+        {
+            var siblings = connections.Elements(Dgm + "cxn")
+                .Where(e => Type(e) == "presParOf" && Attr(e, "srcId") == source)
+                .Select(e => (Edge: e, Ordinal: int.TryParse(Attr(e, "srcOrd"), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out var ordinal) ? ordinal : -1))
+                .OrderBy(item => item.Ordinal).ToArray();
+            if (siblings.Any(item => item.Ordinal < 0) || siblings.Select(item => item.Ordinal).Distinct().Count() != siblings.Length)
+                return false;
+            for (int i = 0; i < siblings.Length; i++) siblings[i].Edge.SetAttributeValue("srcOrd", i);
         }
 
         // Style indices are scoped to the style label, including empty template
