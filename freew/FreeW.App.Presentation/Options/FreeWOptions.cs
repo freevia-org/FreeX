@@ -32,6 +32,9 @@ public sealed class FreeWOptions : IBasicApplicationOptions, IApplicationOptions
     /// <summary>UI language placeholder (empty = follow the system culture). Reserved for a future picker.</summary>
     public string UiLanguage { get; set; } = SystemDefaultLanguage;
 
+    /// <summary>Include authored page background colors when printing.</summary>
+    public bool PrintBackgroundColorsAndImages { get; set; }
+
     /// <summary>
     /// Master switch for as-you-type smart typing (Word's "AutoCorrect"). When off the editor performs no
     /// AutoCorrect / AutoFormat transforms at all, regardless of <see cref="AutoFormat"/>.
@@ -83,6 +86,7 @@ public sealed class FreeWOptions : IBasicApplicationOptions, IApplicationOptions
         RecentFilesCap = RecentFilesCap,
         DefaultSaveFormat = DefaultSaveFormat,
         UiLanguage = UiLanguage,
+        PrintBackgroundColorsAndImages = PrintBackgroundColorsAndImages,
         AutoCorrectEnabled = AutoCorrectEnabled,
         AutoFormat = AutoFormat,
         AutoCorrect = AutoCorrect,
