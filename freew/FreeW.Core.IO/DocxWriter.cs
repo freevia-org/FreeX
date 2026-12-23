@@ -834,16 +834,25 @@ public static partial class DocxWriter
         var linkRequiredSlots = CollectLinkRequiredHeaderFooters(document);
         var watermarkResets = new HashSet<(PageSettings Page, HeaderFooterType Type)>();
         var inheritedWatermarks = new HashSet<HeaderFooterType>();
-        var orderedPages = document.Blocks.OfType<Paragraph>()
+        var orderedSections = document.Blocks.OfType<Paragraph>()
             .Where(p => p.SectionBreak is not null)
-            .Select(p => p.SectionBreak!.Page).Append(document.Page);
-        foreach (var page in orderedPages)
+            .Select(p => (p.SectionBreak!.Page, p.SectionBreak.HeadersFooters))
+            .Append((document.Page, document.FinalSectionHeadersFooters));
+        foreach (var (page, headers) in orderedSections)
         {
             foreach (var type in new[] { HeaderFooterType.Default, HeaderFooterType.Even, HeaderFooterType.First })
             {
-                if (ResolveWordVisibleWatermark(page) is not null)
+                var header = type switch
                 {
-                    if (type == HeaderFooterType.Default
+                    HeaderFooterType.Even => headers.EvenHeader,
+                    HeaderFooterType.First => headers.FirstHeader,
+                    _ => headers.Header
+                };
+                if (page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default && header is null)
+                    continue;
+                if (ResolveHeaderWatermark(page, type, header) is not null)
+                {
+                    if (page.UseHeaderWatermarkVariants || type == HeaderFooterType.Default
                         || type == HeaderFooterType.Even && page.DifferentOddEvenPages
                         || type == HeaderFooterType.First && page.DifferentFirstPage)
                         inheritedWatermarks.Add(type);
@@ -860,12 +869,13 @@ public static partial class DocxWriter
             // discovery order. We therefore reserve indices 1 (default) and 2 (even) for the final section.
             void AddPart(bool isHeader, HeaderFooterType type, HeaderFooter? content)
             {
-                var watermark = isHeader ? ResolveWordVisibleWatermark(page) : null;
+                var watermark = isHeader ? ResolveHeaderWatermark(page, type, content) : null;
                 var hasWatermark = watermark is not null;
                 // A blank header/footer is normally not worth a part -- except when the section owns it
                 // precisely to STOP inheriting an earlier section's content ("Link to Previous" off). Without
                 // its own reference Word (and our reader) would treat the section as linked again.
-                var keepsSectionUnlinked = content is not null && linkRequiredSlots.Contains(content);
+                var keepsSectionUnlinked = content is not null && (linkRequiredSlots.Contains(content)
+                    || isHeader && page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default);
                 var resetsWatermark = isHeader && watermarkResets.Contains((page, type));
                 if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked && !resetsWatermark)
                     return;
@@ -933,11 +943,13 @@ public static partial class DocxWriter
             // when a LATER section turns the flag on and is linked to previous it inherits exactly that part,
             // so dropping it would silently blank the later section after a save/reopen (linkRequiredSlots).
             if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!)
+                || page.UseHeaderWatermarkVariants && hf.EvenHeader is not null
                 || watermarkResets.Contains((page, HeaderFooterType.Even)))
                 AddPart(isHeader: true, HeaderFooterType.Even, hf.EvenHeader);
             if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenFooter!))
                 AddPart(isHeader: false, HeaderFooterType.Even, hf.EvenFooter);
             if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!)
+                || page.UseHeaderWatermarkVariants && hf.FirstHeader is not null
                 || watermarkResets.Contains((page, HeaderFooterType.First)))
                 AddPart(isHeader: true, HeaderFooterType.First, hf.FirstHeader);
             if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstFooter!))
@@ -1025,9 +1037,19 @@ public static partial class DocxWriter
     // A custom FreeW text-watermark property is editable metadata, not a Word-visible watermark by
     // itself. Keep the distinction on save: an imported package with no VML shape must not gain one.
     // Explicit disabled VML remains materialized because its retained source payload is authoritative.
-    private static WatermarkOptions? ResolveWordVisibleWatermark(PageSettings page)
+    private static WatermarkOptions? ResolveHeaderWatermark(PageSettings page, HeaderFooterType type, HeaderFooter? header)
     {
-        var watermark = page.EffectiveWatermark;
+        var watermark = page.UseHeaderWatermarkVariants && type != HeaderFooterType.Default
+            ? header?.WatermarkOptions
+            : page.EffectiveWatermark;
+        return ResolveWordVisibleWatermark(watermark);
+    }
+
+    private static WatermarkOptions? ResolveWordVisibleWatermark(PageSettings page) =>
+        ResolveWordVisibleWatermark(page.EffectiveWatermark);
+
+    private static WatermarkOptions? ResolveWordVisibleWatermark(WatermarkOptions? watermark)
+    {
         if (watermark is not { IsPicture: false, NativeVmlTextPathEnabled: false })
             return watermark;
 

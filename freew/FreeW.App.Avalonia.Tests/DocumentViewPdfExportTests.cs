@@ -2388,6 +2388,36 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_UsesFirstAndEvenHeaderWatermarks()
+        => Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 260;
+            doc.Page.HeightPt = 180;
+            doc.Page.MarginTopPt = 18;
+            doc.Page.MarginBottomPt = 18;
+            doc.Page.DifferentFirstPage = true;
+            doc.Page.DifferentOddEvenPages = true;
+            doc.Page.UseHeaderWatermarkVariants = true;
+            doc.Page.WatermarkOptions = new WatermarkOptions("DEFAULT");
+            doc.FirstHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("FIRST") };
+            doc.EvenHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("EVEN") };
+            for (var i = 0; i < 30; i++)
+                doc.Blocks.Add(new Paragraph($"Body line {i}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThanOrEqualTo(3);
+            for (var i = 0; i < pages.Count; i++)
+            {
+                var marks = FlattenPdfOps(pages[i].Ops).OfType<PdfText>()
+                    .Select(text => text.Text).Where(text => text is "FIRST" or "EVEN" or "DEFAULT");
+                marks.Should().Equal(i == 0 ? "FIRST" : i % 2 == 1 ? "EVEN" : "DEFAULT");
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_UsesOwningSectionWatermark()
         => Session.Dispatch(() =>
         {

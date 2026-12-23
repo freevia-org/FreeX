@@ -341,6 +341,42 @@ public class WatermarkOptionsRoundTripTests
     // ── WatermarkOptions full round-trip ──────────────────────────────────
 
     [Fact]
+    public void HeaderWatermarkVariants_RoundTripWithExplicitBlankAndInheritance()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Page.DifferentFirstPage = true;
+        doc.Page.DifferentOddEvenPages = true;
+        doc.Page.UseHeaderWatermarkVariants = true;
+        doc.Page.WatermarkOptions = new WatermarkOptions("DEFAULT");
+        doc.Blocks.Add(new Paragraph("First section")
+        {
+            SectionBreak = new Section(new PageSettings
+            {
+                DifferentFirstPage = true,
+                DifferentOddEvenPages = true,
+                UseHeaderWatermarkVariants = true,
+                WatermarkOptions = new WatermarkOptions("DEFAULT")
+            }, SectionBreakKind.NextPage)
+            {
+                HeadersFooters = new SectionHeadersFooters
+                {
+                    FirstHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("FIRST") },
+                    EvenHeader = new HeaderFooter()
+                }
+            }
+        });
+        doc.Blocks.Add(new Paragraph("Last section"));
+
+        var loaded = RoundTrip(doc);
+        loaded.Page.UseHeaderWatermarkVariants.Should().BeTrue();
+        loaded.FirstHeader.Should().BeNull(); // linked to the preceding section
+        loaded.Sections[0].HeadersFooters.FirstHeader!.WatermarkOptions!.Text.Should().Be("FIRST");
+        loaded.Sections[0].HeadersFooters.EvenHeader!.WatermarkOptions.Should().BeNull();
+        RoundTrip(loaded).Sections[0].HeadersFooters.FirstHeader!.WatermarkOptions!.Text.Should().Be("FIRST");
+    }
+
+    [Fact]
     public void SectionWatermarks_RoundTripWithoutLeakingIntoUnmarkedSections()
     {
         var doc = TextDocument.CreateEmpty();

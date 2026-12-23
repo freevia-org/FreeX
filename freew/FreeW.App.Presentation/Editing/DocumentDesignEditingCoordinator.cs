@@ -124,6 +124,7 @@ public sealed class DocumentDesignEditingCoordinator
             {
                 page.WatermarkOptions = options;
                 page.Watermark = null;
+                page.UseHeaderWatermarkVariants = false;
             },
             sectionIndex,
             "Watermark");
