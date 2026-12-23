@@ -11,6 +11,8 @@ public sealed record OptionsDialogInput(
     IReadOnlyCollection<OptionsDialogToggleKind> CheckedToggles,
     IReadOnlyCollection<OptionsDialogReplacementInput> Replacements)
 {
+    public bool? PrintBackgroundColorsAndImages { get; init; }
+
     public static OptionsDialogInput Capture(
         string? recentFilesCapText,
         string? format,

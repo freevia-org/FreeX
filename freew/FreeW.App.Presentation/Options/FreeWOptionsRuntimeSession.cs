@@ -39,6 +39,7 @@ public sealed class FreeWOptionsRuntimeSession
         LiveOptions.RecentFilesCap = editedOptions.RecentFilesCap;
         LiveOptions.DefaultSaveFormat = editedOptions.DefaultSaveFormat;
         LiveOptions.UiLanguage = editedOptions.UiLanguage;
+        LiveOptions.PrintBackgroundColorsAndImages = editedOptions.PrintBackgroundColorsAndImages;
         LiveOptions.AutoCorrectEnabled = editedOptions.AutoCorrectEnabled;
         LiveOptions.AutoFormat = editedOptions.AutoFormat;
         LiveOptions.AutoCorrect = editedOptions.AutoCorrect;
@@ -87,6 +88,9 @@ public sealed class FreeWOptionsRuntimeSession
     {
         BasicApplicationOptionsMerge.MergeOntoFreshLoad(freshFromDisk, openTimeSnapshot, edited);
 
+        if (edited.PrintBackgroundColorsAndImages != openTimeSnapshot.PrintBackgroundColorsAndImages)
+            freshFromDisk.PrintBackgroundColorsAndImages = edited.PrintBackgroundColorsAndImages;
+
         if (edited.AutoCorrectEnabled != openTimeSnapshot.AutoCorrectEnabled)
             freshFromDisk.AutoCorrectEnabled = edited.AutoCorrectEnabled;
         if (edited.AutoFormat != openTimeSnapshot.AutoFormat)
@@ -115,6 +119,7 @@ public sealed class FreeWOptionsRuntimeSession
         target.RecentFilesCap = source.RecentFilesCap;
         target.DefaultSaveFormat = source.DefaultSaveFormat;
         target.UiLanguage = source.UiLanguage;
+        target.PrintBackgroundColorsAndImages = source.PrintBackgroundColorsAndImages;
         target.AutoCorrectEnabled = source.AutoCorrectEnabled;
         target.AutoFormat = source.AutoFormat;
         target.AutoCorrect = source.AutoCorrect;

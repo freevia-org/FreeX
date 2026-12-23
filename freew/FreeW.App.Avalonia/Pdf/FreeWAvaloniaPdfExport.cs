@@ -36,7 +36,8 @@ public static class FreeWAvaloniaPdfExport
     public static FreeWAvaloniaPdfExportResult Save(
         DocumentView view,
         Stream stream,
-        PrintSelection selection)
+        PrintSelection selection,
+        bool includePageBackground = false)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(stream);
@@ -44,7 +45,7 @@ public static class FreeWAvaloniaPdfExport
         if (!stream.CanWrite)
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
-        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(includePageBackground: false), selection), stream);
+        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(includePageBackground), selection), stream);
     }
 
     private static FreeWAvaloniaPdfExportResult Write(PdfContentDocument document, Stream stream)
