@@ -11317,10 +11317,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             target = resolved;
         }
 
-        var rowDelta = GetCellIndexDelta(current.Row, target.Row);
-        var colDelta = GetCellIndexDelta(current.Col, target.Col);
-        if (rowDelta != 0 || colDelta != 0)
-            _session.MoveActiveCell(rowDelta, colDelta);
+        // Selecting a merged destination must select its full rectangle, as worksheet
+        // navigation does. Range commands after the edit then see the entire merge.
+        MoveOrExtendActiveCellTo(target, extendSelection: false);
         BroadcastIfViewportChanged(previousOrigin);
     }
 
@@ -17065,6 +17064,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var historyList = new ListBox
         {
             ItemsSource = BuildGoToReferenceChoices(defaultReference),
+            // Label.Target and the dialog mnemonic must focus the list itself, as WPF does.
+            Focusable = true,
             MinHeight = GoToDialogVisualMetrics.HistoryListMinHeight,
             Margin = new Thickness(0, GoToDialogVisualMetrics.HistoryListTopMargin, 0, 0),
         };
@@ -17085,7 +17086,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var specialButton = new Button
         {
-            Content = StripDisplayMnemonic(UiText.Get("GoTo_Special")),
+            Content = UiText.Get("GoTo_Special"),
             Width = GoToDialogVisualMetrics.SpecialButtonWidth,
             MinWidth = GoToDialogVisualMetrics.SpecialButtonWidth,
         };
@@ -17149,7 +17150,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         acceptButton.Click += (_, _) => AcceptReference();
         cancelButton.Click += (_, _) => dialog.Close();
-        specialButton.Click += (_, _) => RunGuarded(async () =>
+        void OpenSpecial() => RunGuarded(async () =>
         {
             var special = await ShowGoToSpecialInputDialogAsync();
             if (special is null)
@@ -17158,6 +17159,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             result = new GoToDialogResult(Reference: null, special.Kind, special.Options);
             dialog.Close();
         });
+        specialButton.Click += (_, _) => OpenSpecial();
         inputBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -17187,9 +17189,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GoToDialogVisualMetrics.HistoryColumnWidth) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var historyLabel = new TextBlock
+        var historyLabel = new Label
         {
-            Text = StripDisplayMnemonic(UiText.Get("GoTo_GoTo2")),
+            Content = new global::Avalonia.Controls.Primitives.AccessText { Text = UiText.Get("GoTo_GoTo2") },
+            Target = historyList,
+            Padding = new Thickness(0),
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Margin = new Thickness(0, 0, GoToDialogVisualMetrics.HistoryLabelRightMargin, GoToDialogVisualMetrics.HistoryLabelBottomMargin),
         };
@@ -17201,14 +17205,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetColumnSpan(historyList, 2);
         root.Children.Add(historyList);
 
-        var referenceLabel = new TextBlock
+        var referenceLabel = new Label
         {
-            Text = StripDisplayMnemonic(UiText.Get("GoTo_Reference")),
+            Content = new global::Avalonia.Controls.Primitives.AccessText { Text = UiText.Get("GoTo_Reference") },
+            Target = inputBox,
+            Padding = new Thickness(0),
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Margin = new Thickness(0, GoToDialogVisualMetrics.ReferenceLabelTopMargin, GoToDialogVisualMetrics.ReferenceLabelRightMargin, GoToDialogVisualMetrics.ReferenceLabelBottomMargin),
         };
         Grid.SetRow(referenceLabel, 2);
         root.Children.Add(referenceLabel);
+        AutomationProperties.SetLabeledBy(historyList, historyLabel);
+        AutomationProperties.SetLabeledBy(inputBox, referenceLabel);
+        AutomationProperties.SetAccessKey(historyList, ShellStringText.CreateAcceleratorKey(UiText.Get("GoTo_GoTo2")));
+        AutomationProperties.SetAccessKey(inputBox, ShellStringText.CreateAcceleratorKey(UiText.Get("GoTo_Reference")));
 
         inputBox.Margin = new Thickness(0, GoToDialogVisualMetrics.ReferenceInputTopMargin, 0, GoToDialogVisualMetrics.ReferenceInputBottomMargin);
         Grid.SetRow(inputBox, 2);
@@ -17220,6 +17230,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         root.Children.Add(buttonRow);
 
         dialog.Content = root;
+        InstallDialogMnemonics(dialog,
+        [
+            (UiText.Get("GoTo_GoTo2"), historyList, () => { historyList.Focus(); }),
+            (UiText.Get("GoTo_Reference"), inputBox, () => AvaloniaCompactDialogChrome.FocusAndSelect(inputBox)),
+            (UiText.Get("GoTo_Special"), specialButton, OpenSpecial),
+        ]);
         dialog.Opened += (_, _) =>
         {
             AvaloniaCompactDialogChrome.FocusAndSelect(inputBox);
@@ -22517,14 +22533,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             editor.CaretIndex + Math.Max(0, edit.SelectionLength),
             editor.CaretIndex,
             edit.Text.Length);
-    }
-
-    private static int GetCellIndexDelta(uint current, uint target)
-    {
-        var delta = (long)target - current;
-        return delta >= 0
-            ? (int)Math.Min(int.MaxValue, delta)
-            : -(int)Math.Min(int.MaxValue, -delta);
     }
 
     private bool CommitFormulaBox()
