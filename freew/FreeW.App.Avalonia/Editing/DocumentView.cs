@@ -3814,6 +3814,17 @@ public sealed partial class DocumentView : Control
 
     // ---- PDF export ------------------------------------------------------------------------------
 
+    internal DocumentView CreatePrintView(TextDocument document)
+    {
+        var view = new DocumentView
+        {
+            _reviewDisplayState = _reviewDisplayState,
+            ShowMarkupBalloons = ShowMarkupBalloons
+        };
+        view.LoadDocument(document);
+        return view;
+    }
+
     /// <summary>
     /// Builds the app-agnostic shared <see cref="Free.Shared.Pdf.PdfContentDocument"/> draw-op model
     /// from the current layout (the same placed glyphs the editor renders). This is FreeW Avalonia's
@@ -3839,13 +3850,8 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView
-            {
-                ViewMode = DocumentViewMode.PrintLayout,
-                _reviewDisplayState = _reviewDisplayState,
-                ShowMarkupBalloons = ShowMarkupBalloons
-            };
-            printView.LoadDocument(_doc);
+            var printView = CreatePrintView(_doc);
+            printView.ViewMode = DocumentViewMode.PrintLayout;
             return printView.BuildPdfContent(includePageBackground);
         }
 
@@ -27326,17 +27332,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a whole blank page after the caret block using the shared Word-compatible page-break pair.
+    /// Insert a blank page at the body selection as one undoable structural edit.
     /// </summary>
     public void InsertBlankPage()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlocksAfter(
-            _caret.Block,
-            DocumentOps.BuildBlankPage(),
-            "Insert Blank Page");
+        if (_editingSession.TryInsertBodyBlankPage(CurrentBodyTextRange(), out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
