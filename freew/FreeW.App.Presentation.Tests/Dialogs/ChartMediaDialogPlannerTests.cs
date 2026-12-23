@@ -7,6 +7,31 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class ChartMediaDialogPlannerTests
 {
     [Fact]
+    public void EditingChartRows_PreservesParentGroupsAcrossRenamesDeletionAndSorting()
+    {
+        var seed = Chart.Create(ChartKind.Column, ["A", "B", "C", "D"], [1, 2, 3, 4]);
+        seed.CategoryParentLevels.Add(["First", null, "Second", null]);
+        seed.CategoryParentLevels.Add(["2024", null, "2025", null]);
+        var state = InsertChartDialogPlanner.BuildInitialState(seed, CultureInfo.InvariantCulture);
+        var rows = new[]
+        {
+            state.Rows[3] with { Category = "Renamed" },
+            state.Rows[1],
+            new InsertChartDialogRow("New", ["5"]),
+            state.Rows[2]
+        };
+
+        InsertChartDialogPlanner.TryBuildResult(ChartKind.Column, ChartGrouping.Standard, null,
+            state.SeriesNames, rows, CultureInfo.InvariantCulture, null, seed, out var result, out var error)
+            .Should().BeTrue();
+        error.Should().BeNull();
+        result!.Categories.Should().Equal("Renamed", "B", "New", "C");
+        result.CategoryParentLevels[0].Should().Equal("Second", "First", null, "Second");
+        result.CategoryParentLevels[1].Should().Equal("2025", "2024", null, "2025");
+        seed.CategoryParentLevels[0][0].Should().Be("First");
+    }
+
+    [Fact]
     public void InsertChartChromeResolvesThroughSharedResources()
     {
         var text = InsertChartDialogPlanner.ResolveText(key => $"localized:{key}");

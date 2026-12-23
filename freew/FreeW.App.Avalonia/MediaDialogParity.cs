@@ -485,6 +485,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         public required IReadOnlyList<TextBox> Values { get; init; }
         public required IReadOnlyList<TextBox> BubbleSizes { get; init; }
         public required Grid View { get; init; }
+        public int? OriginalCategoryIndex { get; init; }
     }
 
     private readonly ComboBox _kind;
@@ -522,7 +523,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         AvaloniaCompactDialogChrome.ApplyValidationStatus(_status, Chrome.Style, new Thickness(0, 6, 0, 0));
         BuildTableHeader();
         foreach (var row in state.Rows)
-            AddRow(row.Category, row.SeriesValues, row.BubbleSizes);
+            AddRow(row.Category, row.SeriesValues, row.BubbleSizes, row.OriginalCategoryIndex);
         UpdateBubbleColumns();
         _kind.SelectionChanged += (_, _) => UpdateBubbleColumns();
 
@@ -594,7 +595,7 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         _rowsPanel.Children.Add(header);
     }
 
-    private void AddRow(string category, IReadOnlyList<string> values, IReadOnlyList<string>? sizes = null)
+    private void AddRow(string category, IReadOnlyList<string> values, IReadOnlyList<string>? sizes = null, int? originalCategoryIndex = null)
     {
         var row = new Grid
         {
@@ -623,7 +624,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
             sizeBoxes.Add(box);
             AvaloniaLabeledFormRow.Place(row, box, 0, 1 + _seriesNames.Count + i);
         }
-        var controls = new RowControls { Category = categoryBox, Values = boxes, BubbleSizes = sizeBoxes, View = row };
+        var controls = new RowControls { Category = categoryBox, Values = boxes, BubbleSizes = sizeBoxes, View = row,
+            OriginalCategoryIndex = originalCategoryIndex };
         _rows.Add(controls);
         _rowsPanel.Children.Add(row);
         UpdateBubbleColumns();
@@ -691,7 +693,8 @@ internal sealed class InsertChartDialog : FreeWDialogWindow
         var chartType = InsertChartDialogPlanner.ChartTypeChoiceAt(_kind.SelectedIndex, UiText.Get);
         var rows = _rows.Select(row => new InsertChartDialogRow(row.Category.Text ?? string.Empty, row.Values.Select(box => box.Text ?? string.Empty).ToArray())
         {
-            BubbleSizes = row.BubbleSizes.Select(box => box.Text ?? string.Empty).ToArray()
+            BubbleSizes = row.BubbleSizes.Select(box => box.Text ?? string.Empty).ToArray(),
+            OriginalCategoryIndex = row.OriginalCategoryIndex
         });
         if (InsertChartDialogPlanner.TryBuildResult(
                 chartType.Kind,
