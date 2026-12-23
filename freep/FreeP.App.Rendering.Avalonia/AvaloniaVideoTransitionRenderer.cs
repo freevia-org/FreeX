@@ -64,6 +64,12 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushClip(new Rect(clip.X, clip.Y, clip.Width, clip.Height)))
                         context.DrawImage(to, bounds);
                     break;
+                case TransitionKind.Zoom:
+                    var zoom = (frame.ZoomPlan ?? throw new InvalidDataException("Missing Zoom plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    context.DrawImage(to, new Rect(zoom.X, zoom.Y, zoom.Width, zoom.Height));
+                    break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:
                     var state = SlideShowPushFrameStatePlanner.Build(frame.Playback, progress, bounds.Width, bounds.Height);
