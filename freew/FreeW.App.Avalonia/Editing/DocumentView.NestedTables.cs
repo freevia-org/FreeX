@@ -736,16 +736,28 @@ public sealed partial class DocumentView
             .ThenBy(stop => Math.Abs(stop.Caret.X - _nestedPreferredX.Value)).FirstOrDefault();
         if (target is null)
         {
-            // At a cell's edge, retain the visual column in the next editable row.
-            // Continuation cells have no caret stops, so merged rows are skipped naturally.
-            var row = NestedLeaf(current.Address).RowIndex;
+            // Follow the logical column through vertical merges rather than landing in
+            // an empty continuation cell or drifting into a neighboring column.
+            if (ResolveNestedTable(current) is not { } table)
+                return;
+            var leaf = NestedLeaf(current.Address);
+            var start = TableGridProjection.StartColumn(table.Rows[leaf.RowIndex], leaf.CellIndex);
+            var span = TableGridProjection.NormalizeSpan(table.Rows[leaf.RowIndex].Cells[leaf.CellIndex].GridSpan);
             var x = _nestedPreferredX.Value;
-            target = _nestedCaretStops.Where(stop => SameNestedTable(current, stop)
-                    && (direction < 0 ? NestedLeaf(stop.Address).RowIndex < row : NestedLeaf(stop.Address).RowIndex > row))
-                .OrderBy(stop => Math.Abs(NestedLeaf(stop.Address).RowIndex - row))
-                .ThenBy(stop => Math.Max(0, Math.Max(stop.Cell.Left - x, x - stop.Cell.Right)))
-                .ThenBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
-                .ThenBy(stop => Math.Abs(stop.Caret.X - x)).FirstOrDefault();
+            var fraction = current.Cell.Width > 0 ? (x - current.Cell.Left) / current.Cell.Width : 0;
+            var column = start + Math.Clamp((int)(fraction * span), 0, span - 1);
+            for (var row = leaf.RowIndex + direction; row >= 0 && row < table.Rows.Count; row += direction)
+            {
+                var projected = TableGridProjection.At(table.Rows[row], column);
+                if (projected is not { } cell || cell.Cell.VerticalMerge == VerticalMergeState.Continue)
+                    continue;
+                target = _nestedCaretStops.Where(stop => SameNestedTable(current, stop)
+                        && NestedLeaf(stop.Address).RowIndex == row && NestedLeaf(stop.Address).CellIndex == cell.CellIndex)
+                    .OrderBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
+                    .ThenBy(stop => Math.Abs(stop.Caret.X - x)).FirstOrDefault();
+                if (target is not null)
+                    break;
+            }
         }
         if (target is null)
             return;
