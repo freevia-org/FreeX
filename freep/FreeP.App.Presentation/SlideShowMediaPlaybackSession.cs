@@ -36,6 +36,8 @@ public sealed record SlideShowMediaPlaybackSnapshot(
 
 public sealed class SlideShowMediaPlaybackHandle
 {
+    private long _generation;
+
     internal SlideShowMediaPlaybackHandle(
         uint shapeId,
         MediaInfo media,
@@ -57,6 +59,8 @@ public sealed class SlideShowMediaPlaybackHandle
     public SlideShowMediaEntry? Entry { get; }
     public int BaseVolumePercent { get; internal set; }
     public int RemainingSlides { get; internal set; }
+    public long Generation => Interlocked.Read(ref _generation);
+    internal void SupersedeCompletion() => Interlocked.Increment(ref _generation);
     internal TimeSpan? PendingTrimSeek { get; set; }
     internal long TrimSeekTimestamp { get; set; }
     internal bool SeekAwaitingSubmission { get; set; }
@@ -204,6 +208,7 @@ public sealed class SlideShowMediaPlaybackSession
 
         try
         {
+            handle.SupersedeCompletion();
             if (handle.Port.IsPlaying)
                 handle.Port.Pause();
             else
@@ -231,6 +236,7 @@ public sealed class SlideShowMediaPlaybackSession
             return false;
         }
 
+        handle.SupersedeCompletion();
         return TrySeek(handle, position, out snapshot);
     }
 
@@ -250,6 +256,7 @@ public sealed class SlideShowMediaPlaybackSession
             return false;
         }
 
+        handle.SupersedeCompletion();
         return TrySeek(handle, position, out snapshot);
     }
 
@@ -320,11 +327,41 @@ public sealed class SlideShowMediaPlaybackSession
         return TrySeek(handle, handle.Port.Position, out snapshot);
     }
 
+    // Native completion can be queued before navigation disposes the player.
+    public bool TryHandleEnded(
+        SlideShowMediaPlaybackHandle handle,
+        long generation,
+        bool requireEndPosition,
+        out SlideShowMediaPlaybackSnapshot? snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        if (!_active.Contains(handle) || handle.Generation != generation ||
+            (requireEndPosition && !IsAtNativeEnd(handle.Port.Position, handle.Port.Duration)))
+        {
+            snapshot = null;
+            return false;
+        }
+
+        snapshot = HandleEnded(handle);
+        return true;
+    }
+
+    public static bool IsAtNativeEnd(TimeSpan position, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+            return true;
+
+        var tolerance = TimeSpan.FromTicks(Math.Min(duration.Ticks / 10, TimeSpan.FromMilliseconds(250).Ticks));
+        return position >= duration - tolerance;
+    }
+
     public SlideShowMediaPlaybackSnapshot HandleEnded(SlideShowMediaPlaybackHandle handle)
     {
         ArgumentNullException.ThrowIfNull(handle);
         if (!_active.Contains(handle))
-            return Snapshot(handle);
+            throw new InvalidOperationException("The media playback handle has been released.");
+
+        handle.SupersedeCompletion();
 
         if (handle.TrimSeekFailed)
             return Snapshot(handle, SlideShowMediaEndAction.Stop);

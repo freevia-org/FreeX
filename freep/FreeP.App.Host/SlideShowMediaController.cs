@@ -564,12 +564,19 @@ public sealed partial class SlideShowMediaController
                     ApplyPlaybackSnapshot(snapshot);
             };
 
-            element.MediaEnded += (_, _) => session.HandleMediaEnded();
+            element.MediaEnded += (_, _) =>
+            {
+                if (playback is not null && PlaybackSession.Active.Contains(playback) &&
+                    SlideShowMediaPlaybackSession.IsAtNativeEnd(session.Position, session.Duration))
+                    session.HandleMediaEnded();
+            };
             element.MediaFailed += (_, args) => session.HandleMediaFailed(args.ErrorException);
             session.Ended += (_, _) =>
             {
-                if (playback is not null)
-                    ApplyPlaybackSnapshot(PlaybackSession.HandleEnded(playback));
+                if (playback is not null && PlaybackSession.TryHandleEnded(playback, playback.Generation,
+                        requireEndPosition: true, out var snapshot) &&
+                    snapshot is not null)
+                    ApplyPlaybackSnapshot(snapshot);
             };
 
             session.Open(source!);
