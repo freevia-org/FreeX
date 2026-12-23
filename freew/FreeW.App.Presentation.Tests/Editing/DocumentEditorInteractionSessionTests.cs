@@ -104,7 +104,7 @@ public sealed class DocumentEditorInteractionSessionTests
         var text = session.Interaction.ProjectSelectionText(new DocumentTextRange(
             new DocumentTextPosition(2, 2), new DocumentTextPosition(0, 2)));
 
-        text.Should().Be("pha\nleft\tright\nnested\nafter\tbottom\nome");
+        text.Should().Be("pha\nleft\tright\nnested\nafter\tbottom\nom");
         TableContentProjection.Paragraphs(table).Select(p => p.PlainText)
             .Should().Equal("left", "right", "nested", "after", "bottom");
     }
