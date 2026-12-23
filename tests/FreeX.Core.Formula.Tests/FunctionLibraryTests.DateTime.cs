@@ -642,7 +642,7 @@ public partial class FunctionLibraryTests
     {
         // DATEDIF(DATE(2020,2,29), DATE(2021,3,1), "YD") — start is Feb 29 in leap year 2020,
         // anchor year 2021 is non-leap: constructing new DateTime(2021,2,29) would throw.
-        // Excel returns 1 (days from Feb 28 2021 to Mar 1 2021).
+        // Excel returns 0 at the March 1 boundary.
         var sheet = MakeSheet();
         var s1 = new DateTime(2020, 2, 29).ToOADate();
         var s2 = new DateTime(2021, 3, 1).ToOADate();
@@ -650,7 +650,7 @@ public partial class FunctionLibraryTests
         sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(s2));
         var result = _eval.Evaluate("=DATEDIF(A1,B1,\"YD\")", sheet);
         result.Should().NotBe(ErrorValue.Num, "leap-day start in non-leap anchor year must not throw #NUM!");
-        result.Should().Be(new NumberValue(1));
+        result.Should().Be(new NumberValue(0));
     }
 
     [Fact]
