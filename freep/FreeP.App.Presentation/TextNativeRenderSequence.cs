@@ -22,7 +22,8 @@ public static class TextNativeRenderSequence
         double startY,
         IReadOnlyList<ResolvedTabStop> tabStops,
         Func<ResolvedRun, string, bool, TextNativeArtifact<TArtifact>> format,
-        Action<TArtifact, double, double> draw)
+        Action<TArtifact, double, double> draw,
+        double availableWidth = 0)
         where TArtifact : class
     {
         ArgumentNullException.ThrowIfNull(paragraph);
@@ -35,23 +36,23 @@ public static class TextNativeRenderSequence
             paragraph,
             startX,
             tabStops,
-            (run, text) => format(run, text, rightToLeft).WidthDip);
+            (run, text) => format(run, text, rightToLeft).WidthDip, availableWidth);
 
-        double previousEndX = startX;
+        double previousEndX = plan.LeadingEdgeX;
         foreach (var segment in plan.Segments)
         {
             var run = paragraph.Runs[segment.RunIndex];
             var artifact = format(run, segment.Text, rightToLeft);
             var leader = TextLayoutPlanner.PlanTabLeaderFill(
                 segment.Leader,
-                previousEndX,
-                segment.X,
+                rightToLeft ? segment.X + artifact.WidthDip : previousEndX,
+                rightToLeft ? previousEndX : segment.X,
                 glyph => format(run, glyph.ToString(), rightToLeft).WidthDip);
             if (leader.ShouldDraw)
                 draw(format(run, leader.Text, rightToLeft).Artifact, leader.StartX, startY);
 
             draw(artifact.Artifact, segment.X, startY);
-            previousEndX = segment.X + artifact.WidthDip;
+            previousEndX = rightToLeft ? segment.X : segment.X + artifact.WidthDip;
         }
     }
 

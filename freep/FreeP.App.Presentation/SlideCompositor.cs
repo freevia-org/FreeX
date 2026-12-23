@@ -305,7 +305,7 @@ public static class SlideCompositor
 
             case SlideShapeKind.Table:
                 if (shape.Table is not null)
-                    ComposeTable(shape, theme, ops, effectiveClrMap);
+                    ComposeTable(shape, presentation, theme, ops, effectiveClrMap);
                 break;
 
             case SlideShapeKind.Chart:
@@ -1657,7 +1657,7 @@ public static class SlideCompositor
 
     // ─── Table ───────────────────────────────────────────────────────────────────────────────
 
-    private static void ComposeTable(SlideShape shape, PresentationTheme theme, List<DrawOp> ops,
+    private static void ComposeTable(SlideShape shape, PresentationModel presentation, PresentationTheme theme, List<DrawOp> ops,
         IReadOnlyDictionary<string, string>? effectiveClrMap = null)
     {
         var table = shape.Table!;
@@ -1756,7 +1756,7 @@ public static class SlideCompositor
                         PointsToDip(DefaultCellInsetVertPt));
 
                     textLayout = ResolveTableCellTextLayout(
-                        cell.TextBody, insets,
+                        cell.TextBody, presentation, insets,
                         resolvedTextColor, theme, effectiveClrMap,
                         cell.Anchor ?? TableCellAnchor.Top);
                 }
@@ -2265,8 +2265,18 @@ public static class SlideCompositor
         return theme.ColorScheme[slot];
     }
 
+    private static IReadOnlyList<ResolvedTabStop> ResolveTabStops(Paragraph paragraph) =>
+        paragraph.TabStops.OrderBy(tab => tab.PositionEmu)
+            .Select(tab => new ResolvedTabStop
+            {
+                PositionDip = tab.PositionEmu / EmuPerDip,
+                Alignment = tab.Alignment,
+                Leader = tab.Leader
+            }).ToArray();
+
     private static ResolvedTextLayout ResolveTableCellTextLayout(
         TextBody body,
+        PresentationModel presentation,
         TextFrameInsets insets,
         SrgbColor? styleTextColor,
         PresentationTheme theme,
@@ -2330,7 +2340,10 @@ public static class SlideCompositor
                 SpaceBeforePercent = cellSpaceBefore.Percent,
                 SpaceAfterPercent  = cellSpaceAfter.Percent,
                 LineSpacingPercent = cellLineSpacing.Percent,
-                LineSpacingPointsExact = cellLineSpacing.PointsExact
+                LineSpacingPointsExact = cellLineSpacing.PointsExact,
+                TabStops = ResolveTabStops(para),
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? body.LstStyle?.ResolveDefaultTabSizeEmu(para.Level)
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? 914400) / EmuPerDip
             });
         }
 
@@ -2507,9 +2520,10 @@ public static class SlideCompositor
         var layoutStyle = layoutBody?.LstStyle?.Resolve(paraLevel);
 
         TextStyleLevel? masterStyle = null;
+        TextStyleLevels? masterLevels = null;
         if (masterTextStyles is not null)
         {
-            var masterLevels = category switch
+            masterLevels = category switch
             {
                 TextStyleCategory.Title => masterTextStyles.TitleStyle,
                 TextStyleCategory.Body  => masterTextStyles.BodyStyle,
@@ -2518,10 +2532,15 @@ public static class SlideCompositor
             masterStyle = masterLevels.Resolve(paraLevel);
         }
 
-        if (shapeStyle is null && layoutStyle is null && masterStyle is null)
+        var tabSize = shapeLstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? layoutBody?.LstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? masterLevels?.ResolveDefaultTabSizeEmu(paraLevel);
+        if (shapeStyle is null && layoutStyle is null && masterStyle is null && tabSize is null)
             return null;
 
-        return MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        var merged = MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        merged.DefaultTabSizeEmu = tabSize;
+        return merged;
     }
 
     /// <summary>
@@ -2575,6 +2594,7 @@ public static class SlideCompositor
             RightToLeft   = shape?.RightToLeft    ?? layout?.RightToLeft    ?? master?.RightToLeft,
             MarginLeftEmu = shape?.MarginLeftEmu  ?? layout?.MarginLeftEmu  ?? master?.MarginLeftEmu,
             IndentEmu     = shape?.IndentEmu      ?? layout?.IndentEmu      ?? master?.IndentEmu,
+            DefaultTabSizeEmu = shape?.DefaultTabSizeEmu ?? layout?.DefaultTabSizeEmu ?? master?.DefaultTabSizeEmu,
             SpaceBeforePt          = spcBefLayer?.SpaceBeforePt,
             SpaceBeforePercent     = spcBefLayer?.SpaceBeforePercent,
             SpaceAfterPt           = spcAftLayer?.SpaceAfterPt,
@@ -3045,14 +3065,7 @@ public static class SlideCompositor
             }
 
             // Wave 18B: resolve tab stops (EMU → DIP)
-            IReadOnlyList<ResolvedTabStop> resolvedTabStops = para.TabStops.Count > 0
-                ? para.TabStops.Select(t => new ResolvedTabStop
-                    {
-                        PositionDip = t.PositionEmu / EmuPerDip,
-                        Alignment   = t.Alignment,
-                        Leader      = t.Leader
-                    }).ToList()
-                : Array.Empty<ResolvedTabStop>();
+            IReadOnlyList<ResolvedTabStop> resolvedTabStops = ResolveTabStops(para);
 
             var marker = PresentationListMarkerPlanner.Resolve(
                 para,
@@ -3107,6 +3120,8 @@ public static class SlideCompositor
                 LineSpacingPercent = lineSpacing.Percent,
                 LineSpacingPointsExact = lineSpacing.PointsExact,
                 TabStops = resolvedTabStops,  // Wave 18B
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? inheritedStyle?.DefaultTabSizeEmu
+                    ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? 914400) / EmuPerDip,
                 // Wave 19A:
                 BulletText       = marker.Text,
                 BulletColor      = bulletColor,
