@@ -8,13 +8,17 @@ public sealed partial class MainWindow
     // Small parity wires for ribbon buttons that map to existing capabilities.
 
     /// <summary>
-    /// Review - Delete Comment: remove only the threaded comment (with all its replies) at the
-    /// active cell, leaving any coexisting legacy note untouched. Mirrors WPF's
-    /// ReviewDeleteThreadedCommentBtn_Click (MainWindow.ReviewCommands.cs), which runs
-    /// DeleteThreadedCommentCommand rather than the broad ClearCommentsCommand.
+    /// Review - Delete Comment removes the threaded comment when present, or the legacy note
+    /// when the active cell has no threaded comment.
     /// </summary>
     private void DeleteActiveCellThreadedComment()
     {
+        if (!ReviewSessionController.HasThreadedCommentAtSelection() && ReviewSessionController.HasNoteAtSelection())
+        {
+            DeleteActiveCellNote();
+            return;
+        }
+
         var result = ReviewSessionController.DeleteThreadedComment();
         if (!result.Success)
         {

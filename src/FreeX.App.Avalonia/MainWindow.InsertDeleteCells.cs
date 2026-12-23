@@ -17,7 +17,7 @@ public sealed partial class MainWindow
 
     private async Task InsertCopiedCellsAsync()
     {
-        if (!TryCommitPendingFormulaEdit() || _session.ClipboardSourceRange is not { } source)
+        if (!TryCommitPendingCellEditForCommand() || _session.ClipboardSourceRange is not { } source)
             return;
 
         KeyboardInsertDeleteDialogChoice choice;
@@ -181,6 +181,10 @@ public sealed partial class MainWindow
         string failureStatus,
         bool recalculateWorkbook = false)
     {
+        // Commit at the original address before any rows or columns move.
+        if (!TryCommitPendingCellEditForCommand())
+            return;
+
         var (topRowBeforeEdit, leftColBeforeEdit) = _session.ViewportOrigin;
         var result = operation();
 
