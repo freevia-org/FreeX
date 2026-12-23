@@ -208,23 +208,23 @@ public static partial class BuiltInFunctions
 
     private static string FormatAddressSheetText(string sheetText)
     {
-        // ADDRESS's sheet_text argument is an opaque display string (no external-workbook
-        // resolution happens here). Excel leaves the "[Book]Sheet" external-workbook prefix
-        // unquoted as long as the sheet-name portion after the ']' doesn't itself need
-        // quoting, e.g. ADDRESS(2,3,1,FALSE,"[Book1]Sheet1") -> [Book1]Sheet1!R2C3 (unquoted).
-        if (TryExternalWorkbookPrefix(sheetText, out var remainder) && !SheetNameFormatter.NeedsQuoting(remainder))
-            return sheetText;
-        return SheetNameFormatter.QuoteIfNeeded(sheetText);
-    }
+        // ADDRESS treats a valid bracketed workbook prefix as part of the qualifier.
+        // The workbook and sheet text must both be safe to display without quotes.
+        if (sheetText.Length >= 3 && sheetText[0] == '[')
+        {
+            var close = sheetText.IndexOf(']');
+            if (close > 1 && sheetText[1..close].All(SheetNameFormatter.IsUnquotedSheetNameChar))
+            {
+                var sheet = sheetText[(close + 1)..];
+                if (sheet.Length == 0 ||
+                    (!char.IsDigit(sheet[0]) && sheet[0] != '.' && sheet.All(SheetNameFormatter.IsUnquotedSheetNameChar)))
+                    return sheetText;
+            }
+        }
 
-    private static bool TryExternalWorkbookPrefix(string sheetText, out string remainder)
-    {
-        remainder = string.Empty;
-        if (sheetText.Length < 3 || sheetText[0] != '[') return false;
-        var closeIdx = sheetText.IndexOf(']');
-        if (closeIdx < 1 || closeIdx == sheetText.Length - 1) return false;
-        remainder = sheetText[(closeIdx + 1)..];
-        return remainder.Length > 0;
-    }
-}
+        // Excel reserves both R and C as standalone reference selectors in ADDRESS.
+        if (sheetText.Length == 1 && sheetText[0] is 'R' or 'r' or 'C' or 'c')
+            return $"'{sheetText}'";
+        return SheetNameFormatter.QuoteIfNeeded(sheetText);
+    }}
 
