@@ -4974,7 +4974,23 @@ public sealed partial class DocumentView : Control
             if (item.EquationPlan is { } equationPlan)
                 AddEquation(item.X, item.Y, item.Fmt, equationPlan, null, new Rect(item.X, item.Y, 0, 0));
             else
-                AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+            {
+                var decision = reviewPolicy.RevisionDecision(item.SourceRun?.Revision ?? RevisionKind.None);
+                var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, item.SourceRun?.RevisionAuthor);
+                var format = decision.IsRevisionStylingApplied ? item.Fmt with { ColorHex = colorHex } : item.Fmt;
+                AddTextRegion(item.Text, format, item.X, item.Y);
+                var page = PageIndexFromPageSpaceY(item.Y);
+                if (decision.IsRevisionStylingApplied && page >= 0 && item.Text.Length > 0)
+                {
+                    var text = BuildForLayout(item.Text, format);
+                    var y = item.Y + text.Height * (decision.IsInsertionDecorationApplied ? 0.86 : 0.5);
+                    var pdfY = pageHeightPt - (y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+                    var x = PdfPageX(item.X);
+                    pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
+                        x, pdfY, x + text.WidthIncludingTrailingWhitespace / PxPerPoint, pdfY,
+                        ParseColor(colorHex), 1 / PxPerPoint));
+                }
+            }
         }
 
         foreach (var (x1, x2, y, lineHeight, leader, format) in _tabLeaderSpans)
@@ -16347,7 +16363,9 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
                 if (string.IsNullOrEmpty(note.Text)) continue;
-                var drawFmt = note.Fmt;
+                var decision = reviewPolicy.RevisionDecision(note.SourceRun?.Revision ?? RevisionKind.None);
+                var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, note.SourceRun?.RevisionAuthor);
+                var drawFmt = decision.IsRevisionStylingApplied ? note.Fmt with { ColorHex = colorHex } : note.Fmt;
                 var drawY = note.Y;
                 // Render the superscript number prefix smaller + raised, mirroring the body super/subscript draw.
                 if (note.Fmt.VerticalAlign == VerticalAlign.Superscript)
@@ -16357,7 +16375,12 @@ public sealed partial class DocumentView : Control
                     drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-                DrawTextWithEffects(context, Build(note.Text, drawFmt), drawFmt, new Point(note.X, drawY));
+                var text = Build(note.Text, drawFmt);
+                DrawTextWithEffects(context, text, drawFmt, new Point(note.X, drawY));
+                if (decision.IsRevisionStylingApplied)
+                    DrawRevisionDecoration(context, new PlacedChar(
+                        0, 0, note.X, drawY, text.WidthIncludingTrailingWhitespace, text.Height,
+                        drawFmt, '\0', Sentinel: false), decision, colorHex);
             }
 
             // AV-HFEDIT: when the caret is inside a header/footer region, draw a subtle region
