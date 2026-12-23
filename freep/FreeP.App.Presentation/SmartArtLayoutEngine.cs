@@ -3567,59 +3567,66 @@ public static class SmartArtLayoutEngine
                 visibleData.Nodes.Add(visibleNode);
         }
 
-        if (visibleData.Nodes.Count != 2)
-            return LayoutHorizontalHierarchy(visibleData, fx, fy, fcx, fcy, stylePlan);
+        if (visibleData.Nodes.Count == 0) return [];
 
-        var rootW = Math.Max((long)(fcx * 0.25243), 1L);
-        var rootH = Math.Max((long)(fcy * 0.28572), 1L);
-        var childW = Math.Max((long)(fcx * 0.20194), 1L);
-        var childH = rootH;
-        var rootY = fy;
-        var firstRootX = fx + (long)(fcx * 0.2160);
-        var secondRootX = fx + (long)(fcx * 0.5316);
-        var firstChildY = fy + (long)(fcy * 0.3572);
-        var secondChildY = fy + (long)(fcy * 0.7143);
+        static int Rows(SmartArtNode node) => 1 + node.Children.Sum(Rows);
+        static int Depth(SmartArtNode node) => node.Children.Count == 0 ? 0 : 1 + node.Children.Max(Depth);
+        var rootCount = visibleData.Nodes.Count;
+        var maxRows = Math.Max(2, visibleData.Nodes.Max(Rows) - 1);
+        // Keep the observed two-column proportions; additional reports consume
+        // vertical slots rather than changing the diagram into another layout.
+        var widthFraction = rootCount <= 2 ? 0.25243 : 0.568 / (1 + (rootCount - 1) * 1.25);
+        var rootW = Math.Max((long)(fcx * widthFraction), 1L);
+        var childW = Math.Max((long)(fcx * (rootCount == 2 ? 0.20194 : widthFraction * 0.8)), 1L);
+        var rowFraction = 1.0 / (1 + 1.25 * maxRows);
+        var rowH = Math.Max((long)(fcy * (maxRows == 2 ? 0.28572 : rowFraction)), 1L);
+        var reportStyleIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+        var reportIndex = 0;
+        void IndexReports(SmartArtNode node)
+        {
+            foreach (var child in node.Children)
+            {
+                reportStyleIndices.TryAdd(child.ModelId, reportIndex++);
+                IndexReports(child);
+            }
+        }
+        foreach (var root in data.Nodes) IndexReports(root);
         var shapes = new List<SlideShape>();
         uint idCounter = 450;
 
-        for (var rootIndex = 0; rootIndex < visibleData.Nodes.Count; rootIndex++)
+        for (var rootIndex = 0; rootIndex < rootCount; rootIndex++)
         {
             var root = visibleData.Nodes[rootIndex];
-            var rootX = rootIndex == 0 ? firstRootX : secondRootX;
-            var rootStyle = stylePlan.GetNodeStyle(rootIndex, root.Level, SmartArtFamily.Hierarchy);
-            shapes.Add(MakeBox(
-                idCounter++,
-                root.Text,
-                rootStyle,
-                rootX,
-                rootY,
-                rootW,
-                rootH,
-                Hierarchy3RootFontSizePt,
-                bold: false,
-                insetPt: 6.3));
-
-            var connectorX = rootX + (long)(rootW * 0.1);
-            for (var childIndex = 0; childIndex < root.Children.Count && childIndex < 2; childIndex++)
+            var rootX = fx + (long)(fcx * (rootCount == 2
+                ? (rootIndex == 0 ? 0.2160 : 0.5316)
+                : 0.216 + (0.568 - widthFraction) / Math.Max(rootCount - 1, 1) * rootIndex +
+                  (rootCount == 1 ? (0.568 - widthFraction) / 2 : 0)));
+            var maxDepth = Math.Max(Depth(root), 1);
+            var row = 0;
+            void Render(SmartArtNode node, int depth, int styleIndex, long parentX, long parentY)
             {
-                var child = root.Children[childIndex];
-                var childY = childIndex == 0 ? firstChildY : secondChildY;
-                var childX = rootX + (long)(rootW * 0.2);
-                var childStyle = stylePlan.GetNodeStyle(childIndex, child.Level, SmartArtFamily.Hierarchy);
-                shapes.Add(MakeHierarchy3OrthogonalConnector(
-                    idCounter++, connectorX, rootY + rootH, childX, childY, stylePlan.Connector));
+                var x = rootX + (long)(rootW * 0.2 * depth / maxDepth);
+                var yFraction = maxRows == 2
+                    ? (row == 0 ? 0 : row == 1 ? 0.3572 : 0.7143)
+                    : row * rowFraction * 1.25;
+                var y = fy + (long)(fcy * yFraction);
+                row++;
+                if (depth > 0)
+                {
+                    var connectorX = parentX + Math.Min((long)(rootW * 0.1), Math.Max((x - parentX) / 2, 0));
+                    shapes.Add(MakeHierarchy3OrthogonalConnector(
+                        idCounter++, connectorX, parentY + rowH, x, y, stylePlan.Connector));
+                }
                 shapes.Add(MakeBox(
-                    idCounter++,
-                    child.Text,
-                    childStyle,
-                    childX,
-                    childY,
-                    childW,
-                    childH,
-                    Hierarchy3ChildFontSizePt,
-                    bold: false,
-                    insetPt: 4.65));
+                    idCounter++, node.Text, stylePlan.GetHierarchy3RoleStyle(
+                        depth == 0 ? styleIndex : reportStyleIndices.GetValueOrDefault(node.ModelId, styleIndex), node.Level),
+                    x, y, depth == 0 ? rootW : childW, rowH,
+                    depth == 0 ? Hierarchy3RootFontSizePt : Hierarchy3ChildFontSizePt,
+                    bold: false, insetPt: depth == 0 ? 6.3 : 4.65));
+                for (var i = 0; i < node.Children.Count; i++)
+                    Render(node.Children[i], depth + 1, i, x, y);
             }
+            Render(root, 0, rootIndex, 0, 0);
         }
 
         // The live contract emits nodes before connectors for stable compositor
