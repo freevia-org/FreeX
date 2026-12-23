@@ -67,6 +67,7 @@ public static class HeaderFooterTextEditPlanner
     public static bool IsAtomicRun(Run run) =>
         run.FieldKind != RunFieldKind.None
         || run.ComplexField is not null
+        || run.Citation is not null
         || run.Image is not null
         || run.Equation is not null
         || run.Shape is not null

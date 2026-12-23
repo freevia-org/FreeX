@@ -28089,9 +28089,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (IsEditingLocked || _hfCaret is not null || _cellCaret is not null)
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
         {
-            InsertText(citationRun.Text);
+            InsertFieldRunAtActiveCaret(citationRun);
             return;
         }
 
@@ -28192,6 +28195,22 @@ public sealed partial class DocumentView : Control
     public void MarkIndexEntry(IndexMark mark)
     {
         ArgumentNullException.ThrowIfNull(mark);
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            var run = DocumentIndex.MarkRun(mark);
+            if (DocumentIndex.MarkedEntry(run) is not { MainEntry.Length: > 0 } normalized
+                || ActiveReferenceParagraph() is not { } paragraph
+                || paragraph.Runs.Any(existing =>
+                    DocumentIndex.MarksEquivalent(DocumentIndex.MarkedEntry(existing), normalized)))
+                return;
+
+            InsertFieldRunAtActiveCaret(run);
+            return;
+        }
+
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
             return;
@@ -28301,8 +28320,14 @@ public sealed partial class DocumentView : Control
     public void MarkCitation(Citation citation)
     {
         ArgumentNullException.ThrowIfNull(citation);
-        if (citation.LongCitation.Length == 0)
+        if (IsEditingLocked || citation.LongCitation.Length == 0)
             return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            InsertFieldRunAtActiveCaret(Run.CitationMark(citation));
+            return;
+        }
 
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
@@ -28317,6 +28342,21 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
         _selectionAnchor = _caret;
         Focus();
+    }
+
+    private Paragraph? ActiveReferenceParagraph()
+    {
+        if (_shapeCaret is { } shapeCaret
+            && TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count
+                ? shape.TextParagraphs[shapeCaret.TextParagraphIndex] : null;
+        if (_nestedCaret is { } nestedCaret)
+            return ResolveNestedParagraph(nestedCaret);
+        if (_hfCaret is { } hfCaret)
+            return GetHfParagraph(hfCaret.Target);
+        if (_cellCaret is { } cellCaret)
+            return GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx);
+        return CurrentParagraph();
     }
 
     public void InsertTableOfAuthorities() => InsertTableOfAuthorities(ToaOptions.Default);
@@ -28584,6 +28624,14 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if (_nestedCaret is not null)
+        {
+            var source = new TextDocument();
+            source.Blocks.Add(new Paragraph { Runs = { run } });
+            PasteNestedDocument(source);
+            return;
+        }
 
         var bus = _bus;
         var ownsUndoGroup = !bus.IsUndoGroupOpen;
@@ -29175,6 +29223,12 @@ public sealed partial class DocumentView : Control
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
                 return run.ComplexField is not null ? run : null;
             }
+        }
+
+        if (_nestedCaret is { } nestedCaret)
+        {
+            var paragraph = ResolveNestedParagraph(nestedCaret);
+            return paragraph is null ? null : ComplexFieldRunAtModelOffset(paragraph, nestedCaret.Offset);
         }
 
         if (_hfCaret is { } headerFooterCaret)
