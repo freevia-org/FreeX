@@ -52,6 +52,42 @@ public sealed class DocumentViewSectionStoryGeometryTests
         ran.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Continuous_sections_on_a_facing_page_use_their_own_mirrored_margins()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 80;
+            doc.Page.MarginRightPt = 60;
+            doc.Page.ColumnCount = 2;
+            var firstPage = new PageSettings
+            {
+                MarginLeftPt = 110,
+                MarginRightPt = 45,
+                GutterPt = 10
+            };
+            doc.Blocks.Add(new Paragraph("First"));
+            doc.Blocks.Add(new Paragraph("Before")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true },
+                SectionBreak = new Section(firstPage, SectionBreakKind.Continuous)
+            });
+            doc.Blocks.Add(new Paragraph("After"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(1000, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(2);
+            var facing = pages[1].Ops.OfType<PdfText>().ToArray();
+            facing.Single(t => t.Text == "Before").X.Should().BeApproximately(45, 0.1);
+            facing.Single(t => t.Text == "After").X.Should().BeApproximately(60, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 1)]
