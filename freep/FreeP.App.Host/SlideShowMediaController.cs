@@ -152,8 +152,9 @@ public sealed partial class SlideShowMediaController
         IMediaPlaybackSession? Session,
         LayoutRect AuthoredBounds,
         SlideShowMediaPlaybackHandle? Playback = null,
-        PresentationMediaTranscriptTrackDescriptor? CaptionTrack = null)
+        SlideShowMediaCaptionSource? CaptionSource = null)
     {
+        public PresentationMediaTranscriptTrackDescriptor? CaptionTrack => CaptionSource?.Track;
         public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
         public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
         public TimeSpan? CaptionPosition { get; set; }
@@ -169,7 +170,7 @@ public sealed partial class SlideShowMediaController
     {
         _overlay    = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _fileWriter = fileWriter ?? new TempMediaFileWriter();
-        _playback = new SlideShowMediaPlaybackCommandCoordinator(ApplyPlaybackSnapshot);
+        _playback = new SlideShowMediaPlaybackCommandCoordinator(ApplyPlaybackSnapshot, onSeek: ResetCaptionDisplayForPlayback);
         _captionTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(100),
@@ -225,11 +226,11 @@ public sealed partial class SlideShowMediaController
         {
             var bounds = entry.Surface.Bounds;
             var slot = CreateSlot(entry.ShapeId, entry.Media, bounds);
-            if (entry.CaptionTrack is not null)
+            if (entry.CaptionSource is not null)
             {
                 slot = slot with
                 {
-                    CaptionTrack = entry.CaptionTrack,
+                    CaptionSource = entry.CaptionSource,
                 };
             }
             _slots.Add(slot);
@@ -303,12 +304,6 @@ public sealed partial class SlideShowMediaController
                 _slots.RemoveAt(i);
                 continue;
             }
-
-            ClearCaptionViews(slot);
-            _slots[i] = slot with
-            {
-                CaptionTrack = null,
-            };
         }
     }
 
@@ -416,6 +411,7 @@ public sealed partial class SlideShowMediaController
 
     private void UpdateCaptions(TimeSpan? testPlaybackPosition = null, bool useLastPosition = false)
     {
+        var occupied = new List<LayoutRect>();
         foreach (var slot in _slots)
         {
             if (slot.CaptionTrack is null)
@@ -425,7 +421,7 @@ public sealed partial class SlideShowMediaController
                 && PlaybackSession.Snapshot(playback).UseFullScreen;
             slot.CaptionPosition = useLastPosition ? slot.CaptionPosition : testPlaybackPosition ?? slot.Playback?.Port.Position;
             var projection = SlideShowMediaInteractionPlanner.PlanCaptionProjection(
-                _interaction.ActiveSlide,
+                slot.CaptionSource?.Slide,
                 slot.ShapeId,
                 slot.CaptionTrack,
                 slot.CaptionPosition,
@@ -434,7 +430,9 @@ public sealed partial class SlideShowMediaController
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
                 _interaction.CanvasHeight,
-                slot.CaptionDisplay);
+                slot.CaptionDisplay,
+                occupied);
+            occupied.AddRange(projection.Views.Select(view => view.Placement.CaptionBounds));
             var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
             foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
@@ -606,18 +604,14 @@ public sealed partial class SlideShowMediaController
     }
 
     /// <summary>Seeks an active media element, matching the Avalonia playback controller.</summary>
-    public bool TrySeek(uint shapeId, TimeSpan position) =>
-        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
+    public bool TrySeek(uint shapeId, TimeSpan position) => _playback.TrySeek(shapeId, position);
 
     /// <summary>Seeks an active media element to a named authored bookmark.</summary>
-    public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+    public bool TrySeekToBookmark(uint shapeId, string bookmarkName) => _playback.TrySeekToBookmark(shapeId, bookmarkName);
 
-    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    private void ResetCaptionDisplayForPlayback(SlideShowMediaPlaybackHandle handle)
     {
-        if (succeeded)
-            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
-        return succeeded;
+        _slots.FirstOrDefault(slot => ReferenceEquals(slot.Playback, handle))?.CaptionDisplay.Reset();
     }
 
     /// <summary>Sets the active media volume using the shared 0-100 volume convention.</summary>

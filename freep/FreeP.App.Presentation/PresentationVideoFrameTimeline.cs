@@ -11,6 +11,7 @@ public sealed record PresentationVideoTransitionFrame(
     TransitionKind Kind, double Progress, SlideShowTransitionPlaybackPlan Playback)
 {
     public bool FadeThroughBlack { get; init; }
+    public SlideShowBlindsVideoTransitionPlan? BlindsPlan { get; init; }
     public SlideShowCombTransitionPlan? CombPlan { get; init; }
     public SlideShowStripsTransitionPlan? StripsPlan { get; init; }
     public SlideShowCoverUncoverSplitVideoPlan? CoverUncoverSplitPlan { get; init; }
@@ -21,6 +22,7 @@ public sealed record PresentationVideoTransitionFrame(
         new(transition.Kind, 0, playback)
         {
             FadeThroughBlack = transition.FadeThroughBlack,
+            BlindsPlan = transition.Kind == TransitionKind.Blinds ? SlideShowBlindsVideoTransitionPlan.FromPlayback(playback) : null,
             CombPlan = transition.Kind == TransitionKind.Comb ? SlideShowCombTransitionPlan.FromPlayback(playback) : null,
             StripsPlan = transition.Kind == TransitionKind.Strips ? SlideShowStripsTransitionPlan.FromPlayback(playback) : null,
             CoverUncoverSplitPlan = transition.Kind is TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
@@ -105,7 +107,7 @@ public static class PresentationVideoFrameTimeline
     public static bool Supports(TransitionKind? kind) =>
         kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
             or TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
-            or TransitionKind.Comb or TransitionKind.Strips
+            or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds
             or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>

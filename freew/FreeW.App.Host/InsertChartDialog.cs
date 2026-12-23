@@ -114,7 +114,7 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
     {
         var rows = state.Rows
             .Select(row => new ChartRowViewModel(row.Category, row.SeriesValues.ToArray(),
-                row.BubbleSizes?.ToArray() ?? new string[state.SeriesNames.Count]))
+                row.BubbleSizes?.ToArray() ?? new string[state.SeriesNames.Count], row.OriginalCategoryIndex))
             .ToList();
         var editableRows = new ObservableCollection<ChartRowViewModel>(rows);
 
@@ -187,7 +187,11 @@ internal sealed class InsertChartDialog : Free.Shared.Ribbon.Wpf.DialogWindow
                 chartType.Grouping,
                 _titleBox.Text,
                 seriesNames,
-                rows.Select(row => new InsertChartDialogRow(row.Category, row.SeriesValues) { BubbleSizes = row.BubbleSizes }),
+                rows.Select(row => new InsertChartDialogRow(row.Category, row.SeriesValues)
+                {
+                    BubbleSizes = row.BubbleSizes,
+                    OriginalCategoryIndex = row.OriginalCategoryIndex
+                }),
                 CultureInfo.CurrentCulture,
                 UiText.Get,
                 _seed,
@@ -223,6 +227,7 @@ internal sealed class ChartRowViewModel
     public string Category { get; set; }
     public string[] SeriesValues { get; }
     public string[] BubbleSizes { get; }
+    public int? OriginalCategoryIndex { get; }
 
     public string this[int index]
     {
@@ -230,10 +235,11 @@ internal sealed class ChartRowViewModel
         set { if (index < SeriesValues.Length) SeriesValues[index] = value; }
     }
 
-    public ChartRowViewModel(string category, string[] values, string[] bubbleSizes)
+    public ChartRowViewModel(string category, string[] values, string[] bubbleSizes, int? originalCategoryIndex = null)
     {
         Category = category;
         SeriesValues = values;
         BubbleSizes = bubbleSizes;
+        OriginalCategoryIndex = originalCategoryIndex;
     }
 }

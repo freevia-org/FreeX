@@ -533,7 +533,10 @@ public static class DocumentModelCloner
         if (source is null)
             return null;
 
-        var clone = new HeaderFooter();
+        var clone = new HeaderFooter
+        {
+            WatermarkOptions = PageSettings.CloneWatermarkOptions(source.WatermarkOptions)
+        };
         foreach (var paragraph in source.Paragraphs)
             clone.Paragraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
         return clone;

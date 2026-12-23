@@ -139,11 +139,34 @@ public static partial class DocxReader
             }
             else
             {
-                var categories = ReadStringCache(firstSeries.Element(C + "cat"), workbook);
+                var categorySource = firstSeries.Element(C + "cat");
+                var multi = categorySource?.Element(C + "multiLvlStrRef")?.Element(C + "multiLvlStrCache");
+                var levels = multi?.Elements(C + "lvl").ToList() ?? [];
+                var workbookLevels = levels.Count == 0
+                    ? workbook.ReadCategoryLevels(categorySource?.Element(C + "multiLvlStrRef")?.Element(C + "f")?.Value)
+                    : null;
+                var categories = levels.Count > 0
+                    ? ReadCacheValues(levels[0]).Select(value => value ?? string.Empty).ToList()
+                    : workbookLevels is not null ? workbookLevels[0].Select(value => value ?? string.Empty).ToList()
+                    : ReadStringCache(categorySource, workbook);
+                if (levels.Count > 0 && int.TryParse(multi?.Element(C + "ptCount")?.Attribute("val")?.Value,
+                    NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count <= 100_000)
+                    while (categories.Count < count)
+                        categories.Add(string.Empty);
+                foreach (var level in levels.Skip(1))
+                {
+                    var values = ReadCacheValues(level);
+                    while (values.Count < categories.Count)
+                        values.Add(null);
+                    chart.CategoryParentLevels.Add(values.Take(categories.Count).ToList());
+                }
+                if (workbookLevels is not null)
+                    foreach (var level in workbookLevels.Skip(1))
+                        chart.CategoryParentLevels.Add(level);
                 // Numeric categories (including dates) can occur in any chart family.
                 if (categories.Count == 0)
                 {
-                    categories = ReadNumberCache(firstSeries.Element(C + "cat"), workbook)
+                    categories = ReadNumberCache(categorySource, workbook)
                         .Select(value => value.ToString(CultureInfo.InvariantCulture))
                         .ToList();
                 }

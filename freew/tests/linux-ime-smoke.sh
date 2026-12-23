@@ -22,6 +22,10 @@ cleanup() {
 trap cleanup EXIT
 
 export XMODIFIERS=@im=ibus GTK_IM_MODULE=ibus LC_ALL=C.UTF-8
+# A focused XIM client otherwise starts with input disabled by default. This session
+# has its own XDG config and bus, so the setting cannot affect the user's desktop.
+gsettings set org.freedesktop.ibus.general enable-by-default true
+[[ $(gsettings get org.freedesktop.ibus.general enable-by-default) == true ]]
 ibus-daemon --single --xim >"$tmp/ibus.log" 2>&1 &
 ibus_pid=$!
 ready=false

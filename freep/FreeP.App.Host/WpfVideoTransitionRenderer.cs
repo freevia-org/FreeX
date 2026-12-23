@@ -182,6 +182,18 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.Blinds:
+                    var blinds = (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
+                        .Sample(frame.Progress, bounds.Width, bounds.Height);
+                    var blindMask = new GeometryGroup { FillRule = FillRule.Nonzero };
+                    foreach (var rect in blinds)
+                        if (rect.Width > 0 && rect.Height > 0)
+                            blindMask.Children.Add(new RectangleGeometry(new Rect(rect.X, rect.Y, rect.Width, rect.Height)));
+                    context.DrawImage(from, bounds);
+                    context.PushClip(blindMask);
+                    context.DrawImage(to, bounds);
+                    context.Pop();
+                    break;
                 case TransitionKind.Comb:
                     var bands = SlideShowCombTransitionPlanner.BuildBands(bounds.Width, bounds.Height, frame.Progress,
                         frame.CombPlan ?? throw new InvalidDataException("Missing Comb plan."));

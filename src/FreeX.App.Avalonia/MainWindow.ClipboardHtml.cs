@@ -62,7 +62,10 @@ public sealed partial class MainWindow
         ViewportModel viewport,
         Sheet? sheet,
         GridRange range,
-        WorkbookTheme theme)
+        WorkbookTheme theme) =>
+        BuildClipboardTextAndHtmlContent(text, ClipboardHtmlSerializer.Serialize(viewport, sheet, range, theme));
+
+    private static PlatformClipboardContent BuildClipboardTextAndHtmlContent(string text, ClipboardHtmlPayload? html)
     {
         var custom = new List<PlatformClipboardData>();
         var csv = ClipboardCsvTextRenderer.Render(text);
@@ -72,7 +75,6 @@ public sealed partial class MainWindow
             custom.Add(PlatformClipboardData.FromText(CsvWindowsClipboardFormat.Name, csv));
         }
 
-        var html = ClipboardHtmlSerializer.Serialize(viewport, sheet, range, theme);
         if (html is not null)
         {
             custom.Add(PlatformClipboardData.FromText(HtmlClipboardFormat.Name, html.Fragment));

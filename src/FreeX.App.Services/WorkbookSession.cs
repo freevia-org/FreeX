@@ -4355,7 +4355,10 @@ public sealed partial class WorkbookSession : IDisposable
                         new CellAddress(boundedAreas[i].Start.Sheet, boundedAreas[i].Start.Row, firstCol),
                         new CellAddress(boundedAreas[i].End.Sheet, boundedAreas[i].End.Row, lastCol));
             }
-            var blockText = SerializeMultiRangeCopy(layout with { OrderedAreas = boundedAreas });
+            var areaViewports = boundedAreas
+                .Select(area => (Range: area, Viewport: BuildFullRangeViewportForClipboard(area)))
+                .ToArray();
+            var blockText = SerializeMultiRangeCopy(layout with { OrderedAreas = boundedAreas }, areaViewports);
             // Keep original addresses for formula rebasing and preserve the gaps between areas
             // during in-app paste, as the Windows host does. The text flavor remains compact.
             var boundingRange = new GridRange(
@@ -4366,9 +4369,8 @@ public sealed partial class WorkbookSession : IDisposable
             var cells = new List<(CellAddress Source, Cell Cell)>();
             var pictures = new List<(CellAddress Source, PictureCellSnapshot Snapshot)>();
             var sheet = ActiveSheet;
-            foreach (var area in boundedAreas)
+            foreach (var (area, areaViewport) in areaViewports)
             {
-                var areaViewport = BuildFullRangeViewportForClipboard(area);
                 pictures.AddRange(CapturePictureCells(area, sheet, areaViewport));
                 for (uint row = area.Start.Row; row <= area.End.Row; row++)
                 {
@@ -4386,7 +4388,8 @@ public sealed partial class WorkbookSession : IDisposable
                 new WorkbookClipboardSnapshot(boundingRange, cells, pictures, blockText, false,
                     boundedAreas, SourceSheet: ClipboardRichContentSnapshot.Capture(sheet, boundingRange, boundedAreas),
                     SourceWorkbook: Workbook), owner: this);
-            return new WorkbookClipboardTextResult(true, blockText, null, ClipboardMarker: multiAreaSnapshot.Marker);
+            return new WorkbookClipboardTextResult(true, blockText, null, ClipboardMarker: multiAreaSnapshot.Marker,
+                CopyAreas: areaViewports, CopyOrientation: layout.Orientation);
         }
 
         // R14-clipboard-formats-deep-1: Viewport only materializes the on-screen scroll position
@@ -6002,6 +6005,37 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult FlashFillSelectedRange()
     {
         var range = SelectedRange;
+        var failure = TryBuildFlashFillCommand(out var command);
+        if (failure is not null)
+            return failure;
+
+        // Repeat Last resolves examples, destinations and protection against the live selection.
+        IWorkbookCommand? initialCommand = command!;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var repeatFailure = TryBuildFlashFillCommand(out var repeatCommand);
+            return repeatFailure is null
+                ? repeatCommand!
+                : new FailedWorkbookCommand(repeatFailure.ErrorMessage ?? "No blank cells to fill.");
+        });
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulRangeEditResult(result, range);
+        return result;
+    }
+
+    private WorkbookCellEditResult? TryBuildFlashFillCommand(out IWorkbookCommand? command)
+    {
+        command = null;
+        var range = SelectedRange;
         var commands = new List<IWorkbookCommand>();
         var plans = new List<(Sheet Sheet, FlashFillCommandPlan Plan)>();
         var hasExamples = false;
@@ -6037,14 +6071,8 @@ public sealed partial class WorkbookSession : IDisposable
             is { } protectionFailure)
             return protectionFailure;
 
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            ToCommand("Flash Fill", commands));
-        if (!result.Success)
-            return result;
-
-        ApplySuccessfulRangeEditResult(result, range);
-        return result;
+        command = ToCommand("Flash Fill", commands);
+        return null;
     }
 
     /// <summary>
@@ -8774,13 +8802,15 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    private string SerializeMultiRangeCopy(MultiRangeCopyLayout layout)
+    private string SerializeMultiRangeCopy(
+        MultiRangeCopyLayout layout,
+        IReadOnlyList<(GridRange Range, ViewportModel Viewport)> areaViewports)
     {
         var lookup = new Dictionary<(uint Row, uint Col), DisplayCell>();
         var areas = layout.OrderedAreas;
-        foreach (var area in areas)
+        foreach (var (area, viewport) in areaViewports)
         {
-            foreach (var cell in BuildFullRangeViewportForClipboard(area).Cells)
+            foreach (var cell in viewport.Cells)
             {
                 if (area.Contains(new CellAddress(area.Start.Sheet, cell.Row, cell.Col)))
                     lookup[(cell.Row, cell.Col)] = cell;
@@ -9605,7 +9635,9 @@ public sealed record WorkbookClipboardTextResult(
     string? Text,
     string? ErrorMessage,
     ViewportModel? Viewport = null,
-    string? ClipboardMarker = null)
+    string? ClipboardMarker = null,
+    IReadOnlyList<(GridRange Range, ViewportModel Viewport)>? CopyAreas = null,
+    MultiRangeCopyOrientation? CopyOrientation = null)
 {
     /// <summary>
     /// Succeeds with the full-range viewport (see <c>WorkbookSession.BuildFullRangeViewportForClipboard</c>)

@@ -225,6 +225,37 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExactRowClipsUseOwningSectionWidth() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (firstWidth, finalWidth) in new[] { (800d, 400d), (400d, 800d) })
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = finalWidth;
+                var firstPage = new PageSettings { WidthPt = firstWidth, HeightPt = 600 };
+                var table = Table.Create(1, 1);
+                table.Rows[0].HeightPt = 8;
+                table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+                table.Rows[0].Cells[0] = new TableCell("first\nsecond");
+                doc.Blocks.Add(table);
+                doc.Blocks.Add(new Paragraph("Section end")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                doc.Blocks.Add(new Paragraph("Final section"));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Count.Should().BeGreaterThanOrEqualTo(2);
+                var clips = pages[0].Ops.OfType<PdfClipGroup>()
+                    .Where(clip => clip.Ops.OfType<PdfText>().Any()).ToArray();
+                clips.Should().NotBeEmpty();
+                clips.Should().OnlyContain(clip => Math.Abs(clip.Width - firstWidth) < 0.001);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsExactRowTextButNotAtLeastText() =>
         Session.Dispatch(() =>
         {
@@ -2354,6 +2385,67 @@ public sealed class DocumentViewPdfExportTests
 
             using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).First());
             CountNonWhitePixels(bitmap).Should().BeGreaterThan(100);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_UsesFirstAndEvenHeaderWatermarks()
+        => Session.Dispatch(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.WidthPt = 260;
+            doc.Page.HeightPt = 180;
+            doc.Page.MarginTopPt = 18;
+            doc.Page.MarginBottomPt = 18;
+            doc.Page.DifferentFirstPage = true;
+            doc.Page.DifferentOddEvenPages = true;
+            doc.Page.UseHeaderWatermarkVariants = true;
+            doc.Page.WatermarkOptions = new WatermarkOptions("DEFAULT");
+            doc.FirstHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("FIRST") };
+            doc.EvenHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("EVEN") };
+            for (var i = 0; i < 30; i++)
+                doc.Blocks.Add(new Paragraph($"Body line {i}"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            var pages = view.BuildPdfContent().Pages;
+            pages.Count.Should().BeGreaterThanOrEqualTo(3);
+            for (var i = 0; i < pages.Count; i++)
+            {
+                var marks = FlattenPdfOps(pages[i].Ops).OfType<PdfText>()
+                    .Select(text => text.Text).Where(text => text is "FIRST" or "EVEN" or "DEFAULT");
+                marks.Should().Equal(i == 0 ? "FIRST" : i % 2 == 1 ? "EVEN" : "DEFAULT");
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_UsesOwningSectionWatermark()
+        => Session.Dispatch(() =>
+        {
+            foreach (var (first, last) in new (string?, string?)[]
+                { ("FIRST", "LAST"), ("FIRST", null), (null, "LAST") })
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Page.WatermarkOptions = last is null ? null : new WatermarkOptions(last);
+                var firstPage = new PageSettings
+                {
+                    WatermarkOptions = first is null ? null : new WatermarkOptions(first)
+                };
+                document.Blocks.Add(new Paragraph("First body")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                document.Blocks.Add(new Paragraph("Last body"));
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                string[] Watermarks(int page) => FlattenPdfOps(pages[page].Ops)
+                    .OfType<PdfText>().Select(text => text.Text)
+                    .Where(text => text is "FIRST" or "LAST").ToArray();
+                Watermarks(0).Should().Equal(first is null ? [] : new[] { first });
+                Watermarks(1).Should().Equal(last is null ? [] : new[] { last });
+            }
         }, CancellationToken.None);
 
     [Fact]

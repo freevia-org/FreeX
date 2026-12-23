@@ -213,15 +213,22 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         // A repeat GetPage (PDF export asks twice per page) hands back the same cached visual.
         if (VisualTreeHelper.GetParent(page.Visual) is ContainerVisual previous)
             previous.Children.Remove(page.Visual);
-        container.Children.Add(page.Visual);
+        // Native columns need separate alignment per column; a single translation would move
+        // already-full columns beyond the body area.
+        var offset = segment.Page.ColumnCount <= 1
+            ? WpfPageBodyAlignment.ResolveOffset(segment.Paginator, page, localPage, segment.Page.VerticalAlignment)
+            : 0;
+        var body = new ContainerVisual { Offset = new Vector(0, offset) };
+        body.Children.Add(page.Visual);
 
         // Outline / shadow / glow / reflection, painted over the body exactly as the single-flow print
         // path does (TextEffectsPrintPaginator); the segment page is already in sheet coordinates.
         if (segment.TextEffectPlans is { Count: > 0 } plans
             && TextEffectsPrintPaginator.BuildEffectsVisual(page.Visual, plans) is { } effects)
         {
-            container.Children.Add(effects);
+            body.Children.Add(effects);
         }
+        container.Children.Add(body);
     }
 
     /// <summary>Fallback when no segment pagination is available: the page box's own block shard.</summary>

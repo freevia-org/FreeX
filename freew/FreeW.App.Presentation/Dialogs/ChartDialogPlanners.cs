@@ -92,6 +92,7 @@ public sealed record InsertChartDialogRow(
     IReadOnlyList<string> SeriesValues)
 {
     public IReadOnlyList<string>? BubbleSizes { get; init; }
+    public int? OriginalCategoryIndex { get; init; }
 }
 
 public sealed record InsertChartDialogInitialState(
@@ -287,6 +288,7 @@ public static class InsertChartDialogPlanner
                 row < source.Categories.Count ? source.Categories[row] : string.Empty,
                 values)
             {
+                OriginalCategoryIndex = row < source.Categories.Count ? row : null,
                 BubbleSizes = kind == ChartKind.Bubble
                     ? source.Series.Select(series => ChartKindNormalizer.BubbleSizeAt(series, row).ToString("G", culture)).ToArray()
                     : null
@@ -413,6 +415,7 @@ public static class InsertChartDialogPlanner
         if (seed is not null && seed.Kind == kind)
         {
             chart.RadarFilled = seed.RadarFilled;
+            CopyCategoryParents(seed, chart, rows);
             for (var seriesIndex = 0; seriesIndex < Math.Min(chart.Series.Count, seed.Series.Count); seriesIndex++)
             {
                 var source = seed.Series[seriesIndex];
@@ -452,6 +455,52 @@ public static class InsertChartDialogPlanner
         ChartKindNormalizer.Normalize(chart);
         result = chart;
         return true;
+    }
+
+    private static void CopyCategoryParents(Chart seed, Chart chart, IReadOnlyList<InsertChartDialogRow> rows)
+    {
+        if (seed.CategoryParentLevels.Count == 0)
+            return;
+        if (!rows.Any(row => row.OriginalCategoryIndex.HasValue))
+        {
+            if (chart.Categories.SequenceEqual(seed.Categories))
+                foreach (var level in seed.CategoryParentLevels)
+                    chart.CategoryParentLevels.Add([.. level]);
+            return;
+        }
+
+        // Resolve sparse boundaries before mapping rows, so deleting a boundary does not lose its group.
+        var starts = seed.CategoryParentLevels.Select(level =>
+        {
+            var active = -1;
+            var indices = new int[seed.Categories.Count];
+            for (var index = 0; index < indices.Length; index++)
+            {
+                if (index < level.Count && level[index] is not null)
+                    active = index;
+                indices[index] = active;
+            }
+            return indices;
+        }).ToArray();
+        var previous = Enumerable.Repeat(-1, starts.Length).ToArray();
+        var current = Enumerable.Repeat(-1, starts.Length).ToArray();
+        foreach (var _ in starts)
+            chart.CategoryParentLevels.Add([]);
+        foreach (var row in rows)
+        {
+            if (row.OriginalCategoryIndex is { } index && index >= 0 && index < seed.Categories.Count)
+                for (var level = 0; level < starts.Length; level++)
+                    current[level] = starts[level][index];
+            var ancestorChanged = false;
+            for (var level = starts.Length - 1; level >= 0; level--)
+            {
+                var changed = current[level] != previous[level] || ancestorChanged;
+                var start = current[level];
+                chart.CategoryParentLevels[level].Add(changed && start >= 0 ? seed.CategoryParentLevels[level][start] : null);
+                ancestorChanged |= changed;
+            }
+            current.CopyTo(previous, 0);
+        }
     }
 }
 

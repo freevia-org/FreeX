@@ -24,6 +24,28 @@ public sealed class ChartFamilySceneTests
 
     private static ChartScene Scene(Chart chart) => ChartSmartArtVisualPlanner.BuildChartScene(chart, 360, 216);
 
+    [Theory]
+    [InlineData(ChartKind.Column)]
+    [InlineData(ChartKind.Bar)]
+    [InlineData(ChartKind.Line)]
+    public void HierarchicalCategories_RenderParentGroupsOutsideLeafLabels(ChartKind kind)
+    {
+        var chart = new Chart { Kind = kind };
+        chart.Categories.AddRange(["Q1", "Q2", "Q3", "Q4"]);
+        chart.CategoryParentLevels.Add(["2024", null, "2025", null]);
+        chart.Series.Add(new ChartSeries("Revenue", [1, 2, 3, 4]));
+
+        var scene = Scene(chart);
+        var labels = scene.Texts.Where(text => text.Kind == ChartSceneTextKind.CategoryAxis).ToList();
+        labels.Select(text => text.Text).Should().Contain(["Q1", "Q2", "Q3", "Q4", "2024", "2025"]);
+        var parent = labels.Single(text => text.Text == "2024");
+        var leaf = labels.Single(text => text.Text == "Q1");
+        if (kind == ChartKind.Bar)
+            parent.X.Should().BeLessThan(leaf.X);
+        else
+            parent.Y.Should().BeGreaterThan(leaf.Y);
+    }
+
     [Fact]
     public void ClusteredColumn_SceneIsUnchangedByTheNewFamilies()
     {

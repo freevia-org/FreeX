@@ -2415,12 +2415,12 @@ public static class SlideCompositor
             ThemeColorResolver.Resolve(v.Color, theme, effectiveClrMap),
             PointsToDip(v.WidthPt),
             v.Dash,
-            v.Color.Alpha),
+            v.Color.Alpha) { BeginLineEnd = v.BeginLineEnd, EndLineEnd = v.EndLineEnd },
         // Wave 22B: gradient outline — resolve each gradient stop color
         ShapeOutline.GradientVisible gv => new ResolvedOutline.Gradient(
             ResolveGradientFill(gv.Gradient, theme, effectiveClrMap),
             PointsToDip(gv.WidthPt),
-            gv.Dash),
+            gv.Dash) { BeginLineEnd = gv.BeginLineEnd, EndLineEnd = gv.EndLineEnd },
         _ => ResolvedOutline.None.Instance
     };
 

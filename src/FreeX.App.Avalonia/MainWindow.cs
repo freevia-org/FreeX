@@ -10205,7 +10205,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => null,
         };
         // Pattern fills (Gray0625…DarkTrellis) layer on top of the solid/gradient background.
-        var patternBrush = CellPatternFill.Build(fillPlan);
+        var patternBrush = CellPatternFill.Build(fillPlan, zoomFactor);
 
         var foreground = style is null
             ? Brushes.Black
@@ -13400,9 +13400,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool? isSheetRightToLeft = null)
     {
         var effectiveText = FormatTextForRotation(text, textRotation);
-        // Justify wraps to the cell width and distributes spaces on all but the final line.
-        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap
-            : horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;
+        // Alignment does not enable Wrap Text. Without wrapping, long text stays on one line.
+        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap : textWrapping;
         var scaledFontSize = Math.Max(1, fontSize * zoomFactor);
         // Gridline/selection border thickness scales with zoom so it grows together with cell
         // content/text — matching Excel/WPF where the whole grid (gridlines included) is scaled by a
@@ -13498,7 +13497,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var textMarginTop = CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation) ? superSubOffsetDip : 0;
         // Fill alignment and vertical (rotation 255) text always render left-anchored regardless of
         // the cell's configured alignment (see the TextAlignment assignment just below).
-        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left : textAlignment;
+        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left
+            : horizontalAlignment == CellHAlign.Justify && effectiveTextWrapping == TextWrapping.NoWrap
+                ? TextAlignment.Center : textAlignment;
         // Format Cells > Alignment > Indent insets from the side the text is anchored to, not always
         // the physical left: a right-aligned cell (explicit Right, or General text-content mirrored
         // into TextAlignment.Right by a right-to-left sheet — see MapCellTextAlignment) anchors its
@@ -28218,13 +28219,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Place plain text AND an HTML table fragment on the OS clipboard together, matching real
         // Excel and the WPF host's M7 CF_HTML export: destinations that understand HTML (LibreOffice
         // Writer/Calc, browsers, Word/Outlook) pick up bold/fill/merges/number-format display styling
-        // instead of only flattened TSV text. Only single-range selections build the HTML fragment
-        // (mirroring TryCopySelectedRangeText's own single-range Viewport/SelectedRange usage) —
-        // multi-area selections keep the existing plain-text-only behavior.
+        // instead of only flattened TSV text. Multi-area copies compact the selected areas
+        // while retaining their source formatting.
         PlatformClipboardContent clipboardContent;
-        if (_session.SelectedRanges.Count > 1)
+        if (copyResult.CopyAreas is { } areas && copyResult.CopyOrientation is { } orientation)
         {
-            clipboardContent = new PlatformClipboardContent(Text: copiedText);
+            clipboardContent = BuildClipboardTextAndHtmlContent(copiedText,
+                ClipboardHtmlSerializer.SerializeAreas(areas,
+                    orientation == MultiRangeCopyOrientation.SideBySideColumns,
+                    _session.ActiveSheet, _session.Workbook.Theme));
         }
         else
         {

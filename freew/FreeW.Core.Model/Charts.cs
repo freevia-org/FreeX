@@ -380,6 +380,9 @@ public sealed class Chart
     /// <summary>The category (x-axis / slice) labels, shared by every series.</summary>
     public List<string> Categories { get; } = [];
 
+    /// <summary>Parent category boundaries, nearest parent first. Null means the preceding group continues.</summary>
+    public List<List<string?>> CategoryParentLevels { get; } = [];
+
     /// <summary>The data series (at least one). Bar/column/line/area charts may carry several; pie/doughnut use the first.</summary>
     public List<ChartSeries> Series { get; } = [];
 
@@ -509,6 +512,8 @@ public sealed class Chart
             AuthoredTextSizes = AuthoredTextSizes
         };
         clone.Categories.AddRange(Categories);
+        foreach (var level in CategoryParentLevels)
+            clone.CategoryParentLevels.Add([.. level]);
         foreach (var series in Series)
             clone.Series.Add(series.Clone());
         return clone;

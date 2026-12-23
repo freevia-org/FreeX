@@ -231,7 +231,9 @@ public static partial class DocxReader
 
         ReadHeaderFooter(documentXml, archive, document, hyperlinkRelationships, numbering);
         ShiftSectionStartKindsToFollowingBreaks(documentXml, document);
+        var metadataWatermark = document.Page.WatermarkOptions;
         ReadNativeVmlWatermark(archive, document);
+        ReadSectionNativeWatermarks(documentXml, archive, document, metadataWatermark);
         ReadFootnotes(archive, document, imageRelationships, hyperlinkRelationships, numbering);
         ReadEndnotes(archive, document, imageRelationships, hyperlinkRelationships, numbering);
         ReadComments(archive, document, hyperlinkRelationships, numbering);
@@ -6879,6 +6881,10 @@ public static partial class DocxReader
             return null;
 
         var chartXml = LoadPart(archive, partPath);
+        // Avoid allocating unbounded category level arrays; preserve deeper charts as drawings.
+        if (chartXml?.Descendants(C + "multiLvlStrCache")
+            .Any(cache => cache.Elements(C + "lvl").Count() > 16) == true)
+            return null;
         var chartElement = chartXml?.Root?.Element(C + "chart");
         if (chartElement is null)
             return null;
@@ -9265,18 +9271,22 @@ public static partial class DocxReader
     /// The visible VML payload is the authority for rendering: FreeW text metadata without that
     /// payload remains editable, but must not create a watermark Word itself does not show.
     /// </summary>
-    private static void ReadNativeVmlWatermark(ZipArchive archive, TextDocument document)
+    private static void ReadNativeVmlWatermark(
+        ZipArchive archive, TextDocument document, PageSettings? target = null, string? headerPart = null)
     {
-        var customTextWatermark = document.Page.WatermarkOptions is { IsPicture: false };
-        if (document.Page.WatermarkOptions is { IsPicture: true } existingPictureWatermark)
+        var page = target ?? document.Page;
+        var customTextWatermark = page.WatermarkOptions is { IsPicture: false };
+        if (page.WatermarkOptions is { IsPicture: true } existingPictureWatermark)
         {
-            ApplyNativeVmlPictureGeometry(archive, document, existingPictureWatermark);
+            ApplyNativeVmlPictureGeometry(archive, page, existingPictureWatermark, headerPart);
             return;
         }
 
         foreach (var entry in archive.Entries
-                     .Where(entry => entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
-                         && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                     .Where(entry => headerPart is not null
+                         ? string.Equals(entry.FullName, headerPart, StringComparison.OrdinalIgnoreCase)
+                         : entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
+                             && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
         {
             var root = LoadPart(archive, entry.FullName)?.Root;
             var textShape = root?.Descendants(W + "sdt")
@@ -9296,9 +9306,9 @@ public static partial class DocxReader
                 var textPathEnabled = ParseVmlBoolean(textPath?.Attribute("on")?.Value);
                 var shapeTypeXml = ReadNativeVmlTextShapeTypeXml(root, textShape);
                 var textPathXml = textPath?.ToString(SaveOptions.DisableFormatting);
-                if (document.Page.WatermarkOptions is { IsPicture: false } existingTextWatermark)
+                if (page.WatermarkOptions is { IsPicture: false } existingTextWatermark)
                 {
-                    document.Page.WatermarkOptions = existingTextWatermark with
+                    page.WatermarkOptions = existingTextWatermark with
                     {
                         NativeVmlTextWidthPt = textWidthPt > 0 ? textWidthPt : null,
                         NativeVmlTextHeightPt = textHeightPt > 0 ? textHeightPt : null,
@@ -9311,10 +9321,10 @@ public static partial class DocxReader
                     return;
                 }
 
-                if (document.Page.EffectiveWatermark is not null)
+                if (page.EffectiveWatermark is not null)
                     return;
 
-                document.Page.WatermarkOptions = new WatermarkOptions(text)
+                page.WatermarkOptions = new WatermarkOptions(text)
                 {
                     FontFamily = ParseVmlStyleValue(textPath!.Attribute("style")?.Value, "font-family") ?? "Calibri",
                     FontColorHex = color ?? "#808080",
@@ -9355,7 +9365,7 @@ public static partial class DocxReader
 
             var pictureRotation = ParseVmlStyleNumber(pictureShape.Attribute("style")?.Value, "rotation");
             var (pictureWidthPt, pictureHeightPt) = ParseVmlShapeSize(pictureShape.Attribute("style")?.Value);
-            document.Page.WatermarkOptions = new WatermarkOptions(string.Empty)
+            page.WatermarkOptions = new WatermarkOptions(string.Empty)
             {
                 ImageBytes = imageBytes,
                 NativeVmlPictureWidthPt = pictureWidthPt > 0 ? pictureWidthPt : null,
@@ -9373,9 +9383,91 @@ public static partial class DocxReader
         // Preserve it for editing/round-trip, but prevent the host from synthesizing a text path
         // unless the package also supplied Word's canonical VML shape above.
         if (customTextWatermark
-            && document.Page.WatermarkOptions is { IsPicture: false, NativeVmlTextPathEnabled: null } textWatermark)
+            && page.WatermarkOptions is { IsPicture: false, NativeVmlTextPathEnabled: null } textWatermark)
         {
-            document.Page.WatermarkOptions = textWatermark with { NativeVmlTextPathEnabled = false };
+            page.WatermarkOptions = textWatermark with { NativeVmlTextPathEnabled = false };
+        }
+    }
+
+    private static void ReadSectionNativeWatermarks(
+        XDocument documentXml, ZipArchive archive, TextDocument document, WatermarkOptions? metadata)
+    {
+        var sections = document.Sections;
+        if (documentXml.Root?.Element(W + "body") is not { } body)
+            return;
+
+        var properties = body.Elements(W + "p")
+            .Select(p => p.Element(W + "pPr")?.Element(W + "sectPr"))
+            .Where(p => p is not null).Cast<XElement>()
+            .Concat(body.Elements(W + "sectPr")).ToArray();
+        if (properties.Length != sections.Count)
+            return;
+
+        var relationships = ReadHeaderFooterRelationships(archive);
+        var resolved = new WatermarkOptions?[sections.Count];
+        WatermarkOptions? previous = null;
+        var foundNative = false;
+        for (var i = 0; i < properties.Length; i++)
+        {
+            foreach (var (type, header) in new[]
+                {
+                    ("first", sections[i].HeadersFooters.FirstHeader),
+                    ("even", sections[i].HeadersFooters.EvenHeader)
+                })
+            {
+                var variantReference = properties[i].Elements(W + "headerReference")
+                    .FirstOrDefault(r => r.Attribute(W + "type")?.Value == type);
+                var variantId = variantReference?.Attribute(R + "id")?.Value;
+                if (header is null || variantId is null || !relationships.TryGetValue(variantId, out var variantPath))
+                    continue;
+
+                var parsedVariant = new PageSettings();
+                ReadNativeVmlWatermark(archive, document, parsedVariant, variantPath);
+                header.WatermarkOptions = parsedVariant.WatermarkOptions;
+                foundNative |= header.WatermarkOptions is not null;
+            }
+            var reference = properties[i].Elements(W + "headerReference")
+                .FirstOrDefault(r => (r.Attribute(W + "type")?.Value ?? "default") == "default");
+            if (reference is not null)
+            {
+                previous = null;
+                var id = reference.Attribute(R + "id")?.Value;
+                if (id is not null && relationships.TryGetValue(id, out var path))
+                {
+                    var parsed = new PageSettings();
+                    ReadNativeVmlWatermark(archive, document, parsed, path);
+                    previous = parsed.WatermarkOptions;
+                    foundNative |= previous is not null;
+                    if (i == properties.Length - 1 && previous is not null && metadata is not null
+                        && previous.IsPicture == metadata.IsPicture
+                        && (previous.IsPicture || previous.Text == metadata.Text))
+                    {
+                        parsed.WatermarkOptions = metadata;
+                        ReadNativeVmlWatermark(archive, document, parsed, path);
+                        previous = parsed.WatermarkOptions;
+                    }
+                }
+            }
+            resolved[i] = previous;
+        }
+
+        // Keep the legacy metadata-only import when no referenced header contains a native watermark.
+        if (!foundNative)
+            return;
+        for (var i = 0; i < sections.Count; i++)
+        {
+            var page = sections[i].Page;
+            if (sections.Count == 1 && resolved[i] is not null
+                && (metadata is not null || !string.IsNullOrEmpty(page.Watermark)))
+            {
+                // Preserve authoritative FreeW metadata and the legacy string representation.
+            }
+            else
+            {
+                page.Watermark = null;
+                page.WatermarkOptions = resolved[i];
+            }
+            page.UseHeaderWatermarkVariants = true;
         }
     }
 
@@ -9400,12 +9492,15 @@ public static partial class DocxReader
     // supplemental source geometry that is not represented by the legacy custom properties.
     private static void ApplyNativeVmlPictureGeometry(
         ZipArchive archive,
-        TextDocument document,
-        WatermarkOptions existingPictureWatermark)
+        PageSettings page,
+        WatermarkOptions existingPictureWatermark,
+        string? headerPart)
     {
         foreach (var entry in archive.Entries
-                     .Where(entry => entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
-                         && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                     .Where(entry => headerPart is not null
+                         ? string.Equals(entry.FullName, headerPart, StringComparison.OrdinalIgnoreCase)
+                         : entry.FullName.StartsWith("word/header", StringComparison.OrdinalIgnoreCase)
+                             && entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
         {
             var pictureShape = LoadPart(archive, entry.FullName)?.Root?
                 .Descendants(V + "shape")
@@ -9417,7 +9512,7 @@ public static partial class DocxReader
             if (widthPt <= 0 || heightPt <= 0)
                 continue;
 
-            document.Page.WatermarkOptions = existingPictureWatermark with
+            page.WatermarkOptions = existingPictureWatermark with
             {
                 NativeVmlPictureWidthPt = widthPt,
                 NativeVmlPictureHeightPt = heightPt,

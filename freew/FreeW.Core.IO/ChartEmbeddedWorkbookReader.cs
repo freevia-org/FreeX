@@ -25,6 +25,34 @@ internal sealed class ChartEmbeddedWorkbookReader(ZipArchive package, string cha
 
     public List<string?>? Read(string? formula)
     {
+        var rows = ReadRange(formula, allowRectangle: false);
+        return rows?.SelectMany(row => row).ToList();
+    }
+
+    public List<List<string?>>? ReadCategoryLevels(string? formula)
+    {
+        var rows = ReadRange(formula, allowRectangle: true);
+        if (rows is null || rows.Count == 0 || rows[0].Count > 17)
+            return null;
+        var levels = new List<List<string?>>();
+        for (var column = rows[0].Count - 1; column >= 0; column--)
+        {
+            var level = new List<string?>();
+            string? previous = null;
+            foreach (var row in rows)
+            {
+                var value = row[column];
+                // Repeated parent cells describe a continuing group, not a new boundary.
+                level.Add(levels.Count > 0 && value == previous ? null : value);
+                previous = value;
+            }
+            levels.Add(level);
+        }
+        return levels;
+    }
+
+    private List<List<string?>>? ReadRange(string? formula, bool allowRectangle)
+    {
         if (string.IsNullOrWhiteSpace(formula) || formula.Length > 1024 || !EnsureWorkbook())
             return null;
         var reference = formula.Trim().TrimStart('=');
@@ -41,7 +69,7 @@ internal sealed class ChartEmbeddedWorkbookReader(ZipArchive package, string cha
         var range = reference[(bang + 1)..].Split(':');
         if (range.Length is < 1 or > 2 || !TryCell(range[0], out var first)
             || !TryCell(range[^1], out var last) || last.Column < first.Column || last.Row < first.Row
-            || (first.Column != last.Column && first.Row != last.Row)
+            || (!allowRectangle && first.Column != last.Column && first.Row != last.Row)
             || (long)(last.Column - first.Column + 1) * (last.Row - first.Row + 1) > MaxPoints)
             return null;
         try
@@ -59,14 +87,18 @@ internal sealed class ChartEmbeddedWorkbookReader(ZipArchive package, string cha
                 }
                 _cells[sheetPath] = cells;
             }
-            var values = new List<string?>();
+            var rows = new List<List<string?>>();
             for (var row = first.Row; row <= last.Row; row++)
-            for (var column = first.Column; column <= last.Column; column++)
             {
-                cells.TryGetValue(ColumnName(column) + row.ToString(CultureInfo.InvariantCulture), out var value);
-                values.Add(value);
+                var values = new List<string?>();
+                for (var column = first.Column; column <= last.Column; column++)
+                {
+                    cells.TryGetValue(ColumnName(column) + row.ToString(CultureInfo.InvariantCulture), out var value);
+                    values.Add(value);
+                }
+                rows.Add(values);
             }
-            return values;
+            return rows;
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or XmlException)
         {

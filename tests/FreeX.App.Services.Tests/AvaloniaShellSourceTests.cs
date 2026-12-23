@@ -4736,7 +4736,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("enabled ? \"MainLoc_WrappedStatusFormat\" : \"MainLoc_UnwrappedStatusFormat\",");
         source.Should().Contain("var textWrapping = style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap;");
         source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap");
-        source.Should().Contain(": horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;");
+        source.Should().Contain("horizontalAlignment == CellHAlign.Justify && effectiveTextWrapping == TextWrapping.NoWrap");
         source.Should().Contain("TextWrapping = isFillAlign ? TextWrapping.NoWrap : effectiveTextWrapping,");
         source.Should().Contain("TextTrimming = TextTrimming.None,");
         source.Should().Contain("AddCellTextOverflowOverlayToGrid(");

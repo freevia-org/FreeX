@@ -341,6 +341,105 @@ public class WatermarkOptionsRoundTripTests
     // ── WatermarkOptions full round-trip ──────────────────────────────────
 
     [Fact]
+    public void HeaderWatermarkVariants_RoundTripWithExplicitBlankAndInheritance()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Page.DifferentFirstPage = true;
+        doc.Page.DifferentOddEvenPages = true;
+        doc.Page.UseHeaderWatermarkVariants = true;
+        doc.Page.WatermarkOptions = new WatermarkOptions("DEFAULT");
+        doc.Blocks.Add(new Paragraph("First section")
+        {
+            SectionBreak = new Section(new PageSettings
+            {
+                DifferentFirstPage = true,
+                DifferentOddEvenPages = true,
+                UseHeaderWatermarkVariants = true,
+                WatermarkOptions = new WatermarkOptions("DEFAULT")
+            }, SectionBreakKind.NextPage)
+            {
+                HeadersFooters = new SectionHeadersFooters
+                {
+                    FirstHeader = new HeaderFooter { WatermarkOptions = new WatermarkOptions("FIRST") },
+                    EvenHeader = new HeaderFooter()
+                }
+            }
+        });
+        doc.Blocks.Add(new Paragraph("Last section"));
+
+        var loaded = RoundTrip(doc);
+        loaded.Page.UseHeaderWatermarkVariants.Should().BeTrue();
+        loaded.FirstHeader.Should().BeNull(); // linked to the preceding section
+        loaded.Sections[0].HeadersFooters.FirstHeader!.WatermarkOptions!.Text.Should().Be("FIRST");
+        loaded.Sections[0].HeadersFooters.EvenHeader!.WatermarkOptions.Should().BeNull();
+        RoundTrip(loaded).Sections[0].HeadersFooters.FirstHeader!.WatermarkOptions!.Text.Should().Be("FIRST");
+    }
+
+    [Fact]
+    public void SectionWatermarks_RoundTripWithoutLeakingIntoUnmarkedSections()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        var first = new PageSettings { WatermarkOptions = new WatermarkOptions("FIRST") };
+        var middle = new PageSettings();
+        doc.Page.WatermarkOptions = new WatermarkOptions("LAST");
+        doc.Blocks.Add(new Paragraph("First section")
+        {
+            SectionBreak = new Section(first, SectionBreakKind.NextPage)
+        });
+        doc.Blocks.Add(new Paragraph("Middle section")
+        {
+            SectionBreak = new Section(middle, SectionBreakKind.NextPage)
+        });
+        doc.Blocks.Add(new Paragraph("Last section"));
+
+        var loaded = RoundTrip(doc);
+        loaded.Sections.Select(section => section.Page.EffectiveWatermark?.Text)
+            .Should().Equal("FIRST", null, "LAST");
+        RoundTrip(loaded).Sections.Select(section => section.Page.EffectiveWatermark?.Text)
+            .Should().Equal("FIRST", null, "LAST");
+    }
+
+    [Fact]
+    public void SectionWatermarks_InheritThePreviousDefaultHeaderWhenUnreferenced()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph("First")
+        {
+            SectionBreak = new Section(new PageSettings
+            {
+                WatermarkOptions = new WatermarkOptions("FIRST")
+            }, SectionBreakKind.NextPage)
+        });
+        doc.Blocks.Add(new Paragraph("Second")
+        {
+            SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage)
+        });
+        doc.Blocks.Add(new Paragraph("Last"));
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            XDocument xml;
+            using (var input = entry.Open())
+                xml = XDocument.Load(input);
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var sections = xml.Descendants(w + "sectPr").ToArray();
+            sections[1].Elements(w + "headerReference").Remove();
+            using var output = entry.Open();
+            output.SetLength(0);
+            xml.Save(output);
+        }
+        stream.Position = 0;
+        DocxReader.Read(stream).Sections.Select(section => section.Page.EffectiveWatermark?.Text)
+            .Should().Equal("FIRST", "FIRST", "FIRST");
+    }
+
+    [Fact]
     public void WatermarkOptions_AllFields_RoundTrip()
     {
         var doc = new TextDocument();
