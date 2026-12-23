@@ -26,7 +26,8 @@ internal sealed partial class AvaloniaSlideShowMediaController
         public required EventHandler<MediaPlaybackState> StateChanged { get; init; }
         public required LayoutRect AuthoredBounds { get; init; }
         public VideoView? VideoView { get; init; }
-        public PresentationMediaTranscriptTrackDescriptor? CaptionTrack { get; set; }
+        public SlideShowMediaCaptionSource? CaptionSource { get; init; }
+        public PresentationMediaTranscriptTrackDescriptor? CaptionTrack => CaptionSource?.Track;
         public Dictionary<int, (Border Host, TextBlock Text)> CaptionViews { get; } = new();
         public SlideShowCaptionDisplayState CaptionDisplay { get; } = new();
     }
@@ -48,7 +49,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
     {
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _backendFactory = backendFactory ?? new LibVlcMediaPlaybackBackendFactory();
-        _playback = new SlideShowMediaPlaybackCommandCoordinator(ApplyPlaybackSnapshot);
+        _playback = new SlideShowMediaPlaybackCommandCoordinator(ApplyPlaybackSnapshot, onSeek: ResetCaptionDisplayForPlayback);
         _captionTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(100),
@@ -201,7 +202,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
                     StateChanged = stateChanged,
                     AuthoredBounds = plan.Bounds,
                     VideoView = view,
-                    CaptionTrack = entry.CaptionTrack,
+                    CaptionSource = entry.CaptionSource,
                 };
                 _slots.Add(slot);
                 ApplyPlaybackSnapshot(slot, PlaybackSession.Snapshot(playback));
@@ -256,18 +257,14 @@ internal sealed partial class AvaloniaSlideShowMediaController
         return true;
     }
 
-    public bool TrySeek(uint shapeId, TimeSpan position) =>
-        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeek(shapeId, position));
+    public bool TrySeek(uint shapeId, TimeSpan position) => _playback.TrySeek(shapeId, position);
 
     /// <summary>Seeks an active media session to a named authored bookmark.</summary>
-    public bool TrySeekToBookmark(uint shapeId, string bookmarkName) =>
-        ResetCaptionDisplayAfterSeek(shapeId, _playback.TrySeekToBookmark(shapeId, bookmarkName));
+    public bool TrySeekToBookmark(uint shapeId, string bookmarkName) => _playback.TrySeekToBookmark(shapeId, bookmarkName);
 
-    private bool ResetCaptionDisplayAfterSeek(uint shapeId, bool succeeded)
+    private void ResetCaptionDisplayForPlayback(SlideShowMediaPlaybackHandle handle)
     {
-        if (succeeded)
-            _slots.FirstOrDefault(slot => slot.ShapeId == shapeId)?.CaptionDisplay.Reset();
-        return succeeded;
+        _slots.FirstOrDefault(slot => ReferenceEquals(slot.Playback, handle))?.CaptionDisplay.Reset();
     }
 
     public bool TrySetVolume(uint shapeId, int volume) =>
@@ -393,13 +390,14 @@ internal sealed partial class AvaloniaSlideShowMediaController
 
     private void UpdateCaptions()
     {
+        var occupied = new List<LayoutRect>();
         foreach (var slot in _slots)
         {
             if (slot.CaptionTrack is null)
                 continue;
 
             var projection = SlideShowMediaInteractionPlanner.PlanCaptionProjection(
-                _interaction.ActiveSlide,
+                slot.CaptionSource?.Slide,
                 slot.ShapeId,
                 slot.CaptionTrack,
                 slot.Playback.Port.Position,
@@ -408,7 +406,9 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 _interaction.SlideHeightDip,
                 _interaction.CanvasWidth,
                 _interaction.CanvasHeight,
-                slot.CaptionDisplay);
+                slot.CaptionDisplay,
+                occupied);
+            occupied.AddRange(projection.Views.Select(view => view.Placement.CaptionBounds));
             var active = projection.Views.Select(view => view.CueIndex).ToHashSet();
             foreach (var index in slot.CaptionViews.Keys.Where(index => !active.Contains(index)).ToArray())
             {
@@ -522,9 +522,6 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 _slots.RemoveAt(i);
                 continue;
             }
-
-            ClearCaptionViews(slot);
-            slot.CaptionTrack = null;
         }
     }
 
