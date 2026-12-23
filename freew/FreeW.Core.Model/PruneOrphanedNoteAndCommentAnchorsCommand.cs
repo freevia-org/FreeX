@@ -9,6 +9,27 @@ public sealed class PruneOrphanedNoteAndCommentAnchorsCommand : IDocumentCommand
 
     public string Label => "Remove Orphaned Notes and Comments";
 
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        var document = context.Document;
+        var footnotes = document.Footnotes.Keys.ToHashSet();
+        var endnotes = document.Endnotes.Keys.ToHashSet();
+        var comments = document.Comments.Keys.ToHashSet();
+        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateParagraphs(
+                     document, TextDocumentStorySubset.All,
+                     TextDocumentStoryTraversalOptions.IncludeNestedTables |
+                     TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs))
+        {
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.FootnoteId is { } footnoteId) footnotes.Remove(footnoteId);
+                if (run.EndnoteId is { } endnoteId) endnotes.Remove(endnoteId);
+                if (run.CommentId is { } commentId) comments.Remove(commentId);
+            }
+        }
+        return footnotes.Count != 0 || endnotes.Count != 0 || comments.Count != 0;
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
         var document = context.Document;
