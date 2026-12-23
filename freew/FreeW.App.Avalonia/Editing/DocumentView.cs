@@ -2876,6 +2876,23 @@ public sealed partial class DocumentView : Control
         CaretMoved?.Invoke();
     }
 
+    private void HfMoveToStoryEdge(bool toStart, bool extendSelection)
+    {
+        if (_hfCaret is not { } caret
+            || ResolveHfStore(caret.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { Paragraphs.Count: > 0 } story)
+            return;
+
+        if (extendSelection)
+            _hfSelectionAnchor ??= caret;
+        else
+            _hfSelectionAnchor = null;
+        var target = caret.Target with { ParaIdx = toStart ? 0 : story.Paragraphs.Count - 1 };
+        _hfCaret = (target, toStart ? 0 : HfParaLength(target));
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+    }
+
     private void HfMoveToParagraphEdge(bool toStart, bool extendSelection)
     {
         if (_hfCaret is not { } hc
@@ -23131,10 +23148,12 @@ public sealed partial class DocumentView : Control
                 case Key.Right:
                     HfMoveCaret(+1, shift); e.Handled = true; return;
                 case Key.Home:
-                    if (!ctrl && TryMoveHfVisualEdge(toStart: true, shift)) { e.Handled = true; return; }
+                    if (ctrl) { HfMoveToStoryEdge(toStart: true, shift); e.Handled = true; return; }
+                    if (TryMoveHfVisualEdge(toStart: true, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: true, shift); e.Handled = true; return;
                 case Key.End:
-                    if (!ctrl && TryMoveHfVisualEdge(toStart: false, shift)) { e.Handled = true; return; }
+                    if (ctrl) { HfMoveToStoryEdge(toStart: false, shift); e.Handled = true; return; }
+                    if (TryMoveHfVisualEdge(toStart: false, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: false, shift); e.Handled = true; return;
                 case Key.Back: Backspace(); e.Handled = true; return;
                 case Key.Delete: DeleteForward(); e.Handled = true; return;
