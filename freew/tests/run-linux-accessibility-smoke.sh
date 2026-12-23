@@ -15,9 +15,9 @@ fi
 
 : "${DISPLAY:?An isolated display is required}"
 : "${DBUS_SESSION_BUS_ADDRESS:?An isolated session bus is required}"
-gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/status \
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
   --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
-gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/status \
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
   --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>' >/dev/null
 "$app" >"$FREEW_ATSPI_STATE/app.log" 2>&1 &
 app_pid=$!
