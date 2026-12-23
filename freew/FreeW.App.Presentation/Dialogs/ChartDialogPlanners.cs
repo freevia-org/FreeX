@@ -413,6 +413,9 @@ public static class InsertChartDialogPlanner
         if (seed is not null && seed.Kind == kind)
         {
             chart.RadarFilled = seed.RadarFilled;
+            if (chart.Categories.SequenceEqual(seed.Categories))
+                foreach (var level in seed.CategoryParentLevels)
+                    chart.CategoryParentLevels.Add([.. level]);
             for (var seriesIndex = 0; seriesIndex < Math.Min(chart.Series.Count, seed.Series.Count); seriesIndex++)
             {
                 var source = seed.Series[seriesIndex];

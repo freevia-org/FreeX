@@ -6879,6 +6879,10 @@ public static partial class DocxReader
             return null;
 
         var chartXml = LoadPart(archive, partPath);
+        // Avoid allocating unbounded category level arrays; preserve deeper charts as drawings.
+        if (chartXml?.Descendants(C + "multiLvlStrCache")
+            .Any(cache => cache.Elements(C + "lvl").Count() > 16) == true)
+            return null;
         var chartElement = chartXml?.Root?.Element(C + "chart");
         if (chartElement is null)
             return null;
