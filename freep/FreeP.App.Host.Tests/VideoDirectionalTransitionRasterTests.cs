@@ -16,6 +16,50 @@ public sealed class VideoDirectionalTransitionRasterTests
     [InlineData(TransitionDirection.Right)]
     [InlineData(TransitionDirection.Up)]
     [InlineData(TransitionDirection.Down)]
+    public void GalleryExchangesSurfacesInAuthoredDirection(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Gallery, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var positive = direction is TransitionDirection.Left or TransitionDirection.Up;
+        var horizontal = direction is TransitionDirection.Left or TransitionDirection.Right;
+        byte[] At(byte[] image, int along) => Pixel(image, horizontal ? along : 48, horizontal ? 48 : along);
+        var start = renderer.Render(outgoing, incoming, frame);
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, At(start, 48));
+        var quarter = renderer.Render(outgoing, incoming, frame with { Progress = 0.25 });
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, At(quarter, positive ? 1 : 94));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, At(quarter, positive ? 20 : 75));
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, At(quarter, positive ? 65 : 30));
+    }
+
+    [Fact]
+    public void GalleryKeepsIncomingPatternAboveOutgoingAtStartAndMidpoint()
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Gallery, Direction = TransitionDirection.Left };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96, centerStripe: true);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        foreach (var progress in new[] { 0.0, 0.001 })
+        {
+            var start = renderer.Render(outgoing, incoming, frame with { Progress = progress });
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(start, 70, 48));
+            Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(start, 92, 48));
+        }
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, Pixel(middle, 10, 48));
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, 45, 48));
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(middle, 72, 48));
+    }
+
+    [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
     public void PanMovesIncomingFromAuthoredDirection(TransitionDirection direction)
     {
         var transition = new SlideTransition { Kind = TransitionKind.Pan, Direction = direction };

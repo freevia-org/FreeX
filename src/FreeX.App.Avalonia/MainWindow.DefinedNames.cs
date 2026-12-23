@@ -459,6 +459,7 @@ public sealed partial class MainWindow
         var nameBox = new TextBox { Text = seed?.Name ?? string.Empty };
         ApplyNamesTextBoxChrome(nameBox);
         AutomationProperties.SetAutomationId(nameBox, "DefineNameNameBox");
+        AutomationProperties.SetName(nameBox, UiText.Get("NameDefinition_NameAutomationName"));
 
         var scopeBox = new ComboBox
         {
@@ -469,6 +470,7 @@ public sealed partial class MainWindow
         };
         ApplyNamesComboBoxChrome(scopeBox);
         AutomationProperties.SetAutomationId(scopeBox, "DefineNameScopeBox");
+        AutomationProperties.SetName(scopeBox, UiText.Get("NameDefinition_ScopeAutomationName"));
 
         var refersToBox = new TextBox
         {
@@ -476,6 +478,7 @@ public sealed partial class MainWindow
         };
         ApplyNamesTextBoxChrome(refersToBox);
         AutomationProperties.SetAutomationId(refersToBox, "DefineNameRefersToBox");
+        AutomationProperties.SetName(refersToBox, UiText.Get("NameDefinition_RefersToAutomationName"));
 
         // WPF: _rangePickerButton is 26px wide, 4px right of the box.
         var refersToPicker = new Button
@@ -497,6 +500,7 @@ public sealed partial class MainWindow
         };
         ApplyNamesTextBoxChrome(commentBox);
         AutomationProperties.SetAutomationId(commentBox, "DefineNameCommentBox");
+        AutomationProperties.SetName(commentBox, UiText.Get("NameDefinition_CommentAutomationName"));
 
         // WPF: DialogButtonRowFactory.Create(Accept, 72) -- OK then Cancel, 72px wide, 8px apart.
         var okButton = new Button { Content = UiText.Get("InsertLoc_OkButton"), IsDefault = true, MinWidth = 72 };
@@ -852,6 +856,7 @@ public sealed partial class MainWindow
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 8),
         };
+        AutomationProperties.SetLabeledBy(field, labelBlock);
         AvaloniaGrid.SetRow(labelBlock, row);
         AvaloniaGrid.SetColumn(labelBlock, 0);
         grid.Children.Add(labelBlock);
