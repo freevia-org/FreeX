@@ -14,7 +14,7 @@ public sealed partial class DocumentView
 {
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
-        Dictionary<IBrush, RunFormatting> Formats);
+        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null);
 
     private static bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
     {
@@ -33,7 +33,7 @@ public sealed partial class DocumentView
         return hasRtl;
     }
 
-    private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
+    private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl, double justifyWidth = 0)
     {
         var text = new string(Enumerable.Range(start, end - start).Select(i => cells[i].Ch).ToArray());
         var fmt = LayoutMetricFormatting(cells[start].Fmt);
@@ -64,6 +64,10 @@ public sealed partial class DocumentView
         var layout = new TextLayout(text, typeface, FontSizePx(fmt), baseBrush,
             global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,
             rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, textStyleOverrides: spans);
+        var tracking = justifyWidth > 0
+            ? BuildTrackedShapeLine(layout.TextLines[0], 0, [], justifyWidth, text.TrimEnd(' ').Length,
+                applyCharacterSpacing: false)
+            : null;
         var starts = StringInfo.ParseCombiningCharacters(text);
         var elements = new BidiElement[starts.Length];
         for (var i = 0; i < starts.Length; i++)
@@ -73,9 +77,11 @@ public sealed partial class DocumentView
             var rect = bounds.Count > 0 ? bounds[0].Rectangle : new Rect();
             var direction = bounds.Count > 0 && bounds[0].FlowDirection == FlowDirection.RightToLeft;
             for (var b = 1; b < bounds.Count; b++) rect = rect.Union(bounds[b].Rectangle);
+            if (tracking is not null)
+                rect = tracking.MapBounds(rect, starts[i]);
             elements[i] = new BidiElement(starts[i], length, rect.X, rect.Width, direction);
         }
-        return new BidiLine(layout, elements, formats);
+        return new BidiLine(layout, elements, formats, tracking);
     }
 
     private static void MeasureBidiElements(BidiLine line, double[] measured, int start)
