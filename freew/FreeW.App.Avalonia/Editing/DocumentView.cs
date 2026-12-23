@@ -12101,7 +12101,8 @@ public sealed partial class DocumentView : Control
             }
             if (cells[c].IsTextElementContinuation)
                 continue;
-            if (cells[c].IsPageBreak || cells[c].IsColumnBreak)
+            if (cells[c].IsPageBreak || cells[c].IsColumnBreak
+                || cells[c].Ch is '\r' or '\n')
             {
                 measured[c] = 0;
                 heights[c] = 0;
