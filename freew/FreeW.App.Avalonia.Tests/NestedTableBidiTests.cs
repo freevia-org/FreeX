@@ -59,8 +59,42 @@ public sealed class NestedTableBidiTests
             var view = new DocumentView();
             view.LoadDocument(document);
             view.Measure(new Size(816, 2000));
-            view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
-                .Select(op => op.Text).Should().Contain(text);
+            var pdfText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .Select(op => op.Text);
+            string.Concat(pdfText).Should().Contain(text);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Nested_bidi_preserves_character_formatting_in_pdf()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var cell = new TableCell("");
+            var paragraph = cell.Paragraphs[0];
+            paragraph.Formatting = ParagraphFormatting.Default with { Rtl = true };
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 "));
+            paragraph.Runs.Add(new Run("ABC") { Formatting = RunFormatting.Default with { Bold = true } });
+            paragraph.Runs.Add(new Run(" \u05d2\u05d3"));
+            var inner = Table.Create(1, 1);
+            inner.Rows[0].Cells[0] = cell;
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            ops.Should().Contain(op => op.Text == "ABC" && op.Face == PdfFontFace.Bold && op.Glyphs != null);
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == "\u05d0\u05d1 ABC \u05d2\u05d3")
+                .ToDictionary(stop => stop.Offset);
+            stops[0].Point.X.Should().BeGreaterThan(stops[1].Point.X);
+            stops[3].Point.X.Should().BeLessThan(stops[4].Point.X);
         });
         ran.Should().BeTrue();
     }

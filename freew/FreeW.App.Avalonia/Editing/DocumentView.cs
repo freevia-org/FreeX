@@ -4104,7 +4104,9 @@ public sealed partial class DocumentView : Control
 
         Flush();
 
-        AddPdfBidiLines((page, x, y, width, height, baseline, format, text, glyphs, clip, link) =>
+        void EmitBidi(int page, double x, double y, double width, double height, double baseline,
+            RunFormatting format, string text, IReadOnlyList<PdfGlyphPlacement>? glyphs,
+            (double Top, double Bottom)? clip, LinkInfo? link)
         {
             runPageIndex = page;
             runStartX = x;
@@ -4118,7 +4120,9 @@ public sealed partial class DocumentView : Control
             runClip = clip;
             runLink = link;
             Flush();
-        });
+        }
+        AddPdfBidiLines(EmitBidi);
+        AddPdfNestedBidiLines(EmitBidi);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var location in Bookmarks.List(_doc))
@@ -4953,9 +4957,6 @@ public sealed partial class DocumentView : Control
             }
             AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
         }
-
-        foreach (var visual in _nestedBidiVisuals)
-            AddTextRegion(visual.Text, visual.Format, visual.X, visual.Y);
 
         foreach (var item in _noteItems)
         {
