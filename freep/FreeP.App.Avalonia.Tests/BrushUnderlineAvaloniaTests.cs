@@ -24,7 +24,7 @@ public sealed class BrushUnderlineAvaloniaTests
             var slide = deck.Slides[0];
             var shape = new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
                 OffsetYEmu = 40 * 9525, ExtentCxEmu = 850 * 9525, ExtentCyEmu = 100 * 9525,
-                TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Brush on underline for a normal sentence", FontSizePt = 24 } } } } } };
+                TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "Brush on underline for a normal sentence", FontFamily = "Arial", FontSizePt = 24 } } } } } };
             slide.Shapes.Add(shape);
             var animation = PresentationAnimationCommandPlanner.BuildUnderlineAnimation(7);
             slide.Animations.Add(animation);
@@ -42,33 +42,49 @@ public sealed class BrushUnderlineAvaloniaTests
                     (bitmap, plan) => (Control)create.Invoke(window, [bitmap, 960d, 540d, plan])!,
                     e => canvas.Children.Add(e), targets, new HashSet<uint>(), measureCharacters: measure.Measure);
                 var operations = SlideShowAnimationStepRendererPlanner.BuildOperations(Assert.Single(SlideShowController.BuildSteps(slide)), deck, targets.BuildAvailability());
-                byte[] Frame()
+                static byte[] Pixels(RenderTargetBitmap target)
                 {
-                    canvas.Measure(new Size(960, 540));
-                    canvas.Arrange(new Rect(0, 0, 960, 540));
-                    using var target = new RenderTargetBitmap(new PixelSize(960, 540));
-                    target.Render(canvas);
                     var pixels = new byte[960 * 540 * 4];
                     var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
                     try { target.CopyPixels(new PixelRect(0, 0, 960, 540), handle.AddrOfPinnedObject(), pixels.Length, 960 * 4); }
                     finally { handle.Free(); }
                     return pixels;
                 }
+                byte[] Frame()
+                {
+                    canvas.Measure(new Size(960, 540));
+                    canvas.Arrange(new Rect(0, 0, 960, 540));
+                    using var target = new RenderTargetBitmap(new PixelSize(960, 540));
+                    target.Render(canvas);
+                    return Pixels(target);
+                }
+                // Render the same text independently with underline enabled to identify real decoration changes.
+                var reference = SlideCloner.CloneShape(shape);
+                reference.Fill = null;
+                reference.Outline = null;
+                reference.Effects = null;
+                var underlined = SlideCloner.CloneShape(reference);
+                underlined.TextBody!.Paragraphs[0].Runs[0].Underline = true;
+                using var plainBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, reference, 960d, 540d])!;
+                using var underlineBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, underlined, 960d, 540d])!;
+                var plainPixels = Pixels(plainBitmap);
+                var underlinePixels = Pixels(underlineBitmap);
                 var before = Frame();
+                Assert.NotEmpty(operations);
                 foreach (var op in operations) targets.Resolve(op)!.Opacity = op.Playback.BrushUnderlineHideOriginal ? 0 : 1;
                 var after = Frame();
                 double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
-                int changed = 0, outside = 0;
+                int decorationChanges = 0, outside = 0;
                 for (int y = 0; y < 540; y++)
                 for (int x = 0; x < 960; x++)
                 {
                     int i = (y * 960 + x) * 4;
                     if (before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4))) continue;
-                    changed++;
+                    if (!plainPixels.AsSpan(i, 4).SequenceEqual(underlinePixels.AsSpan(i, 4))) decorationChanges++;
                     if (!letters.Any(l => x >= l.Bounds.X * sx - 2 && x <= (l.Bounds.X + l.Bounds.Width) * sx + 2 &&
                                           y >= l.Bounds.Y * sy - 2 && y <= (l.Bounds.Y + l.Bounds.Height) * sy + 2)) outside++;
                 }
-                Assert.True(changed > 10);
+                Assert.True(decorationChanges > 10, $"Only {decorationChanges} changed pixels overlap the underline reference.");
                 Assert.Equal(0, outside);
             }
             finally { window.Close(); }
