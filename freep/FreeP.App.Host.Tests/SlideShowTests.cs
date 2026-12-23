@@ -2240,7 +2240,8 @@ public sealed class SlideShowMediaControllerTests
         views[1].TextAlignment.Should().Be(System.Windows.TextAlignment.Right);
         var hosts = overlay.Children.OfType<System.Windows.Controls.Border>().ToArray();
         hosts.Should().HaveCount(2);
-        System.Windows.Controls.Canvas.GetTop(hosts[0]).Should().Be(System.Windows.Controls.Canvas.GetTop(hosts[1]));
+        Math.Abs(System.Windows.Controls.Canvas.GetTop(hosts[0]) - System.Windows.Controls.Canvas.GetTop(hosts[1]))
+            .Should().BeGreaterThanOrEqualTo(Math.Min(hosts[0].Height, hosts[1].Height));
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(2));
         ctrl.CaptionViewsForTest(1).Should().ContainSingle();
         ctrl.RefreshCaptionsForTest(TimeSpan.FromSeconds(1)); // Reinsert the earlier cue after the later one.
