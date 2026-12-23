@@ -22,13 +22,66 @@ public enum OutlineDash
 /// </summary>
 public enum ShapeLineEndKind
 {
-    Triangle = 1
+    Triangle = 1,
+    Stealth,
+    Diamond,
+    Oval,
+    Arrow
+}
+
+public enum ShapeLineEndSize
+{
+    Small = 1,
+    Medium,
+    Large
 }
 
 /// <summary>
 /// Metadata for an authored connector line-end marker.
 /// </summary>
-public sealed record ShapeLineEnd(ShapeLineEndKind Kind);
+public sealed record ShapeLineEnd(
+    ShapeLineEndKind Kind,
+    ShapeLineEndSize? Width = null,
+    ShapeLineEndSize? Length = null);
+
+public static class ShapeLineEndTokens
+{
+    public static ShapeLineEndKind? ReadKind(string? token) => token switch
+    {
+        "triangle" => ShapeLineEndKind.Triangle,
+        "stealth" => ShapeLineEndKind.Stealth,
+        "diamond" => ShapeLineEndKind.Diamond,
+        "oval" => ShapeLineEndKind.Oval,
+        "arrow" => ShapeLineEndKind.Arrow,
+        _ => null
+    };
+
+    public static string WriteKind(ShapeLineEndKind kind) => kind switch
+    {
+        ShapeLineEndKind.Triangle => "triangle",
+        ShapeLineEndKind.Stealth => "stealth",
+        ShapeLineEndKind.Diamond => "diamond",
+        ShapeLineEndKind.Oval => "oval",
+        ShapeLineEndKind.Arrow => "arrow",
+        _ => "none"
+    };
+
+    public static ShapeLineEndSize? ReadSize(string? token) => token switch
+    {
+        "sm" => ShapeLineEndSize.Small,
+        "med" => ShapeLineEndSize.Medium,
+        "lg" => ShapeLineEndSize.Large,
+        _ => null
+    };
+
+    public static string? WriteSize(ShapeLineEndSize? size) => size switch
+    {
+        ShapeLineEndSize.Small => "sm",
+        ShapeLineEndSize.Medium => "med",
+        ShapeLineEndSize.Large => "lg",
+        _ => null
+    };
+}
 
 /// <summary>
 /// Discriminated outline (border/stroke) type for a <see cref="SlideShape"/>.

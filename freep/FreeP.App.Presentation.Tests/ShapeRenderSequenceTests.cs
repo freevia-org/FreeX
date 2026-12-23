@@ -280,6 +280,8 @@ public sealed class ShapeRenderSequenceTests
 
         public void DrawGeometry(bool strokeOutline) => steps.Add($"draw:outline={strokeOutline}");
 
+        public void DrawLineEnd(ShapeLineEndMarker marker) => steps.Add($"marker:{marker.Filled}");
+
         public void PaintMaterial(ShapeMaterialRenderPlan material) => steps.Add($"material:{material.Kind}");
 
         public void PaintBevel(IReadOnlyList<ShapeBevelWedge> wedges) => steps.Add($"bevel:{wedges.Count}");

@@ -441,6 +441,9 @@ public abstract class ResolvedOutline
 {
     private ResolvedOutline() { }
 
+    public ShapeLineEnd? BeginLineEnd { get; init; }
+    public ShapeLineEnd? EndLineEnd { get; init; }
+
     public sealed class None : ResolvedOutline { public static readonly None Instance = new(); private None() { } }
 
     public sealed class Visible : ResolvedOutline
