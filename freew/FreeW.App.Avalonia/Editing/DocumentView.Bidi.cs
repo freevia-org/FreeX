@@ -14,7 +14,7 @@ public sealed partial class DocumentView
 {
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
-        Dictionary<IBrush, RunFormatting> Formats);
+        Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null);
 
     private static bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
     {
@@ -26,17 +26,28 @@ public sealed partial class DocumentView
             hasRtl |= cell.Ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff';
             if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
-                || cell.Revision != RevisionKind.None || cell.CommentId is not null
-                || cell.Link is not null || cell.Control is not null || cell.EquationElement is not null
+                || cell.Revision != RevisionKind.None || cell.Control is not null || cell.EquationElement is not null
                 || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
         }
         return hasRtl;
     }
 
-    private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
+    private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl, double justifyWidth = 0)
     {
         var text = new string(Enumerable.Range(start, end - start).Select(i => cells[i].Ch).ToArray());
-        var fmt = LayoutMetricFormatting(cells[start].Fmt);
+        RunFormatting FormatAt(int index)
+        {
+            var cell = cells[index];
+            var formatting = LayoutMetricFormatting(cell.Fmt);
+            return cell.Link is { HasTarget: true }
+                ? formatting with
+                {
+                    ColorHex = string.IsNullOrWhiteSpace(formatting.ColorHex) ? HyperlinkColorHex : formatting.ColorHex,
+                    Underline = true
+                }
+                : formatting;
+        }
+        var fmt = FormatAt(start);
         static Typeface Face(RunFormatting f) => new(
             f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
@@ -53,9 +64,9 @@ public sealed partial class DocumentView
         var spans = new List<ValueSpan<TextRunProperties>>();
         for (var index = start; index < end;)
         {
-            var runFmt = cells[index].Fmt;
+            var runFmt = FormatAt(index);
             var next = index + 1;
-            while (next < end && cells[next].Fmt == runFmt) next++;
+            while (next < end && FormatAt(next) == runFmt) next++;
             if (runFmt != fmt)
                 spans.Add(new ValueSpan<TextRunProperties>(index - start, next - index,
                     new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt))));
@@ -64,6 +75,10 @@ public sealed partial class DocumentView
         var layout = new TextLayout(text, typeface, FontSizePx(fmt), baseBrush,
             global::Avalonia.Media.TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None, null,
             rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, textStyleOverrides: spans);
+        var tracking = justifyWidth > 0
+            ? BuildTrackedShapeLine(layout.TextLines[0], 0, [], justifyWidth, text.TrimEnd(' ').Length,
+                applyCharacterSpacing: false)
+            : null;
         var starts = StringInfo.ParseCombiningCharacters(text);
         var elements = new BidiElement[starts.Length];
         for (var i = 0; i < starts.Length; i++)
@@ -73,9 +88,11 @@ public sealed partial class DocumentView
             var rect = bounds.Count > 0 ? bounds[0].Rectangle : new Rect();
             var direction = bounds.Count > 0 && bounds[0].FlowDirection == FlowDirection.RightToLeft;
             for (var b = 1; b < bounds.Count; b++) rect = rect.Union(bounds[b].Rectangle);
+            if (tracking is not null)
+                rect = tracking.MapBounds(rect, starts[i]);
             elements[i] = new BidiElement(starts[i], length, rect.X, rect.Width, direction);
         }
-        return new BidiLine(layout, elements, formats);
+        return new BidiLine(layout, elements, formats, tracking);
     }
 
     private static void MeasureBidiElements(BidiLine line, double[] measured, int start)
