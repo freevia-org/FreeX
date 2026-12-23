@@ -19,9 +19,9 @@ public sealed partial class DocumentView
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
     private sealed record NestedBidiVisual(double X, double Y, BidiLine Line, string Text,
-        IReadOnlyList<RunFormatting> Formats, Paragraph Paragraph, int StartOffset, double Height);
+        IReadOnlyList<Cell> Cells, Paragraph Paragraph, int StartOffset, double Height);
     private readonly List<NestedBidiVisual> _nestedBidiVisuals = new();
-    private sealed record NestedBidiShape(BidiLine Line, string Text, IReadOnlyList<RunFormatting> Formats, int StartOffset);
+    private sealed record NestedBidiShape(BidiLine Line, string Text, IReadOnlyList<Cell> Cells, int StartOffset);
     private NestedCaretStop? _nestedCaret;
     private NestedCaretStop? _nestedBlockAnchor;
     private IPointer? _nestedDragPointer;
@@ -277,10 +277,12 @@ public sealed partial class DocumentView
                 {
                     if (paint)
                     {
-                        _nestedBidiVisuals.Add(new(x, y, bidi.Line, bidi.Text, bidi.Formats,
+                        _nestedBidiVisuals.Add(new(x, y, bidi.Line, bidi.Text, bidi.Cells,
                             paragraph, bidi.StartOffset, line.Height));
                         foreach (var element in bidi.Line.Elements)
                         {
+                            if (element.Width > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
+                                _nestedLinks.Add(new(new Rect(x + element.X, y, element.Width, line.Height), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
                             _nestedCaretStops.Add(new(blockIndex, address, paragraph,
                                 bidi.StartOffset + element.Start, new Rect(caretX, y, 0, line.Height), cellRect, true));
@@ -353,26 +355,25 @@ public sealed partial class DocumentView
             || item.EmbeddedObject is not null || item.Equation is not null || item.Control is not null
             || item.SourceLength != 1))
             return null;
-        var formats = new RunFormatting[items.Count];
         var cells = new Cell[items.Count];
         var index = 0;
         foreach (var item in items)
         {
             var run = paragraph.Runs[item.RunIndex];
             if (run.FieldKind != RunFieldKind.None
-                || run.ComplexField is not null || run.FootnoteId is not null || run.EndnoteId is not null
-                || run.Revision != RevisionKind.None || run.CommentId is not null
-                || !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor))
+                || run.ComplexField is not null || run.FootnoteId is not null || run.EndnoteId is not null)
                 return null;
             var format = ResolveRunFmt(run, paragraph);
-            formats[index] = format;
-            cells[index++] = new Cell(item.Ch, format);
+            LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
+                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            cells[index++] = new Cell(item.Ch, format, CommentId: run.CommentId, Revision: run.Revision,
+                RevisionAuthor: run.RevisionAuthor, Link: link, FormatRevision: run.FormatRevision);
         }
         if (!CanShapeBidi(cells, 0, cells.Length, rtl))
             return null;
         var text = new string(items.Select(item => item.Ch).ToArray());
         var line = ShapeBidiLine(cells, 0, cells.Length, rtl);
-        return new NestedBidiShape(line, text, formats, items[0].SourceStart);
+        return new NestedBidiShape(line, text, cells, items[0].SourceStart);
     }
 
     private static TableParagraphAddress NestedParagraphAddress(IReadOnlyList<NestedCellStep> path, int row, int cell, int paragraph)
