@@ -314,7 +314,10 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             "ClearClipboardVisualState-on-Escape behavior while also clearing copied drawing objects");
 
         var guardIndex = source.IndexOf(escapeClipboardGuard, StringComparison.Ordinal);
-        var body = source.Substring(guardIndex, 300);
+        var returnIndex = source.IndexOf("return;", guardIndex, StringComparison.Ordinal);
+        returnIndex.Should().BeGreaterThan(guardIndex);
+        var body = source[guardIndex..returnIndex];
+        body.Should().Contain("_session.CancelOwnedCellClipboard();");
         body.Should().Contain("SetClipboardMarquee(null, isCut: false);");
         body.Should().Contain("_drawingObjectClipboard.Clear();");
     }

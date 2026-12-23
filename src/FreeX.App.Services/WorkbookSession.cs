@@ -4399,6 +4399,15 @@ public sealed partial class WorkbookSession : IDisposable
 
     public void DiscardCellClipboard() => _workbookClipboardSession.Clear();
 
+    public string? OwnedCellClipboardMarker =>
+        _workbookClipboardSession.IsOwnedBy(this) ? _workbookClipboardSession.Content?.Marker : null;
+
+    public void CancelOwnedCellClipboard(string? expectedMarker = null)
+    {
+        if (expectedMarker is null || string.Equals(OwnedCellClipboardMarker, expectedMarker, StringComparison.Ordinal))
+            _workbookClipboardSession.ClearIfOwnedBy(this);
+    }
+
     public WorkbookClipboardTextResult TryCopySelectedRangeText()
     {
         if (SelectedRanges.Count > 1)
