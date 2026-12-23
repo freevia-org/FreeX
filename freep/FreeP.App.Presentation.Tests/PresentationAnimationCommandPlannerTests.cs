@@ -15,6 +15,34 @@ public sealed class PresentationAnimationCommandPlannerTests
     }
 
     [Theory]
+    [InlineData("freep.anim.entrance.fade")]
+    [InlineData("freep.anim.emphasis.bold")]
+    [InlineData("freep.anim.motion.right")]
+    public void TryApply_AddEffectOrMotion_TargetsEverySelectedShapeInOneUndoStep(string commandId)
+    {
+        var editor = MakeSession(out var presentation, out var firstId);
+        var secondId = firstId + 100;
+        presentation.Slides[0].Shapes.Add(new SlideShape { Id = secondId });
+        editor.Select(secondId, addToSelection: true);
+        PresentationAnimationCommandPlanner.TryPlan(commandId, out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        var animations = editor.CurrentSlideAnimations;
+        animations.Select(a => a.ShapeId).Should().Equal(firstId, secondId);
+        animations.Select(a => a.Trigger).Should().Equal(AnimationTrigger.OnClick, AnimationTrigger.WithPrevious);
+        animations[0].Should().NotBeSameAs(animations[1]);
+        if (commandId == "freep.anim.emphasis.bold")
+            animations[1].PreservedFontStyleBehaviorXml.Should().Contain($"spid=\"{secondId}\"");
+        if (commandId == "freep.anim.motion.right")
+            animations[0].Motion.Should().NotBeSameAs(animations[1].Motion);
+
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().BeEmpty();
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Select(a => a.ShapeId).Should().Equal(firstId, secondId);
+    }
+
+    [Theory]
     [InlineData("freep.anim.entrance.appear", AnimationKind.Entrance, AnimationPreset.Appear)]
     [InlineData("freep.anim.entrance.fade", AnimationKind.Entrance, AnimationPreset.Fade)]
     [InlineData("freep.anim.entrance.fly-in", AnimationKind.Entrance, AnimationPreset.FlyIn)]

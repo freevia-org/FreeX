@@ -172,49 +172,15 @@ public static class PresentationAnimationCommandPlanner
                     return false;
                 }
 
-                if (!TryGetSelectedShapeId(editor, out uint selectedShapeId))
-                {
-                    return false;
-                }
-
-                var animation = BuildAnimation(kind, preset, selectedShapeId);
-                if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.change-font-color"))
-                {
-                    animation = BuildFontColorAnimation(selectedShapeId);
-                }
-                else if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.change-font-size"))
-                {
-                    animation = BuildFontSizeAnimation(selectedShapeId);
-                }
-                else if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.change-line-color"))
-                {
-                    animation = BuildLineColorAnimation(selectedShapeId);
-                }
-                else if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.change-font-style"))
-                {
-                    animation = BuildFontStyleAnimation(selectedShapeId);
-                }
-                else if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.bold"))
-                {
-                    animation = BuildBoldAnimation(selectedShapeId);
-                }
-                else if (StringComparer.Ordinal.Equals(plan.CommandId, "freep.anim.emphasis.underline"))
-                {
-                    animation = BuildUnderlineAnimation(selectedShapeId);
-                }
-
-                editor.AddAnimation(selectedShapeId, animation);
-                return true;
+                return AddToSelectedShapes(editor, id => BuildCommandAnimation(plan.CommandId, kind, preset, id));
 
             case PresentationAnimationCommandIntentKind.AddMotionPath:
-                if (plan.MotionPathPreset is not { } motionPathPreset
-                    || !TryGetSelectedShapeId(editor, out _))
+                if (plan.MotionPathPreset is not { } motionPathPreset)
                 {
                     return false;
                 }
 
-                editor.AddAnimation(0, BuildMotionAnimation(motionPathPreset));
-                return true;
+                return AddToSelectedShapes(editor, _ => BuildMotionAnimation(motionPathPreset));
 
             case PresentationAnimationCommandIntentKind.RemoveSelectedShapeAnimations:
                 return RemoveSelectedShapeAnimations(editor);
@@ -298,6 +264,39 @@ public static class PresentationAnimationCommandPlanner
             default:
                 return false;
         }
+    }
+
+    private static ShapeAnimation BuildCommandAnimation(string commandId, AnimationKind kind, AnimationPreset preset, uint shapeId) =>
+        commandId switch
+        {
+            "freep.anim.emphasis.change-font-color" => BuildFontColorAnimation(shapeId),
+            "freep.anim.emphasis.change-font-size" => BuildFontSizeAnimation(shapeId),
+            "freep.anim.emphasis.change-line-color" => BuildLineColorAnimation(shapeId),
+            "freep.anim.emphasis.change-font-style" => BuildFontStyleAnimation(shapeId),
+            "freep.anim.emphasis.bold" => BuildBoldAnimation(shapeId),
+            "freep.anim.emphasis.underline" => BuildUnderlineAnimation(shapeId),
+            _ => BuildAnimation(kind, preset, shapeId)
+        };
+
+    private static bool AddToSelectedShapes(EditingSession editor, Func<uint, ShapeAnimation> build)
+    {
+        if (editor.CurrentSlide is null)
+            return false;
+
+        var ids = editor.SelectedShapeIds.Where(id => id != 0).Distinct().ToArray();
+        if (ids.Length == 0)
+            return false;
+
+        var commands = ids.Select((id, index) =>
+        {
+            var animation = build(id);
+            animation.ShapeId = id;
+            if (index > 0)
+                animation.Trigger = AnimationTrigger.WithPrevious;
+            return (IPresentationCommand)new AddShapeAnimationCommand(editor.CurrentSlideIndex, animation);
+        }).ToArray();
+        editor.Bus.Execute(commands.Length == 1 ? commands[0] : new BatchCommand("Add Animations", commands));
+        return true;
     }
 
     public static ShapeAnimation BuildAnimation(
