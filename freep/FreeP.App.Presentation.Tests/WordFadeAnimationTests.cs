@@ -38,7 +38,7 @@ public sealed class WordFadeAnimationTests
             DurationMs = 400, PreservedIterationXml = Iterator };
         slide.Animations.Add(animation);
         slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious });
-        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(slide.Shapes[0], animation));
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(slide.Shapes.Single(s => s.Id == 7), animation));
         Assert.Equal(new[] { (0u, 4u, 0), (6u, 8u, 200), (10u, 14u, 400) },
             timing.Words.Select(w => (w.Start, w.End, w.OffsetMs)));
         Assert.Equal(800, timing.DurationMs);
@@ -88,7 +88,8 @@ public sealed class WordFadeAnimationTests
         }
         var imported = PptxPackageReader.Read(new MemoryStream(stream.ToArray()));
         var animation = Assert.Single(imported.Slides[0].Animations);
-        Assert.NotNull(SlideShowWordFadePlanner.Plan(imported.Slides[0].Shapes[0], animation));
+        var shape = imported.Slides[0].Shapes.Single(s => s.Id == 7);
+        Assert.NotNull(SlideShowWordFadePlanner.Plan(shape, animation));
         using var saved = new MemoryStream();
         PptxPackageWriter.Write(imported, saved);
         using (var zip = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
@@ -98,7 +99,7 @@ public sealed class WordFadeAnimationTests
         var again = PptxPackageReader.Read(new MemoryStream(saved.ToArray()));
         Assert.Equal("wd", (string?)XElement.Parse(again.Slides[0].Animations.Single().PreservedIterationXml!).Attribute("type"));
         animation.PreservedIterationXml = Iterator.Replace("wd", "lt");
-        Assert.Null(SlideShowWordFadePlanner.Plan(imported.Slides[0].Shapes[0], animation));
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
         Assert.Empty(SlideShowAnimationOverlayPlanner.Build(imported, imported.Slides[0]).Shapes);
     }
 }
