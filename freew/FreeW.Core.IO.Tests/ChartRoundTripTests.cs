@@ -44,6 +44,13 @@ public class ChartRoundTripTests
 
     private static byte[] ReplaceEntryXml(byte[] docx, string entryPath, XDocument replacement)
     {
+        using var buffer = new MemoryStream();
+        replacement.Save(buffer);
+        return ReplaceEntryBytes(docx, entryPath, buffer.ToArray());
+    }
+
+    private static byte[] ReplaceEntryBytes(byte[] docx, string entryPath, byte[] replacement)
+    {
         using var source = new ZipArchive(new MemoryStream(docx), ZipArchiveMode.Read);
         using var output = new MemoryStream();
         using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
@@ -54,7 +61,7 @@ public class ChartRoundTripTests
                 using var targetStream = target.Open();
                 if (entry.FullName == entryPath)
                 {
-                    replacement.Save(targetStream);
+                    targetStream.Write(replacement);
                 }
                 else
                 {
@@ -65,6 +72,17 @@ public class ChartRoundTripTests
         }
 
         return output.ToArray();
+    }
+
+    private static byte[] AddEntryXml(byte[] package, string path, XDocument xml)
+    {
+        using var buffer = new MemoryStream();
+        buffer.Write(package);
+        buffer.Position = 0;
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
+        using (var stream = zip.CreateEntry(path).Open())
+            xml.Save(stream);
+        return buffer.ToArray();
     }
 
     private static TextDocument SingleColumnChartDocument()
@@ -80,6 +98,95 @@ public class ChartRoundTripTests
         paragraph.Runs.Add(Run.FromChart(chart));
         doc.Blocks.Add(paragraph);
         return doc;
+    }
+
+    [Fact]
+    public void ImportedChart_UncachedReferencesReadTheEmbeddedWorkbook()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = zip.Entries.Single(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = zip.Entries.Single(entry => entry.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        using var workbookStream = zip.GetEntry(workbookPath)!.Open();
+        using var workbookBytes = new MemoryStream();
+        workbookStream.CopyTo(workbookBytes);
+        var workbook = workbookBytes.ToArray();
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var workbookXml = EntryXml(workbook, "xl/workbook.xml");
+        workbookXml.Descendants(s + "sheet").Single().SetAttributeValue("name", "Sales '24");
+        workbookXml.Root!.Add(new XElement(s + "definedNames",
+            new XElement(s + "definedName", new XAttribute("name", "CategoryLabels"), "'Sales ''24'!$A$2:$A$4")));
+        workbook = ReplaceEntryXml(workbook, "xl/workbook.xml", workbookXml);
+        var sheet = EntryXml(workbook, "xl/worksheets/sheet1.xml");
+        var firstCategory = sheet.Descendants(s + "c").Single(cell => (string?)cell.Attribute("r") == "A2");
+        firstCategory.SetAttributeValue("t", "s");
+        firstCategory.ReplaceNodes(new XElement(s + "v", "0"));
+        sheet.Descendants(s + "c").Single(cell => (string?)cell.Attribute("r") == "B2")
+            .Element(s + "v")!.Value = "42";
+        workbook = ReplaceEntryXml(workbook, "xl/worksheets/sheet1.xml", sheet);
+        XNamespace rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var rels = EntryXml(workbook, "xl/_rels/workbook.xml.rels");
+        rels.Root!.Add(new XElement(rel + "Relationship", new XAttribute("Id", "strings"),
+            new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"),
+            new XAttribute("Target", "sharedStrings.xml")));
+        workbook = ReplaceEntryXml(workbook, "xl/_rels/workbook.xml.rels", rels);
+        workbook = AddEntryXml(workbook, "xl/sharedStrings.xml", new XDocument(new XElement(s + "sst",
+            new XElement(s + "si", new XElement(s + "r", new XElement(s + "t", "Q")),
+                new XElement(s + "r", new XElement(s + "t", "1"))))));
+        var chartXml = EntryXml(original, chartPath);
+        foreach (var formula in chartXml.Descendants(C + "f"))
+            formula.Value = formula.Value.Replace("Sheet1!", "'Sales ''24'!", StringComparison.Ordinal);
+        chartXml.Descendants(C + "cat").Single().Descendants(C + "f").Single().Value = "CategoryLabels";
+        var cached = ReplaceEntryBytes(ReplaceEntryXml(original, chartPath, chartXml), workbookPath, workbook);
+        using (var cachedInput = new MemoryStream(cached))
+            DocxReader.Read(cachedInput).Paragraphs.Single().Runs.Single(run => run.Chart is not null)
+                .Chart!.Series.Single().Values[0].Should().Be(10);
+        chartXml.Descendants(C + "strCache").Remove();
+        chartXml.Descendants(C + "numCache").Remove();
+        var modified = ReplaceEntryBytes(ReplaceEntryXml(original, chartPath, chartXml), workbookPath, workbook);
+        using var input = new MemoryStream(modified);
+        var chart = DocxReader.Read(input).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories.Should().Equal("Q1", "Q2", "Q3");
+        chart.Series.Single().Name.Should().Be("Revenue");
+        chart.Series.Single().Values.Should().Equal(42, 25.5, 17);
+    }
+
+    [Theory]
+    [InlineData("external")]
+    [InlineData("invalidWorkbook")]
+    [InlineData("externalFormula")]
+    [InlineData("oversizedRange")]
+    public void ImportedChart_UnresolvableWorkbookReferencesDoNotEscapeOrAllocate(string failure)
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = zip.Entries.Single(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = zip.Entries.Single(entry => entry.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Descendants(C + "strCache").Remove();
+        chartXml.Descendants(C + "numCache").Remove();
+        if (failure is "externalFormula" or "oversizedRange")
+            foreach (var formula in chartXml.Descendants(C + "f"))
+                formula.Value = failure == "externalFormula" ? "'[other.xlsx]Sheet1'!A1:A4" : "Sheet1!A1:A1048576";
+        var modified = ReplaceEntryXml(original, chartPath, chartXml);
+        if (failure == "invalidWorkbook")
+            modified = ReplaceEntryBytes(modified, workbookPath, [1, 2, 3]);
+        if (failure == "external")
+        {
+            var slash = chartPath.LastIndexOf('/');
+            var relPath = chartPath[..slash] + "/_rels/" + chartPath[(slash + 1)..] + ".rels";
+            var rels = EntryXml(modified, relPath);
+            rels.Root!.Elements().Single().SetAttributeValue("TargetMode", "External");
+            modified = ReplaceEntryXml(modified, relPath, rels);
+        }
+        using var input = new MemoryStream(modified);
+        var chart = DocxReader.Read(input).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories.Should().BeEmpty();
+        chart.Series.Single().Values.Should().BeEmpty();
     }
 
     [Theory]
