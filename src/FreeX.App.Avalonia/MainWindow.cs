@@ -31113,8 +31113,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var dirtyGeneration = next._session.DirtyGeneration;
                 if (!await next.ConfirmBeforeDestructiveWorkbookActionAsync(
                         UiText.Get("DirtyWorkbook_QuitFreeXTitle"),
-                        UiText.Get("DirtyWorkbook_DiscardAndQuit"),
-                        next.IsVisible ? next : this))
+                        UiText.Get("DirtyWorkbook_DiscardAndQuit")))
                     return;
 
                 approved[documentId] = dirtyGeneration;
@@ -31995,6 +31994,25 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     private async Task<bool> SaveCurrentWorkbookAsync()
+    {
+        // Save As and save warnings may need a visible owner. Restore a hidden workbook's
+        // visibility after the save attempt, including when its picker is canceled.
+        var restoreHidden = WindowRegistry.HiddenWindows.Contains(this);
+        if (restoreHidden && !WindowRegistry.Unhide(this))
+            return false;
+
+        try
+        {
+            return await SaveCurrentWorkbookCoreAsync();
+        }
+        finally
+        {
+            if (restoreHidden && WindowRegistry.Windows.Contains(this) && WindowRegistry.CanHide(this))
+                WindowRegistry.Hide(this);
+        }
+    }
+
+    private async Task<bool> SaveCurrentWorkbookCoreAsync()
     {
         if (_isSaving)
             return false;
@@ -33154,8 +33172,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _statusText.Foreground = Brush(143, 74, 18);
     }
 
-    private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(
-        string title, string discardButtonText, Window? dialogOwner = null)
+    private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(string title, string discardButtonText)
     {
         if (!_session.IsDirty)
             return true;
@@ -33166,8 +33183,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             return await _fileWorkflow.CanProceedAfterDirtyGateWithCleanSaveAsync(
                 isDirty: true,
-                async () => ToSaveChangesPrompt(await ShowDirtyWorkbookCloseDialogAsync(title, discardButtonText, dialogOwner)),
-                SaveWorkbookForCloseAsync,
+                async () => ToSaveChangesPrompt(await ShowDirtyWorkbookCloseDialogAsync(title, discardButtonText)),
+                SaveCurrentWorkbookAsync,
                 () => _session.IsDirty);
         }
         finally
@@ -33175,25 +33192,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (ReferenceEquals(_pendingDirtyWorkbookGate, gateCompletion.Task))
                 _pendingDirtyWorkbookGate = null;
             gateCompletion.TrySetResult(true);
-        }
-    }
-
-    private async Task<bool> SaveWorkbookForCloseAsync()
-    {
-        // Save As and save warnings may need a visible owner. Restore a hidden workbook's
-        // visibility after the save attempt, including when its picker is canceled.
-        var restoreHidden = WindowRegistry.HiddenWindows.Contains(this);
-        if (restoreHidden && !WindowRegistry.Unhide(this))
-            return false;
-
-        try
-        {
-            return await SaveCurrentWorkbookAsync();
-        }
-        finally
-        {
-            if (restoreHidden && WindowRegistry.Windows.Contains(this) && WindowRegistry.CanHide(this))
-                WindowRegistry.Hide(this);
         }
     }
 
@@ -33208,8 +33206,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task<DirtyWorkbookCloseChoice> ShowDirtyWorkbookCloseDialogAsync(
         string title,
-        string discardButtonText,
-        Window? dialogOwner)
+        string discardButtonText)
     {
         if (_isDirtyCloseDialogOpen)
             return DirtyWorkbookCloseChoice.Cancel;
@@ -33322,7 +33319,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 },
             };
 
-            await dialog.ShowDialog(dialogOwner ?? this);
+            var owner = IsVisible ? this : WindowRegistry.VisibleWindows.FirstOrDefault() ?? this;
+            await dialog.ShowDialog(owner);
             return choice;
         }
         finally
