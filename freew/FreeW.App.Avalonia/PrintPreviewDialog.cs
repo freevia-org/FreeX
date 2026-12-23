@@ -58,7 +58,8 @@ internal sealed class PrintPreviewDialog : Window
         BackstageDirectPrintCapability? directPrintCapability = null,
         Func<Task>? directPrint = null,
         FreeW.App.Presentation.DocumentView.ReviewDisplayState? reviewDisplayState = null,
-        bool showMarkupBalloons = false)
+        bool showMarkupBalloons = false,
+        bool printBackgroundColorsAndImages = false)
     {
         ArgumentNullException.ThrowIfNull(document);
 
@@ -81,6 +82,7 @@ internal sealed class PrintPreviewDialog : Window
         AutomationProperties.SetAutomationId(this, "FreeWPrintPreviewDialog");
 
         _preview.LoadDocument(document);
+        _preview.ShowDocumentPageBackground = printBackgroundColorsAndImages;
         _preview.ViewMode = DocumentViewMode.PrintLayout;
         _preview.Focusable = false;
         if (reviewDisplayState is { } liveReviewState)

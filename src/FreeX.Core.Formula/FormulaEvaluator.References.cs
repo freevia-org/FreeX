@@ -2130,7 +2130,7 @@ public sealed partial class FormulaEvaluator
         {
             // A lookup-value error propagates; only a missing match selects if_not_found.
             if (EvaluateNode(node.Arguments[0], context) is ErrorValue valueError) return valueError;
-            return EvaluateXlookupFallbackReference(node.Arguments[3], context);
+            return EvaluateReferenceOrValue(node.Arguments[3], context);
         }
         if (match is ErrorValue) return match;
         if (match is not NumberValue index) return ErrorValue.Value;
@@ -2142,7 +2142,7 @@ public sealed partial class FormulaEvaluator
         return EvaluateIndexAsReference(new FunctionCallNode("INDEX", indexArgs), context);
     }
 
-    private ScalarValue EvaluateXlookupFallbackReference(FormulaNode node, IEvalContext context)
+    private ScalarValue EvaluateReferenceOrValue(FormulaNode node, IEvalContext context)
     {
         if (node is FunctionCallNode { FunctionName: "IF" } conditional && conditional.Arguments.Count is 2 or 3)
         {
@@ -2151,9 +2151,9 @@ public sealed partial class FormulaEvaluator
             var taken = TryCoerceCondition(condition);
             if (taken is null) return ErrorValue.Value;
             return taken.Value
-                ? EvaluateXlookupFallbackReference(conditional.Arguments[1], context)
+                ? EvaluateReferenceOrValue(conditional.Arguments[1], context)
                 : conditional.Arguments.Count == 3
-                    ? EvaluateXlookupFallbackReference(conditional.Arguments[2], context)
+                    ? EvaluateReferenceOrValue(conditional.Arguments[2], context)
                     : FalseValue;
         }
         if (node is CellRefNode or RangeRefNode or NamedRangeNode or FullColumnRangeRefNode or FullRowRangeRefNode ||

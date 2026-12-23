@@ -37,6 +37,7 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
     {
         Content = FreeWUiTextCatalog.CrashAnalyticsConsentLabel,
     };
+    private readonly CheckBox _printBackground = new();
     private readonly IReadOnlyDictionary<OptionsDialogToggleKind, CheckBox> _toggles;
     private readonly Border _replacements = new()
     {
@@ -73,6 +74,7 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
             _defaultFormat.SelectedIndex = 0;
         _uiLanguage.Text = _session.InitialState.UiLanguage;
         _crashAnalytics.IsChecked = CrashAnalyticsConsentStore.Load().Enabled;
+        _printBackground.IsChecked = options.PrintBackgroundColorsAndImages;
         BuildReplacementTable();
 
         AvaloniaCompactDialogChrome.ApplyTextBox(_recentFilesCap, DialogChromeStyle);
@@ -161,7 +163,8 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
             _uiLanguage.Text,
             kind => ToggleFor(kind).IsChecked == true,
             _replacementEditors
-                .Select(row => new OptionsDialogReplacementInput(row.Replace.Text, row.With.Text)));
+                .Select(row => new OptionsDialogReplacementInput(row.Replace.Text, row.With.Text)))
+            with { PrintBackgroundColorsAndImages = _printBackground.IsChecked == true };
         var plan = _session.PlanAcceptance(input);
         if (!plan.ShouldApply)
         {
@@ -203,6 +206,12 @@ internal sealed partial class OptionsDialog : FreeWDialogWindow
             UiText.Get("Options_CrashAnalytics_FieldLabel"),
             _crashAnalytics,
             UiText.Get("Options_CrashAnalytics_Hint"));
+        AvaloniaLabeledFormRow.Add(
+            grid,
+            _surface.General.Fields.Count + 1,
+            "Print background colors and images",
+            _printBackground,
+            null);
         return grid;
     }
 

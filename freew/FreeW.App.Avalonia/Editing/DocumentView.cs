@@ -682,6 +682,9 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Whether this view paints the authored document page background.</summary>
+    public bool ShowDocumentPageBackground { get; set; } = true;
+
     /// <summary>
     /// Transient host presentation color used by Read Mode. It does not alter the document's page
     /// background and therefore is never persisted or included in save/undo state.
@@ -3774,7 +3777,7 @@ public sealed partial class DocumentView : Control
     /// shared PDF operation tree.
     /// </para>
     /// </summary>
-    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent()
+    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent(bool includePageBackground = true)
     {
         // PDF is a page-oriented artifact. Side-to-Side is a presentation projection of the live
         // editor, so export through a normal print-layout adapter and keep the horizontal strip out
@@ -3790,7 +3793,7 @@ public sealed partial class DocumentView : Control
                 ShowMarkupBalloons = ShowMarkupBalloons
             };
             printView.LoadDocument(_doc);
-            return printView.BuildPdfContent();
+            return printView.BuildPdfContent(includePageBackground);
         }
 
         // Ensure a layout exists (tests/headless may export before a Render pass).
@@ -5112,10 +5115,16 @@ public sealed partial class DocumentView : Control
             .Select((ops, pageIndex) =>
             {
                 var (width, height) = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
+                var mappedOps = MapPdfPageHeight(ops, width, pageHeightPt, height).ToList();
+                if (includePageBackground &&
+                    DrawingMlRgbColor.TryParseHexRgb(_doc.Page.BackgroundColorHex, out _))
+                {
+                    mappedOps.Insert(0, new PdfFillRect(0, 0, width, height, ParseColor(_doc.Page.BackgroundColorHex)));
+                }
                 return new Free.Shared.Pdf.PdfContentPage(
                     width + (balloonSources.Count > 0 ? BalloonStripWidthPt : 0),
                     height,
-                    MapPdfPageHeight(ops, width, pageHeightPt, height),
+                    mappedOps,
                     pageIndex < pageLinkOverlays.Count && pageLinkOverlays[pageIndex].Count > 0
                         ? pageLinkOverlays[pageIndex]
                         : null,
@@ -15756,7 +15765,7 @@ public sealed partial class DocumentView : Control
         // AV-DESIGN: the page sheet is filled with the document's Page Color (w:background) when set,
         // else white. The page border (w:pgBorders) and watermark draw on top of the sheet fill.
         var pageFill = ParseSolidBrush(_viewBackgroundColorHex)
-            ?? ParseSolidBrush(_doc.Page.BackgroundColorHex)
+            ?? (ShowDocumentPageBackground ? ParseSolidBrush(_doc.Page.BackgroundColorHex) : null)
             ?? Brushes.White;
 
         if (_viewMode == DocumentViewMode.PrintLayout)
