@@ -1388,9 +1388,13 @@ public sealed class DocumentEditingSession
                 var removed = run.Text.Length == 0
                     ? !(isFirst && offset < from || isLast && offset >= to)
                     : left < right;
-                if ((removed || left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length) &&
-                    !IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
-                    return false;
+                if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                {
+                    var partial = left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length;
+                    var wholeRemoval = removed && (run.Text.Length == 0 || left == 0 && right == run.Text.Length);
+                    if (partial || removed && (!wholeRemoval || !CanRemoveWholeSectionRun(source, index, from, to)))
+                        return false;
+                }
 
                 if (run.Text.Length == 0)
                 {
@@ -1489,16 +1493,21 @@ public sealed class DocumentEditingSession
                     first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
                 else if (position >= endOffset)
                     second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
-                else if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                else if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true) &&
+                    !CanRemoveWholeSectionRun(source, index, start, endOffset))
                     return false;
             }
             else
             {
                 var left = Math.Clamp(start - position, 0, run.Text.Length);
                 var right = Math.Clamp(endOffset - position, 0, run.Text.Length);
-                if ((left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length ||
-                     left != right) && !IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
-                    return false;
+                if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                {
+                    var partial = left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length;
+                    var wholeRemoval = left == 0 && right == run.Text.Length;
+                    if (partial || left != right && (!wholeRemoval || !CanRemoveWholeSectionRun(source, index, start, endOffset)))
+                        return false;
+                }
                 if (left > 0)
                     first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
                 if (right < run.Text.Length)
@@ -2199,6 +2208,30 @@ public sealed class DocumentEditingSession
     /// <paramref name="earlier"/>'s.
     /// </summary>
     private static Section? SurvivingSectionBreak(Paragraph earlier, Paragraph later) => later.SectionBreak;
+
+    // References and revision markup need their own deletion workflow; ordinary fields and drawings
+    // can be removed intact when the selection covers the entire run.
+    private static bool CanRemoveWholeSectionRun(Paragraph paragraph, int index, int start, int end)
+    {
+        var run = paragraph.Runs[index];
+        if (run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null || run.IsCommentReference ||
+            run.Revision != RevisionKind.None || run.FormatRevision is not null || run.MoveRevisionId is not null ||
+            !ContentControlInteractionPlanner.CanDeleteContentControl(run.Control))
+            return false;
+
+        if (run.Control is not { } control)
+            return true;
+
+        var first = index;
+        var last = index;
+        while (first > 0 && ReferenceEquals(paragraph.Runs[first - 1].Control, control))
+            first--;
+        while (last + 1 < paragraph.Runs.Count && ReferenceEquals(paragraph.Runs[last + 1].Control, control))
+            last++;
+        var controlStart = paragraph.Runs.Take(first).Sum(item => item.Text.Length);
+        var controlEnd = controlStart + paragraph.Runs.Skip(first).Take(last - first + 1).Sum(item => item.Text.Length);
+        return start <= controlStart && (controlEnd == controlStart ? end > controlEnd : end >= controlEnd);
+    }
 
     private static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
 
