@@ -12,6 +12,52 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
+    public void PanMovesIncomingFromAuthoredDirection(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Pan, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var (x, y) = direction switch
+        {
+            TransitionDirection.Left => (88, 48), TransitionDirection.Right => (8, 48),
+            TransitionDirection.Up => (48, 88), _ => (48, 8)
+        };
+        var start = renderer.Render(outgoing, incoming, frame);
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(start, x == 88 ? 94 : x == 8 ? 2 : 48, y == 88 ? 94 : y == 8 ? 2 : 48));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(start, 48, 48));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, x, y));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, 96 - x, 96 - y));
+    }
+
+    [Fact]
+    public void PanPreservesPatternAtStartAndDuringTravel()
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Pan, Direction = TransitionDirection.Left };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96, centerStripe: true);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        foreach (var progress in new[] { 0.0, 0.001 })
+        {
+            var start = renderer.Render(outgoing, incoming, frame with { Progress = progress });
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(start, 85, 48));
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(start, 94, 48));
+        }
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, 10, 48));
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, 60, 48));
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(middle, 90, 48));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.In)]
     [InlineData(TransitionDirection.Out)]
     public void ZoomScalesIncomingAroundCenter(TransitionDirection direction)

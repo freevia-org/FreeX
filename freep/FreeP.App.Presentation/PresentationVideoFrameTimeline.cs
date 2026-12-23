@@ -12,6 +12,7 @@ public sealed record PresentationVideoTransitionFrame(
 {
     public bool FadeThroughBlack { get; init; }
     public SlideShowZoomVideoTransitionPlan? ZoomPlan { get; init; }
+    public SlideShowPanVideoTransitionPlan? PanPlan { get; init; }
     public SlideShowRandomBarVideoTransitionPlan? RandomBarPlan { get; init; }
     public SlideShowWheelVideoTransitionPlan? WheelPlan { get; init; }
     public SlideShowBlindsVideoTransitionPlan? BlindsPlan { get; init; }
@@ -26,6 +27,7 @@ public sealed record PresentationVideoTransitionFrame(
         {
             FadeThroughBlack = transition.FadeThroughBlack,
             ZoomPlan = transition.Kind == TransitionKind.Zoom ? SlideShowZoomVideoTransitionPlan.FromPlayback(playback) : null,
+            PanPlan = transition.Kind == TransitionKind.Pan ? SlideShowPanVideoTransitionPlan.FromPlayback(playback) : null,
             RandomBarPlan = transition.Kind == TransitionKind.RandomBar
                 ? SlideShowRandomBarVideoTransitionPlan.FromPlayback(playback) : null,
             WheelPlan = transition.Kind is TransitionKind.Wheel or TransitionKind.WheelReverse
@@ -116,7 +118,7 @@ public static class PresentationVideoFrameTimeline
         kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
             or TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
             or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds or TransitionKind.RandomBar
-            or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom
+            or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom or TransitionKind.Pan
             or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>
