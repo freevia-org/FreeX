@@ -4,13 +4,20 @@ using FreeX.App.Avalonia;
 
 namespace FreeX.App.Avalonia.Tests;
 
-public sealed class WorksheetImageDpiTests
+public sealed class ImageDpiTests
 {
+    [Fact]
+    public void MissingMetadataUsesValidDecoderDensity()
+    {
+        Assert.Equal((144d, 192d), ImageDpi.GetDpi([1, 2, 3], 144, 192));
+        Assert.Equal((96d, 96d), ImageDpi.GetDpi([1, 2, 3], double.NaN, 0));
+    }
+
     [Fact]
     public void PngPhysicalDensityControlsEachLogicalDimension()
     {
         var png = PngWithDensity(7560, 3780, 1);
-        var size = WorksheetImageDpi.GetLogicalSize(png, 192, 96);
+        var size = ImageDpi.GetLogicalSize(png, 192, 96);
         Assert.Equal(192 * 96 / (7560 * 0.0254), size.Width, precision: 6);
         Assert.Equal(96 * 96 / (3780 * 0.0254), size.Height, precision: 6);
     }
@@ -18,11 +25,11 @@ public sealed class WorksheetImageDpiTests
     [Fact]
     public void PngInvalidDensityFallsBackPerAxis()
     {
-        var size = WorksheetImageDpi.GetLogicalSize(PngWithDensity(uint.MaxValue, 3780, 1), 192, 96);
+        var size = ImageDpi.GetLogicalSize(PngWithDensity(uint.MaxValue, 3780, 1), 192, 96);
         Assert.Equal(192, size.Width);
         Assert.Equal(96 * 96 / (3780 * 0.0254), size.Height, precision: 6);
-        Assert.Equal(new Size(192, 96), WorksheetImageDpi.GetLogicalSize(PngWithDensity(7560, 7560, 0), 192, 96));
-        Assert.Equal(new Size(192, 96), WorksheetImageDpi.GetLogicalSize(PngWithDensity(0, 0, 1), 192, 96));
+        Assert.Equal(new Size(192, 96), ImageDpi.GetLogicalSize(PngWithDensity(7560, 7560, 0), 192, 96));
+        Assert.Equal(new Size(192, 96), ImageDpi.GetLogicalSize(PngWithDensity(0, 0, 1), 192, 96));
     }
 
     [Theory]
@@ -32,7 +39,7 @@ public sealed class WorksheetImageDpiTests
     public void JfifDensitySupportsInchesAndCentimetres(int unit, int x, int y, double width, double height)
     {
         var jpeg = Jfif((byte)unit, (ushort)x, (ushort)y);
-        var size = WorksheetImageDpi.GetLogicalSize(jpeg, 192, 96);
+        var size = ImageDpi.GetLogicalSize(jpeg, 192, 96);
         Assert.Equal(width, size.Width, precision: 6);
         Assert.Equal(height, size.Height, precision: 6);
     }
@@ -42,11 +49,11 @@ public sealed class WorksheetImageDpiTests
     {
         var png = PngWithDensity(7560, 7560, 1);
         for (var length = 0; length < png.Length; length++)
-            Assert.Equal(new Size(192, 96), WorksheetImageDpi.GetLogicalSize(png.AsSpan(0, length), 192, 96));
+            Assert.Equal(new Size(192, 96), ImageDpi.GetLogicalSize(png.AsSpan(0, length), 192, 96));
         var jpeg = Jfif(1, 192, 192);
         for (var length = 0; length < jpeg.Length; length++)
-            Assert.Equal(new Size(192, 96), WorksheetImageDpi.GetLogicalSize(jpeg.AsSpan(0, length), 192, 96));
-        Assert.Equal(new Size(192, 96), WorksheetImageDpi.GetLogicalSize([1, 2, 3], 192, 96));
+            Assert.Equal(new Size(192, 96), ImageDpi.GetLogicalSize(jpeg.AsSpan(0, length), 192, 96));
+        Assert.Equal(new Size(192, 96), ImageDpi.GetLogicalSize([1, 2, 3], 192, 96));
     }
 
     // Metadata-only fixtures include the complete chunk framing. The reader does not decode pixels.

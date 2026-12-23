@@ -7657,7 +7657,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         // Skia decodes stream bitmaps at 96 DPI. Read the source density for the logical tile size.
-        var tileSize = WorksheetImageDpi.GetLogicalSize(background.ImageBytes, bitmap.PixelSize.Width, bitmap.PixelSize.Height);
+        var tileSize = ImageDpi.GetLogicalSize(background.ImageBytes, bitmap.PixelSize.Width, bitmap.PixelSize.Height);
         var brush = new ImageBrush(bitmap)
         {
             TileMode = TileMode.Tile,
