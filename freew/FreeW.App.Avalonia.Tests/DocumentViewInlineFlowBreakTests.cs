@@ -26,10 +26,11 @@ public sealed class DocumentViewInlineFlowBreakTests
             view.MoveCaretToBlockForTest(0, 5);
             if (column) view.InsertColumnBreak();
             else view.InsertPageBreak();
+            view.BuildPdfContent();
             var glyphs = view.GetPlacedForBlock(0);
             var first = glyphs.First(glyph => glyph.Ch == 'A');
             var next = glyphs.First(glyph => glyph.Ch == 'O');
-            if (column) Assert.True(next.X > first.X);
+            if (column) Assert.True(next.X > first.X + 100);
             else Assert.True(next.Y > first.Y + 100);
         });
         Assert.True(ran);

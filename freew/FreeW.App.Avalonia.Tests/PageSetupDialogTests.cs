@@ -275,7 +275,9 @@ public sealed class PageSetupDialogTests
 
         var blockCount = view.Document.Blocks.Count;
         Execute(registry, "freew.column-break");
-        view.Document.Blocks.Should().HaveCount(blockCount + 1);
+        view.Document.Blocks.Should().HaveCount(blockCount);
+        view.Document.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Runs)
+            .Any(run => run.IsColumnBreak).Should().BeTrue();
 
         Execute(registry, "freew.section-break-continuous");
         view.Document.Blocks

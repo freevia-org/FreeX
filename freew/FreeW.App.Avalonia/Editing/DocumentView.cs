@@ -23408,7 +23408,7 @@ public sealed partial class DocumentView : Control
             {
                 // BE4 (body parity): insert at an incrementing position so multi-char text (paste / IME /
                 // model inserts like a citation string) keeps its order — a fixed insert index would reverse it.
-                nextBodyOffset = RevisionEditPlanner.InsertText(
+                nextBodyOffset = InsertTextAfterFlowBoundary(
                     p,
                     bodyOffset,
                     text,
@@ -23736,6 +23736,30 @@ public sealed partial class DocumentView : Control
             paragraph.Runs.RemoveAt(index + 1);
             index--;
         }
+    }
+
+    private static int InsertTextAfterFlowBoundary(
+        Paragraph paragraph, int offset, string text, RunFormatting formatting,
+        RevisionEditPlanner.InsertOptions options)
+    {
+        var position = 0;
+        var breakIndex = -1;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            if (position == offset && (run.IsPageBreak || run.IsColumnBreak))
+                breakIndex = index;
+            position += run.Text.Length;
+            if (position > offset) break;
+        }
+
+        if (breakIndex < 0 || text.Length == 0)
+            return RevisionEditPlanner.InsertText(paragraph, offset, text, formatting, options);
+
+        var inserted = new Paragraph();
+        RevisionEditPlanner.InsertText(inserted, 0, text, formatting, options);
+        paragraph.Runs.InsertRange(breakIndex + 1, inserted.Runs);
+        return offset + text.Length;
     }
 
     private static bool IsPlainTextRun(Run run) =>
