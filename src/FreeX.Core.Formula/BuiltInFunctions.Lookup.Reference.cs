@@ -223,9 +223,71 @@ public static partial class BuiltInFunctions
             }
         }
 
+        // Excel recognizes a valid R1C1 row selector even when its column is zero.
+        // An out-of-range or zero row selector is ordinary sheet text.
+        if (TryClassifyAddressR1C1(sheetText, out var isReference))
+            return isReference ? $"'{sheetText}'" : sheetText;
+
+        if (IsDottedAddressReference(sheetText))
+            return "'" + sheetText + "'";
+
+        if (StartsWithAddressReferenceSelector(sheetText))
+            return "'" + sheetText.Replace("'", "''", StringComparison.Ordinal) + "'";
+
         // Excel reserves both R and C as standalone reference selectors in ADDRESS.
         if (sheetText.Length == 1 && sheetText[0] is 'R' or 'r' or 'C' or 'c')
             return $"'{sheetText}'";
         return SheetNameFormatter.QuoteIfNeeded(sheetText);
+    }
+    private static bool TryClassifyAddressR1C1(string text, out bool isReference)
+    {
+        isReference = false;
+        if (text.Length < 2 || text[0] is not ('R' or 'r'))
+            return false;
+        var separator = text.IndexOfAny(['C', 'c'], 1);
+        if (separator < 0)
+            return false;
+        var row = text.AsSpan(1, separator - 1);
+        var column = text.AsSpan(separator + 1);
+        foreach (var ch in row)
+            if (!char.IsAsciiDigit(ch)) return false;
+        foreach (var ch in column)
+            if (!char.IsAsciiDigit(ch)) return false;
+
+        if (row.IsEmpty)
+            isReference = column.IsEmpty || CellAddress.TryParse(text, default, out _);
+        else
+            isReference = uint.TryParse(row, out var number) && number is >= 1 and <= CellAddress.MaxRow;
+        return true;
+    }
+    private static bool StartsWithAddressReferenceSelector(string text)
+    {
+        // A valid R/C selector followed by identifier characters is quoted by Excel.
+        // Dots delimit a different name syntax and are handled by the normal formatter.
+        if (text.Length < 2 || text.Contains('.') || text[0] is not ('R' or 'r' or 'C' or 'c'))
+            return false;
+        var index = 1;
+        var limit = text[0] is 'R' or 'r' ? CellAddress.MaxRow : CellAddress.MaxCol;
+        if (text[0] is 'R' or 'r' && text[index] is 'C' or 'c')
+        {
+            index++;
+            limit = CellAddress.MaxCol;
+        }
+        uint number = 0;
+        var start = index;
+        while (index < text.Length && char.IsAsciiDigit(text[index]))
+        {
+            var digit = (uint)(text[index++] - '0');
+            if (number > (limit - digit) / 10) return false;
+            number = number * 10 + digit;
+        }
+        return index > start && number > 0;
+    }
+    private static bool IsDottedAddressReference(string text)
+    {
+        if (!text.Contains('.') || text[0] == '.' || text[^1] == '.')
+            return false;
+        var parts = text.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 && parts.All(part => CellAddress.TryParse(part, default, out _));
     }}
 
