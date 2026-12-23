@@ -45,6 +45,39 @@ public sealed class DocumentViewSectionBreakCaretTests
     }
 
     [Fact]
+    public async Task Section_break_preserves_inline_flow_markers_on_their_own_sides()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph("Alpha");
+            paragraph.Runs.Add(Run.PageBreak());
+            paragraph.Runs.Add(new Run("Beta"));
+            paragraph.Runs.Add(Run.ColumnBreak());
+            paragraph.Runs.Add(new Run("Omega"));
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(900, 4000));
+            view.MoveCaretToBlockForTest(0, 7);
+            view.InsertSectionBreak(SectionBreakKind.Continuous);
+            var first = (Paragraph)doc.Blocks[0];
+            var second = (Paragraph)doc.Blocks[1];
+            Assert.Equal("AlphaBe", first.PlainText);
+            Assert.Equal("taOmega", second.PlainText);
+            Assert.Single(first.Runs.Where(run => run.IsPageBreak));
+            Assert.Single(second.Runs.Where(run => run.IsColumnBreak));
+            Assert.DoesNotContain(first.Runs, run => run.IsColumnBreak);
+            Assert.DoesNotContain(second.Runs, run => run.IsPageBreak);
+            view.Undo();
+            Assert.Single(doc.Blocks);
+            Assert.Equal(2, ((Paragraph)doc.Blocks[0]).Runs.Count(run => run.IsPageBreak || run.IsColumnBreak));
+        });
+        Assert.True(ran);
+    }
+
+    [Fact]
     public async Task Section_break_replaces_selected_text()
     {
         var ran = await HeadlessUiThread.Run(() =>
