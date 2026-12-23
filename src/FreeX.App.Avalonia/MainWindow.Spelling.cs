@@ -21,6 +21,21 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving)
             return;
 
+        // Keep worksheet reference selection active until the formula edit is finished.
+        if (GetFormulaRangeEntryEditor() is not null)
+            return;
+
+        if (_inlineCellEditAddress is not null)
+        {
+            _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
+            if (!CommitFormulaBox())
+                return;
+        }
+        else if (!TryCommitPendingFormulaEdit())
+        {
+            return;
+        }
+
         var options = _optionsRuntimeSession.Reload();
         var controller = new SpellCheckSessionController(new SpellCheckSessionAdapter(
             () => _session.Workbook,
