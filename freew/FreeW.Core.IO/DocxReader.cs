@@ -9393,7 +9393,7 @@ public static partial class DocxReader
         XDocument documentXml, ZipArchive archive, TextDocument document, WatermarkOptions? metadata)
     {
         var sections = document.Sections;
-        if (sections.Count < 2 || documentXml.Root?.Element(W + "body") is not { } body)
+        if (documentXml.Root?.Element(W + "body") is not { } body)
             return;
 
         var properties = body.Elements(W + "p")
@@ -9409,6 +9409,23 @@ public static partial class DocxReader
         var foundNative = false;
         for (var i = 0; i < properties.Length; i++)
         {
+            foreach (var (type, header) in new[]
+                {
+                    ("first", sections[i].HeadersFooters.FirstHeader),
+                    ("even", sections[i].HeadersFooters.EvenHeader)
+                })
+            {
+                var variantReference = properties[i].Elements(W + "headerReference")
+                    .FirstOrDefault(r => r.Attribute(W + "type")?.Value == type);
+                var variantId = variantReference?.Attribute(R + "id")?.Value;
+                if (header is null || variantId is null || !relationships.TryGetValue(variantId, out var variantPath))
+                    continue;
+
+                var parsedVariant = new PageSettings();
+                ReadNativeVmlWatermark(archive, document, parsedVariant, variantPath);
+                header.WatermarkOptions = parsedVariant.WatermarkOptions;
+                foundNative |= header.WatermarkOptions is not null;
+            }
             var reference = properties[i].Elements(W + "headerReference")
                 .FirstOrDefault(r => (r.Attribute(W + "type")?.Value ?? "default") == "default");
             if (reference is not null)
@@ -9434,14 +9451,23 @@ public static partial class DocxReader
             resolved[i] = previous;
         }
 
-        // A single model watermark represents the default header, not distinct first/even variants.
-        // Keep the legacy import path for documents without a native default-header watermark.
+        // Keep the legacy metadata-only import when no referenced header contains a native watermark.
         if (!foundNative)
             return;
         for (var i = 0; i < sections.Count; i++)
         {
-            sections[i].Page.Watermark = null;
-            sections[i].Page.WatermarkOptions = resolved[i];
+            var page = sections[i].Page;
+            if (sections.Count == 1 && resolved[i] is not null
+                && (metadata is not null || !string.IsNullOrEmpty(page.Watermark)))
+            {
+                // Preserve authoritative FreeW metadata and the legacy string representation.
+            }
+            else
+            {
+                page.Watermark = null;
+                page.WatermarkOptions = resolved[i];
+            }
+            page.UseHeaderWatermarkVariants = true;
         }
     }
 
