@@ -734,9 +734,42 @@ public sealed partial class DocumentView
             && (direction < 0 ? stop.Caret.Y < current.Caret.Y : stop.Caret.Y > current.Caret.Y));
         var target = candidates.OrderBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
             .ThenBy(stop => Math.Abs(stop.Caret.X - _nestedPreferredX.Value)).FirstOrDefault();
-        if (target is null || (extend && !CanSelectNestedParagraphs(current, target)))
+        if (target is null)
+        {
+            // At a cell's edge, retain the visual column in the next editable row.
+            // Continuation cells have no caret stops, so merged rows are skipped naturally.
+            var row = NestedLeaf(current.Address).RowIndex;
+            var x = _nestedPreferredX.Value;
+            target = _nestedCaretStops.Where(stop => SameNestedTable(current, stop)
+                    && (direction < 0 ? NestedLeaf(stop.Address).RowIndex < row : NestedLeaf(stop.Address).RowIndex > row))
+                .OrderBy(stop => Math.Abs(NestedLeaf(stop.Address).RowIndex - row))
+                .ThenBy(stop => Math.Max(0, Math.Max(stop.Cell.Left - x, x - stop.Cell.Right)))
+                .ThenBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
+                .ThenBy(stop => Math.Abs(stop.Caret.X - x)).FirstOrDefault();
+        }
+        if (target is null)
             return;
-        MoveNestedTo(target, extend);
+        var anchor = _nestedBlockAnchor ?? current;
+        if (extend && SameNestedTable(anchor, target) && !SameNestedCell(anchor.Address, target.Address))
+        {
+            MoveNestedTo(target, false);
+            _nestedBlockAnchor = anchor;
+            _nestedAnchor = target.Offset;
+            _nestedAnchorParagraph = null;
+        }
+        else if (extend && _nestedBlockAnchor is { } blockAnchor
+            && SameNestedCell(blockAnchor.Address, target.Address) && CanSelectNestedParagraphs(blockAnchor, target))
+        {
+            MoveNestedTo(target, false);
+            _nestedAnchor = blockAnchor.Offset;
+            _nestedAnchorParagraph = NestedLeaf(blockAnchor.Address).ParagraphIndex;
+        }
+        else
+        {
+            if (extend && !CanSelectNestedParagraphs(current, target))
+                return;
+            MoveNestedTo(target, extend);
+        }
         _nestedPendingFormat = null;
         CaretMoved?.Invoke();
     }
