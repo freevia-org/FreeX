@@ -5983,8 +5983,8 @@ public static class PptxPackageWriter
     private static XElement? BuildFieldRPr(FieldRun fld)
     {
         var rPr = new XElement(A + "rPr", BuildFieldRPrAttrs(fld));
-        if (fld.Color is { } color)
-            rPr.Add(new XElement(A + "solidFill", BuildColorEl(new ThemeAwareColor(color))));
+        if (fld.ThemeColor is { } color)
+            rPr.Add(new XElement(A + "solidFill", BuildColorEl(color)));
         if (!string.IsNullOrWhiteSpace(fld.FontFamily))
             rPr.Add(new XElement(A + "latin", new XAttribute("typeface", fld.FontFamily)));
         if (!string.IsNullOrWhiteSpace(fld.EastAsiaFontFamily))
@@ -7921,12 +7921,12 @@ public static class PptxPackageWriter
     /// <summary>Maps a <see cref="HyperlinkActionKind"/> back to its <c>ppaction://</c> URI (inverse of the reader's ParseActionOnlyKind).</summary>
     private static string ActionUri(HyperlinkActionKind kind) => kind switch
     {
-        HyperlinkActionKind.NextSlide => "ppaction://hlinknextslide",
-        HyperlinkActionKind.PreviousSlide => "ppaction://hlinkprevslide",
-        HyperlinkActionKind.FirstSlide => "ppaction://hlinkfirstslide",
-        HyperlinkActionKind.LastSlide => "ppaction://hlinklastslide",
-        HyperlinkActionKind.LastSlideViewed => "ppaction://hlinklastslideviewed",
-        HyperlinkActionKind.EndShow => "ppaction://hlinkendshow",
+        HyperlinkActionKind.NextSlide => "ppaction://hlinkshowjump?jump=nextslide",
+        HyperlinkActionKind.PreviousSlide => "ppaction://hlinkshowjump?jump=previousslide",
+        HyperlinkActionKind.FirstSlide => "ppaction://hlinkshowjump?jump=firstslide",
+        HyperlinkActionKind.LastSlide => "ppaction://hlinkshowjump?jump=lastslide",
+        HyperlinkActionKind.LastSlideViewed => "ppaction://hlinkshowjump?jump=lastslideviewed",
+        HyperlinkActionKind.EndShow => "ppaction://hlinkshowjump?jump=endshow",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not an action-only hyperlink kind."),
     };
 

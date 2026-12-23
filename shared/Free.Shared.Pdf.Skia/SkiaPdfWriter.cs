@@ -1494,14 +1494,17 @@ public static class SkiaPdfWriter
                 var ids = glyphs.Select(glyph => glyph.GlyphId).ToArray();
                 var positions = glyphs.Select(glyph => new SKPoint(
                     (float)(glyph.X * sizePoints), (float)(-glyph.Y * sizePoints))).ToArray();
-                // Supply the original UTF-8 cluster text as well as glyph positions so
-                // PDF backends can retain the logical text mapping for search and copy.
+                // Skia expects one UTF-8 byte offset per glyph, including repeated
+                // offsets for glyphs belonging to the same shaping cluster.
                 var utf8 = System.Text.Encoding.UTF8.GetBytes(text);
                 var run = builder.AllocatePositionedTextRun(font, ids.Length, utf8.Length);
                 run.SetGlyphs(ids);
                 run.SetPositions(positions);
                 run.SetText(utf8);
-                run.Clusters.Clear();
+                if (TryGetUtf8Clusters(text, glyphs, out var clusters))
+                    run.SetClusters(clusters);
+                else
+                    run.Clusters.Clear();
                 using var blob = builder.Build();
                 canvas.DrawText(blob, x, baseline, paint);
                 return;
@@ -1518,6 +1521,28 @@ public static class SkiaPdfWriter
                 cursorX += font.MeasureText(run);
                 index = runEnd;
             }
+        }
+
+        private static bool TryGetUtf8Clusters(string text, IReadOnlyList<PdfGlyphPlacement> glyphs, out uint[] clusters)
+        {
+            clusters = [];
+            var offsets = glyphs.Select(g => g.TextOffset).Distinct().Order().ToArray();
+            if (offsets.Length == 0 || offsets[0] < 0 || offsets[^1] >= text.Length)
+                return false;
+
+            var bytesByOffset = new Dictionary<int, uint>();
+            var previous = 0;
+            uint bytes = 0;
+            foreach (var offset in offsets)
+            {
+                if (offset > 0 && char.IsLowSurrogate(text[offset]) && char.IsHighSurrogate(text[offset - 1]))
+                    return false;
+                bytes += (uint)System.Text.Encoding.UTF8.GetByteCount(text.AsSpan(previous, offset - previous));
+                bytesByOffset[offset] = bytes;
+                previous = offset;
+            }
+            clusters = glyphs.Select(g => bytesByOffset[g.TextOffset]).ToArray();
+            return true;
         }
 
         internal SKTypeface ResolveRun(string text, int start, SKTypeface baseTypeface, out int end)

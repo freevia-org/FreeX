@@ -49,6 +49,26 @@ public sealed class SlideHeadlessApp : HeadlessFluentApplication
 public sealed class SlideCanvasAvaloniaTests
 {
     [Fact]
+    public async Task AdjustedPolygonPresets_AvaloniaUsesAuthoredGuides()
+    {
+        await Run(() =>
+        {
+            foreach (var (kind, adjustment, inside, outside) in new[]
+            {
+                (DrawingShapeKind.Hexagon, 10000d, new global::Avalonia.Point(20, 2), new global::Avalonia.Point(2, 2)),
+                (DrawingShapeKind.Octagon, 40000d, new global::Avalonia.Point(30, 12), new global::Avalonia.Point(10, 10))
+            })
+            {
+                var geometry = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, 200, 100),
+                    new Dictionary<string, double> { ["adj"] = adjustment });
+                var native = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(geometry)!;
+                native.FillContains(inside).Should().BeTrue();
+                native.FillContains(outside).Should().BeFalse();
+            }
+        });
+    }
+
+    [Fact]
     public async Task CustomPathEffectCoverage_UnionsOppositeWinding()
     {
         await Run(() =>

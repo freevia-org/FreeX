@@ -115,6 +115,8 @@ public sealed class SisterAvaloniaStandardDesktopProfile<TApplication, TWindow, 
 
     public SisterAvaloniaWindowStartupDescriptor<TWindow, TOptions> Window { get; }
 
+    public bool EnableLinuxIme { get; init; }
+
     /// <summary>
     /// Optional best-effort hook run immediately after a crash is recorded, threaded through to
     /// <see cref="SisterAvaloniaProgramSpec.OnEmergencySnapshot"/> (R138). A host with no autosave
@@ -172,7 +174,7 @@ public static class SisterAvaloniaStandardDesktopFactory
             arguments,
             profile,
             launch,
-            startupArguments => CreateAppBuilder<TApplication>()
+            startupArguments => CreateAppBuilder<TApplication>(profile.EnableLinuxIme)
                 .StartWithClassicDesktopLifetime(startupArguments),
             SisterAvaloniaProgramRuntime.Default);
 
@@ -215,12 +217,17 @@ public static class SisterAvaloniaStandardDesktopFactory
         }
     }
 
-    public static AppBuilder CreateAppBuilder<TApplication>()
-        where TApplication : Application, new() =>
-        AppBuilder.Configure<TApplication>()
+    public static AppBuilder CreateAppBuilder<TApplication>(bool enableLinuxIme = false)
+        where TApplication : Application, new()
+    {
+        var builder = AppBuilder.Configure<TApplication>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+        if (enableLinuxIme && OperatingSystem.IsLinux())
+            builder.With(new X11PlatformOptions { EnableIme = true });
+        return builder;
+    }
 
     public static void Initialize<TApplication, TWindow, TOptions>(
         TApplication application,

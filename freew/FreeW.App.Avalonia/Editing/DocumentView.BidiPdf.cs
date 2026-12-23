@@ -3,17 +3,77 @@ using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
-using SkiaSharp;
 
 namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
+    {
+        using var fonts = new PdfBidiFontResolver();
+        foreach (var visual in _nestedBidiVisuals)
+        {
+            var page = PageIndexFromPageSpaceY(visual.Y);
+            if (page < 0)
+                continue;
+            var elements = visual.Line.Elements;
+            for (var first = 0; first < elements.Length;)
+            {
+                var start = elements[first];
+                var format = visual.Formats[start.Start];
+                var typeface = fonts.Resolve(format, visual.Text.Substring(start.Start, start.Length));
+                var last = first + 1;
+                while (last < elements.Length)
+                {
+                    var previous = elements[last - 1];
+                    var next = elements[last];
+                    var adjacent = start.Rtl
+                        ? Math.Abs(next.X + next.Width - previous.X) < 0.75
+                        : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
+                    if (next.Rtl != start.Rtl || !adjacent || visual.Formats[next.Start] != format
+                        || !ReferenceEquals(fonts.Resolve(format, visual.Text.Substring(next.Start, next.Length)), typeface))
+                        break;
+                    last++;
+                }
+
+                var end = elements[last - 1].Start + elements[last - 1].Length;
+                var text = visual.Text[start.Start..end];
+                var left = elements.Skip(first).Take(last - first).Min(e => e.X);
+                var right = elements.Skip(first).Take(last - first).Max(e => e.X + e.Width);
+                var fontSize = Math.Max(1, format.FontSizePt ?? DefaultFontSizePt);
+                var clusters = SkiaTextClusterShaper.ShapeDirectional(text, typeface, fontSize, start.Rtl);
+                var naturalWidth = clusters.Sum(c => c.Width);
+                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth : 1;
+                var glyphs = new List<PdfGlyphPlacement>();
+                var advance = 0d;
+                foreach (var cluster in clusters)
+                {
+                    foreach (var glyph in cluster.Glyphs)
+                        glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale, TextOffset = cluster.TextOffset });
+                    advance += cluster.Width * scale;
+                }
+                emit(page, visual.X + left, visual.Y, right - left, visual.Height,
+                    visual.Y + visual.Line.Layout.TextLines[0].Baseline,
+                    format with { FontFamily = typeface.FamilyName }, text,
+                    glyphs.Count > 0 ? glyphs : null, null, null);
+                first = last;
+            }
+        }
+    }
+
     private void AddPdfBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
         IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
     {
         var policy = CurrentReviewDisplayPolicy;
         var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        using var fonts = new PdfBidiFontResolver();
+        string ElementText(int index, BidiElement element)
+        {
+            var chars = new char[element.Length];
+            for (var i = 0; i < chars.Length; i++) chars[i] = _placed[index + element.Start + i].Ch;
+            return new string(chars);
+        }
         RunFormatting PdfFormat(PlacedChar glyph)
         {
             var format = glyph.IsHyperlink ? glyph.Fmt with
@@ -44,6 +104,7 @@ public sealed partial class DocumentView
                 var start = elements[first];
                 var placed = _placed[index + start.Start];
                 var format = PdfFormat(placed);
+                var typeface = fonts.Resolve(format, ElementText(index, start));
                 var last = first + 1;
                 while (last < elements.Length)
                 {
@@ -54,7 +115,8 @@ public sealed partial class DocumentView
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
                     var nextPlaced = _placed[index + next.Start];
                     if (next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
-                        || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision)
+                        || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision
+                        || !ReferenceEquals(fonts.Resolve(format, ElementText(index, next)), typeface))
                         break;
                     last++;
                 }
@@ -70,30 +132,21 @@ public sealed partial class DocumentView
                 var left = elements.Skip(first).Take(last - first).Min(e => e.X);
                 var right = elements.Skip(first).Take(last - first).Max(e => e.X + e.Width);
                 var fontSize = Math.Max(1, format.FontSizePt ?? DefaultFontSizePt);
-                var typeface = SkiaTypefaceResolver.Resolve(format.FontFamily,
-                    format.Bold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
-                    format.Italic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
-                try
+                var pdfFormat = format with { FontFamily = typeface.FamilyName };
+                var clusters = SkiaTextClusterShaper.ShapeDirectional(text.ToString(), typeface, fontSize, start.Rtl);
+                var naturalWidth = clusters.Sum(c => c.Width);
+                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth : 1;
+                var glyphs = new List<PdfGlyphPlacement>();
+                var advance = 0d;
+                foreach (var cluster in clusters)
                 {
-                    var clusters = SkiaTextClusterShaper.ShapeDirectional(text.ToString(), typeface, fontSize, start.Rtl);
-                    var naturalWidth = clusters.Sum(c => c.Width);
-                    var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth : 1;
-                    var glyphs = new List<PdfGlyphPlacement>();
-                    var advance = 0d;
-                    foreach (var cluster in clusters)
-                    {
-                        foreach (var glyph in cluster.Glyphs)
-                            glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale });
-                        advance += cluster.Width * scale;
-                    }
-                    emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
-                        anchor.Y + line.Layout.TextLines[0].Baseline, format, text.ToString(),
-                        glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link);
+                    foreach (var glyph in cluster.Glyphs)
+                        glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale, TextOffset = cluster.TextOffset });
+                    advance += cluster.Width * scale;
                 }
-                finally
-                {
-                    if (!ReferenceEquals(typeface, SKTypeface.Default)) typeface.Dispose();
-                }
+                emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
+                    anchor.Y + line.Layout.TextLines[0].Baseline, pdfFormat, text.ToString(),
+                    glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link);
                 first = last;
             }
         }

@@ -295,8 +295,15 @@ public sealed class FieldRun
     public bool Underline { get; set; }
     public bool Strikethrough { get; set; }
 
-    /// <summary>Explicit color or null to inherit.</summary>
-    public SrgbColor? Color { get; set; }
+    /// <summary>Authored color, including theme reference and opacity, or null to inherit.</summary>
+    public ThemeAwareColor? ThemeColor { get; set; }
+
+    /// <summary>Resolved color for rendering and explicit RGB editing.</summary>
+    public SrgbColor? Color
+    {
+        get => ThemeColor?.Resolved;
+        set => ThemeColor = value is { } color ? new ThemeAwareColor(color) : null;
+    }
 
     /// <summary>Creates a detached copy suitable for model snapshots and edit buffers.</summary>
     public FieldRun Clone() => new()
@@ -331,7 +338,7 @@ public sealed class FieldRun
         StrikeStyleToken = StrikeStyleToken,
         Underline = Underline,
         Strikethrough = Strikethrough,
-        Color = Color,
+        ThemeColor = ThemeColor,
     };
 }
 

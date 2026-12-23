@@ -64,7 +64,7 @@ internal static class ImageDiff
     }
 
     /// <summary>Compare two PNG files and return metrics. Writes a heatmap if <paramref name="heatmapPath"/> is non-null.</summary>
-    internal static DiffResult Compare(string pathA, string pathB, string? heatmapPath = null)
+    internal static DiffResult Compare(string pathA, string pathB, string? heatmapPath = null, Int32Rect? region = null)
     {
         var bmpA = WpfImageDiff.LoadBitmap(pathA);
         var bmpB = WpfImageDiff.LoadBitmap(pathB);
@@ -77,6 +77,18 @@ internal static class ImageDiff
         // Use maximum of the two dimensions as comparison canvas
         var w = Math.Max(widthA, widthB);
         var h = Math.Max(heightA, heightB);
+        int originX = 0, originY = 0;
+        if (region is { } bounds)
+        {
+            if (widthA != widthB || heightA != heightB || bounds.X < 0 || bounds.Y < 0 ||
+                bounds.Width <= 0 || bounds.Height <= 0 || (long)bounds.X + bounds.Width > widthA ||
+                (long)bounds.Y + bounds.Height > heightA)
+                throw new ArgumentException("Region requires equal image dimensions and must lie wholly inside both images.", nameof(region));
+            originX = bounds.X;
+            originY = bounds.Y;
+            w = bounds.Width;
+            h = bounds.Height;
+        }
 
         var pixA = WpfImageDiff.GetBgra32Pixels(bmpA, widthA, heightA);
         var pixB = WpfImageDiff.GetBgra32Pixels(bmpB, widthB, heightB);
@@ -94,9 +106,9 @@ internal static class ImageDiff
             {
                 // Sample A (white if outside bounds)
                 double aR, aG, aB;
-                if (x < widthA && y < heightA)
+                if (x + originX < widthA && y + originY < heightA)
                 {
-                    var off = (y * widthA + x) * 4;
+                    var off = ((y + originY) * widthA + x + originX) * 4;
                     var alpha = pixA[off + 3] / 255.0;
                     // Bgra32: B=off+0, G=off+1, R=off+2, A=off+3
                     aB = pixA[off + 0] * alpha + 255.0 * (1.0 - alpha);
@@ -110,9 +122,9 @@ internal static class ImageDiff
 
                 // Sample B (white if outside bounds)
                 double bR, bG, bB;
-                if (x < widthB && y < heightB)
+                if (x + originX < widthB && y + originY < heightB)
                 {
-                    var off = (y * widthB + x) * 4;
+                    var off = ((y + originY) * widthB + x + originX) * 4;
                     var alpha = pixB[off + 3] / 255.0;
                     bB = pixB[off + 0] * alpha + 255.0 * (1.0 - alpha);
                     bG = pixB[off + 1] * alpha + 255.0 * (1.0 - alpha);

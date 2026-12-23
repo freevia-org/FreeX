@@ -2536,7 +2536,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _exportPdfMenuItem.Click += (_, _) => RunGuarded(ExportActiveSheetPdfAsync);
 
         ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);
-        _printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);
+        _printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());
 
         ConfigurePageSetupNativeMenuItem(_filePageSetupMenuItem);
         _pageSetupMenuItem.Click += (_, _) => RunGuarded(() => ExecuteOwnedNativeFileMenuItemAsync(NativeFileMenuItemId.PageSetup));
@@ -6698,17 +6698,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (metadata.HasShapeText)
             {
                 var text = CreateShapeTextOverlay(drawingObject, w, h, theme, zoomFactor);
+                // Clip only the text to the shape bounds. Effects and arrowheads may extend
+                // beyond the shape, and the text counter-flips around the full shape center.
+                var textLayer = new AvaloniaGrid
+                {
+                    Width = w, Height = h, IsHitTestVisible = false, ClipToBounds = true
+                };
+                textLayer.Children.Add(text);
                 if (drawingObject.FlipHorizontal || drawingObject.FlipVertical)
                 {
-                    // Counter-flip around the full shape center. The text may have
-                    // asymmetric insets, so its own bounds cannot serve as the pivot.
-                    var textLayer = new AvaloniaGrid { Width = w, Height = h, IsHitTestVisible = false };
-                    textLayer.Children.Add(text);
                     ApplyDrawingObjectTransform(textLayer, 0, drawingObject.FlipHorizontal, drawingObject.FlipVertical);
-                    grid.Children.Add(textLayer);
                 }
-                else
-                    grid.Children.Add(text);
+                grid.Children.Add(textLayer);
             }
             return grid;
         }

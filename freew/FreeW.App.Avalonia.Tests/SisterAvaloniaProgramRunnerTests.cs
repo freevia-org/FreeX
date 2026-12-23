@@ -240,7 +240,7 @@ public sealed class SisterAvaloniaProgramRunnerTests
             .And.NotContain("RibbonCommandFaultReporter.Handler");
         freeXApp.Should().NotContain("RibbonCommandFaultReporter.Handler");
         sharedDesktopFactory.Should().Contain("SisterAvaloniaProgramRunner.Run(")
-            .And.Contain("CreateAppBuilder<TApplication>()")
+            .And.Contain("CreateAppBuilder<TApplication>(profile.EnableLinuxIme)")
             .And.Contain("SisterAvaloniaAppBootstrap.Initialize(");
         sharedProgramRunner.Should().Contain("SisterAvaloniaApplicationStartupRunner.Run(")
             .And.NotContain("catch (Exception ex)");
