@@ -23,7 +23,7 @@ public sealed class DocumentViewHeaderFooterFormattingTests
             var format = RunFormatting.Default with { FontSizePt = 18 };
             paragraph.Runs.Add(new Run("Script", format with { VerticalAlign = alignment }));
             paragraph.Runs.Add(new Run("Script", format));
-            paragraph.Runs.Add(new Run("Tail", format));
+            paragraph.Runs.Add(new Run("Tail", format with { Italic = true }));
             var story = new HeaderFooter();
             story.Paragraphs.Add(paragraph);
             if (footer) doc.FinalSectionHeadersFooters.Footer = story;
