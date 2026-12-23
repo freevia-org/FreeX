@@ -877,7 +877,7 @@ public sealed partial class SlideCanvas : FrameworkElement
         public readonly void DrawReflection(ShapeReflectionStep step)
         {
             var reflectionFillBrush = MakeBrush(shape.Fill, shape.BoundsDip);
-            var reflectionPen = MakePen(shape.Outline);
+            var reflectionPen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (reflectionFillBrush is null && reflectionPen is null) return;
 
             var reflectionMask = new LinearGradientBrush
@@ -909,7 +909,7 @@ public sealed partial class SlideCanvas : FrameworkElement
 
         public readonly void StrokeElbowRoute(IReadOnlyList<LayoutPoint> route, bool strokeOutline)
         {
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             if (pen is null) return;
 
             var pg = new PathGeometry();
@@ -923,19 +923,17 @@ public sealed partial class SlideCanvas : FrameworkElement
         public readonly void DrawGeometry(bool strokeOutline)
         {
             var brush = MakeBrush(shape.Fill, bounds);
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             DrawPaintedPaths(brush, pen);
         }
 
         public readonly void DrawLineEnd(ShapeLineEndMarker marker)
         {
-            var pen = MakePen(shape.Outline);
+            var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (pen is null) return;
-            var brush = shape.Outline is ResolvedOutline.Gradient gradient
-                ? MakeMarkerGradientBrush(gradient.Fill, shape.BoundsDip) : pen.Brush;
             var geometry = ContourListToGeometry(marker.Geometry);
-            dc.DrawGeometry(marker.Filled ? brush : null,
-                marker.Filled ? null : new Pen(brush, pen.Thickness), geometry);
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
         }
 
         private readonly void DrawPaintedPaths(Brush? brush, Pen? pen)
@@ -992,7 +990,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             return ContourListToGeometry(shape.Geometry);
 
         Geometry? coverage = null;
-        var pen = MakePen(shape.Outline);
+        var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
         void Include(Geometry geometry) => coverage = coverage is null ? geometry :
             new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
         foreach (var path in paths)
@@ -2611,7 +2609,17 @@ public sealed partial class SlideCanvas : FrameworkElement
         Color background) =>
         role == PatternFillColorRole.Foreground ? foreground : background;
 
-    internal static Brush MakeMarkerGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    internal static Pen? MakeShapePen(ResolvedOutline outline, LayoutRect bounds)
+    {
+        var pen = MakePen(outline);
+        if (pen is null || outline is not ResolvedOutline.Gradient gradient)
+            return pen;
+        var result = pen.Clone();
+        result.Brush = MakeShapeGradientBrush(gradient.Fill, bounds);
+        return result;
+    }
+
+    private static Brush MakeShapeGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
     {
         Point Map(GradientRenderPoint point)
         {

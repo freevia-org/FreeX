@@ -779,7 +779,7 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawReflection(ShapeReflectionStep step)
         {
             var reflectionFillBrush = MakeBrush(shape.Fill, shape.BoundsDip);
-            var reflectionPen = MakePen(shape.Outline);
+            var reflectionPen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (_geometry is null || (reflectionFillBrush is null && reflectionPen is null)) return;
 
             var reflectionStops = new GradientStops
@@ -815,7 +815,7 @@ public sealed partial class SlideCanvas : Control
 
         public readonly void StrokeElbowRoute(IReadOnlyList<LayoutPoint> route, bool strokeOutline)
         {
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             if (pen is null) return;
 
             var pg = new PathGeometry();
@@ -834,20 +834,18 @@ public sealed partial class SlideCanvas : Control
         {
             if (_geometry is null) return;
             var brush = MakeBrush(shape.Fill, bounds);
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             DrawPaintedPaths(brush, pen);
         }
 
         public readonly void DrawLineEnd(ShapeLineEndMarker marker)
         {
-            var pen = MakePen(shape.Outline);
+            var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (pen is null) return;
-            var brush = shape.Outline is ResolvedOutline.Gradient gradient
-                ? MakeMarkerGradientBrush(gradient.Fill, shape.BoundsDip) : pen.Brush;
             var geometry = AvaloniaSlideGeometryFactory.ToGeometry(marker.Geometry);
             if (geometry is null) return;
-            dc.DrawGeometry(marker.Filled ? brush : null,
-                marker.Filled ? null : new Pen(brush, pen.Thickness), geometry);
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
         }
 
         private readonly void DrawPaintedPaths(IBrush? brush, IPen? pen)
@@ -930,7 +928,7 @@ public sealed partial class SlideCanvas : Control
             return AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
 
         Geometry? coverage = null;
-        var pen = MakePen(shape.Outline);
+        var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
         void Include(Geometry geometry) => coverage = coverage is null ? geometry :
             new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
         foreach (var path in paths)
@@ -2654,7 +2652,18 @@ public sealed partial class SlideCanvas : Control
         };
     }
 
-    internal static IBrush MakeMarkerGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    internal static Pen? MakeShapePen(ResolvedOutline outline, LayoutRect bounds)
+    {
+        var pen = MakePen(outline);
+        if (pen is null || outline is not ResolvedOutline.Gradient gradient)
+            return pen;
+        return new Pen(MakeShapeGradientBrush(gradient.Fill, bounds), pen.Thickness)
+        {
+            DashStyle = pen.DashStyle
+        };
+    }
+
+    private static IBrush MakeShapeGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
     {
         RelativePoint Map(GradientRenderPoint point)
         {
