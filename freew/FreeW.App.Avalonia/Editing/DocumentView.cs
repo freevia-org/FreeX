@@ -10134,7 +10134,8 @@ public sealed partial class DocumentView : Control
         var spans = new List<(string, RunFormatting, Equation?, Run?)>();
         foreach (var run in paragraph.Runs)
         {
-            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run))
+            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run)
+                || !CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
                 continue;
             var text = run.Equation is not null ? "\uFFFC" : DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
             if (text.Length == 0)
@@ -10563,7 +10564,8 @@ public sealed partial class DocumentView : Control
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => LayoutNoteContentCore(
-                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false));
+                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
+                includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible);
 
             if (plan.Pages.Count == 0)
                 continue;
