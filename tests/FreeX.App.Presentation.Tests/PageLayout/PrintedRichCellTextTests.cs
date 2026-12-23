@@ -8,6 +8,22 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PrintedRichCellTextTests
 {
     [Fact]
+    public void TextFormatLiteralsAndRunStylesReachPrintedSpans()
+    {
+        var workbook = new Workbook();
+        var style = new CellStyle { FontSize = 12, NumberFormat = @"0;0;0;""ID: ""@" };
+        var runs = CellRichRunLayoutPlanner.Resolve(
+            [new("A", true, null, null, null, "Arial", 12, null),
+             new("B", null, true, null, null, "Arial", 12, null)], style, workbook.Theme, workbook.IndexedColors);
+        var layout = new PrintedCellTextLayout([new("ID: AB", 2, 40, 100)], [], 12, null);
+        var plan = PrintedRichCellTextPlanner.Plan("ID: AB", runs, layout, style, false, null,
+            new FakeTextMeasurer(), new LayoutRect(0, 0, 200, 80), 1, 0)!;
+        Assert.Equal("ID: AB", string.Concat(plan.Spans.Select(span => span.Text)));
+        Assert.Contains(plan.Spans, span => span.Text.Contains("A") && span.Font.Bold);
+        Assert.Contains(plan.Spans, span => span.Text.Contains("B") && span.Font.Italic);
+    }
+
+    [Fact]
     public void MixedDirectionRunsUseVisualPositionsAndKeepLogicalOffsets()
     {
         var workbook = new Workbook();

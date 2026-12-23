@@ -482,10 +482,15 @@ public sealed class DocumentTableEditingCoordinator
         Table table, TableParagraphAddress? nestedAddress)
     {
 
-        var firstRow = Math.Min(anchor.RowIndex, active.RowIndex);
-        var lastRow = Math.Max(anchor.RowIndex, active.RowIndex);
-        var firstGridColumn = Math.Min(anchor.GridColumn, active.GridColumn);
-        var lastGridColumn = Math.Max(anchor.GridColumn, active.GridColumn);
+        var rectangle = TableMergeRectanglePlanner.Plan(table,
+            Math.Min(anchor.RowIndex, active.RowIndex), Math.Max(anchor.RowIndex, active.RowIndex),
+            Math.Min(anchor.GridColumn, active.GridColumn), Math.Max(anchor.GridColumn, active.GridColumn));
+        if (rectangle is not { } bounds)
+            return DocumentTableEditResult.NoChange(anchor);
+        var firstRow = bounds.FirstRow;
+        var lastRow = bounds.LastRow;
+        var firstGridColumn = bounds.FirstColumn;
+        var lastGridColumn = bounds.LastColumn;
         if (firstRow == lastRow)
         {
             var row = table.Rows[firstRow];
