@@ -28743,19 +28743,19 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleFieldCodeAtCaret()
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.ToggleComplexFieldCodes(complex).Applied;
+        foreach (var run in fields.Where(run => run.ComplexField is null && run.FieldKind != RunFieldKind.None))
         {
-            var result = ReferenceEdits.ToggleComplexFieldCodes(
-                fields.Select(run => run.ComplexField!).ToArray());
-            if (!result.Applied)
-                return;
+            run.FieldCodeVisible = !run.FieldCodeVisible;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        ToggleSimpleFieldCodeAtCaret();
     }
 
     /// <summary>
