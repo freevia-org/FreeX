@@ -68,7 +68,7 @@ public sealed class WeekDateSystemParityTests
     [Theory]
     [InlineData("=WEEKNUM(0,0)")]
     [InlineData("=WEEKNUM(0,99)")]
-    [InlineData("=WEEKDAY(1,)")]
+    [InlineData("=WEEKDAY(1,0)")]
     [InlineData("=WEEKDAY(2958465.999999999)")]
     public void InvalidReturnTypesOrDatesReturnNum(string formula)
     {

@@ -264,7 +264,7 @@ public static partial class BuiltInFunctions
     {
         if (value is ErrorValue valueError) return valueError;
         if (returnTypeValue is ErrorValue returnTypeError) return returnTypeError;
-        double rawReturnType = ToNumber(returnTypeValue);
+        double rawReturnType = returnTypeValue is BlankValue ? 1 : ToNumber(returnTypeValue);
         if (!double.IsFinite(rawReturnType)) return ErrorValue.Num;
         return WeekdayScalar(value, (int)rawReturnType, uses1904DateSystem);
     }
