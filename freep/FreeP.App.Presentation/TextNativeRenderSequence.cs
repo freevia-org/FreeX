@@ -38,7 +38,7 @@ public static class TextNativeRenderSequence
             tabStops,
             (run, text) => format(run, text, rightToLeft).WidthDip, availableWidth);
 
-        double previousEndX = rightToLeft ? double.PositiveInfinity : startX;
+        double previousEndX = plan.LeadingEdgeX;
         foreach (var segment in plan.Segments)
         {
             var run = paragraph.Runs[segment.RunIndex];

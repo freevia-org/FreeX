@@ -111,8 +111,12 @@ public sealed class TextStyleLevels
     /// <summary>Default paragraph tab interval from a:defPPr, in EMU.</summary>
     public long? DefaultTabSizeEmu { get; set; }
 
-    public long? ResolveDefaultTabSizeEmu(int level) =>
-        Resolve(level)?.DefaultTabSizeEmu ?? DefaultTabSizeEmu;
+    public long? ResolveDefaultTabSizeEmu(int level)
+    {
+        for (int i = Math.Min(level, 8); i >= 0; i--)
+            if (_levels[i]?.DefaultTabSizeEmu is { } size) return size;
+        return DefaultTabSizeEmu;
+    }
 
     /// <summary>Returns the level properties, or null if that level has no explicit settings.</summary>
     public TextStyleLevel? this[int level]

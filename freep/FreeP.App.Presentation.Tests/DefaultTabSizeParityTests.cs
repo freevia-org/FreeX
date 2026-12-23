@@ -7,6 +7,46 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class DefaultTabSizeParityTests
 {
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(200, 300)]
+    public void RtlLeadingTabLeaderStartsAtTheParagraphEdge(double width, double expectedEdge)
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            RightToLeft = true,
+            Runs = new[] { new ResolvedRun { Text = "\tA" } },
+            TabStops = new[] { new ResolvedTabStop { PositionDip = 48,
+                Alignment = TabStopAlignment.Right, Leader = TabStopLeader.Dots } }
+        };
+        double start = 100;
+        double edge = width == 0 ? 158 : expectedEdge;
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
+            paragraph, start, (_, value, _) => value.Length * 10, width);
+        placements.Select(p => (p.Text, p.X)).Should().Equal(
+            ("....", edge - 48), ("A", edge - 58));
+
+        var draws = new List<(string Text, double X)>();
+        TextNativeRenderSequence.RenderTabs(paragraph, start, 0, paragraph.TabStops,
+            (_, value, _) => new TextNativeArtifact<string>(value, value.Length * 10, 8, 10),
+            (value, x, _) => draws.Add((value, x)), width);
+        draws.Should().Equal(("....", edge - 48), ("A", edge - 58));
+    }
+
+    [Fact]
+    public void TabIntervalWalksPastLevelsWithUnrelatedProperties()
+    {
+        var style = new TextStyleLevels { DefaultTabSizeEmu = 914400 };
+        style[0] = new TextStyleLevel { DefaultTabSizeEmu = 457200 };
+        style[1] = new TextStyleLevel { MarginLeftEmu = 1000 };
+        style.ResolveDefaultTabSizeEmu(2).Should().Be(457200);
+        style[1]!.DefaultTabSizeEmu = 228600;
+        style.ResolveDefaultTabSizeEmu(2).Should().Be(228600);
+        style[0]!.DefaultTabSizeEmu = null;
+        style[1]!.DefaultTabSizeEmu = null;
+        style.ResolveDefaultTabSizeEmu(2).Should().Be(914400);
+    }
+
     [Fact]
     public void RtlEffectTabsAdvanceFromTheRightEdgeInLogicalOrder()
     {

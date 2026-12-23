@@ -270,7 +270,10 @@ public sealed record TextContinuousColumnFlowPlan<TArtifact>(
     IReadOnlyList<TextContinuousColumnLinePlan<TArtifact>> Lines);
 
 public sealed record TextTabLayoutPlan(
-    IReadOnlyList<TextTabSegmentPlacement> Segments);
+    IReadOnlyList<TextTabSegmentPlacement> Segments)
+{
+    public double LeadingEdgeX { get; init; }
+}
 
 public sealed record TextTabLeaderFillPlan(
     char Glyph,
@@ -1644,9 +1647,9 @@ public static class TextLayoutPlanner
             currentX += measureText(run, token.Text);
         }
 
+        double width = availableWidth > 0 ? availableWidth : currentX - startX;
         if (paragraph.RightToLeft)
         {
-            double width = availableWidth > 0 ? availableWidth : currentX - startX;
             for (int i = 0; i < placements.Count; i++)
             {
                 var segment = placements[i];
@@ -1654,7 +1657,10 @@ public static class TextLayoutPlanner
                 placements[i] = segment with { X = startX + width - (segment.X - startX) - segmentWidth };
             }
         }
-        return new TextTabLayoutPlan(placements);
+        return new TextTabLayoutPlan(placements)
+        {
+            LeadingEdgeX = paragraph.RightToLeft ? startX + width : startX
+        };
     }
 
     /// <summary>
@@ -1682,7 +1688,7 @@ public static class TextLayoutPlanner
         var tabs = PlanTabStops(paragraph, startX,
             paragraph.TabStops, (run, value) => measureText(run, value, Direction(run, value)), availableWidth);
         var result = new List<TextEffectRunPlacement>();
-        double previousEnd = paragraph.RightToLeft ? double.PositiveInfinity : startX;
+        double previousEnd = tabs.LeadingEdgeX;
         foreach (var segment in tabs.Segments)
         {
             var run = paragraph.Runs[segment.RunIndex];
