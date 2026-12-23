@@ -4386,15 +4386,9 @@ public static class ChartLayoutEngine
             Scale = categoryScale,
         };
 
-        var freqTitle = chart.YAxisTitle; // Excel shows no default value-axis title on a histogram
-        var valAxis = new AxisLayout
-        {
-            Side = AxisSide.Left,
-            Title = freqTitle,
-            LinePosition = plot.Left,
-            Ticks = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle).Ticks,
-            Scale = valueScale,
-        };
+        var valAxis = BuildValueAxisLayout(
+            chart, valueScale, AxisSide.Left, plot.Left,
+            chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle);
 
         var seriesLayout = new SeriesLayout
         {
