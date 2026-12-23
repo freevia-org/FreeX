@@ -6,6 +6,106 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class OverlappingCaptionTests
 {
     [Fact]
+    public void SeparateAudioSlots_AvoidEachOtherAndKeepTheirPositions()
+    {
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 42, Kind = SlideShapeKind.Media,
+            ExtentCxEmu = 960 * 9525, ExtentCyEmu = 720 * 9525, Media = new MediaInfo() });
+        var track = new PresentationMediaTranscriptTrackDescriptor(0, 42, "", 0, "", "", "captions.vtt", "text/vtt",
+            PresentationMediaTranscriptTrackStatus.Available, "",
+            [new(TimeSpan.Zero, TimeSpan.FromSeconds(4), "First")]);
+        var other = track with { SlideIndex = 1 };
+        var firstState = new SlideShowCaptionDisplayState();
+        var secondState = new SlideShowCaptionDisplayState();
+
+        void Check(double seconds)
+        {
+            var first = SlideShowMediaInteractionPlanner.PlanCaptionProjection(slide, 42, track,
+                TimeSpan.FromSeconds(seconds), false, 960, 720, 960, 720, firstState);
+            var second = SlideShowMediaInteractionPlanner.PlanCaptionProjection(slide, 42, other,
+                TimeSpan.FromSeconds(seconds), false, 960, 720, 960, 720, secondState,
+                first.Views.Select(view => view.Placement.CaptionBounds).ToArray());
+            first.Views.Single().Placement.CaptionBounds.Y.Should().Be(634);
+            second.Views.Single().Placement.CaptionBounds.Y.Should().Be(548);
+        }
+
+        Check(0);
+        Check(1);
+    }
+
+    [Fact]
+    public void Seek_ResetsOnlyTheCurrentOccurrenceWithTheSameShapeId()
+    {
+        var session = new SlideShowMediaPlaybackSession();
+        var states = new Dictionary<SlideShowMediaPlaybackHandle, SlideShowCaptionDisplayState>();
+        SlideShowMediaPlaybackHandle? reset = null;
+        var commands = new SlideShowMediaPlaybackCommandCoordinator(_ => { }, session, handle =>
+        {
+            reset = handle;
+            states[handle].Reset();
+        });
+        session.EnterSlide(new SlideShowMediaEntry(0));
+        var first = session.Register(42, new MediaInfo { StopAfterSlides = 3 }, new CaptionTestPort());
+        states.Add(first, new());
+        session.EnterSlide(new SlideShowMediaEntry(1, true));
+        var second = session.Register(42, new MediaInfo { StopAfterSlides = 2 }, new CaptionTestPort());
+        states.Add(second, new());
+
+        commands.TrySeek(42, TimeSpan.FromSeconds(1)).Should().BeTrue();
+        reset.Should().BeSameAs(second);
+        commands.TrySeek(42, TimeSpan.FromSeconds(-1)).Should().BeFalse();
+        reset.Should().BeSameAs(second);
+        session.Teardown();
+    }
+
+    [Fact]
+    public void RetainedAudio_CaptionsUseOriginSlideWhenNextSlideReusesShapeId()
+    {
+        var origin = new Slide();
+        origin.Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.Media, ExtentCxEmu = 400 * 9525,
+            ExtentCyEmu = 200 * 9525, Media = new MediaInfo { StopAfterSlides = 2 }
+        });
+        var next = new Slide();
+        next.Shapes.Add(new SlideShape
+        {
+            Id = 42, Kind = SlideShapeKind.Media, ExtentCxEmu = 100 * 9525,
+            ExtentCyEmu = 100 * 9525, Media = new MediaInfo()
+        });
+        var track = new PresentationMediaTranscriptTrackDescriptor(0, 42, "Audio", 0, "English", "en",
+            "captions.vtt", "text/vtt", PresentationMediaTranscriptTrackStatus.Available, "",
+            [new(TimeSpan.Zero, TimeSpan.FromSeconds(2), "First"),
+             new(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), "Second")]);
+        var entry = SlideShowMediaInteractionPlanner.PlanSlideEntry(origin, 960, 720, 960, 720,
+            [track], captionSlideIndex: 0).Items.Single();
+        var source = entry.CaptionSource!;
+        var playback = new SlideShowMediaPlaybackSession();
+        playback.EnterSlide(new SlideShowMediaEntry(0));
+        var audio = playback.Register(42, entry.Media, new CaptionTestPort());
+        playback.EnterSlide(new SlideShowMediaEntry(1, true)).Retained.Should().Equal(audio);
+
+        var projection = SlideShowMediaInteractionPlanner.PlanCaptionProjection(
+            source.Slide, source.ShapeId, source.Track, TimeSpan.FromSeconds(3), false, 960, 720, 960, 720);
+        projection.Views.Single().Cue.Text.Should().Be("Second");
+        projection.Placement!.MediaBounds.Width.Should().Be(400);
+        source.Slide.Should().NotBeSameAs(next);
+        playback.EnterSlide(new SlideShowMediaEntry(2, true)).Released.Should().Equal(audio);
+    }
+
+    private sealed class CaptionTestPort : IMediaPlaybackPort
+    {
+        public bool IsPlaying => false;
+        public TimeSpan Position => TimeSpan.Zero;
+        public TimeSpan Duration => TimeSpan.FromSeconds(10);
+        public int VolumePercent { set { } }
+        public void Play() { }
+        public void Pause() { }
+        public void Stop() { }
+        public bool Seek(TimeSpan position) => true;
+    }
+
+    [Fact]
     public void Projection_UsesHalfOpenIntervalsAndAvoidsCollisionsWithoutDiscardingAnchors()
     {
         var slide = new Slide();
