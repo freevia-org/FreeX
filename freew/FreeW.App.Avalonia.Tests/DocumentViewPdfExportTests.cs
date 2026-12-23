@@ -2388,6 +2388,37 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_UsesOwningSectionWatermark()
+        => Session.Dispatch(() =>
+        {
+            foreach (var (first, last) in new (string?, string?)[]
+                { ("FIRST", "LAST"), ("FIRST", null), (null, "LAST") })
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Page.WatermarkOptions = last is null ? null : new WatermarkOptions(last);
+                var firstPage = new PageSettings
+                {
+                    WatermarkOptions = first is null ? null : new WatermarkOptions(first)
+                };
+                document.Blocks.Add(new Paragraph("First body")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                document.Blocks.Add(new Paragraph("Last body"));
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                string[] Watermarks(int page) => FlattenPdfOps(pages[page].Ops)
+                    .OfType<PdfText>().Select(text => text.Text)
+                    .Where(text => text is "FIRST" or "LAST").ToArray();
+                Watermarks(0).Should().Equal(first is null ? [] : new[] { first });
+                Watermarks(1).Should().Equal(last is null ? [] : new[] { last });
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesPictureWatermarkGeometryRotationAndOpacity() =>
         Session.Dispatch(() =>
         {
