@@ -13400,9 +13400,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool? isSheetRightToLeft = null)
     {
         var effectiveText = FormatTextForRotation(text, textRotation);
-        // Justify wraps to the cell width and distributes spaces on all but the final line.
-        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap
-            : horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;
+        // Alignment does not enable Wrap Text. Without wrapping, long text stays on one line.
+        var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap : textWrapping;
         var scaledFontSize = Math.Max(1, fontSize * zoomFactor);
         // Gridline/selection border thickness scales with zoom so it grows together with cell
         // content/text — matching Excel/WPF where the whole grid (gridlines included) is scaled by a
@@ -13498,7 +13497,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var textMarginTop = CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation) ? superSubOffsetDip : 0;
         // Fill alignment and vertical (rotation 255) text always render left-anchored regardless of
         // the cell's configured alignment (see the TextAlignment assignment just below).
-        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left : textAlignment;
+        var effectiveTextAlignment = (isFillAlign || textRotation == 255) ? TextAlignment.Left
+            : horizontalAlignment == CellHAlign.Justify && effectiveTextWrapping == TextWrapping.NoWrap
+                ? TextAlignment.Center : textAlignment;
         // Format Cells > Alignment > Indent insets from the side the text is anchored to, not always
         // the physical left: a right-aligned cell (explicit Right, or General text-content mirrored
         // into TextAlignment.Right by a right-to-left sheet — see MapCellTextAlignment) anchors its
