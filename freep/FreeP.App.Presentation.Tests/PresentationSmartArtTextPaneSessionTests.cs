@@ -63,6 +63,51 @@ public sealed class PresentationSmartArtTextPaneSessionTests
                 (string?)e.Attribute("srcId") == parent.ModelId && (string?)e.Attribute("destId") == child.ModelId);
             ((string?)edge.Attribute("srcOrd")).Should().Be(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+        var styled = points.Values.Where(p => (string?)p.Attribute("type") == "pres")
+            .Select(p => p.Element(d + "prSet")).Where(p => p?.Attribute("presStyleLbl") is not null)
+            .Cast<XElement>().GroupBy(p => ((string?)p.Attribute("presName"), (string?)p.Attribute("presStyleLbl")));
+        foreach (var group in styled)
+        {
+            group.Select(p => (int)p.Attribute("presStyleIdx")!).Order().Should().Equal(Enumerable.Range(0, group.Count()));
+            group.Should().OnlyContain(p => (int)p.Attribute("presStyleCnt")! == group.Count());
+        }
+        var logicalOrder = Flatten(changed.Data.Nodes).Select(n => n.ModelId).ToArray();
+        var childStyles = styled.Where(g => g.Key == ("childText", "bgAcc1")).SelectMany(g => g)
+            .Where(p => (string?)p.Attribute("presName") == "childText").ToArray();
+        childStyles.OrderBy(p => (int)p.Attribute("presStyleIdx")!)
+            .Select(p => (string)p.Attribute("presAssocID")!)
+            .Should().Equal(logicalOrder.Where(id => childStyles.Any(p => (string?)p.Attribute("presAssocID") == id)));
+        var stylePlan = SmartArtStylePlanner.Build(SmartArtFamily.Hierarchy, changed.QuickStyle, changed.Colors,
+            presentation.Theme, presentation.Slides[1].ColorMapOverride);
+        foreach (var properties in childStyles)
+        {
+            var node = Flatten(changed.Data.Nodes).Single(n => n.ModelId == (string?)properties.Attribute("presAssocID"));
+            if (string.IsNullOrWhiteSpace(node.Text)) continue;
+            var expectedStyle = stylePlan.GetHierarchy3RoleStyle((int)properties.Attribute("presStyleIdx")!, node.Level);
+            var box = changed.FallbackShapes.Single(s => s.PlainText == node.Text);
+            ((ShapeFill.Solid)box.Fill!).Color.Resolved.Should().Be(expectedStyle.Fill.Resolved);
+            ((ShapeOutline.Visible)box.Outline!).Color.Resolved.Should().Be(expectedStyle.Outline.Resolved);
+        }
+
+        static (string Text, long X, long Y, long W, long H)[] Boxes(SmartArtShape art) =>
+            art.FallbackShapes.Where(s => !string.IsNullOrWhiteSpace(s.PlainText))
+                .OrderBy(s => s.PlainText, StringComparer.Ordinal)
+                .Select(s => (s.PlainText, s.OffsetXEmu, s.OffsetYEmu, s.ExtentCxEmu, s.ExtentCyEmu)).ToArray();
+        var expectedBoxes = Boxes(changed);
+        if (kind == SmartArtNodeEditKind.AddSiblingAfter)
+        {
+            var reportBoxes = parent.Children.Select(n => expectedBoxes.Single(b => b.Text == n.Text)).ToArray();
+            reportBoxes.Select(b => b.X).Distinct().Should().HaveCount(1);
+            reportBoxes.Select(b => b.Y).Should().BeInAscendingOrder();
+            reportBoxes.Select(b => b.Y).Should().OnlyHaveUniqueItems();
+        }
+        if (kind != SmartArtNodeEditKind.Remove)
+        {
+            changed.FallbackShapes.Where(s => s.PlainText is "VP Sales" or "VP Engineering")
+                .Select(s => ((s.Fill as ShapeFill.Solid)?.Color.Resolved,
+                    (s.Outline as ShapeOutline.Visible)?.Color.Resolved)).Distinct().Should().HaveCount(2,
+                    "sibling style roles use their current palette positions");
+        }
         editor.Undo();
         shape.SmartArt!.Parts[dataPath].Bytes.Should().Equal(originalBytes);
         editor.Redo();
@@ -71,6 +116,9 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         stream.Position = 0;
         var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
         Flatten(reopened.Data!.Nodes).Select(n => (n.ModelId, n.Text)).Should().Equal(expected);
+        Boxes(reopened).Should().Equal(expectedBoxes);
+        XNode.DeepEquals(cache, XDocument.Parse(Encoding.UTF8.GetString(reopened.Parts[reopened.DrawingPartPath!].Bytes)))
+            .Should().BeTrue();
     }
 
     [Fact]

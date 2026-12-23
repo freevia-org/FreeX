@@ -245,6 +245,33 @@ public static partial class SmartArtEditingPlanner
                 .ThenBy(e => int.Parse(Attr(e, "srcOrd")!, CultureInfo.InvariantCulture)).ToArray();
             for (var i = 0; i < ordered.Length; i++) ordered[i].SetAttributeValue("srcOrd", orders[i]);
         }
+
+        // Style indices are scoped to the style label, including empty template
+        // nodes. A cloned presentation point must not keep its template's index.
+        var logicalOrder = EnumerateNodes(after).Select((node, index) => (node.ModelId, index))
+            .ToDictionary(pair => pair.ModelId, pair => pair.index, StringComparer.Ordinal);
+        foreach (var group in points.Elements(Dgm + "pt")
+                     .Where(p => Attr(p, "type") == "pres")
+                     .Select(p => p.Element(Dgm + "prSet"))
+                     .Where(p => p is not null && !string.IsNullOrEmpty(Attr(p, "presStyleLbl")))
+                     .Cast<XElement>().GroupBy(p => (Role: Attr(p, "presName"), Style: Attr(p, "presStyleLbl"))))
+        {
+            var members = group.Select(properties =>
+            {
+                var association = Attr(properties, "presAssocID");
+                var valid = association is not null && dataOwners.TryGetValue(association, out var owner);
+                return (Properties: properties, Order: valid ? logicalOrder[dataOwners[association!]] : -1,
+                    OldIndex: int.TryParse(Attr(properties, "presStyleIdx"), out var index) ? index : -1);
+            }).ToArray();
+            if (members.Any(member => member.Order < 0 || member.OldIndex < 0))
+                return false;
+            var ordered = members.OrderBy(member => member.Order).ThenBy(member => member.OldIndex).ToArray();
+            for (var i = 0; i < ordered.Length; i++)
+            {
+                ordered[i].Properties.SetAttributeValue("presStyleIdx", i);
+                ordered[i].Properties.SetAttributeValue("presStyleCnt", ordered.Length);
+            }
+        }
         return true;
     }
 }
