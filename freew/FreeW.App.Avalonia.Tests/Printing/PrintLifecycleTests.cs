@@ -3,8 +3,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
+using Free.Shared.Pdf;
 using FreeW.App.Avalonia;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Options;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
@@ -144,6 +146,43 @@ public sealed class PrintLifecycleTests : IDisposable
         }, CancellationToken.None);
 
         restoreCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PrintDocument_preserves_editor_review_display_in_the_printed_content()
+    {
+        string? printedText = null;
+        var printService = new FakePrintService(isSupported: true);
+
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateWindow(
+                printService,
+                showPrintSelectionDialog: (_, _, _) =>
+                    Task.FromResult<PrintSelection?>(new PrintSelection("Office")),
+                savePrintPdf: (view, stream) =>
+                {
+                    view.DisplayForReview.Should().Be(ReviewDisplayMode.NoMarkup);
+                    view.ShowMarkupComments.Should().BeFalse();
+                    view.ShowMarkupBalloons.Should().BeTrue();
+                    printedText = string.Concat(view.BuildPdfContent().Pages
+                        .SelectMany(page => page.Ops).OfType<PdfText>().Select(text => text.Text));
+                    stream.Write(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4 test"));
+                });
+            window.Editor.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            window.Editor.ApplyShowMarkupComments(false);
+            window.Editor.ApplyShowMarkupBalloons(true);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var paragraph = new Paragraph("Visible ");
+            paragraph.Runs.Add(new Run("DELETED") { Revision = RevisionKind.Deleted });
+            document.Blocks.Add(paragraph);
+            await window.PrintAsync(document);
+            return true;
+        }, CancellationToken.None);
+
+        printService.SubmitCalls.Should().Be(1);
+        printedText.Should().Contain("Visible").And.NotContain("DELETED");
     }
 
     [Fact]
