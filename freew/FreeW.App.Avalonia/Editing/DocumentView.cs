@@ -30741,6 +30741,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_hfCaret is not null)
+            return PasteHeaderFooterDocument(source);
         if (_shapeCaret is not null)
             return PasteShapeTextDocument(source);
         if (_nestedCaret is not null)
@@ -30809,6 +30811,77 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
+    private bool PasteHeaderFooterDocument(TextDocument source)
+    {
+        if (IsEditingLocked || source is null || source.Blocks.Count == 0
+            || source.Blocks.Any(block => block is not Paragraph)
+            || _hfCaret is not { } original
+            || ResolveHfStore(original.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { } story)
+            return false;
+
+        var selection = NormalizedHfSelection();
+        var startIndex = selection?.Start.ParagraphIndex ?? original.Target.ParaIdx;
+        var startOffset = selection?.Start.Offset ?? original.Offset;
+        if (startIndex < 0 || startIndex >= story.Paragraphs.Count
+            || !HeaderFooterTableParagraphMap.CanSplice(story, startIndex, 1)
+            || !HfTypingIsAllowed(original.Target with { ParaIdx = startIndex }, startOffset))
+            return false;
+
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        var anchor = _hfSelectionAnchor;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            if (selection is not null && !TryDeleteHfSelection())
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                return false;
+            }
+            if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } destination)
+                throw new InvalidOperationException("The header/footer paste target could not be resolved.");
+            var atoms = HfAtoms(destination);
+            if (HfAtomIndexForOffset(atoms, caret.Offset).InsideField)
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                _hfCaret = original;
+                _hfSelectionAnchor = anchor;
+                return false;
+            }
+
+            var inserted = DocumentMerge.CloneBlocksForInsertion(_doc, source).Cast<Paragraph>().ToList();
+            if (TrackChangesEnabled)
+                foreach (var paragraph in inserted) MarkPastedBlockAsInserted(paragraph);
+            var prefix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, 0, caret.Offset, RevisionClonePolicy.Preserve);
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, caret.Offset, destination.PlainText.Length, RevisionClonePolicy.Preserve);
+            prefix.Runs.AddRange(inserted[0].Runs);
+            inserted[0] = prefix;
+            var last = inserted[^1];
+            var nextOffset = last.PlainText.Length;
+            last.Runs.AddRange(suffix.Runs);
+            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+                caret.Target.SectionIndex, caret.Target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
+                caret.Target.ParaIdx, 1, () => inserted));
+            _hfCaret = (caret.Target with { ParaIdx = caret.Target.ParaIdx + inserted.Count - 1 }, nextOffset);
+            _hfSelectionAnchor = null;
+            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _hfCaret = original;
+            _hfSelectionAnchor = anchor;
+            throw;
+        }
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
         Focus();
