@@ -1,11 +1,47 @@
 using Avalonia;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewBidiTests
 {
+    [Fact]
+    public async Task Bidi_revisions_keep_visual_order_and_review_export_visibility()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { Rtl = true } };
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 "));
+            paragraph.Runs.Add(new Run("ABC") { Revision = RevisionKind.Inserted, RevisionAuthor = "Alice" });
+            paragraph.Runs.Add(new Run(" \u05d2\u05d3") { Revision = RevisionKind.Deleted, RevisionAuthor = "Bob" });
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+            view.Measure(new Size(800, 2000));
+            var glyphs = view.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            glyphs.Count.Should().Be(9);
+            glyphs[0].X.Should().BeGreaterThan(glyphs[1].X);
+            glyphs[3].X.Should().BeLessThan(glyphs[4].X);
+            var ops = view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().ToArray();
+            ops.Should().Contain(op => op.Text == "ABC");
+            ops.Select(op => op.Color).Distinct().Count().Should().BeGreaterThan(1);
+
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(800, 2000));
+            var visible = string.Concat(view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Select(op => op.Text));
+            visible.Should().Contain("ABC");
+            visible.Should().NotContain("\u05d2\u05d3");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Bidi_links_and_comment_anchors_keep_visual_order_and_pdf_links()
     {

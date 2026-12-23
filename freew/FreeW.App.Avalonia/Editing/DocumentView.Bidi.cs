@@ -15,8 +15,9 @@ public sealed partial class DocumentView
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
         Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null);
+    private IReadOnlyDictionary<string, string>? _bidiRevisionColors;
 
-    private static bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
+    private bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
     {
         if (start >= end) return false;
         var hasRtl = rtl;
@@ -26,7 +27,8 @@ public sealed partial class DocumentView
             hasRtl |= cell.Ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff';
             if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
-                || cell.Revision != RevisionKind.None || cell.Control is not null || cell.EquationElement is not null
+                || !CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible
+                || cell.Control is not null || cell.EquationElement is not null
                 || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
         }
         return hasRtl;
@@ -39,13 +41,31 @@ public sealed partial class DocumentView
         {
             var cell = cells[index];
             var formatting = LayoutMetricFormatting(cell.Fmt);
-            return cell.Link is { HasTarget: true }
-                ? formatting with
+            if (cell.Link is { HasTarget: true })
+                formatting = formatting with
                 {
                     ColorHex = string.IsNullOrWhiteSpace(formatting.ColorHex) ? HyperlinkColorHex : formatting.ColorHex,
                     Underline = true
-                }
-                : formatting;
+                };
+            var policy = CurrentReviewDisplayPolicy;
+            if (policy.RevisionDecision(cell.Revision).IsRevisionStylingApplied)
+            {
+                _bidiRevisionColors ??= ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+                formatting = formatting with
+                {
+                    ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(_bidiRevisionColors, cell.RevisionAuthor)
+                };
+            }
+            else if (cell.FormatRevision is { } revision && policy.ShouldHighlightFormattingChanges
+                && string.IsNullOrWhiteSpace(formatting.ColorHex))
+            {
+                _bidiRevisionColors ??= ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+                formatting = formatting with
+                {
+                    ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(_bidiRevisionColors, revision.Author)
+                };
+            }
+            return formatting;
         }
         var fmt = FormatAt(start);
         static Typeface Face(RunFormatting f) => new(
