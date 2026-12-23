@@ -1469,7 +1469,11 @@ public static class ComplexFieldEngine
                 continue;
             }
             if (token.Value.Length != 2)
+            {
+                if (!expectTag && token.Value.StartsWith(@"\v", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 return instruction;
+            }
             var option = char.ToLowerInvariant(token.Value[1]);
             if (option is 'n' or 't' or 'y')
                 continue;
