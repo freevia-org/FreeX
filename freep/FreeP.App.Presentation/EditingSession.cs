@@ -2005,7 +2005,7 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         if (slideIndex < 0 || slideIndex >= Presentation.Slides.Count)
             return;
 
-        var newNotes = BuildNotesTextBody(text, Presentation.Slides[slideIndex].Notes);
+        var newNotes = SpeakerNotesTextEditPlanner.Build(text, Presentation.Slides[slideIndex].Notes);
 
         _notesCoalescingInProgress = true;
         try
@@ -2159,100 +2159,6 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     {
         if (CurrentSlide is null) return;
         Bus.Execute(new SetSlideNotesCommand(_currentSlideIndex, notes));
-    }
-
-    private static TextBody? BuildNotesTextBody(string? text, TextBody? existingNotes)
-    {
-        if (string.IsNullOrEmpty(text))
-            return null;
-
-        var body = TextBodyModelCloner.CloneTextBody(existingNotes) ?? new TextBody();
-        var existingParagraphs = body.Paragraphs.ToArray();
-        body.Paragraphs.Clear();
-        var lines = text
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n', StringSplitOptions.None);
-        for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
-        {
-            var template = existingParagraphs.Length == 0
-                ? null
-                : existingParagraphs[Math.Min(lineIndex, existingParagraphs.Length - 1)];
-            var para = template is null
-                ? new Paragraph()
-                : TextBodyModelCloner.CloneParagraph(template);
-            para.Runs.Clear();
-
-            var line = lines[lineIndex];
-            if (line.Length > 0)
-                AppendNotesLineRuns(para, template, line);
-
-            body.Paragraphs.Add(para);
-        }
-
-        return body;
-    }
-
-    private static void AppendNotesLineRuns(Paragraph destination, Paragraph? template, string line)
-    {
-        var templates = template?.Runs
-            .Where(run => !string.IsNullOrEmpty(run.Text))
-            .ToArray()
-            ?? Array.Empty<Run>();
-
-        if (templates.Length == 0)
-        {
-            destination.Runs.Add(CreatePlainNotesRun(line, null));
-            return;
-        }
-
-        // Distribute the new line's characters across the old runs' character-style spans, in
-        // order, so formatting the source paragraph carried (bold word, colored span, ...) lines
-        // up with the same stretch of text it applied to before. The LAST template absorbs every
-        // remaining character instead of being capped at its own original length: typing (or
-        // deleting) at the end of a paragraph only ever changes how much text that trailing span
-        // covers, not the number of spans. Capping it and then spilling the rest into a brand-new
-        // run was the bug (round-164 freep-notes-handouts F2) -- since the very first keystroke
-        // has no template yet and always produces a single one-character run, every later
-        // keystroke's "leftover" character landed in yet another new one-character run, so a
-        // paragraph typed one key at a time ended up as one Run object per character instead of a
-        // single coherent run.
-        var offset = 0;
-        for (var i = 0; i < templates.Length; i++)
-        {
-            if (offset >= line.Length)
-                break;
-
-            var runTemplate = templates[i];
-            var isLastTemplate = i == templates.Length - 1;
-            var length = isLastTemplate
-                ? line.Length - offset
-                : Math.Min(runTemplate.Text.Length, line.Length - offset);
-            destination.Runs.Add(CreatePlainNotesRun(
-                line.Substring(offset, length),
-                runTemplate));
-            offset += length;
-        }
-    }
-
-    private static Run CreatePlainNotesRun(string text, Run? template)
-    {
-        var run = template is null
-            ? new Run()
-            : TextBodyModelCloner.CloneRun(template);
-
-        // The notes pane edits plain text, so discard non-text payloads while retaining
-        // every authored character-style span from the source notes paragraph.
-        run.Text = text;
-        run.InlineImage = null;
-        run.InlineImageWidthEmu = null;
-        run.InlineImageHeightEmu = null;
-        run.InlineOleObject = null;
-        run.InlineTable = null;
-        run.Hyperlink = null;
-        run.Field = null;
-        run.Math = null;
-        return run;
     }
 
     // ── Default shape factories (used by ribbon insert commands) ──────────────────

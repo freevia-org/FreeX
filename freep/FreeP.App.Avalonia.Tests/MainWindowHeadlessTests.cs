@@ -8177,6 +8177,29 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task Notes_pane_adjacent_typing_preserves_hyperlink()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var notes = new TextBody();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run { Text = "Read " });
+            paragraph.Runs.Add(new Run { Text = "link", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+            notes.Paragraphs.Add(paragraph);
+            window.Editor.SetCurrentSlideNotes(notes);
+            var box = (TextBox)typeof(MainWindow)
+                .GetField("_notesBox", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            box.Text = "Please Read link";
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs
+                .Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://example.com/");
+            window.Editor.Undo();
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs[0].Text.Should().Be("Read ");
+        });
+    }
+
+    [Fact]
     public async Task Notes_pane_refreshes_shared_notes_page_preview_plan()
     {
         PresentationNotesPagePreviewPlan? initialPlan = null;

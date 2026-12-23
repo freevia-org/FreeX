@@ -492,6 +492,32 @@ public sealed class NotesSlideTests : IDisposable
         editedRun.Color!.Resolved.Should().Be(new SrgbColor(31, 78, 121));
     }
 
+    [StaFact]
+    public void NotesPane_AdjacentTypingPreservesHyperlink()
+    {
+        var window = new MainWindow(new FreePOptions(), messageService: TestUserMessageService.DiscardUnsavedChanges);
+        try
+        {
+            var notes = new TextBody();
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run { Text = "Read " });
+            paragraph.Runs.Add(new Run { Text = "link", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+            notes.Paragraphs.Add(paragraph);
+            window.Editor.SetCurrentSlideNotes(notes);
+            var box = (System.Windows.Controls.TextBox)typeof(MainWindow)
+                .GetField("_notesBox", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            box.Text = "Please Read link";
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs
+                .Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://example.com/");
+            window.Editor.Undo();
+            window.Editor.CurrentSlideNotes!.Paragraphs.Single().Runs[0].Text.Should().Be("Read ");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [Fact]
     public void EditingSession_SetCurrentSlideNotesText_IsUndoable()
     {
