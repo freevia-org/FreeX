@@ -10205,7 +10205,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => null,
         };
         // Pattern fills (Gray0625…DarkTrellis) layer on top of the solid/gradient background.
-        var patternBrush = CellPatternFill.Build(fillPlan);
+        var patternBrush = CellPatternFill.Build(fillPlan, zoomFactor);
 
         var foreground = style is null
             ? Brushes.Black
