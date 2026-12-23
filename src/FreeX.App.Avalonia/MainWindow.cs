@@ -7932,7 +7932,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IReadOnlyList<ResolvedCellTextRun>? richRuns = null;
             if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawOverflowRuns))
             {
-                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
             }
             var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
             var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
@@ -8204,16 +8204,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal static IReadOnlyList<ResolvedCellTextRun> ResolveWorksheetRichRuns(
-        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
+        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor, string? displayText = null)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
         var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
+        var scaled = CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
                 BaseFontSize = ToWorksheetDisplayFontSize(run.BaseFontSize) * zoomFactor
             }).ToArray();
+        return displayText is null ? scaled : FormattedRichTextRuns.Resolve(displayText, style.NumberFormat, scaled) ?? Array.Empty<ResolvedCellTextRun>();
     }
 
     /// <summary>
@@ -10245,7 +10246,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (cell.ConditionalDataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.DisplayText) &&
             _session.ActiveSheet.RichTextRuns.TryGetValue(textSourceAddress, out var rawRuns))
         {
-            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
         }
 
         // A zero-width bar has no paint instruction, but Show Bar Only still hides the value.
