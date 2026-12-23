@@ -2536,7 +2536,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _exportPdfMenuItem.Click += (_, _) => RunGuarded(ExportActiveSheetPdfAsync);
 
         ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);
-        _printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);
+        _printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());
 
         ConfigurePageSetupNativeMenuItem(_filePageSetupMenuItem);
         _pageSetupMenuItem.Click += (_, _) => RunGuarded(() => ExecuteOwnedNativeFileMenuItemAsync(NativeFileMenuItemId.PageSetup));
