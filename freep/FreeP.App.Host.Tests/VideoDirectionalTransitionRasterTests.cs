@@ -12,6 +12,25 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionDirection.Horizontal)]
+    [InlineData(TransitionDirection.Vertical)]
+    public void BlindsRevealAlongAuthoredAxis(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Blinds, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, 2, 2));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle,
+            direction == TransitionDirection.Horizontal ? 2 : 9,
+            direction == TransitionDirection.Horizontal ? 9 : 2));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Left)]
     [InlineData(TransitionDirection.Right)]
     [InlineData(TransitionDirection.Up)]

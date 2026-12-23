@@ -18,6 +18,28 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.Horizontal)]
+    [InlineData(TransitionDirection.Vertical)]
+    public async Task BlindsRevealAlongAuthoredAxis(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Blinds, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, 2, 2));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle,
+                direction == TransitionDirection.Horizontal ? 2 : 9,
+                direction == TransitionDirection.Horizontal ? 9 : 2));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Left)]
     [InlineData(TransitionDirection.Right)]
     [InlineData(TransitionDirection.Up)]

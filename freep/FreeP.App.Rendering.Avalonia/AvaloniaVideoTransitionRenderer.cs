@@ -92,6 +92,17 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushGeometryClip(mask))
                         context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     break;
+                case TransitionKind.Blinds:
+                    var blinds = (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    var blindMask = new GeometryGroup { FillRule = FillRule.NonZero };
+                    foreach (var rect in blinds)
+                        if (rect.Width > 0 && rect.Height > 0)
+                            blindMask.Children.Add(new RectangleGeometry(new Rect(rect.X, rect.Y, rect.Width, rect.Height)));
+                    context.DrawImage(from, bounds);
+                    using (context.PushGeometryClip(blindMask))
+                        context.DrawImage(to, bounds);
+                    break;
                 case TransitionKind.Comb:
                     var bands = SlideShowCombTransitionPlanner.BuildBands(bounds.Width, bounds.Height, progress,
                         frame.CombPlan ?? throw new InvalidDataException("Missing Comb plan."));
