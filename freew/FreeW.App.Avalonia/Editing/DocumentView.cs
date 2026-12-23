@@ -4036,7 +4036,8 @@ public sealed partial class DocumentView : Control
                 var top = (runY + clip.Top - _surfacePlan.PageTopDip(runPageIndex)) / PxPerPoint;
                 var bottom = (runY + clip.Bottom - _surfacePlan.PageTopDip(runPageIndex)) / PxPerPoint;
                 pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfClipGroup(0, pageHeightPt - bottom,
-                    _doc.Page.WidthPt, Math.Max(0, bottom - top), children));
+                    ExportPaperSizeAt(runPageIndex, pageWidthPt, pageHeightPt).Width,
+                    Math.Max(0, bottom - top), children));
             }
             runText.Clear();
             runFmt = null;
