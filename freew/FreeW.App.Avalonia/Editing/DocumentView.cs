@@ -27363,7 +27363,7 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a section break after the caret block, inheriting the page settings of the section the
+    /// Insert a section break at the caret, inheriting the page settings of the section the
     /// caret is actually in (resolved via <see cref="PageSettingsSectionResolver"/>), not necessarily the
     /// document's final section, so the new section starts with the same layout as the text it was split
     /// out of -- and likewise inherits that section's effective header/footer (see
@@ -27373,15 +27373,20 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertSectionBreak(SectionBreakKind breakKind)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null ||
+            _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        var sectionIndex = CurrentPageSettingsSectionIndex();
+        var range = CurrentBodyTextRange();
+        var sectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(_doc, range.Normalize().Start.BlockIndex);
         var inheritedPage = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var inheritedHeadersFooters = DocumentOps.ResolveInheritedHeadersFooters(_doc, sectionIndex);
-        _editingSession.InsertBlockAfter(
-            _caret.Block,
-            DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters));
+        var section = DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters).SectionBreak!;
+        if (_editingSession.TryInsertBodySectionBreak(range, section, out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
