@@ -12265,6 +12265,28 @@ public sealed partial class DocumentView : Control
                 availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
             }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
+            if (cells[i].Ch is '\r' or '\n' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
+            {
+                var extraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                    lineIndex == 0 && indentFirst > 0 ? indentFirst :
+                    lineIndex > 0 && indentFirst < 0 ? -indentFirst : 0;
+                extraInset += DropCapLineInset(lineIndex);
+                var lineWidthAvailable = Math.Max(20, availableWidth - extraInset);
+                BreakForWidowOrphanPlan(lineIndex);
+                EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
+                    lineWidthAvailable, paraLeftInset + extraInset, pf,
+                    naturalLineHeightScale: naturalLineHeightScale, inlineFlowPlan: flowBreakPlan,
+                    dropCapPlan: dropCapPlan, dropCapStart: capStart, endsWithManualBreak: true);
+                lineIndex++;
+                if (cells[i].Ch == '\r' && i + 1 < cells.Count && cells[i + 1].Ch == '\n')
+                    i++;
+                i++;
+                lineStart = i;
+                lineWidth = 0;
+                lastBreak = -1;
+                consecutiveAutomaticHyphenLines = 0;
+                continue;
+            }
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
                 if (i > lineStart)
@@ -12654,7 +12676,8 @@ public sealed partial class DocumentView : Control
         int automaticHyphenBreakOffset = -1,
         InlineFlowBreakSegmentationPlan? inlineFlowPlan = null,
         DocumentDropCapLayoutPlan? dropCapPlan = null,
-        int dropCapStart = -1)
+        int dropCapStart = -1,
+        bool endsWithManualBreak = false)
     {
         int SourceOffsetAt(int cellIndex) => inlineFlowPlan is null
             ? cellIndex
@@ -13047,7 +13070,7 @@ public sealed partial class DocumentView : Control
         }
 
         // End-of-line / end-of-paragraph sentinel carries the caret slot after the last char.
-        if (isLast)
+        if (isLast || endsWithManualBreak)
             _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true));
 
         _layoutContentY = contentY + lineHeight;
@@ -22685,6 +22708,13 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.Key == Key.Enter && shift && !ctrl && _hfCaret is null && _shapeCaret is null
+            && CurrentShapeTextSelection is null)
+        {
+            InsertText("\n");
+            e.Handled = true;
+            return;
+        }
         var input = DocumentEditorInteractionSession.PlanBodyKey(
             ToEditorInputKey(e.Key),
             ToEditorInputModifiers(e.KeyModifiers));
