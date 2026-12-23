@@ -91,8 +91,7 @@ public sealed class FinalFiveCommandParityTests
             editor.SetSelectionRangePublic(0, 0, 0, 0);
             editor.InsertQuickPartText(part.Text);
             var paragraphs = document.Blocks.OfType<Paragraph>().Select(block => block.PlainText).ToArray();
-            paragraphs[0].Should().StartWith("One");
-            paragraphs.Should().Contain("Two");
+            paragraphs.Should().Equal("One", "TwoAlpha Beta");
         }, CancellationToken.None);
     }
 
