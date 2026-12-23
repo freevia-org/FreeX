@@ -144,9 +144,13 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                             context.DrawImage(to, bounds);
                     }
                     break;
+                case TransitionKind.Dissolve:
                 case TransitionKind.Blinds:
                 case TransitionKind.RandomBar:
-                    var blinds = frame.Kind == TransitionKind.RandomBar
+                    var blinds = frame.Kind == TransitionKind.Dissolve
+                        ? (frame.DissolvePlan ?? throw new InvalidDataException("Missing Dissolve plan."))
+                            .Sample(progress, bounds.Width, bounds.Height)
+                        : frame.Kind == TransitionKind.RandomBar
                         ? (frame.RandomBarPlan ?? throw new InvalidDataException("Missing RandomBar plan."))
                             .Sample(progress, bounds.Width, bounds.Height)
                         : (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
