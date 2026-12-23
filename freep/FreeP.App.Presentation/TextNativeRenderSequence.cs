@@ -160,6 +160,10 @@ public static class TextNativeRenderSequence
             var run = paragraph.Runs[placement.RunIndex];
             if (run.IsMathRun && run.MathLayout is not null)
             {
+                // Masked math still contributes its measured box to the line.
+                if (run.TextFill is ResolvedFill.None or ResolvedFill.Solid { Alpha: 0 })
+                    continue;
+
                 foreach (var operation in MathBoxRenderPlanner.Plan(
                              run.MathLayout,
                              placement.X,

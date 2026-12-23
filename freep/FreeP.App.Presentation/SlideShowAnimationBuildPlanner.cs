@@ -130,11 +130,9 @@ public static class SlideShowAnimationBuildPlanner
         var result = new List<SlideShape>(source.TextBody.Paragraphs.Count);
         for (var index = 0; index < source.TextBody.Paragraphs.Count; index++)
         {
-            var copy = SlideCloner.CloneShape(source);
-            var body = TextBodyModelCloner.CloneTextBody(source.TextBody)!;
-            body.Paragraphs.Clear();
-            body.Paragraphs.Add(TextBodyModelCloner.CloneParagraph(source.TextBody.Paragraphs[index]));
-            copy.TextBody = body;
+            // Transparent paragraphs still participate in wrapping and vertical alignment.
+            var selected = index;
+            var copy = MaskParagraphs(source, paragraph => paragraph == selected);
             copy.Fill = null;
             copy.Outline = null;
             copy.Effects = null;
