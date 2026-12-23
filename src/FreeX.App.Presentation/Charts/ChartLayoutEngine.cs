@@ -4590,11 +4590,8 @@ public static class ChartLayoutEngine
             if (statistics is null)
                 continue;
 
-            var label = si < request.Categories.Count ? request.Categories[si]
-                      : (series.Name ?? $"S{si + 1}");
             boxes.Add(new BoxWhiskerStat(
                 si,
-                label,
                 statistics.LowerWhisker,
                 statistics.FirstQuartile,
                 statistics.Median,
@@ -4625,7 +4622,8 @@ public static class ChartLayoutEngine
         }
         if (double.IsInfinity(yMin) || double.IsInfinity(yMax)) { yMin = 0; yMax = 1; }
 
-        var n = boxes.Count;
+        // Empty series still occupy a category slot, as in the Windows renderer.
+        var n = request.Series.Count;
         var categoryScale = AxisScale.CreateIndexAxis(-0.5, Math.Max(0.5, n - 0.5), plot, AxisSide.Bottom);
         var valueScale    = AxisScale.CreateValueAxis(yMin, yMax, plot, AxisSide.Left,
             chart.YAxisMinimum, chart.YAxisMaximum, chart.YAxisMajorUnit);
@@ -4637,9 +4635,9 @@ public static class ChartLayoutEngine
         var linePoints = new List<SeriesPoint>(); // pairs: (lowerWhisker,top) then (UpperWhisker,bottom) then median
         var outlierPts = new List<SeriesPoint>();
 
-        for (var i = 0; i < n; i++)
+        foreach (var b in boxes)
         {
-            var b = boxes[i];
+            var i = b.SeriesIndex;
             // Box rect: Q1 → Q3.
             var cx   = categoryScale.Transform(i);
             var x0   = categoryScale.Transform(i - BoxHalfWidth);
@@ -4672,7 +4670,10 @@ public static class ChartLayoutEngine
         // Category ticks.
         var catTicks = new List<AxisTick>(n);
         for (var i = 0; i < n; i++)
-            catTicks.Add(new AxisTick(i, categoryScale.Transform(i), boxes[i].Label));
+        {
+            var label = request.Series[i].Name ?? $"Series {i + 1}";
+            catTicks.Add(new AxisTick(i, categoryScale.Transform(i), label));
+        }
 
         var catAxis = new AxisLayout
         {
@@ -4723,7 +4724,6 @@ public static class ChartLayoutEngine
 
     private readonly record struct BoxWhiskerStat(
         int SeriesIndex,
-        string Label,
         double LowerWhisker,
         double Q1,
         double Median,
