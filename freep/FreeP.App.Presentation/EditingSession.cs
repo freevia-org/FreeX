@@ -85,7 +85,7 @@ public sealed class EditingSession : ICanvasGestureEditingSession
     // evicts unrelated earlier edits after a single paragraph of typing.
     private int?  _notesCoalesceSlideIndex;
     private TextBody? _notesCoalesceOriginal;
-    private SpeakerNotesTextEditPlanner.Change? _notesCoalesceChange;
+    private int[]? _notesCoalesceMapping;
     // True only while this class is itself driving Bus.Undo()/Bus.Execute() to merge a keystroke
     // into the open session. OnBusChangedInvalidateNotesCoalescing uses this to tell "our own
     // merge" apart from any other mutation (a different command, an explicit Undo/Redo, a direct
@@ -113,7 +113,7 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         // on top of the undo stack any more), so the next keystroke must start a fresh entry.
         _notesCoalesceSlideIndex = null;
         _notesCoalesceOriginal = null;
-        _notesCoalesceChange = null;
+        _notesCoalesceMapping = null;
     }
 
     // ── Public model access ───────────────────────────────────────────────────────
@@ -2018,10 +2018,15 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         var original = coalescing
             ? _notesCoalesceOriginal
             : TextBodyModelCloner.CloneTextBody(Presentation.Slides[slideIndex].Notes);
-        var combined = coalescing ? CombineNotesChanges(_notesCoalesceChange, change) : change;
+        var mapping = SpeakerNotesTextEditPlanner.ComposeMapping(
+            SpeakerNotesTextEditPlanner.PlainText(original),
+            SpeakerNotesTextEditPlanner.PlainText(Presentation.Slides[slideIndex].Notes),
+            text ?? string.Empty,
+            coalescing ? _notesCoalesceMapping : null,
+            change);
         // Always rebuild against the pre-typing snapshot. A temporarily edited field or
         // equation can then regain its native payload when the user types it back.
-        var newNotes = SpeakerNotesTextEditPlanner.Build(text, original, combined);
+        var newNotes = SpeakerNotesTextEditPlanner.Build(text, original, mapping);
 
         _notesCoalescingInProgress = true;
         try
@@ -2038,18 +2043,7 @@ public sealed class EditingSession : ICanvasGestureEditingSession
 
         _notesCoalesceSlideIndex = slideIndex;
         _notesCoalesceOriginal = original;
-        _notesCoalesceChange = combined;
-    }
-
-    private static SpeakerNotesTextEditPlanner.Change? CombineNotesChanges(
-        SpeakerNotesTextEditPlanner.Change? previous, SpeakerNotesTextEditPlanner.Change? next)
-    {
-        if (previous is not { } a || next is not { } b)
-            return null;
-        var start = Math.Min(a.Start, b.Start);
-        var oldEnd = a.Start + a.Removed + Math.Max(0, b.Start + b.Removed - (a.Start + a.Inserted));
-        var newEnd = Math.Max(a.Start + a.Inserted, b.Start + b.Removed) - b.Removed + b.Inserted;
-        return new SpeakerNotesTextEditPlanner.Change(start, oldEnd - start, newEnd - start);
+        _notesCoalesceMapping = mapping;
     }
 
     /// <summary>

@@ -124,6 +124,29 @@ public sealed class SpeakerNotesRichTextTests
     }
 
     [Fact]
+    public void CoalescedDeletionAndAppendPreserveTheSurvivingLinkThroughPptx()
+    {
+        var session = CreateSession();
+        var paragraph = session.CurrentSlideNotes!.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        paragraph.Runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://second.example/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyText("word", 0);
+        pane.ApplyText("word!", 5);
+        session.Undo();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Should().HaveCount(2);
+        session.Redo();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Hyperlink!.Url.Should().Be("https://second.example/");
+        using var stream = new MemoryStream();
+        PptxPackageWriter.Write(session.Presentation, stream);
+        stream.Position = 0;
+        var runs = PptxPackageReader.Read(stream).Slides[0].Notes!.Paragraphs.Single().Runs;
+        runs.Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://second.example/");
+    }
+
+    [Fact]
     public void MultilineAtomicRunSurvivesAdjacentEdit()
     {
         var session = CreateSession();

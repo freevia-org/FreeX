@@ -43,7 +43,54 @@ internal static class SpeakerNotesTextEditPlanner
         return new Change(prefix.Length, removedText.Length, insertedText.Length);
     }
 
-    internal static TextBody? Build(string? text, TextBody? existing, Change? change = null)
+    internal static string PlainText(TextBody? body) => body is null ? string.Empty
+        : string.Join("\n", body.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))));
+
+    // Keep source identities outside the native edit. Newly inserted text can recover
+    // deleted source characters only between its surviving neighbors.
+    internal static int[]? ComposeMapping(string original, string before, string after, int[]? previous, Change? change)
+    {
+        before = Normalize(before);
+        after = Normalize(after);
+        if (change is not { } edit || edit.Start < 0 || edit.Removed < 0 || edit.Inserted < 0
+            || edit.Start > before.Length - edit.Removed || edit.Start > after.Length - edit.Inserted)
+            return null;
+        if (previous is null)
+        {
+            if (original != before)
+                return null;
+            previous = Enumerable.Range(0, original.Length).ToArray();
+        }
+        var oldEnd = edit.Start + edit.Removed;
+        var newEnd = edit.Start + edit.Inserted;
+        if (previous.Length != before.Length
+            || !before.AsSpan(0, edit.Start).SequenceEqual(after.AsSpan(0, edit.Start))
+            || !before.AsSpan(oldEnd).SequenceEqual(after.AsSpan(newEnd)))
+            return null;
+
+        var result = new int[after.Length];
+        Array.Fill(result, -1);
+        Array.Copy(previous, 0, result, 0, edit.Start);
+        Array.Copy(previous, oldEnd, result, newEnd, before.Length - oldEnd);
+        var left = edit.Start - 1;
+        while (left >= 0 && previous[left] < 0)
+            left--;
+        var right = oldEnd;
+        while (right < previous.Length && previous[right] < 0)
+            right++;
+        var sourceStart = left < 0 ? 0 : previous[left] + 1;
+        var sourceEnd = right == previous.Length ? original.Length : previous[right];
+        if (sourceEnd < sourceStart || edit.Inserted == 0)
+            return result;
+        var recovered = MatchUnbounded(original.Substring(sourceStart, sourceEnd - sourceStart),
+            after.Substring(edit.Start, edit.Inserted));
+        for (var i = 0; i < recovered.Length; i++)
+            if (recovered[i] >= 0)
+                result[edit.Start + i] = sourceStart + recovered[i];
+        return result;
+    }
+
+    internal static TextBody? Build(string? text, TextBody? existing, int[]? mapping = null)
     {
         if (string.IsNullOrEmpty(text))
             return null;
@@ -70,10 +117,11 @@ internal static class SpeakerNotesTextEditPlanner
         }
 
         var oldText = original.ToString();
-        if (string.Equals(oldText, updated, StringComparison.Ordinal))
+        if (mapping is null && string.Equals(oldText, updated, StringComparison.Ordinal))
             return TextBodyModelCloner.CloneTextBody(existing);
 
-        var matches = MatchCharacters(oldText, updated, change);
+        var matches = mapping is not null && mapping.Length == updated.Length
+            ? mapping : MatchUnbounded(oldText, updated);
         var body = TextBodyModelCloner.CloneTextBody(existing) ?? new TextBody();
         body.Paragraphs.Clear();
 
@@ -227,30 +275,6 @@ internal static class SpeakerNotesTextEditPlanner
 
     // Match the common edges first (the usual keystroke), then a bounded LCS for
     // replacements with multiple edits. Large replacements retain only the edges.
-    private static int[] MatchCharacters(string original, string updated, Change? change)
-    {
-        if (change is not { } edit || edit.Start < 0 || edit.Removed < 0 || edit.Inserted < 0
-            || edit.Start > original.Length - edit.Removed || edit.Start > updated.Length - edit.Inserted)
-            return MatchUnbounded(original, updated);
-
-        var oldEnd = edit.Start + edit.Removed;
-        var newEnd = edit.Start + edit.Inserted;
-        if (!original.AsSpan(0, edit.Start).SequenceEqual(updated.AsSpan(0, edit.Start))
-            || !original.AsSpan(oldEnd).SequenceEqual(updated.AsSpan(newEnd)))
-            return MatchUnbounded(original, updated);
-
-        var middle = MatchUnbounded(original.Substring(edit.Start, edit.Removed),
-            updated.Substring(edit.Start, edit.Inserted));
-        var result = new int[updated.Length];
-        for (var i = 0; i < edit.Start; i++)
-            result[i] = i;
-        for (var i = 0; i < middle.Length; i++)
-            result[edit.Start + i] = middle[i] < 0 ? -1 : edit.Start + middle[i];
-        for (var i = newEnd; i < updated.Length; i++)
-            result[i] = oldEnd + i - newEnd;
-        return result;
-    }
-
     private static int[] MatchUnbounded(string original, string updated)
     {
         var matches = new int[updated.Length];
