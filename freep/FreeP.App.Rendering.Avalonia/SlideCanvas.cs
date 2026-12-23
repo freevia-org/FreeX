@@ -779,7 +779,7 @@ public sealed partial class SlideCanvas : Control
         public readonly void DrawReflection(ShapeReflectionStep step)
         {
             var reflectionFillBrush = MakeBrush(shape.Fill, shape.BoundsDip);
-            var reflectionPen = MakePen(shape.Outline);
+            var reflectionPen = MakeShapePen(shape.Outline, shape.BoundsDip);
             if (_geometry is null || (reflectionFillBrush is null && reflectionPen is null)) return;
 
             var reflectionStops = new GradientStops
@@ -815,7 +815,7 @@ public sealed partial class SlideCanvas : Control
 
         public readonly void StrokeElbowRoute(IReadOnlyList<LayoutPoint> route, bool strokeOutline)
         {
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             if (pen is null) return;
 
             var pg = new PathGeometry();
@@ -834,8 +834,18 @@ public sealed partial class SlideCanvas : Control
         {
             if (_geometry is null) return;
             var brush = MakeBrush(shape.Fill, bounds);
-            var pen = strokeOutline ? MakePen(shape.Outline) : null;
+            var pen = strokeOutline ? MakeShapePen(shape.Outline, shape.BoundsDip) : null;
             DrawPaintedPaths(brush, pen);
+        }
+
+        public readonly void DrawLineEnd(ShapeLineEndMarker marker)
+        {
+            var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
+            if (pen is null) return;
+            var geometry = AvaloniaSlideGeometryFactory.ToGeometry(marker.Geometry);
+            if (geometry is null) return;
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
         }
 
         private readonly void DrawPaintedPaths(IBrush? brush, IPen? pen)
@@ -918,7 +928,7 @@ public sealed partial class SlideCanvas : Control
             return AvaloniaSlideGeometryFactory.ToGeometry(shape.Geometry);
 
         Geometry? coverage = null;
-        var pen = MakePen(shape.Outline);
+        var pen = MakeShapePen(shape.Outline, shape.BoundsDip);
         void Include(Geometry geometry) => coverage = coverage is null ? geometry :
             new CombinedGeometry(GeometryCombineMode.Union, coverage, geometry);
         foreach (var path in paths)
@@ -2639,6 +2649,42 @@ public sealed partial class SlideCanvas : Control
             Stretch         = Stretch.None,
             SourceRect      = new RelativeRect(new Size(tile.Width, tile.Height), RelativeUnit.Absolute),
             DestinationRect = new RelativeRect(new Size(tile.Width, tile.Height), RelativeUnit.Absolute),
+        };
+    }
+
+    internal static Pen? MakeShapePen(ResolvedOutline outline, LayoutRect bounds)
+    {
+        var pen = MakePen(outline);
+        if (pen is null || outline is not ResolvedOutline.Gradient gradient)
+            return pen;
+        return new Pen(MakeShapeGradientBrush(gradient.Fill, bounds), pen.Thickness)
+        {
+            DashStyle = pen.DashStyle
+        };
+    }
+
+    private static IBrush MakeShapeGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    {
+        RelativePoint Map(GradientRenderPoint point)
+        {
+            var p = GradientFillRenderPlanner.InShapeBounds(point, bounds);
+            return new RelativePoint(p.X, p.Y, RelativeUnit.Absolute);
+        }
+        if (gradient.Kind == GradientKind.Radial)
+            return new RadialGradientBrush
+            {
+                Center = Map(new(0.5, 0.5)),
+                GradientOrigin = Map(new(0.5, 0.5)),
+                RadiusX = new RelativeScalar(Math.Max(bounds.Width, 1) / 2, RelativeUnit.Absolute),
+                RadiusY = new RelativeScalar(Math.Max(bounds.Height, 1) / 2, RelativeUnit.Absolute),
+                GradientStops = BuildGradientStops(gradient)
+            };
+        var endpoints = GradientFillRenderPlanner.PlanLinearEndpoints(gradient.AngleDegrees);
+        return new LinearGradientBrush
+        {
+            StartPoint = Map(endpoints.Start),
+            EndPoint = Map(endpoints.End),
+            GradientStops = BuildGradientStops(gradient)
         };
     }
 

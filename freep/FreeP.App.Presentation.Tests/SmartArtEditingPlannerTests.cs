@@ -1986,7 +1986,7 @@ public sealed class SmartArtEditingPlannerTests
         doc.Descendants(dsp + "sp").Should().HaveCount(5);
         doc.Descendants(a + "t").Select(text => text.Value)
             .Should().Equal("Plan", "Build", "Ship");
-        doc.Descendants(a + "headEnd")
+        doc.Descendants(a + "tailEnd")
             .Should().HaveCount(2)
             .And.OnlyContain(element => (string?)element.Attribute("type") == "triangle");
     }

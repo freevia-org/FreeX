@@ -101,6 +101,77 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedChart_MultiLevelCategoriesSurviveEditsAndWorkbookRefresh()
+    {
+        var original = WriteBytes(SingleColumnChartDocument());
+        using var zip = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var path = zip.Entries.Single(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && entry.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        XElement Point(int index, string value) =>
+            new(C + "pt", new XAttribute("idx", index), new XElement(C + "v", value));
+        var xml = EntryXml(original, path);
+        xml.Descendants(C + "cat").Single().ReplaceNodes(new XElement(C + "multiLvlStrRef",
+            new XElement(C + "f", "Sheet1!A2:B4"),
+            new XElement(C + "multiLvlStrCache", new XElement(C + "ptCount", new XAttribute("val", 3)),
+                new XElement(C + "lvl", Point(0, "Q1"), Point(1, "Q2"), Point(2, "Q3")),
+                new XElement(C + "lvl", Point(0, "2024"), Point(2, "2025")))));
+        using var input = new MemoryStream(ReplaceEntryXml(original, path, xml));
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories.Should().Equal("Q1", "Q2", "Q3");
+        chart.CategoryParentLevels.Single().Should().Equal("2024", null, "2025");
+        var clone = chart.Clone();
+        clone.CategoryParentLevels[0][0] = "changed";
+        chart.CategoryParentLevels[0][0].Should().Be("2024");
+
+        chart.Title = "Edited";
+        var saved = WriteBytes(document);
+        using var savedZip = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        var writtenPath = savedZip.Entries.Where(entry => entry.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+                && entry.FullName.EndsWith(".xml", StringComparison.Ordinal))
+            .Select(entry => entry.FullName)
+            .Single(name => EntryXml(saved, name).Descendants(C + "val").Any(value =>
+                value.Descendants(C + "f").Any(formula => formula.Value.Contains("$C$", StringComparison.Ordinal))));
+        var written = EntryXml(saved, writtenPath);
+        var relPath = "word/charts/_rels/" + Path.GetFileName(writtenPath) + ".rels";
+        var target = EntryXml(saved, relPath).Root!.Elements().Single().Attribute("Target")!.Value;
+        var writtenWorkbookPath = "word/" + target["../".Length..];
+        using var workbookStream = savedZip.GetEntry(writtenWorkbookPath)!.Open();
+        using var workbookBytes = new MemoryStream();
+        workbookStream.CopyTo(workbookBytes);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheet = EntryXml(workbookBytes.ToArray(), "xl/worksheets/sheet1.xml");
+        sheet.Descendants(s + "c").Select(cell => (string?)cell.Attribute("r")).Should().Contain(["A2", "B2", "C2"]);
+
+        // The same hierarchy must also be recoverable when Word omitted the chart cache.
+        written.Descendants(C + "multiLvlStrCache").Remove();
+        using var uncached = new MemoryStream(ReplaceEntryXml(saved, writtenPath, written));
+        var reopened = DocxReader.Read(uncached).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        reopened.Categories.Should().Equal("Q1", "Q2", "Q3");
+        reopened.CategoryParentLevels.Single().Should().Equal("2024", null, "2025");
+    }
+
+    [Fact]
+    public void ImportedChart_UncachedSingleCategoryRetainsItsParents()
+    {
+        var document = SingleColumnChartDocument();
+        var chart = document.Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        chart.Categories.Clear();
+        chart.Categories.Add("Q1");
+        chart.Series[0].Values.Clear();
+        chart.Series[0].Values.Add(10);
+        chart.CategoryParentLevels.Add(["2024"]);
+        var bytes = WriteBytes(document);
+        var path = "word/charts/chart1.xml";
+        var xml = EntryXml(bytes, path);
+        xml.Descendants(C + "multiLvlStrCache").Remove();
+        using var input = new MemoryStream(ReplaceEntryXml(bytes, path, xml));
+        var reopened = DocxReader.Read(input).Paragraphs.Single().Runs.Single(run => run.Chart is not null).Chart!;
+        reopened.Categories.Should().Equal("Q1");
+        reopened.CategoryParentLevels.Single().Should().Equal("2024");
+    }
+
+    [Fact]
     public void ImportedChart_UncachedReferencesReadTheEmbeddedWorkbook()
     {
         var original = WriteBytes(SingleColumnChartDocument());
