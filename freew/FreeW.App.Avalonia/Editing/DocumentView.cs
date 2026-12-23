@@ -22796,6 +22796,13 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.Key == Key.Enter && ctrl)
+        {
+            if (shift) InsertColumnBreak();
+            else InsertPageBreak();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter && shift && !ctrl)
         {
             InsertText("\n");
@@ -23401,7 +23408,7 @@ public sealed partial class DocumentView : Control
             {
                 // BE4 (body parity): insert at an incrementing position so multi-char text (paste / IME /
                 // model inserts like a citation string) keeps its order — a fixed insert index would reverse it.
-                nextBodyOffset = RevisionEditPlanner.InsertText(
+                nextBodyOffset = InsertTextAfterFlowBoundary(
                     p,
                     bodyOffset,
                     text,
@@ -23729,6 +23736,30 @@ public sealed partial class DocumentView : Control
             paragraph.Runs.RemoveAt(index + 1);
             index--;
         }
+    }
+
+    private static int InsertTextAfterFlowBoundary(
+        Paragraph paragraph, int offset, string text, RunFormatting formatting,
+        RevisionEditPlanner.InsertOptions options)
+    {
+        var position = 0;
+        var breakIndex = -1;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            if (position == offset && (run.IsPageBreak || run.IsColumnBreak))
+                breakIndex = index;
+            position += run.Text.Length;
+            if (position > offset) break;
+        }
+
+        if (breakIndex < 0 || text.Length == 0)
+            return RevisionEditPlanner.InsertText(paragraph, offset, text, formatting, options);
+
+        var inserted = new Paragraph();
+        RevisionEditPlanner.InsertText(inserted, 0, text, formatting, options);
+        paragraph.Runs.InsertRange(breakIndex + 1, inserted.Runs);
+        return offset + text.Length;
     }
 
     private static bool IsPlainTextRun(Run run) =>
@@ -27283,16 +27314,15 @@ public sealed partial class DocumentView : Control
     // ── AV-INSERT: Insert-tab inserts (page break / picture / shape / text box / symbol) ──────────
 
     /// <summary>
-    /// Insert a page break at the caret: an empty paragraph that forces a page break before it,
-    /// placed after the caret's block. Routed through the undo/redo bus, so a single undo removes it.
-    /// Mirrors the WPF host's <c>DocumentView.InsertPageBreak</c>.
+    /// Insert an inline page break at the body caret, replacing the selection as one undoable edit.
     /// </summary>
     public void InsertPageBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreatePageBreak());
+        InsertRunAtActiveCaret(Run.PageBreak(), "Insert Page Break");
     }
 
     /// <summary>
@@ -27321,18 +27351,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a column break after the caret block using the shared model command path.
+    /// Insert an inline column break at the body caret.
     /// </summary>
     public void InsertColumnBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateColumnBreak());
+        InsertRunAtActiveCaret(Run.ColumnBreak(), "Insert Column Break");
     }
 
     /// <summary>
-    /// Insert a section break after the caret block, inheriting the page settings of the section the
+    /// Insert a section break at the caret, inheriting the page settings of the section the
     /// caret is actually in (resolved via <see cref="PageSettingsSectionResolver"/>), not necessarily the
     /// document's final section, so the new section starts with the same layout as the text it was split
     /// out of -- and likewise inherits that section's effective header/footer (see
@@ -27342,15 +27373,20 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertSectionBreak(SectionBreakKind breakKind)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null ||
+            _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        var sectionIndex = CurrentPageSettingsSectionIndex();
+        var range = CurrentBodyTextRange();
+        var sectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(_doc, range.Normalize().Start.BlockIndex);
         var inheritedPage = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var inheritedHeadersFooters = DocumentOps.ResolveInheritedHeadersFooters(_doc, sectionIndex);
-        _editingSession.InsertBlockAfter(
-            _caret.Block,
-            DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters));
+        var section = DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters).SectionBreak!;
+        if (_editingSession.TryInsertBodySectionBreak(range, section, out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
@@ -28752,7 +28788,9 @@ public sealed partial class DocumentView : Control
         InsertFieldRunAtActiveCaret(run);
     }
 
-    private void InsertFieldRunAtActiveCaret(Run run)
+    private void InsertFieldRunAtActiveCaret(Run run) => InsertRunAtActiveCaret(run, "Insert Field");
+
+    private void InsertRunAtActiveCaret(Run run, string label)
     {
         if (IsEditingLocked)
             return;
@@ -28852,7 +28890,7 @@ public sealed partial class DocumentView : Control
             }
 
             if (ownsUndoGroup)
-                bus.CommitUndoGroup("Insert Field");
+                bus.CommitUndoGroup(label);
             InvalidateVisual();
             Focus();
         }

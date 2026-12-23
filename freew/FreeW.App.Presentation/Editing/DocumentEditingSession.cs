@@ -1272,6 +1272,74 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    /// <summary>Split the body at the selection and end the leading section there.</summary>
+    public bool TryInsertBodySectionBreak(
+        DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        result = default;
+        if (!TryResolveBodySpan(range, requireStructuralEdit: false, out var span, allowFlowBreaks: true))
+            return false;
+
+        if (span.Start.BlockIndex == span.End.BlockIndex &&
+            Document.Blocks[span.Start.BlockIndex] is Paragraph source &&
+            source.Runs.Any(run => run.IsPageBreak || run.IsColumnBreak))
+        {
+            if (source.BookmarkBoundaries.Count != 0 || source.BookmarkNames.Count != 0 ||
+                source.DropCap is not null || source.PreservedNumbering is not null ||
+                source.ParagraphFormatRevision is not null ||
+                ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
+                !source.Runs.All(run => IsPortableBodyTextRunCore(run, allowFlowBreaks: true)))
+                return false;
+
+            var head = CreateParagraph(source, keepStyle: true);
+            var tail = CreateParagraph(source, keepStyle: true);
+            var position = 0;
+            foreach (var run in source.Runs)
+            {
+                var end = position + run.Text.Length;
+                if (run.Text.Length == 0)
+                {
+                    if (position < span.Start.Offset)
+                        head.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, string.Empty));
+                    else if (position >= span.End.Offset)
+                        tail.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, string.Empty));
+                }
+                else
+                {
+                    var left = Math.Clamp(span.Start.Offset - position, 0, run.Text.Length);
+                    var right = Math.Clamp(span.End.Offset - position, 0, run.Text.Length);
+                    if (left > 0)
+                        head.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
+                    if (right < run.Text.Length)
+                        tail.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[right..]));
+                }
+                position = end;
+            }
+            head.SectionBreak = section;
+            tail.SectionBreak = source.SectionBreak;
+            _commands.Execute(new ReplaceBlocksCommand(span.Start.BlockIndex, 1, [head, tail]));
+            result = new DocumentParagraphEditResult(new DocumentTextPosition(span.Start.BlockIndex + 1, 0), 1);
+            return true;
+        }
+
+        if (!CanRestructure(span))
+            return false;
+
+        var remaining = BuildRangeReplacement(span, string.Empty, null, default);
+        var offset = Math.Clamp(span.Start.Offset, 0, remaining.PlainText.Length);
+        var first = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(first, remaining, 0, offset);
+        first.SectionBreak = section;
+        var second = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(second, remaining, offset, remaining.PlainText.Length);
+        second.SectionBreak = remaining.SectionBreak;
+        var count = span.End.BlockIndex - span.Start.BlockIndex + 1;
+        _commands.Execute(new ReplaceBlocksCommand(span.Start.BlockIndex, count, [first, second]));
+        result = new DocumentParagraphEditResult(new DocumentTextPosition(span.Start.BlockIndex + 1, 0), count);
+        return true;
+    }
+
     /// <summary>
     /// Inserts tracked text at a model-relative body caret. Formatting and hyperlink state inherit from
     /// the character immediately before the caret, matching the WPF renderer's established behavior.
@@ -1645,7 +1713,8 @@ public sealed class DocumentEditingSession
     private bool TryResolveBodySpan(
         DocumentTextRange range,
         bool requireStructuralEdit,
-        out DocumentTextRange span)
+        out DocumentTextRange span,
+        bool allowFlowBreaks = false)
     {
         span = range.Normalize();
         if (span.Anchor.BlockIndex < 0
@@ -1658,7 +1727,10 @@ public sealed class DocumentEditingSession
         for (var blockIndex = span.Anchor.BlockIndex; blockIndex <= span.Active.BlockIndex; blockIndex++)
         {
             if (Document.Blocks[blockIndex] is not Paragraph paragraph
-                || !IsPortableBodyTextParagraph(paragraph)
+                || !(IsPortableBodyTextParagraph(paragraph) ||
+                    allowFlowBreaks && paragraph.BookmarkBoundaries.Count == 0 &&
+                    !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl) &&
+                    paragraph.Runs.All(run => IsPortableBodyTextRunCore(run, allowFlowBreaks: true)))
                 || requireStructuralEdit && !CanRestructure(paragraph))
             {
                 return false;
@@ -1907,7 +1979,9 @@ public sealed class DocumentEditingSession
     /// </summary>
     private static Section? SurvivingSectionBreak(Paragraph earlier, Paragraph later) => later.SectionBreak;
 
-    private static bool IsPortableBodyTextRun(Run run) =>
+    private static bool IsPortableBodyTextRun(Run run) => IsPortableBodyTextRunCore(run, allowFlowBreaks: false);
+
+    private static bool IsPortableBodyTextRunCore(Run run, bool allowFlowBreaks) =>
         run.Image is null
         && run.Equation is null
         && run.Shape is null
@@ -1927,8 +2001,8 @@ public sealed class DocumentEditingSession
         && run.FootnoteId is null
         && run.EndnoteId is null
         && !run.IsCommentReference
-        && !run.IsPageBreak
-        && !run.IsColumnBreak
+        && (allowFlowBreaks || !run.IsPageBreak)
+        && (allowFlowBreaks || !run.IsColumnBreak)
         && run.Control is null
         && run.MoveRevisionId is null;
 
