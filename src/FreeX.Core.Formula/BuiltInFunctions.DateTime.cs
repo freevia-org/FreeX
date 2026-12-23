@@ -349,9 +349,9 @@ public static partial class BuiltInFunctions
         if (unitValue is ErrorValue unitError) return unitError;
         // DATEDIF accepts date text as well as numeric serials, including text from cells.
         // Normalize it before both serial comparisons and calendar conversion.
-        startValue = DatedifDateArgument(startValue, uses1904DateSystem);
+        startValue = DateSerialArgument(startValue, uses1904DateSystem);
         if (startValue is ErrorValue invalidStart) return invalidStart;
-        endValue = DatedifDateArgument(endValue, uses1904DateSystem);
+        endValue = DateSerialArgument(endValue, uses1904DateSystem);
         if (endValue is ErrorValue invalidEnd) return invalidEnd;
         if (!TrySerialToDateTime(startValue, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endValue, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
@@ -395,7 +395,7 @@ public static partial class BuiltInFunctions
         };
     }
 
-    private static ScalarValue DatedifDateArgument(ScalarValue value, bool uses1904DateSystem)
+    private static ScalarValue DateSerialArgument(ScalarValue value, bool uses1904DateSystem)
     {
         if (value is not (TextValue or DirectTextLiteralValue)) return value;
         var text = ToText(value);
@@ -908,6 +908,10 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue DaysScalar(ScalarValue endDate, ScalarValue startDate, bool uses1904DateSystem)
     {
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue endError) return endError;
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue startError) return startError;
         // Validate both operands are representable dates, but compute the difference directly
         // in serial space rather than round-tripping through DateTime: ExcelDateSystem.SerialToDate
         // maps both the 1900 phantom-leap-day serial 60 ("1900-02-29") and serial 59
@@ -931,6 +935,10 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Days360Scalar(ScalarValue startDate, ScalarValue endDate, ScalarValue methodValue, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue startError) return startError;
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue endError) return endError;
         bool european = methodValue is not BlankValue && ToNumber(methodValue) != 0;
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endDate, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
@@ -969,6 +977,10 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue YearfracScalar(ScalarValue startDate, ScalarValue endDate, int basis, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue startError) return startError;
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue endError) return endError;
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endDate, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
         var startDt = startRaw.Date;
