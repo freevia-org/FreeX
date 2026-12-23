@@ -68,6 +68,7 @@ jobs:
             at-spi2-core \
             python3-pyatspi \
             libglib2.0-bin \
+            dconf-gsettings-backend \
             ibus-m17n \
             m17n-db \
             unzip \
