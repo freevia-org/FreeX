@@ -70,6 +70,12 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     context.DrawImage(from, bounds);
                     context.DrawImage(to, new Rect(zoom.X, zoom.Y, zoom.Width, zoom.Height));
                     break;
+                case TransitionKind.Pan:
+                    var pan = (frame.PanPlan ?? throw new InvalidDataException("Missing Pan plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    context.DrawImage(to, new Rect(pan.X, pan.Y, pan.Width, pan.Height));
+                    break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:
                     var state = SlideShowPushFrameStatePlanner.Build(frame.Playback, progress, bounds.Width, bounds.Height);

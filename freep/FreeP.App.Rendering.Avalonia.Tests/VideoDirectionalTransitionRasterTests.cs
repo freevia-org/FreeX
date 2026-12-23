@@ -18,6 +18,33 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
+    public async Task PanMovesIncomingFromAuthoredDirection(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Pan, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            var (x, y) = direction switch
+            {
+                TransitionDirection.Left => (88, 48), TransitionDirection.Right => (8, 48),
+                TransitionDirection.Up => (48, 88), _ => (48, 8)
+            };
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, x, y));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, 96 - x, 96 - y));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.In)]
     [InlineData(TransitionDirection.Out)]
     public async Task ZoomScalesIncomingAroundCenter(TransitionDirection direction)

@@ -12,6 +12,30 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionDirection.Left)]
+    [InlineData(TransitionDirection.Right)]
+    [InlineData(TransitionDirection.Up)]
+    [InlineData(TransitionDirection.Down)]
+    public void PanMovesIncomingFromAuthoredDirection(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Pan, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        var (x, y) = direction switch
+        {
+            TransitionDirection.Left => (88, 48), TransitionDirection.Right => (8, 48),
+            TransitionDirection.Up => (48, 88), _ => (48, 8)
+        };
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, x, y));
+        Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, 96 - x, 96 - y));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.In)]
     [InlineData(TransitionDirection.Out)]
     public void ZoomScalesIncomingAroundCenter(TransitionDirection direction)
