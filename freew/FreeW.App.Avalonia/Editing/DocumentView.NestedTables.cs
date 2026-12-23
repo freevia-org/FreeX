@@ -734,9 +734,54 @@ public sealed partial class DocumentView
             && (direction < 0 ? stop.Caret.Y < current.Caret.Y : stop.Caret.Y > current.Caret.Y));
         var target = candidates.OrderBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
             .ThenBy(stop => Math.Abs(stop.Caret.X - _nestedPreferredX.Value)).FirstOrDefault();
-        if (target is null || (extend && !CanSelectNestedParagraphs(current, target)))
+        if (target is null)
+        {
+            // Follow the logical column through vertical merges rather than landing in
+            // an empty continuation cell or drifting into a neighboring column.
+            if (ResolveNestedTable(current) is not { } table)
+                return;
+            var leaf = NestedLeaf(current.Address);
+            var start = TableGridProjection.StartColumn(table.Rows[leaf.RowIndex], leaf.CellIndex);
+            var span = TableGridProjection.NormalizeSpan(table.Rows[leaf.RowIndex].Cells[leaf.CellIndex].GridSpan);
+            var x = _nestedPreferredX.Value;
+            var fraction = current.Cell.Width > 0 ? (x - current.Cell.Left) / current.Cell.Width : 0;
+            var column = start + Math.Clamp((int)(fraction * span), 0, span - 1);
+            for (var row = leaf.RowIndex + direction; row >= 0 && row < table.Rows.Count; row += direction)
+            {
+                var projected = TableGridProjection.At(table.Rows[row], column);
+                if (projected is not { } cell || cell.Cell.VerticalMerge == VerticalMergeState.Continue)
+                    continue;
+                target = _nestedCaretStops.Where(stop => SameNestedTable(current, stop)
+                        && NestedLeaf(stop.Address).RowIndex == row && NestedLeaf(stop.Address).CellIndex == cell.CellIndex)
+                    .OrderBy(stop => Math.Abs(stop.Caret.Y - current.Caret.Y))
+                    .ThenBy(stop => Math.Abs(stop.Caret.X - x)).FirstOrDefault();
+                if (target is not null)
+                    break;
+            }
+        }
+        if (target is null)
             return;
-        MoveNestedTo(target, extend);
+        var anchor = _nestedBlockAnchor ?? current;
+        if (extend && SameNestedTable(anchor, target) && !SameNestedCell(anchor.Address, target.Address))
+        {
+            MoveNestedTo(target, false);
+            _nestedBlockAnchor = anchor;
+            _nestedAnchor = target.Offset;
+            _nestedAnchorParagraph = null;
+        }
+        else if (extend && _nestedBlockAnchor is { } blockAnchor
+            && SameNestedCell(blockAnchor.Address, target.Address) && CanSelectNestedParagraphs(blockAnchor, target))
+        {
+            MoveNestedTo(target, false);
+            _nestedAnchor = blockAnchor.Offset;
+            _nestedAnchorParagraph = NestedLeaf(blockAnchor.Address).ParagraphIndex;
+        }
+        else
+        {
+            if (extend && !CanSelectNestedParagraphs(current, target))
+                return;
+            MoveNestedTo(target, extend);
+        }
         _nestedPendingFormat = null;
         CaretMoved?.Invoke();
     }

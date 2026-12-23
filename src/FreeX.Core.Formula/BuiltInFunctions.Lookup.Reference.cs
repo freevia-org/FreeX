@@ -178,22 +178,23 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Address(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        // Coerce arguments in order. A conversion error in an earlier argument takes
+        // precedence over an error value supplied by a later argument. Range checks
+        // happen after coercion, so ADDRESS(0,1/0) still returns #DIV/0!.
         if (args[0] is ErrorValue e0) return e0;
+        double dRow = ToNumber(args[0]);
         if (args[1] is ErrorValue e1) return e1;
+        double dCol = ToNumber(args[1]);
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        if (args.Count > 3 && args[3] is ErrorValue e3) return e3;
-        if (args.Count > 4 && args[4] is ErrorValue e4) return e4;
-        double dRow = ToNumber(args[0]); double dCol = ToNumber(args[1]);
-        if (!double.IsFinite(dRow) || !double.IsFinite(dCol)) return ErrorValue.Num;
-        int rowNum = (int)dRow; int colNum = (int)dCol;
-        if (rowNum < 1 || rowNum > (int)CellAddress.MaxRow ||
-            colNum < 1 || colNum > (int)CellAddress.MaxCol) return ErrorValue.Value;
         double rawAbsNum = args.Count > 2 ? ToNumber(args[2]) : 1;
-        if (!double.IsFinite(rawAbsNum)) return ErrorValue.Value;
-        int absNum = (int)rawAbsNum;
-        if (absNum is not (1 or 2 or 3 or 4)) return ErrorValue.Value;
+        if (args.Count > 3 && args[3] is ErrorValue e3) return e3;
         bool useA1 = true;
         if (args.Count > 3 && !TryDirectLogicalBool(args[3], out useA1)) return ErrorValue.Value;
+        if (args.Count > 4 && args[4] is ErrorValue e4) return e4;
+        if (!double.IsFinite(dRow) || !double.IsFinite(dCol) || !double.IsFinite(rawAbsNum)) return ErrorValue.Value;
+        int rowNum = (int)dRow, colNum = (int)dCol, absNum = (int)rawAbsNum;
+        if (rowNum < 1 || rowNum > (int)CellAddress.MaxRow ||
+            colNum < 1 || colNum > (int)CellAddress.MaxCol || absNum is not (1 or 2 or 3 or 4)) return ErrorValue.Value;
         string? sheetText = args.Count > 4 && args[4] is not BlankValue ? ToText(args[4]) : null;
         string colLetter = CellAddress.NumberToColumnName((uint)colNum);
         bool colAbs = absNum is 1 or 3;

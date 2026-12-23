@@ -7,6 +7,22 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionClipboardSessionTests
 {
     [Fact]
+    public void CancelOwnedClipboard_WithStaleMarker_PreservesNewerCopy()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var first = session.TryCopySelectedRangeText();
+        session.SelectCell(new CellAddress(session.ActiveSheet.Id, 2, 1));
+        var second = session.TryCopySelectedRangeText();
+        first.ClipboardMarker.Should().NotBeNull().And.NotBe(second.ClipboardMarker);
+
+        session.CancelOwnedCellClipboard(first.ClipboardMarker);
+
+        session.OwnedCellClipboardMarker.Should().Be(second.ClipboardMarker);
+        session.CancelOwnedCellClipboard(second.ClipboardMarker);
+        session.HasPendingClipboardMarquee.Should().BeFalse();
+    }
+
+    [Fact]
     public void ClipboardReadFailure_UsesSharedFeedbackPlannerMessage()
     {
         using var session = new WorkbookSessionFactory().CreateNew(240, 320);
