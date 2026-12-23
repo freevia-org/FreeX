@@ -28,6 +28,7 @@ public sealed class FieldDisplayParityTests
                 grid.Rows[0].Cells[0].Paragraphs.Clear();
                 grid.Rows[0].Cells[0].Paragraphs.Add(paragraph);
                 story = new HeaderFooter { Table = grid };
+                story.Paragraphs.Add(paragraph);
             }
             else
             {
