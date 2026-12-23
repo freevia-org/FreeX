@@ -734,9 +734,16 @@ public sealed partial class MainWindow
         RefreshShell(UiText.Get("KeyboardLoc_InsertedChartSheet"));
     }
 
+    private CellAddress GetSelectionCursor() =>
+        _selectionExtensionAnchor == _session.ActiveCell &&
+        _selectionExtensionCursor is { } cursor &&
+        _session.SelectedRange.Contains(cursor)
+            ? cursor
+            : _session.ActiveCell;
+
     private void SelectFormulaAuditCells(bool selectDependents, bool includeTransitive)
     {
-        var activeCell = _session.ActiveCell;
+        var activeCell = GetSelectionCursor();
         var plan = FormulaAuditSelectionPlanner.Plan(
             _session.Workbook,
             activeCell,
@@ -771,6 +778,7 @@ public sealed partial class MainWindow
         if (plan.TargetSheetId != _session.ActiveSheet.Id)
             _session.SelectSheet(plan.TargetSheetId);
         var ranges = SelectionRangeService.CompressAddresses(plan.Matches);
+        ClearSelectionExtensionState();
         _session.SelectRanges(new GridRange(plan.Matches[0], plan.Matches[0]), ranges);
         RefreshShell(UiText.Get(selectDependents
             ? "KeyboardLoc_SelectedFormulaDependents"
@@ -791,7 +799,7 @@ public sealed partial class MainWindow
     private void CycleSelectionCorner()
     {
         var range = _session.SelectedRanges.Count == 1 ? _session.SelectedRanges[0] : _session.SelectedRange;
-        var next = SelectionCornerNavigator.GetNextCorner(range, _session.ActiveCell);
+        var next = SelectionCornerNavigator.GetNextCorner(range, GetSelectionCursor());
 
         // Keep the full rectangle selected while moving only the active cell to the requested corner --
         // matching Excel and WPF's CycleSelectionCorner. The old form passed a 1x1 GridRange(next, next)
@@ -800,6 +808,8 @@ public sealed partial class MainWindow
         // SelectedRanges then saw just one cell: Define Name, Insert Chart and Conditional Format would
         // target the corner cell, and multi-cell command gating (SelectedRange.RowCount/ColCount/
         // CellCount, e.g. Merge/Sort enablement) would misreport the selection as 1x1.
+        _selectionExtensionAnchor = next;
+        _selectionExtensionCursor = next;
         _session.SelectRanges(range, [range], next);
         RefreshShell(UiText.Get("MainLoc_Ready"));
     }
@@ -812,6 +822,8 @@ public sealed partial class MainWindow
         if (move is not { } destination)
             return;
 
+        _selectionExtensionAnchor = destination.Target;
+        _selectionExtensionCursor = destination.Target;
         _session.SelectRanges(destination.Area, _session.SelectedRanges, destination.Target);
         RefreshShell(UiText.Get("MainLoc_Ready"));
     }

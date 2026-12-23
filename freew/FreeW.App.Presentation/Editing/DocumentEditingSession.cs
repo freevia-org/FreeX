@@ -1278,7 +1278,8 @@ public sealed class DocumentEditingSession
     {
         ArgumentNullException.ThrowIfNull(section);
         result = default;
-        if (range.IsCollapsed && range.Start.BlockIndex >= 0 && range.Start.BlockIndex < Document.Blocks.Count &&
+        if (range.Start.BlockIndex == range.End.BlockIndex &&
+            range.Start.BlockIndex >= 0 && range.Start.BlockIndex < Document.Blocks.Count &&
             Document.Blocks[range.Start.BlockIndex] is Paragraph bookmarked &&
             (bookmarked.BookmarkNames.Count != 0 || bookmarked.BookmarkBoundaries.Count != 0))
             return TryInsertRichBodySectionBreak(range, section, out result);
@@ -1349,7 +1350,8 @@ public sealed class DocumentEditingSession
         DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
     {
         result = default;
-        if (!range.IsCollapsed || range.Start.BlockIndex < 0 || range.Start.BlockIndex >= Document.Blocks.Count ||
+        if (range.Start.BlockIndex != range.End.BlockIndex ||
+            range.Start.BlockIndex < 0 || range.Start.BlockIndex >= Document.Blocks.Count ||
             Document.Blocks[range.Start.BlockIndex] is not Paragraph source ||
             ContentControlInteractionPlanner.IsBlockContentControlLocked(source.BlockContentControl) ||
             source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField ||
@@ -1358,37 +1360,64 @@ public sealed class DocumentEditingSession
             source.ParagraphFormatRevision is not null || source.MarkRevision != RevisionKind.None)
             return false;
 
-        var offset = Math.Clamp(range.Start.Offset, 0, source.PlainText.Length);
+        var start = Math.Clamp(range.Start.Offset, 0, source.PlainText.Length);
+        var endOffset = Math.Clamp(range.End.Offset, start, source.PlainText.Length);
         var first = CreateParagraph(source, keepStyle: true);
         var second = CreateParagraph(source, keepStyle: true);
-        var boundaries = new (bool First, int RunIndex)[source.Runs.Count + 1];
+        var boundaries = new (int Offset, int FirstIndex, int SecondIndex)[source.Runs.Count + 1];
         var position = 0;
         for (var index = 0; index < source.Runs.Count; index++)
         {
             var run = source.Runs[index];
-            boundaries[index] = position < offset ? (true, first.Runs.Count) : (false, second.Runs.Count);
+            boundaries[index] = (position, first.Runs.Count, second.Runs.Count);
             var end = position + run.Text.Length;
-            if (end <= offset && position < offset)
-                first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
-            else if (position >= offset)
-                second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+            if (run.Text.Length == 0)
+            {
+                if (position < start)
+                    first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                else if (position >= endOffset)
+                    second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+                else if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                    return false;
+            }
             else
             {
-                if (!IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
+                var left = Math.Clamp(start - position, 0, run.Text.Length);
+                var right = Math.Clamp(endOffset - position, 0, run.Text.Length);
+                if ((left > 0 && left < run.Text.Length || right > 0 && right < run.Text.Length ||
+                     left != right) && !IsPortableBodyTextRunCore(run, allowFlowBreaks: true))
                     return false;
-                var local = offset - position;
-                first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..local]));
-                second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[local..]));
+                if (left > 0)
+                    first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..left]));
+                if (right < run.Text.Length)
+                    second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[right..]));
             }
             position = end;
         }
-        boundaries[^1] = (false, second.Runs.Count);
+        boundaries[^1] = (position, first.Runs.Count, second.Runs.Count);
+
+        var deletedPairs = source.BookmarkBoundaries
+            .Where(boundary =>
+            {
+                var offset = boundaries[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)].Offset;
+                return offset >= start && offset < endOffset;
+            })
+            .GroupBy(boundary => boundary.PairKey)
+            .Where(group => group.Any(b => b.Kind == BookmarkBoundaryKind.Start) &&
+                            group.Any(b => b.Kind == BookmarkBoundaryKind.End))
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
 
         foreach (var boundary in source.BookmarkBoundaries)
         {
+            if (deletedPairs.Contains(boundary.PairKey))
+                continue;
             var target = boundaries[Math.Clamp(boundary.RunIndex, 0, source.Runs.Count)];
-            var paragraph = target.First ? first : second;
-            paragraph.BookmarkBoundaries.Add(boundary with { RunIndex = target.RunIndex });
+            var inFirst = target.Offset < start ||
+                target.Offset < endOffset && boundary.Kind == BookmarkBoundaryKind.End;
+            var index = target.Offset < start ? target.FirstIndex :
+                target.Offset >= endOffset ? target.SecondIndex : inFirst ? first.Runs.Count : 0;
+            var paragraph = inFirst ? first : second;
+            paragraph.BookmarkBoundaries.Add(boundary with { RunIndex = index });
             if (boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name is { } name &&
                 source.BookmarkNames.Contains(name) && !paragraph.BookmarkNames.Contains(name))
                 paragraph.BookmarkNames.Add(name);
@@ -1398,10 +1427,14 @@ public sealed class DocumentEditingSession
         // must span both paragraphs, rather than being duplicated or shortened to one half.
         foreach (var name in source.BookmarkNames)
         {
+            if (source.BookmarkBoundaries.Any(boundary => boundary.Name == name && deletedPairs.Contains(boundary.PairKey)))
+                continue;
             if (source.BookmarkBoundaries.Any(boundary =>
                 boundary.Kind == BookmarkBoundaryKind.Start && boundary.Name == name))
                 continue;
 
+            if (start == 0 && endOffset == source.PlainText.Length && start != endOffset)
+                continue;
             var key = Guid.NewGuid().ToString("N");
             first.BookmarkNames.Add(name);
             first.BookmarkBoundaries.Insert(0, new BookmarkBoundary(key, BookmarkBoundaryKind.Start, 0, name));
