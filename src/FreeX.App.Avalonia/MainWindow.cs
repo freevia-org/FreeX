@@ -14281,10 +14281,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return RibbonColorPaletteFlyout.Create(
             _session.Workbook.Theme,
             _recentColors,
-            includeClearFill ? "No Fill" : "Automatic",
+            includeClearFill ? UiText.Get("FormatCells_NoFill") : UiText.Get("Options_Automatic"),
             includeClearFill
                 ? ClearSelectedRangeFill
-                : () => ApplySelectedRangeFontColor(CellColor.Black, themeColor: null),
+                : ClearSelectedRangeFontColor,
             (color, themeColor) => ApplySelectedRangePaletteColor(color, themeColor, target),
             "More Colors...",
             () => ShowMoreColorsDialogAsync(
@@ -14300,6 +14300,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var clearFillItem = new NativeMenuItem { Header = UiText.Get("FormatCells_NoFill") };
             clearFillItem.Click += (_, _) => ClearSelectedRangeFill();
             menu.Items.Add(clearFillItem);
+        }
+
+        if (target == ColorPaletteTarget.Font)
+        {
+            var automaticItem = new NativeMenuItem { Header = UiText.Get("Options_Automatic") };
+            automaticItem.Click += (_, _) => ClearSelectedRangeFontColor();
+            menu.Items.Add(automaticItem);
         }
 
         foreach (var swatch in CellColorPalettePlanner.BuildDefaultSwatches(_session.Workbook.Theme))
@@ -29395,6 +29402,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         RefreshShell(UiText.Format("MainLoc_ClearedFillStatusFormat", rangeReference));
+    }
+
+    private void ClearSelectedRangeFontColor()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
+        var rangeReference = FormatRangeReference(_session.SelectedRange);
+        var result = _session.ClearSelectedRangeFontColor();
+        if (!result.Success)
+        {
+            RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FontColorFailed"));
+            return;
+        }
+
+        RefreshShell(UiText.Format("MainLoc_AppliedFontColorStatusFormat", rangeReference));
     }
 
     private void ApplySelectedRangeFontColor(CellColor fontColor, WorkbookThemeColorReference? themeColor = null)
