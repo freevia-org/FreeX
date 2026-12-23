@@ -374,7 +374,7 @@ public static class PrintPreviewInstructionBuilder
             else if (cell.Fill is { } fill)
                 instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, fill));
             if (cell.FillPattern is { Pattern.Kind: not CellFillPatternPlanKind.None } pattern)
-                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale);
+                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale, cell.FillGradient is not null);
         }
 
         // 3b. Data-bar / icon-set conditional-format overlays, painted over the cell fill and under
@@ -890,11 +890,12 @@ public static class PrintPreviewInstructionBuilder
     }
 
     private static void AddCellFillPattern(List<PrintPreviewPaintInstruction> instructions, LayoutRect bounds,
-        PresentationRgb? background, CellFillMaterializationPlan fill, double scale)
+        PresentationRgb? background, CellFillMaterializationPlan fill, double scale, bool overlayGradient)
     {
         if (fill.PatternColor is not { } foreground || bounds.Width <= 0 || bounds.Height <= 0 || scale <= 0)
             return;
-        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
+        // A solid background can be preblended. A gradient needs a translucent overlay.
+        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity && !overlayGradient)
         {
             var back = background is { } color ? new CellColor(color.R, color.G, color.B) : CellColor.White;
             instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds,
