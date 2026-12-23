@@ -772,9 +772,31 @@ public class PresentationPdfExporterTests
             ExtentCxEmu = 914400, ExtentCyEmu = 914400, Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
         shape.CustomGeometry.Add(path);
         slide.Shapes.Add(shape);
-        var pdf = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>().Single();
+        var document = PresentationPdfExporter.BuildDocument(deck);
+        var pdf = document.Pages[0].Ops.OfType<PdfPath>().Single();
         pdf.EvenOddFill.Should().BeFalse();
-        pdf.Contours.Single().Segments.Should().HaveCount(Math.Abs(sweep) == 540 ? 6 : 8);
+        var contour = pdf.Contours.Single();
+        contour.Closed.Should().BeTrue();
+        contour.Segments.Should().HaveCount(Math.Abs(sweep) == 540 ? 6 : 8);
+
+        // Measure signed travel in ellipse space, retaining complete revolutions.
+        var centerX = contour.Start.X - 30 * 0.72;
+        var centerY = contour.Start.Y;
+        double previousX = 1, previousY = 0, travel = 0;
+        foreach (var segment in contour.Segments)
+        {
+            segment.Kind.Should().Be(PdfPathSegmentKind.CubicBezier);
+            var nextX = (segment.End.X - centerX) / (30 * 0.72);
+            var nextY = (centerY - segment.End.Y) / (20 * 0.72);
+            travel += Math.Atan2(previousX * nextY - previousY * nextX,
+                previousX * nextX + previousY * nextY);
+            previousX = nextX;
+            previousY = nextY;
+        }
+        travel.Should().BeApproximately(sweep * Math.PI / 180, 1e-8);
+        var output = Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document)).Replace("\r\n", "\n");
+        (output.Contains("\nf\n") || output.Contains("\nB\n")).Should().BeTrue();
+        output.Should().NotContain("\nf*\n").And.NotContain("\nB*\n");
     }
 
     [Fact]
