@@ -171,11 +171,18 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 // from here would be a cross-thread visual mutation, and calling back into the
                 // player (Pause/Seek) directly from a LibVLC callback is its own hazard. Marshal the
                 // whole body onto the UI thread instead.
-                session.Ended += (_, _) => Dispatcher.UIThread.Post(() =>
+                session.Ended += (_, _) =>
                 {
-                    if (playback is not null)
-                        ApplyPlaybackSnapshot(PlaybackSession.HandleEnded(playback));
-                });
+                    var completed = playback;
+                    if (completed is null) return;
+                    var generation = completed.Generation;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (PlaybackSession.TryHandleEnded(completed, generation, requireEndPosition: false,
+                                out var snapshot) && snapshot is not null)
+                            ApplyPlaybackSnapshot(snapshot);
+                    });
+                };
                 stateChanged = (_, _) => Dispatcher.UIThread.Post(() =>
                 {
                     if (playback is not null && _slots.Any(slot => ReferenceEquals(slot.Playback, playback)))
