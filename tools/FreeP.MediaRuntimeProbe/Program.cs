@@ -1,7 +1,50 @@
 using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using FreeP.App.Media;
 using LibVLCSharp.Shared;
+
+if (args is ["--direct-play-order", var directNativeDirectory])
+{
+    Core.Initialize(directNativeDirectory);
+    var directFactory = new LibVlcMediaPlaybackBackendFactory();
+    if (!directFactory.TryCreate(out var directBackend, out var directFailure) || directBackend is null)
+        throw new InvalidOperationException(directFailure?.Message);
+    using (directBackend)
+    {
+        var previous = SynchronizationContext.Current;
+        var context = new QueuedPlaybackContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            using var session = (LibVlcMediaPlaybackSession)directBackend.CreateSession();
+            using var nativeEnded = new ManualResetEventSlim();
+            var completions = 0;
+            session.Ended += (_, _) => completions++;
+            session.Open(MediaPlaybackSource.FromBytes(CreateWav(16000), "audio/wav", isVideo: false));
+            var original = session.NativePlayer;
+            original.EndReached += (_, _) => nativeEnded.Set();
+            session.Play();
+            if (!context.PumpUntil(() => session.State == MediaPlaybackState.Playing, TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("Initial playback did not start.");
+            // Hold the managed queue while the native player ends.
+            if (!nativeEnded.Wait(TimeSpan.FromSeconds(8)))
+                throw new TimeoutException("Native completion did not arrive.");
+            var stateBeforeRestart = session.State;
+            session.Play();
+            var replaced = !ReferenceEquals(original, session.NativePlayer);
+            context.Drain();
+            var staleRejected = completions == 0 && session.State != MediaPlaybackState.Ended;
+            var newCompleted = context.PumpUntil(() => completions > 0, TimeSpan.FromSeconds(8));
+            Console.WriteLine(JsonSerializer.Serialize(new { stateBeforeRestart = stateBeforeRestart.ToString(), replaced, staleRejected, newCompleted, completions }));
+            return stateBeforeRestart == MediaPlaybackState.Playing && replaced && staleRejected && newCompleted && completions == 1 ? 0 : 2;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+}
 
 if (args is ["--completion-position", var nativeDirectory])
 {
@@ -151,4 +194,24 @@ static byte[] CreateWav(int sampleCount = 1600)
     writer.Write(dataLength);
     writer.Write(new byte[dataLength]);
     return stream.ToArray();
+}
+
+sealed class QueuedPlaybackContext : SynchronizationContext
+{
+    private readonly ConcurrentQueue<Action> _callbacks = new();
+    public override void Post(SendOrPostCallback d, object? state) => _callbacks.Enqueue(() => d(state));
+    public void Drain()
+    {
+        while (_callbacks.TryDequeue(out var callback)) callback();
+    }
+    public bool PumpUntil(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            Drain();
+            Thread.Sleep(5);
+        }
+        return condition();
+    }
 }
