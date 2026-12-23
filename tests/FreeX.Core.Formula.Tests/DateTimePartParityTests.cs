@@ -67,10 +67,33 @@ public sealed class DateTimePartParityTests
     [Theory]
     [InlineData("=YEAR(-1)")]
     [InlineData("=HOUR(2957004)")]
+    [InlineData("=HOUR(2957003.999999999)")]
     public void OutOfRangeSerialReturnsNumIn1904System(string formula)
     {
         var workbook = new Workbook { Uses1904DateSystem = true };
         var sheet = workbook.AddSheet("S");
         new FormulaEvaluator().Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.Num);
+    }
+
+    [Theory]
+    [InlineData("=DAY(2958465.999999999)")]
+    [InlineData("=SECOND(2958465.999999999)")]
+    public void MidnightCarryPastLastDateReturnsNum(string formula)
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("S");
+        new FormulaEvaluator().Evaluate(formula, sheet, workbook).Should().Be(ErrorValue.Num);
+    }
+
+    [Fact]
+    public void TextCellsAndErrorsAreHandledElementwise()
+    {
+        var workbook = new Workbook { Uses1904DateSystem = true };
+        var sheet = workbook.AddSheet("S");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("1/1/1904"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("bad"));
+        var result = new FormulaEvaluator().Evaluate("=DAY(A1:A2)", sheet, workbook).Should().BeOfType<RangeValue>().Subject;
+        result.Cells[0, 0].Should().Be(new NumberValue(1));
+        result.Cells[1, 0].Should().Be(ErrorValue.Value);
     }
 }

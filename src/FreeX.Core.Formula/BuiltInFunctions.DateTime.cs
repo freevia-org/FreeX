@@ -178,7 +178,10 @@ public static partial class BuiltInFunctions
         // Excel rounds the time of day to the nearest whole second before splitting it
         // (SECOND(0.999999) is 0 of the next day, MINUTE(0.0006944444) is 1).
         var fraction = num - Math.Floor(num);
-        var totalSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5) % 86400;
+        var roundedSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5);
+        if (roundedSeconds == 86400 && Math.Floor(num) + 1 >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
+            return false;
+        var totalSeconds = roundedSeconds % 86400;
         hour = totalSeconds / 3600;
         minute = totalSeconds % 3600 / 60;
         second = totalSeconds % 60;
