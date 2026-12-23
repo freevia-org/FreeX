@@ -4104,7 +4104,9 @@ public sealed partial class DocumentView : Control
 
         Flush();
 
-        AddPdfBidiLines((page, x, y, width, height, baseline, format, text, glyphs, clip, link) =>
+        void EmitBidi(int page, double x, double y, double width, double height, double baseline,
+            RunFormatting format, string text, IReadOnlyList<PdfGlyphPlacement>? glyphs,
+            (double Top, double Bottom)? clip, LinkInfo? link)
         {
             runPageIndex = page;
             runStartX = x;
@@ -4118,7 +4120,9 @@ public sealed partial class DocumentView : Control
             runClip = clip;
             runLink = link;
             Flush();
-        });
+        }
+        AddPdfBidiLines(EmitBidi);
+        AddPdfNestedBidiLines(EmitBidi);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var location in Bookmarks.List(_doc))
@@ -7529,6 +7533,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
@@ -9160,6 +9165,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
@@ -16156,6 +16162,8 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+        foreach (var visual in _nestedBidiVisuals)
+            DrawBidiWithEffects(context, visual.Line, new Point(visual.X, visual.Y));
 
         DrawNestedProofingIndicators(context, visibleProofing);
 
@@ -30679,9 +30687,10 @@ public sealed partial class DocumentView : Control
         ClearEquationSelection();
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
         {
+            if (TryMoveNestedBidiCaret(nested, delta, extend, out var nestedDelta)) return;
             var text = nestedParagraph.PlainText;
-            var offset = delta < 0 ? DocumentTextElements.Previous(text, nested.Offset)
-                : delta > 0 ? DocumentTextElements.Next(text, nested.Offset) : nested.Offset;
+            var offset = nestedDelta < 0 ? DocumentTextElements.Previous(text, nested.Offset)
+                : nestedDelta > 0 ? DocumentTextElements.Next(text, nested.Offset) : nested.Offset;
             MoveNestedTo(nested with { Offset = offset }, extend);
             InvalidateVisual();
             CaretMoved?.Invoke();

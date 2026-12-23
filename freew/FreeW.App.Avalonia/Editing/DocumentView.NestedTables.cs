@@ -11,13 +11,17 @@ public sealed partial class DocumentView
 {
     private readonly record struct NestedCellStep(int Row, int Cell, int TableIndex);
     private sealed record NestedCaretStop(int Block, TableParagraphAddress Address, Paragraph Paragraph,
-        int Offset, Rect Caret, Rect Cell);
+        int Offset, Rect Caret, Rect Cell, bool Bidi = false);
     private readonly List<NestedCaretStop> _nestedCaretStops = new();
     private sealed record NestedLink(Rect Bounds, LinkInfo Link);
     private readonly List<NestedLink> _nestedLinks = new();
     private sealed record NestedEquationVisual(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Bounds, Rect Cell, Equation Equation, EquationVisualPlan Plan, RunFormatting Format);
     private readonly List<NestedEquationVisual> _nestedEquationVisuals = new();
+    private sealed record NestedBidiVisual(double X, double Y, BidiLine Line, string Text,
+        IReadOnlyList<RunFormatting> Formats, Paragraph Paragraph, int StartOffset, double Height);
+    private readonly List<NestedBidiVisual> _nestedBidiVisuals = new();
+    private sealed record NestedBidiShape(BidiLine Line, string Text, IReadOnlyList<RunFormatting> Formats, int StartOffset);
     private NestedCaretStop? _nestedCaret;
     private NestedCaretStop? _nestedBlockAnchor;
     private IPointer? _nestedDragPointer;
@@ -262,9 +266,33 @@ public sealed partial class DocumentView
             for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
                 var line = lines[lineIndex];
-                var remaining = Math.Max(0, width - line.Items.Sum(item => item.Width));
-                var x = left + (spacing.Alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
-                    : spacing.Alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
+                var bidi = address is null ? null : ShapeNestedBidiLine(paragraph, line.Items, spacing.Rtl);
+                var lineWidth = bidi?.Line.Layout.WidthIncludingTrailingWhitespace ?? line.Items.Sum(item => item.Width);
+                var remaining = Math.Max(0, width - lineWidth);
+                var alignment = spacing.Rtl && !spacing.AlignmentIsSet
+                    ? FreeW.Core.Model.TextAlignment.Right : spacing.Alignment;
+                var x = left + (alignment == FreeW.Core.Model.TextAlignment.Center ? remaining / 2
+                    : alignment == FreeW.Core.Model.TextAlignment.Right ? remaining : 0);
+                if (bidi is not null && address is not null)
+                {
+                    if (paint)
+                    {
+                        _nestedBidiVisuals.Add(new(x, y, bidi.Line, bidi.Text, bidi.Formats,
+                            paragraph, bidi.StartOffset, line.Height));
+                        foreach (var element in bidi.Line.Elements)
+                        {
+                            var caretX = x + element.X + (element.Rtl ? element.Width : 0);
+                            _nestedCaretStops.Add(new(blockIndex, address, paragraph,
+                                bidi.StartOffset + element.Start, new Rect(caretX, y, 0, line.Height), cellRect, true));
+                        }
+                        var last = bidi.Line.Elements[^1];
+                        var endX = x + last.X + (last.Rtl ? 0 : last.Width);
+                        _nestedCaretStops.Add(new(blockIndex, address, paragraph, bidi.StartOffset + bidi.Text.Length,
+                            new Rect(endX, y, 0, line.Height), cellRect, true));
+                    }
+                    y += line.Height;
+                    continue;
+                }
                 foreach (var item in line.Items)
                 {
                     offset = item.SourceStart;
@@ -317,6 +345,34 @@ public sealed partial class DocumentView
                 y += Math.Max(0, spacing.SpaceAfterPt) * PxPerPoint;
         }
         return y - top;
+    }
+
+    private NestedBidiShape? ShapeNestedBidiLine(Paragraph paragraph, IReadOnlyList<CellWrappedItem> items, bool rtl)
+    {
+        if (items.Count == 0 || items.Any(item => item.Hidden || item.IsHardBreak
+            || item.EmbeddedObject is not null || item.Equation is not null || item.Control is not null
+            || item.SourceLength != 1))
+            return null;
+        var formats = new RunFormatting[items.Count];
+        var cells = new Cell[items.Count];
+        var index = 0;
+        foreach (var item in items)
+        {
+            var run = paragraph.Runs[item.RunIndex];
+            if (run.FieldKind != RunFieldKind.None
+                || run.ComplexField is not null || run.FootnoteId is not null || run.EndnoteId is not null
+                || run.Revision != RevisionKind.None || run.CommentId is not null
+                || !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor))
+                return null;
+            var format = ResolveRunFmt(run, paragraph);
+            formats[index] = format;
+            cells[index++] = new Cell(item.Ch, format);
+        }
+        if (!CanShapeBidi(cells, 0, cells.Length, rtl))
+            return null;
+        var text = new string(items.Select(item => item.Ch).ToArray());
+        var line = ShapeBidiLine(cells, 0, cells.Length, rtl);
+        return new NestedBidiShape(line, text, formats, items[0].SourceStart);
     }
 
     private static TableParagraphAddress NestedParagraphAddress(IReadOnlyList<NestedCellStep> path, int row, int cell, int paragraph)
@@ -397,6 +453,12 @@ public sealed partial class DocumentView
 
     private void MoveNestedCaretStops(Func<double, double, Point> move)
     {
+        for (var index = 0; index < _nestedBidiVisuals.Count; index++)
+        {
+            var visual = _nestedBidiVisuals[index];
+            var point = move(visual.X, visual.Y);
+            _nestedBidiVisuals[index] = visual with { X = point.X, Y = point.Y };
+        }
         for (var index = 0; index < _nestedLinks.Count; index++)
         {
             var link = _nestedLinks[index];
@@ -862,17 +924,52 @@ public sealed partial class DocumentView
         if (!HasNestedSelection())
             return;
         var ranges = NestedSelectionRanges();
+        foreach (var visual in _nestedBidiVisuals)
+        {
+            var range = ranges.FirstOrDefault(range => ReferenceEquals(range.Paragraph, visual.Paragraph));
+            if (range.Paragraph is null)
+                continue;
+            foreach (var element in visual.Line.Elements)
+            {
+                var start = visual.StartOffset + element.Start;
+                if (start < range.End && start + element.Length > range.Start)
+                    context.FillRectangle(SelectionBrush,
+                        new Rect(visual.X + element.X, visual.Y, element.Width, visual.Height));
+            }
+        }
         for (var index = 0; index + 1 < _nestedCaretStops.Count; index++)
         {
             var stop = _nestedCaretStops[index];
             var next = _nestedCaretStops[index + 1];
-            if (ranges.Any(range => ReferenceEquals(stop.Paragraph, range.Paragraph)
+            if (!stop.Bidi && ranges.Any(range => ReferenceEquals(stop.Paragraph, range.Paragraph)
                     && stop.Offset >= range.Start && stop.Offset < range.End)
-                && ReferenceEquals(next.Paragraph, stop.Paragraph) && next.Offset == stop.Offset + 1
+                && ReferenceEquals(next.Paragraph, stop.Paragraph)
+                && next.Offset == DocumentTextElements.Next(stop.Paragraph.PlainText, stop.Offset)
                 && next.Caret.Y == stop.Caret.Y)
-                context.FillRectangle(SelectionBrush, new Rect(stop.Caret.X, stop.Caret.Y,
-                    Math.Max(1, next.Caret.X - stop.Caret.X), stop.Caret.Height));
+                context.FillRectangle(SelectionBrush, new Rect(Math.Min(stop.Caret.X, next.Caret.X), stop.Caret.Y,
+                    Math.Max(1, Math.Abs(next.Caret.X - stop.Caret.X)), stop.Caret.Height));
         }
+    }
+
+    private bool TryMoveNestedBidiCaret(NestedCaretStop caret, int delta, bool extend, out int logicalDelta)
+    {
+        logicalDelta = delta;
+        if (delta is not (-1 or 1) || FindNestedCaretStop(caret) is not { Bidi: true } current)
+            return false;
+        var target = _nestedCaretStops.Where(stop => stop.Bidi && stop.Block == current.Block
+            && stop.Address == current.Address && Math.Abs(stop.Caret.Y - current.Caret.Y) < 0.5
+            && (delta < 0 ? stop.Caret.X < current.Caret.X - 0.1 : stop.Caret.X > current.Caret.X + 0.1))
+            .OrderBy(stop => Math.Abs(stop.Caret.X - current.Caret.X)).FirstOrDefault();
+        if (target is null)
+        {
+            if (ResolveParagraphFmt(caret.Paragraph).Rtl)
+                logicalDelta = -delta;
+            return false;
+        }
+        MoveNestedTo(target, extend);
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
     }
 
     private bool EditNestedText(string text, bool backward = false, bool delete = false)

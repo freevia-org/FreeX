@@ -17,6 +17,66 @@ public class BibliographyRoundTripTests
     private static readonly XNamespace B = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+    [Fact]
+    public void ImportedSource_PreservesWordMetadataAndUnmodeledRolesWhenEdited()
+    {
+        var doc = ReadDocxWithSourcesXml(
+            """
+            <b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography">
+              <b:Source>
+                <b:Tag>Original</b:Tag><b:SourceType>Book</b:SourceType>
+                <b:Guid>{12345678-1234-1234-1234-123456789ABC}</b:Guid>
+                <b:LCID>1033</b:LCID><b:RefOrder>7</b:RefOrder>
+                <b:Author>
+                  <b:Author><b:NameList><b:Person><b:Last>Doe</b:Last><b:First>Jane</b:First><b:Suffix>Jr.</b:Suffix></b:Person></b:NameList></b:Author>
+                  <b:Translator><b:Corporate>Translation Office</b:Corporate></b:Translator>
+                  <b:Illustrator><b:Corporate>Studio</b:Corporate></b:Illustrator>
+                </b:Author>
+                <b:Title>Old title</b:Title><b:CustomField>Keep me</b:CustomField>
+              </b:Source>
+            </b:Sources>
+            """);
+        var original = doc.Sources.Single();
+        doc.Sources[0] = new Source
+        {
+            BibliographyXml = original.BibliographyXml,
+            Tag = original.Tag,
+            Type = original.Type,
+            Author = original.Author,
+            PersonalAuthors = original.PersonalAuthors,
+            Translators = original.Translators,
+            Title = "New title"
+        }.CloneWithTag("NewTag");
+
+        using var stream = new MemoryStream();
+        DocxWriter.Write(doc, stream);
+        using var zip = new ZipArchive(new MemoryStream(stream.ToArray()), ZipArchiveMode.Read);
+        using var entry = zip.GetEntry("word/bibliography/sources.xml")!.Open();
+        var source = XDocument.Load(entry).Root!.Element(B + "Source")!;
+        source.Element(B + "Tag")!.Value.Should().Be("NewTag");
+        source.Element(B + "Title")!.Value.Should().Be("New title");
+        source.Element(B + "Guid")!.Value.Should().Be("{12345678-1234-1234-1234-123456789ABC}");
+        source.Element(B + "LCID")!.Value.Should().Be("1033");
+        source.Element(B + "RefOrder")!.Value.Should().Be("7");
+        source.Element(B + "CustomField")!.Value.Should().Be("Keep me");
+        source.Element(B + "Author")!.Element(B + "Illustrator")!.Value.Should().Be("Studio");
+        source.Descendants(B + "Suffix").Single().Value.Should().Be("Jr.");
+    }
+
+    [Fact]
+    public void InvalidPreservedSourceXml_FallsBackToModeledFields()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Sources.Add(new Source
+        {
+            Tag = "Safe",
+            Title = "Title",
+            BibliographyXml = "<!DOCTYPE Source [<!ENTITY x SYSTEM 'file:///invalid'>]><Source>&x;</Source>"
+        });
+
+        RoundTrip(doc).Sources.Single().Title.Should().Be("Title");
+    }
+
     private static TextDocument RoundTrip(TextDocument document)
     {
         using var stream = new MemoryStream();
