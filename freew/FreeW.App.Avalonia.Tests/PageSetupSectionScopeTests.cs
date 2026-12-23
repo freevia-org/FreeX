@@ -76,15 +76,15 @@ public sealed class PageSetupSectionScopeTests
     }
 
     [Fact]
-    public void SetPageColor_WithCaretInFirstSection_MutatesFirstSectionNotFinal()
+    public void SetPageColor_WithCaretInFirstSection_UpdatesDocumentBackground()
     {
         var view = TwoSectionView();
         view.MoveCaretToBlockForTest(0, 0);
 
         view.SetPageColor("#ABCDEF");
 
-        view.Document.Sections[0].Page.BackgroundColorHex.Should().Be("#ABCDEF");
-        view.Document.Page.BackgroundColorHex.Should().BeNull(); // final section untouched
+        view.Document.Sections[0].Page.BackgroundColorHex.Should().BeNull();
+        view.Document.Page.BackgroundColorHex.Should().Be("#ABCDEF");
     }
 
     [Fact]
