@@ -65,6 +65,9 @@ jobs:
             x11-utils \
             xdotool \
             dbus-x11 \
+            at-spi2-core \
+            python3-pyatspi \
+            libglib2.0-bin \
             ibus-m17n \
             m17n-db \
             unzip \
@@ -162,6 +165,8 @@ jobs:
           # Exercise the native X11 input method and verify the saved DOCX, not just headless events.
           bash freew/tests/run-linux-ime-smoke.sh "$published/FreeW"
           echo "native_ibus_smoke_status=passed" >> "$evidence_path"
+          bash freew/tests/run-linux-accessibility-smoke.sh "$published/FreeW"
+          echo "native_atspi_smoke_status=passed" >> "$evidence_path"
 
           # Validate desktop integration assets.
           packaging_dir="freew/FreeW.App.Avalonia/Packaging/linux"

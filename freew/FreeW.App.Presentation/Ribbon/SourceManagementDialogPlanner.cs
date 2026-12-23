@@ -1,5 +1,6 @@
 using Free.Shared.AppServices;
 using FreeW.Core.Model;
+using System.Globalization;
 
 namespace FreeW.App.Presentation.Ribbon;
 
@@ -53,7 +54,8 @@ public enum SourceManagementSourceField
     Accessed,
     AccessedDay,
     AccessedMonth,
-    AccessedYear
+    AccessedYear,
+    LocaleId
 }
 
 public enum SourceManagementValidationTarget
@@ -81,6 +83,8 @@ public sealed record SourceManagementSourceEntry(
     string Accessed)
 {
     public string AccessedDay { get; init; } = string.Empty;
+
+    public string LocaleId { get; init; } = string.Empty;
 
     public string AccessedMonth { get; init; } = string.Empty;
 
@@ -217,6 +221,11 @@ public sealed record SourceManagementSourceEntry(
 }
 
 public sealed record SourceManagementSourceTypeChoice(SourceType Type, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record SourceManagementLocaleChoice(string Id, string Label)
 {
     public override string ToString() => Label;
 }
@@ -699,8 +708,25 @@ public static class SourceManagementDialogPlanner
             [SourceManagementSourceField.Accessed] = "Accessed:",
             [SourceManagementSourceField.AccessedDay] = "Day accessed:",
             [SourceManagementSourceField.AccessedMonth] = "Month accessed:",
-            [SourceManagementSourceField.AccessedYear] = "Year accessed:"
+            [SourceManagementSourceField.AccessedYear] = "Year accessed:",
+            [SourceManagementSourceField.LocaleId] = "Language:"
         };
+
+    public static IReadOnlyList<SourceManagementLocaleChoice> BuildLocaleChoices(string? currentId)
+    {
+        var choices = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+            .Where(culture => culture.LCID > 0 && culture.LCID < 65536 && culture.LCID != 4096)
+            .GroupBy(culture => culture.LCID)
+            .Select(group => group.OrderBy(culture => culture.Name, StringComparer.Ordinal).First())
+            .OrderBy(culture => culture.EnglishName, StringComparer.Ordinal)
+            .Select(culture => new SourceManagementLocaleChoice(
+                culture.LCID.ToString(CultureInfo.InvariantCulture), culture.EnglishName))
+            .ToList();
+        choices.Insert(0, new SourceManagementLocaleChoice(string.Empty, "Default"));
+        if (!string.IsNullOrEmpty(currentId) && !choices.Any(choice => choice.Id == currentId))
+            choices.Add(new SourceManagementLocaleChoice(currentId, $"LCID {currentId}"));
+        return choices;
+    }
 
     public static IReadOnlyList<SourceManagementSourceTypeChoice> BuildSourceTypeChoices() =>
         SourceTypeChoices.ToArray();
@@ -723,11 +749,13 @@ public static class SourceManagementDialogPlanner
         return BuildEntryFieldPlans(entry);
     }
 
-    public static IReadOnlyList<SourceManagementSourceFieldPlan> BuildEntryFieldPlans(SourceManagementSourceEntry entry)
+    public static IReadOnlyList<SourceManagementSourceFieldPlan> BuildEntryFieldPlans(
+        SourceManagementSourceEntry entry, bool includeLocale = false)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        return SourceFieldOrders[NormalizeSourceType(entry.Type)]
+        var fields = SourceFieldOrders[NormalizeSourceType(entry.Type)];
+        return (includeLocale || entry.LocaleId.Length > 0 ? fields.Append(SourceManagementSourceField.LocaleId) : fields)
             .Select(field => new SourceManagementSourceFieldPlan(
                 field,
                 SourceFieldLabels[field],
@@ -756,6 +784,7 @@ public static class SourceManagementDialogPlanner
             source?.Accessed ?? string.Empty)
         {
             AccessedDay = source?.AccessedDay ?? string.Empty,
+            LocaleId = source?.LocaleId ?? string.Empty,
             AccessedMonth = source?.AccessedMonth ?? string.Empty,
             AccessedYear = source?.AccessedYear ?? string.Empty,
             Institution = source?.Institution ?? string.Empty,
@@ -942,6 +971,8 @@ public static class SourceManagementDialogPlanner
             TrimmedValue(values, SourceManagementSourceField.Accessed))
         {
             AccessedDay = TrimmedValue(values, SourceManagementSourceField.AccessedDay),
+            LocaleId = values.ContainsKey(SourceManagementSourceField.LocaleId)
+                ? TrimmedValue(values, SourceManagementSourceField.LocaleId) : previousEntry?.LocaleId ?? string.Empty,
             AccessedMonth = TrimmedValue(values, SourceManagementSourceField.AccessedMonth),
             AccessedYear = TrimmedValue(values, SourceManagementSourceField.AccessedYear),
             Institution = TrimmedValue(values, SourceManagementSourceField.Institution),
@@ -1065,6 +1096,7 @@ public static class SourceManagementDialogPlanner
         return new Source
         {
             BibliographyXml = existing?.BibliographyXml,
+            LocaleId = NullIfWhiteSpace(entry.LocaleId),
             Tag = SourceTagIdentity.Canonicalize(entry.Tag),
             Type = type,
             Author = author.DisplayText,
@@ -1484,6 +1516,7 @@ public static class SourceManagementDialogPlanner
     private static bool SourcePayloadEquals(Source left, Source right) =>
         SourceTagIdentity.Equals(left.Tag, right.Tag)
         && left.Type == right.Type
+        && SourceValueEquals(left.LocaleId, right.LocaleId)
         && SourceValueEquals(left.Author, right.Author)
         && SourcePeopleEqual(left.PersonalAuthors, right.PersonalAuthors)
         && SourceValueEquals(left.CorporateAuthor, right.CorporateAuthor)
@@ -1741,6 +1774,7 @@ public static class SourceManagementDialogPlanner
             SourceManagementSourceField.AccessedDay => entry.AccessedDay,
             SourceManagementSourceField.AccessedMonth => entry.AccessedMonth,
             SourceManagementSourceField.AccessedYear => entry.AccessedYear,
+            SourceManagementSourceField.LocaleId => entry.LocaleId,
             _ => string.Empty
         };
 

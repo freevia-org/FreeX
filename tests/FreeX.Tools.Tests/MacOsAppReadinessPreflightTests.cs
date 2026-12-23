@@ -2715,7 +2715,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     NativeFileMenuItemId.BackstageAccount => _backstageAccountMenuItem,
                     private readonly NativeMenuItem _printMenuItem = new();
                     ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);
-                    _printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);
+                    _printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());
                     NativeFileMenuItemId.Print => _printMenuItem,
                     private readonly NativeMenuItem _printPreviewMenuItem = new();
                     ConfigureNativeFileMenuItem(_printPreviewMenuItem, NativeFileMenuItemId.PrintPreview);

@@ -8,7 +8,8 @@ public sealed record CitationFieldOptions(
     string Suffix = "",
     bool SuppressAuthor = false,
     bool SuppressYear = false,
-    bool SuppressTitle = false);
+    bool SuppressTitle = false,
+    string Volume = "");
 
 /// <summary>Edits supported citation switches without rewriting other sources or field switches.</summary>
 public static class CitationFieldEditing
@@ -42,6 +43,7 @@ public static class CitationFieldEditing
 
         var switches = new List<string>();
         if (options.Pages.Length > 0) switches.Add(@"\p " + Quote(options.Pages));
+        if (options.Volume.Length > 0) switches.Add(@"\v " + Quote(options.Volume));
         if (options.Prefix.Length > 0) switches.Add(@"\f " + Quote(options.Prefix));
         if (options.Suffix.Length > 0) switches.Add(@"\s " + Quote(options.Suffix));
         if (options.SuppressAuthor) switches.Add(@"\n");
@@ -73,7 +75,14 @@ public static class CitationFieldEditing
             }
 
             if (token.Value.Length != 2)
-                return null;
+            {
+                if (entries.Count == 0 || !token.Value.StartsWith(@"\v", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                var attached = entries[^1];
+                entries[^1] = attached with { Options = attached.Options with { Volume = token.Value[2..] } };
+                attached.Switches.Add((token.Start, token.Length));
+                continue;
+            }
             var kind = char.ToLowerInvariant(token.Value[1]);
             if (kind is 'l' or '*')
             {
@@ -97,7 +106,7 @@ public static class CitationFieldEditing
                 entry.Switches.Add((token.Start, token.Length));
                 continue;
             }
-            if (kind is not ('m' or 'p' or 'f' or 's') || ++i >= tokens.Length
+            if (kind is not ('m' or 'p' or 'f' or 's' or 'v') || ++i >= tokens.Length
                 || tokens[i].Value.StartsWith('\\'))
                 return null;
             var value = tokens[i];
@@ -112,6 +121,7 @@ public static class CitationFieldEditing
             entries[^1] = current with { Options = kind switch
             {
                 'p' => current.Options with { Pages = value.Value },
+                'v' => current.Options with { Volume = value.Value },
                 'f' => current.Options with { Prefix = value.Value },
                 _ => current.Options with { Suffix = value.Value }
             }};

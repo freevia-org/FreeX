@@ -1636,7 +1636,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                     paragraph,
                     placement.X,
                     placement.Y,
-                    paragraph.TabStops),
+                    paragraph.TabStops,
+                    placement.MaxWidthDip),
                 (paragraph, placement) => RenderParaWithBaseline(
                     dc,
                     paragraph,
@@ -1822,7 +1823,7 @@ public sealed partial class SlideCanvas : FrameworkElement
     private static void RenderParaWithTabs(
         DrawingContext dc, ResolvedParagraph para,
         double startX, double startY,
-        IReadOnlyList<ResolvedTabStop> tabStops) =>
+        IReadOnlyList<ResolvedTabStop> tabStops, double maxWidth) =>
         // Owns TextLayoutPlanner.PlanTabStops, TextLayoutPlanner.PlanTabLeaderFill(...),
         // and the former DrawTabLeaderWpf flow.
         TextNativeRenderSequence.RenderTabs(
@@ -1832,7 +1833,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             tabStops,
             (run, text, rightToLeft) => BuildNativeTextArtifact(
                 run, text, fontScale: 1.0, rightToLeft),
-            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)));
+            (artifact, x, y) => dc.DrawText(artifact, new Point(x, y)), maxWidth);
 
     /// <summary>
     /// Draws plain runs with authored DrawingML baseline offsets while keeping
@@ -2240,17 +2241,15 @@ public sealed partial class SlideCanvas : FrameworkElement
         ResolvedTextLayout text,
         LayoutRect shapeBounds)
     {
-        var placements = TextLayoutPlanner.PlanRunPlacements(
+        var placements = TextLayoutPlanner.PlanEffectRunPlacements(
             para,
             x,
-            0,
-            (run, rightToLeft) => BuildSingleRunFormattedText(
-                run,
-                0,
-                ToFlowDirection(rightToLeft)).Width);
+            (run, value, rightToLeft) => BuildSingleRunFormattedText(
+                run.WithText(value), 0,
+                ToFlowDirection(rightToLeft)).Width, maxWidth);
         foreach (var placement in placements)
         {
-            var run = para.Runs[placement.RunIndex];
+            var run = para.Runs[placement.RunIndex].WithText(placement.Text);
 
             var runFt2 = BuildSingleRunFormattedText(
                 run,

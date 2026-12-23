@@ -4350,8 +4350,18 @@ internal static partial class FreeWRibbonCommands
             var typeChoices = SourceManagementDialogPlanner.BuildSourceTypeChoices();
             var entry = SourceManagementDialogPlanner.ProjectEntry(source);
             var fields = SourceManagementDialogPlanner
-                .BuildEntryFieldPlans(entry)
+                .BuildEntryFieldPlans(entry, includeLocale: true)
+                .Where(plan => plan.Field != SourceManagementSourceField.LocaleId)
                 .ToDictionary(plan => plan.Field, plan => NewField(plan.Text));
+
+            var locales = SourceManagementDialogPlanner.BuildLocaleChoices(entry.LocaleId);
+            var localeBox = new System.Windows.Controls.ComboBox
+            {
+                ItemsSource = locales,
+                SelectedItem = locales.First(choice => choice.Id == entry.LocaleId),
+                MinWidth = 320,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
 
             SourceManagementSourceEntry? result = null;
             var dialog = new FreeWDialogWindow
@@ -4380,11 +4390,13 @@ internal static partial class FreeWRibbonCommands
                     ? choice.Type
                     : SourceType.Book;
 
-            SourceManagementSourceEntry CurrentEntry() =>
-                SourceManagementDialogPlanner.CreateEntry(
-                    SelectedType(),
-                    fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text),
-                    entry);
+            SourceManagementSourceEntry CurrentEntry()
+            {
+                var values = fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text);
+                values[SourceManagementSourceField.LocaleId] =
+                    (localeBox.SelectedItem as SourceManagementLocaleChoice)?.Id ?? string.Empty;
+                return SourceManagementDialogPlanner.CreateEntry(SelectedType(), values, entry);
+            }
 
             void EditPrimaryAuthor()
             {
@@ -4408,8 +4420,14 @@ internal static partial class FreeWRibbonCommands
             void RefreshFields()
             {
                 fieldPanel.Children.Clear();
-                foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry()))
+                foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry(), includeLocale: true))
                 {
+                    if (plan.Field == SourceManagementSourceField.LocaleId)
+                    {
+                        AddRow(fieldPanel, plan.Label, localeBox);
+                        continue;
+                    }
+
                     if (!fields.TryGetValue(plan.Field, out var box))
                     {
                         box = NewField(plan.Text);

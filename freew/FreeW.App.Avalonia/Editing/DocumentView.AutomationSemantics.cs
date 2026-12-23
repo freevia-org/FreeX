@@ -109,6 +109,34 @@ public sealed partial class DocumentView
 
     internal void AutomationFocusNode(DocumentAccessibilityNode node)
     {
+        if (node.StoryKind == DocumentAccessibilityStoryKind.Body && node.TablePath is { Count: > 0 })
+        {
+            var target = AutomationNestedParagraphNode(node);
+            if (target is not null && AutomationNestedParagraph(target) is { } paragraph)
+            {
+                var offset = Math.Max(0, target.TextStart);
+                var stop = _nestedCaretStops.Where(item => item.Block == target.BlockIndex
+                        && ReferenceEquals(item.Paragraph, paragraph))
+                    .OrderBy(item => Math.Abs(item.Offset - offset)).FirstOrDefault();
+                if (stop is not null)
+                {
+                    Focus();
+                    _nestedCaret = stop;
+                    _nestedAnchor = stop.Offset;
+                    _nestedAnchorParagraph = null;
+                    _nestedBlockAnchor = null;
+                    _nestedPendingFormat = null;
+                    _cellCaret = null;
+                    _cellAnchor = null;
+                    _hfCaret = null;
+                    ClearCellBlockSelection();
+                    InvalidateVisual();
+                    CaretMoved?.Invoke();
+                    ScrollToCaretRequested?.Invoke();
+                }
+            }
+            return;
+        }
         if (node.StoryKind != DocumentAccessibilityStoryKind.Body
             && AutomationHeaderFooterContext(node) is { } storyContext)
         {
@@ -187,6 +215,19 @@ public sealed partial class DocumentView
     {
         if (!IsKeyboardFocusWithin)
             return false;
+        if (node.StoryKind == DocumentAccessibilityStoryKind.Body && node.TablePath is { Count: > 0 })
+        {
+            if (_nestedCaret is not { } caret || caret.Block != node.BlockIndex)
+                return false;
+            if (AutomationNestedParagraph(node) is { } paragraph)
+                return ReferenceEquals(caret.Paragraph, paragraph)
+                    && (!IsAutomationTextRangeNode(node.Kind)
+                        || caret.Offset >= node.TextStart && caret.Offset < node.TextStart + node.TextLength);
+            return node.SemanticChildren.Any(child => AutomationNodeHasKeyboardFocus(child));
+        }
+        if (_nestedCaret is not null && node.Kind is DocumentAccessibilityNodeKind.Table
+            or DocumentAccessibilityNodeKind.TableRow or DocumentAccessibilityNodeKind.TableCell)
+            return node.SemanticChildren.Any(child => AutomationNodeHasKeyboardFocus(child));
         if (node.StoryKind != DocumentAccessibilityStoryKind.Body)
         {
             if (_hfCaret is not { } headerFooterCaret
@@ -331,6 +372,8 @@ public sealed partial class DocumentView
 
     private Rect AutomationNodeBoundsLocal(DocumentAccessibilityNode node)
     {
+        if (node.StoryKind == DocumentAccessibilityStoryKind.Body && node.TablePath is { Count: > 0 })
+            return AutomationNestedBounds(node);
         var rectangles = new List<Rect>();
         if (node.StoryKind != DocumentAccessibilityStoryKind.Body
             && node.Kind is DocumentAccessibilityNodeKind.Paragraph
@@ -454,6 +497,67 @@ public sealed partial class DocumentView
             var childBounds = AutomationNodeBoundsLocal(child);
             if (childBounds.Width > 0 && childBounds.Height > 0)
                 rectangles.Add(childBounds);
+        }
+        return UnionRectangles(rectangles);
+    }
+
+    private Paragraph? AutomationNestedParagraph(DocumentAccessibilityNode node)
+    {
+        if (node.TablePath is not { Count: > 0 } path || node.ParagraphIndex < 0
+            || node.BlockIndex < 0 || node.BlockIndex >= _doc.Blocks.Count || _doc.Blocks[node.BlockIndex] is not Table table)
+            return null;
+        foreach (var step in path)
+        {
+            if (step.RowIndex < 0 || step.RowIndex >= table.Rows.Count || step.CellIndex < 0
+                || step.CellIndex >= table.Rows[step.RowIndex].Cells.Count)
+                return null;
+            var cell = table.Rows[step.RowIndex].Cells[step.CellIndex];
+            if (step.TableIndex < 0 || step.TableIndex >= cell.NestedTables.Count)
+                return null;
+            table = cell.NestedTables[step.TableIndex];
+        }
+        if (TableGridProjection.At(table, node.RowIndex, node.ColumnIndex) is not { } projected
+            || node.ParagraphIndex >= projected.Cell.Paragraphs.Count)
+            return null;
+        return projected.Cell.Paragraphs[node.ParagraphIndex];
+    }
+
+    private static DocumentAccessibilityNode? AutomationNestedParagraphNode(DocumentAccessibilityNode node)
+    {
+        if (node.ParagraphIndex >= 0)
+            return node;
+        foreach (var child in node.SemanticChildren)
+            if (AutomationNestedParagraphNode(child) is { } paragraph)
+                return paragraph;
+        return null;
+    }
+
+    private Rect AutomationNestedBounds(DocumentAccessibilityNode node)
+    {
+        var path = node.TablePath!;
+        bool SamePath(IReadOnlyList<NestedCellStep> candidate) => candidate.Count == path.Count
+            && candidate.Select((step, index) => step.Row == path[index].RowIndex
+                && step.Cell == path[index].CellIndex && step.TableIndex == path[index].TableIndex).All(match => match);
+        if (node.Kind is DocumentAccessibilityNodeKind.Table or DocumentAccessibilityNodeKind.TableRow or DocumentAccessibilityNodeKind.TableCell)
+            return UnionRectangles(_nestedAutomationCells.Where(cell => cell.Block == node.BlockIndex && SamePath(cell.Path)
+                    && (node.RowIndex < 0 || cell.Row == node.RowIndex)
+                    && (node.ColumnIndex < 0 || cell.Column == node.ColumnIndex))
+                .Select(cell => cell.Bounds).ToList());
+        var rectangles = new List<Rect>();
+        if (node.Kind is DocumentAccessibilityNodeKind.Paragraph or DocumentAccessibilityNodeKind.Heading
+                or DocumentAccessibilityNodeKind.TextRun or DocumentAccessibilityNodeKind.Hyperlink
+                or DocumentAccessibilityNodeKind.ContentControl && AutomationNestedParagraph(node) is { } paragraph)
+        {
+            var start = node.TextStart;
+            var end = start + node.TextLength;
+            rectangles.AddRange(_nestedAutomationText.Where(text => ReferenceEquals(text.Paragraph, paragraph)
+                    && (start < 0 || text.Start < end && text.Start + text.Length > start))
+                .Select(text => text.Bounds));
+        }
+        foreach (var child in node.SemanticChildren)
+        {
+            var bounds = AutomationNodeBoundsLocal(child);
+            if (bounds.Width > 0 && bounds.Height > 0) rectangles.Add(bounds);
         }
         return UnionRectangles(rectangles);
     }

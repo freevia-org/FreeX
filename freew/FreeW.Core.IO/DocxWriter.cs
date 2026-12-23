@@ -10049,6 +10049,7 @@ public static partial class DocxWriter
                 element.Add(authorElement);
 
             AddBibliographyField(element, "Title", source.Title);
+            AddBibliographyField(element, "LCID", source.LocaleId);
             AddBibliographyField(element, "BookTitle", source.BookTitle);
             AddBibliographyField(element, "ConferenceName", source.ConferenceName);
             AddBibliographyField(element, "Year", source.Year);

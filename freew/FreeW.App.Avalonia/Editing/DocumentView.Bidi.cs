@@ -15,39 +15,84 @@ public sealed partial class DocumentView
     private readonly record struct BidiElement(int Start, int Length, double X, double Width, bool Rtl);
     private sealed record BidiLine(TextLayout Layout, BidiElement[] Elements,
         Dictionary<IBrush, RunFormatting> Formats, TrackedShapeLine? Tracking = null);
+    private IReadOnlyDictionary<string, string>? _bidiRevisionColors;
 
-    private static bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
+    private bool CanShapeBidi(IReadOnlyList<Cell> cells, int start, int end, bool rtl)
     {
         if (start >= end) return false;
         var hasRtl = rtl;
+        var visibleCount = 0;
+        var hasHiddenRevision = false;
         for (var i = start; i < end; i++)
         {
             var cell = cells[i];
+            if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
+                || cell.Control is not null || cell.EquationElement is not null
+                || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
+            if (!CurrentReviewDisplayPolicy.IsRevisionTextVisible(cell.Revision))
+            {
+                hasHiddenRevision = true;
+                continue;
+            }
+            visibleCount++;
             hasRtl |= cell.Ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff';
-            if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
-                || cell.Revision != RevisionKind.None || cell.Control is not null || cell.EquationElement is not null
-                || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
         }
-        return hasRtl;
+        if (!hasRtl || visibleCount == 0) return false;
+        if (!hasHiddenRevision) return true;
+
+        var offsets = VisibleBidiOffsets(cells, start, end);
+        var text = new string(offsets.Select(i => cells[i].Ch).ToArray());
+        var elements = StringInfo.ParseCombiningCharacters(text);
+        for (var i = 0; i < elements.Length; i++)
+        {
+            var limit = i + 1 < elements.Length ? elements[i + 1] : text.Length;
+            for (var j = elements[i] + 1; j < limit; j++)
+                if (offsets[j] != offsets[j - 1] + 1)
+                    return false; // A hidden revision splits a grapheme; retain the ordinary layout path.
+        }
+        return true;
     }
+
+    private int[] VisibleBidiOffsets(IReadOnlyList<Cell> cells, int start, int end) =>
+        Enumerable.Range(start, end - start)
+            .Where(i => CurrentReviewDisplayPolicy.IsRevisionTextVisible(cells[i].Revision)).ToArray();
 
     private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl, double justifyWidth = 0)
     {
-        var text = new string(Enumerable.Range(start, end - start).Select(i => cells[i].Ch).ToArray());
+        var offsets = VisibleBidiOffsets(cells, start, end);
+        var text = new string(offsets.Select(i => cells[i].Ch).ToArray());
         RunFormatting FormatAt(int index)
         {
             var cell = cells[index];
             var formatting = LayoutMetricFormatting(cell.Fmt);
-            return cell.Link is { HasTarget: true }
-                ? formatting with
+            if (cell.Link is { HasTarget: true })
+                formatting = formatting with
                 {
                     ColorHex = string.IsNullOrWhiteSpace(formatting.ColorHex) ? HyperlinkColorHex : formatting.ColorHex,
                     Underline = true
-                }
-                : formatting;
+                };
+            var policy = CurrentReviewDisplayPolicy;
+            if (policy.RevisionDecision(cell.Revision).IsRevisionStylingApplied)
+            {
+                _bidiRevisionColors ??= ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+                formatting = formatting with
+                {
+                    ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(_bidiRevisionColors, cell.RevisionAuthor)
+                };
+            }
+            else if (cell.FormatRevision is { } revision && policy.ShouldHighlightFormattingChanges
+                && string.IsNullOrWhiteSpace(formatting.ColorHex))
+            {
+                _bidiRevisionColors ??= ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+                formatting = formatting with
+                {
+                    ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(_bidiRevisionColors, revision.Author)
+                };
+            }
+            return formatting;
         }
-        var fmt = FormatAt(start);
+        var fmt = FormatAt(offsets[0]);
         static Typeface Face(RunFormatting f) => new(
             f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
@@ -62,13 +107,13 @@ public sealed partial class DocumentView
         }
         var baseBrush = SpanBrush(fmt);
         var spans = new List<ValueSpan<TextRunProperties>>();
-        for (var index = start; index < end;)
+        for (var index = 0; index < offsets.Length;)
         {
-            var runFmt = FormatAt(index);
+            var runFmt = FormatAt(offsets[index]);
             var next = index + 1;
-            while (next < end && FormatAt(next) == runFmt) next++;
+            while (next < offsets.Length && FormatAt(offsets[next]) == runFmt) next++;
             if (runFmt != fmt)
-                spans.Add(new ValueSpan<TextRunProperties>(index - start, next - index,
+                spans.Add(new ValueSpan<TextRunProperties>(index, next - index,
                     new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt))));
             index = next;
         }
@@ -80,7 +125,7 @@ public sealed partial class DocumentView
                 applyCharacterSpacing: false)
             : null;
         var starts = StringInfo.ParseCombiningCharacters(text);
-        var elements = new BidiElement[starts.Length];
+        var elements = new List<BidiElement>(end - start);
         for (var i = 0; i < starts.Length; i++)
         {
             var length = (i + 1 < starts.Length ? starts[i + 1] : text.Length) - starts[i];
@@ -90,9 +135,29 @@ public sealed partial class DocumentView
             for (var b = 1; b < bounds.Count; b++) rect = rect.Union(bounds[b].Rectangle);
             if (tracking is not null)
                 rect = tracking.MapBounds(rect, starts[i]);
-            elements[i] = new BidiElement(starts[i], length, rect.X, rect.Width, direction);
+            elements.Add(new BidiElement(offsets[starts[i]] - start, length, rect.X, rect.Width, direction));
         }
-        return new BidiLine(layout, elements, formats, tracking);
+        // Keep one zero-width entry per hidden source character so placement and editing offsets
+        // remain aligned with the document, without putting hidden text in the shaped layout.
+        if (offsets.Length != end - start)
+        {
+            var visible = elements.ToArray();
+            for (var index = start; index < end; index++)
+            {
+                var insertion = Array.BinarySearch(offsets, index);
+                if (insertion >= 0) continue;
+                insertion = ~insertion;
+                var neighbor = insertion < offsets.Length
+                    ? visible.First(e => e.Start == offsets[insertion] - start)
+                    : visible[^1];
+                var x = insertion < offsets.Length
+                    ? (neighbor.Rtl ? neighbor.X + neighbor.Width : neighbor.X)
+                    : (neighbor.Rtl ? neighbor.X : neighbor.X + neighbor.Width);
+                elements.Add(new BidiElement(index - start, 1, x, 0, neighbor.Rtl));
+            }
+            elements.Sort((a, b) => a.Start.CompareTo(b.Start));
+        }
+        return new BidiLine(layout, elements.ToArray(), formats, tracking);
     }
 
     private static void MeasureBidiElements(BidiLine line, double[] measured, int start)
@@ -115,6 +180,8 @@ public sealed partial class DocumentView
             var start = starts[s];
             var end = s + 1 < starts.Length ? starts[s + 1] : to;
             var fragment = fragments.First(f => Math.Abs(f.LeftDip - fit.Starts[start]) < 0.01);
+            if (VisibleBidiOffsets(cells, start, end).Length == 0)
+                continue;
             var line = ShapeBidiLine(cells, start, end, rtl);
             var width = line.Elements.Max(e => e.X + e.Width);
             if (starts.Length == 1)
@@ -157,11 +224,24 @@ public sealed partial class DocumentView
         return caretX;
     }
 
-    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, RunFormatting fmt, bool rtl)
+    private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, Paragraph paragraph, bool rtl, bool forceBold)
     {
         if (items.Count == 0 || items.Any(item => item.Hidden || item.EmbeddedObject is not null
-                || item.Control is not null || item.IsHardBreak || item.Equation is not null)) return null;
-        var cells = items.Select(item => new Cell(item.Ch, fmt)).ToArray();
+                || item.Control is not null || item.IsHardBreak || item.Equation is not null
+                || item.SourceLength != 1 || item.RunIndex < 0 || item.RunIndex >= paragraph.Runs.Count)) return null;
+        var cells = new Cell[items.Count];
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var run = paragraph.Runs[item.RunIndex];
+            if (run.FieldKind != RunFieldKind.None || run.ComplexField is not null
+                || run.FootnoteId is not null || run.EndnoteId is not null) return null;
+            LinkInfo? link = !string.IsNullOrEmpty(run.HyperlinkUrl) || !string.IsNullOrEmpty(run.HyperlinkAnchor)
+                ? new LinkInfo(run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip) : null;
+            cells[index] = new Cell(item.Ch, ResolveCellRunFmt(run, paragraph, forceBold),
+                CommentId: run.CommentId, Revision: run.Revision, RevisionAuthor: run.RevisionAuthor,
+                Link: link, FormatRevision: run.FormatRevision);
+        }
         return CanShapeBidi(cells, 0, cells.Length, rtl) ? ShapeBidiLine(cells, 0, cells.Length, rtl) : null;
     }
 

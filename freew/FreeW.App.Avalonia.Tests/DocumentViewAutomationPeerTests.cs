@@ -21,6 +21,46 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewAutomationPeerTests
 {
+    [Fact]
+    public async Task Nested_table_automation_uses_its_own_geometry_and_caret()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var outer = Table.Create(1, 1);
+            var first = Table.Create(1, 1);
+            first.Rows[0].Cells[0] = new TableCell("First nested");
+            var second = Table.Create(1, 1);
+            second.Rows[0].Cells[0] = new TableCell("");
+            var paragraph = second.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("Second "));
+            paragraph.Runs.Add(new Run("target"));
+            outer.Rows[0].Cells[0].NestedTables.Add(first);
+            outer.Rows[0].Cells[0].NestedTables.Add(second);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 2000));
+
+            var nodes = view.AutomationSemanticTree().ById.Values;
+            var a = nodes.Single(node => node.Kind == DocumentAccessibilityNodeKind.Paragraph && node.Value == "First nested");
+            var b = nodes.Single(node => node.Kind == DocumentAccessibilityNodeKind.Paragraph && node.Value == "Second target");
+            a.TablePath!.Single().TableIndex.Should().Be(0);
+            b.TablePath!.Single().TableIndex.Should().Be(1);
+            var firstBounds = view.AutomationNodeBounds(a);
+            var secondBounds = view.AutomationNodeBounds(b);
+            firstBounds.Width.Should().BeGreaterThan(0);
+            secondBounds.Y.Should().BeGreaterThan(firstBounds.Y);
+            var run = b.SemanticChildren.Single(node => node.Kind == DocumentAccessibilityNodeKind.TextRun && node.Value == "target");
+            view.AutomationFocusNode(run);
+            view.NestedCaretTextForTest.Should().Be("Second target");
+            view.NestedCaretOffsetForTest.Should().Be(7);
+        });
+        ran.Should().BeTrue();
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
