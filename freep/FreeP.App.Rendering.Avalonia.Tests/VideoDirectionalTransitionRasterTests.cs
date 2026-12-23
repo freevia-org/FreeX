@@ -18,6 +18,27 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.Horizontal)]
+    [InlineData(TransitionDirection.Vertical)]
+    public async Task RandomBarRevealsShuffledBandsOnAuthoredAxis(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.RandomBar, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.25 });
+            bool horizontal = direction == TransitionDirection.Horizontal;
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, horizontal ? 40 : 18, horizontal ? 18 : 40));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, horizontal ? 40 : 54, horizontal ? 54 : 40));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionKind.Wheel, 1)]
     [InlineData(TransitionKind.Wheel, 4)]
     [InlineData(TransitionKind.WheelReverse, 1)]

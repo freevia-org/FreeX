@@ -123,8 +123,12 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     }
                     break;
                 case TransitionKind.Blinds:
-                    var blinds = (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
-                        .Sample(progress, bounds.Width, bounds.Height);
+                case TransitionKind.RandomBar:
+                    var blinds = frame.Kind == TransitionKind.RandomBar
+                        ? (frame.RandomBarPlan ?? throw new InvalidDataException("Missing RandomBar plan."))
+                            .Sample(progress, bounds.Width, bounds.Height)
+                        : (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
+                            .Sample(progress, bounds.Width, bounds.Height);
                     var blindMask = new GeometryGroup { FillRule = FillRule.NonZero };
                     foreach (var rect in blinds)
                         if (rect.Width > 0 && rect.Height > 0)
