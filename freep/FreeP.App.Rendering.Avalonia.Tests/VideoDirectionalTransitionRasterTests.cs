@@ -18,6 +18,32 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionKind.Wheel, 1)]
+    [InlineData(TransitionKind.Wheel, 4)]
+    [InlineData(TransitionKind.WheelReverse, 1)]
+    [InlineData(TransitionKind.WheelReverse, 4)]
+    public async Task WheelRevealsInAuthoredDirectionAndSpokes(TransitionKind kind, int spokes)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = kind, WheelSpokeCount = spokes };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            bool reverse = kind == TransitionKind.WheelReverse;
+            var blue = new byte[] { 255, 0, 0, 255 };
+            var red = new byte[] { 0, 0, 255, 255 };
+            Assert.Equal(blue, Pixel(middle, reverse ? 36 : 60, 18));
+            Assert.Equal(red, Pixel(middle, reverse ? 60 : 36, 18));
+            Assert.Equal(spokes == 1 ? blue : red, Pixel(middle, reverse ? 18 : 78, 36));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]
     public async Task BlindsRevealAlongAuthoredAxis(TransitionDirection direction)

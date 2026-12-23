@@ -92,6 +92,36 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                     using (context.PushGeometryClip(mask))
                         context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     break;
+                case TransitionKind.Wheel:
+                case TransitionKind.WheelReverse:
+                    var wheel = (frame.WheelPlan ?? throw new InvalidDataException("Missing Wheel plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    if (wheel.IsFullyOpen)
+                        context.DrawImage(to, bounds);
+                    else if (!wheel.IsCollapsed)
+                    {
+                        var wheelMask = new GeometryGroup { FillRule = FillRule.NonZero };
+                        foreach (var arc in wheel.Arcs)
+                        {
+                            var figure = new PathFigure { StartPoint = new Point(arc.Center.X, arc.Center.Y), IsClosed = true, IsFilled = true };
+                            figure.Segments ??= [];
+                            figure.Segments.Add(new LineSegment { Point = new Point(arc.Start.X, arc.Start.Y) });
+                            figure.Segments.Add(new ArcSegment
+                            {
+                                Point = new Point(arc.End.X, arc.End.Y), Size = new Size(arc.Radius, arc.Radius),
+                                RotationAngle = 0, IsLargeArc = arc.IsLargeArc,
+                                SweepDirection = arc.IsClockwise ? SweepDirection.Clockwise : SweepDirection.CounterClockwise
+                            });
+                            var path = new PathGeometry();
+                            path.Figures ??= [];
+                            path.Figures.Add(figure);
+                            wheelMask.Children.Add(path);
+                        }
+                        using (context.PushGeometryClip(wheelMask))
+                            context.DrawImage(to, bounds);
+                    }
+                    break;
                 case TransitionKind.Blinds:
                     var blinds = (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
                         .Sample(progress, bounds.Width, bounds.Height);
