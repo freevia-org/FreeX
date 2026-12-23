@@ -72,7 +72,7 @@ public sealed class InsertTabDepthTests
     }
 
     [Fact]
-    public void Blank_page_command_inserts_two_page_breaks_as_one_undo_step()
+    public void Blank_page_command_at_document_start_is_one_undo_step()
     {
         var view = ViewWith();
         var before = view.Document.Blocks.Count;
@@ -80,16 +80,14 @@ public sealed class InsertTabDepthTests
 
         Exec(registry, "freew.blank-page");
 
-        view.Document.Blocks.Count.Should().Be(before + 2);
-        view.Document.Blocks
-            .Skip(1)
-            .Take(2)
-            .OfType<Paragraph>()
-            .All(p => p.Formatting.PageBreakBefore)
-            .Should().BeTrue("a blank page is represented by the shared two-break model operation");
+        view.Document.Blocks.Count.Should().Be(before + 1);
+        var paragraphs = view.Document.Blocks.OfType<Paragraph>().ToArray();
+        paragraphs[0].PlainText.Should().BeEmpty();
+        paragraphs[1].PlainText.Should().Be("Body paragraph");
+        paragraphs[1].Formatting.PageBreakBefore.Should().BeTrue();
 
         view.Undo();
-        view.Document.Blocks.Count.Should().Be(before, "blank-page undo removes both inserted page breaks");
+        view.Document.Blocks.Count.Should().Be(before, "blank-page undo restores the original paragraph");
     }
 
     [Fact]
