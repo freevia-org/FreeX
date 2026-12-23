@@ -303,7 +303,7 @@ internal sealed class PrintPreviewDialog : Window
         _pageNumber.Text = (_currentPage + 1).ToString();
         _previous.IsEnabled = _currentPage > 0;
         _next.IsEnabled = _currentPage + 1 < _preview.PageCount;
-        _zoomLabel.Text = $"{Math.Round(_scale * 100):0}%";
+        _zoomLabel.Text = _scale.ToString("P0", System.Globalization.CultureInfo.CurrentCulture);
         _fitPage.IsChecked = _fitMode == PreviewFitMode.Page;
         _fitWidth.IsChecked = _fitMode == PreviewFitMode.Width;
     }
