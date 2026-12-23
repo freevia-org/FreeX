@@ -188,11 +188,12 @@ public static partial class BuiltInFunctions
         int rowNum = (int)dRow; int colNum = (int)dCol;
         if (rowNum < 1 || rowNum > (int)CellAddress.MaxRow ||
             colNum < 1 || colNum > (int)CellAddress.MaxCol) return ErrorValue.Value;
-        double rawAbsNum = args.Count > 2 && args[2] is not BlankValue ? ToNumber(args[2]) : 1;
+        double rawAbsNum = args.Count > 2 ? ToNumber(args[2]) : 1;
         if (!double.IsFinite(rawAbsNum)) return ErrorValue.Value;
         int absNum = (int)rawAbsNum;
         if (absNum is not (1 or 2 or 3 or 4)) return ErrorValue.Value;
-        bool useA1 = args.Count < 4 || args[3] is BlankValue || ToBool(args[3]);
+        bool useA1 = true;
+        if (args.Count > 3 && !TryDirectLogicalBool(args[3], out useA1)) return ErrorValue.Value;
         string? sheetText = args.Count > 4 && args[4] is not BlankValue ? ToText(args[4]) : null;
         string colLetter = CellAddress.NumberToColumnName((uint)colNum);
         bool colAbs = absNum is 1 or 3;
@@ -200,8 +201,8 @@ public static partial class BuiltInFunctions
         string addr = useA1
             ? $"{(colAbs ? "$" : "")}{colLetter}{(rowAbs ? "$" : "")}{rowNum}"
             : $"{(rowAbs ? $"R{rowNum}" : $"R[{rowNum}]")}{(colAbs ? $"C{colNum}" : $"C[{colNum}]")}";
-        if (!string.IsNullOrEmpty(sheetText))
-            addr = $"{FormatAddressSheetText(sheetText)}!{addr}";
+        if (sheetText is not null)
+            addr = $"{(sheetText.Length == 0 ? "" : FormatAddressSheetText(sheetText))}!{addr}";
         return new TextValue(addr);
     }
 
