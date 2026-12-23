@@ -832,6 +832,26 @@ public static partial class DocxWriter
         var headerCount = 0;
         var footerCount = 0;
         var linkRequiredSlots = CollectLinkRequiredHeaderFooters(document);
+        var watermarkResets = new HashSet<(PageSettings Page, HeaderFooterType Type)>();
+        var inheritedWatermarks = new HashSet<HeaderFooterType>();
+        var orderedPages = document.Blocks.OfType<Paragraph>()
+            .Where(p => p.SectionBreak is not null)
+            .Select(p => p.SectionBreak!.Page).Append(document.Page);
+        foreach (var page in orderedPages)
+        {
+            foreach (var type in new[] { HeaderFooterType.Default, HeaderFooterType.Even, HeaderFooterType.First })
+            {
+                if (ResolveWordVisibleWatermark(page) is not null)
+                {
+                    if (type == HeaderFooterType.Default
+                        || type == HeaderFooterType.Even && page.DifferentOddEvenPages
+                        || type == HeaderFooterType.First && page.DifferentFirstPage)
+                        inheritedWatermarks.Add(type);
+                }
+                else if (inheritedWatermarks.Remove(type))
+                    watermarkResets.Add((page, type));
+            }
+        }
 
         void AddSlot(Section? section, SectionHeadersFooters hf, PageSettings page, bool legacyFinal)
         {
@@ -846,7 +866,8 @@ public static partial class DocxWriter
                 // precisely to STOP inheriting an earlier section's content ("Link to Previous" off). Without
                 // its own reference Word (and our reader) would treat the section as linked again.
                 var keepsSectionUnlinked = content is not null && linkRequiredSlots.Contains(content);
-                if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked)
+                var resetsWatermark = isHeader && watermarkResets.Contains((page, type));
+                if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked && !resetsWatermark)
                     return;
                 content ??= new HeaderFooter();
                 int index;
@@ -911,11 +932,13 @@ public static partial class DocxWriter
             // A section whose own flag is off normally drops its even/first header/footer, with one exception:
             // when a LATER section turns the flag on and is linked to previous it inherits exactly that part,
             // so dropping it would silently blank the later section after a save/reopen (linkRequiredSlots).
-            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!))
+            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!)
+                || watermarkResets.Contains((page, HeaderFooterType.Even)))
                 AddPart(isHeader: true, HeaderFooterType.Even, hf.EvenHeader);
             if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenFooter!))
                 AddPart(isHeader: false, HeaderFooterType.Even, hf.EvenFooter);
-            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!))
+            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!)
+                || watermarkResets.Contains((page, HeaderFooterType.First)))
                 AddPart(isHeader: true, HeaderFooterType.First, hf.FirstHeader);
             if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstFooter!))
                 AddPart(isHeader: false, HeaderFooterType.First, hf.FirstFooter);
