@@ -10,6 +10,23 @@ namespace FreeP.App.Host.Tests;
 public sealed class SharedShapeGeometryBuilderTests
 {
     [StaFact]
+    public void AdjustedPolygonPresets_WpfUsesAuthoredGuides()
+    {
+        foreach (var (kind, adjustment, inside, outside) in new[]
+        {
+            (DrawingShapeKind.Hexagon, 10000d, new System.Windows.Point(20, 2), new System.Windows.Point(2, 2)),
+            (DrawingShapeKind.Octagon, 40000d, new System.Windows.Point(30, 12), new System.Windows.Point(10, 10))
+        })
+        {
+            var geometry = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, 200, 100),
+                new Dictionary<string, double> { ["adj"] = adjustment });
+            var native = Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(geometry);
+            native.FillContains(inside).Should().BeTrue();
+            native.FillContains(outside).Should().BeFalse();
+        }
+    }
+
+    [StaFact]
     public void CustomPathEffectCoverage_UnionsOppositeWinding()
     {
         static Free.Shared.Drawing.ShapeGeometry Rectangle(bool reverse)

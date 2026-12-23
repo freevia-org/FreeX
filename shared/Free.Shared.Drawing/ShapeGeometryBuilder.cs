@@ -73,8 +73,7 @@ public static class ShapeGeometryBuilder
             DrawingShapeKind.Parallelogram => Parallelogram(rect, adjustments),
             DrawingShapeKind.Trapezoid => Trapezoid(rect, adjustments),
             DrawingShapeKind.Pentagon => Polygon(rect, [(0.5, 0), (1, 0.38), (0.82, 1), (0.18, 1), (0, 0.38)]),
-            DrawingShapeKind.Hexagon => Polygon(rect, [(0.25, 0), (0.75, 0), (1, 0.5), (0.75, 1), (0.25, 1), (0, 0.5)]),
-            DrawingShapeKind.Octagon => Polygon(rect, [(0.3, 0), (0.7, 0), (1, 0.3), (1, 0.7), (0.7, 1), (0.3, 1), (0, 0.7), (0, 0.3)]),
+            DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon => PolygonPreset(kind, rect, adjustments),
             DrawingShapeKind.Cross or DrawingShapeKind.PlusSign => Plus(rect, adjustments),
             DrawingShapeKind.RightArrow => Arrow(rect, adjustments, DrawingShapeKind.RightArrow),
             DrawingShapeKind.LeftArrow => Arrow(rect, adjustments, DrawingShapeKind.LeftArrow),
@@ -247,6 +246,16 @@ public static class ShapeGeometryBuilder
     }
 
     private static ShapeGeometry Rectangle(LayoutRect rect) => Single(RectangleContour(rect));
+
+    private static ShapeGeometry PolygonPreset(
+        DrawingShapeKind kind, LayoutRect rect, IReadOnlyDictionary<string, double>? adjustments)
+    {
+        var sites = PresetShapeAdjustmentMath.PolygonConnectionSites(kind, rect, adjustments);
+        // Outline order differs from cxnLst order.
+        int[] order = kind == DrawingShapeKind.Hexagon ? [3, 4, 5, 0, 1, 2] : [5, 6, 7, 0, 1, 2, 3, 4];
+        var segments = order.Skip(1).Select(index => ShapeSegment.LineTo(sites[index])).ToArray();
+        return Single(new ShapeContour(sites[order[0]], segments, Closed: true, Filled: true));
+    }
 
     private static ShapeGeometry Triangle(
         LayoutRect rect,
