@@ -4765,7 +4765,7 @@ public sealed partial class DocumentView : Control
         // The live Avalonia layout has already resolved page ownership, field text, wrapping, and
         // note bands. Carry those same text regions into the PDF model so export does not silently
         // lose document chrome that Print Preview visibly shows.
-        void AddTextRegion(string text, RunFormatting fmt, double xDip, double yDip)
+        void AddTextRegion(string text, RunFormatting fmt, double xDip, double yDip, double lineHeight = 0)
         {
             if (string.IsNullOrEmpty(text))
                 return;
@@ -4779,7 +4779,13 @@ public sealed partial class DocumentView : Control
             var fontSizePt = fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
                 ? sourceFontSizePt * SuperSubScale : sourceFontSizePt;
             var xPt = PdfPageX(xDip);
-            var yWithinPagePx = yDip - _surfacePlan.PageTopDip(pageIndex);
+            var scriptOffset = fmt.VerticalAlign switch
+            {
+                VerticalAlign.Superscript => lineHeight * SuperYRaiseFraction,
+                VerticalAlign.Subscript => lineHeight * SubYLowerFraction,
+                _ => 0
+            };
+            var yWithinPagePx = yDip + scriptOffset - _surfacePlan.PageTopDip(pageIndex);
             var yPt = pageHeightPt - (yWithinPagePx / PxPerPoint + fontSizePt) + fmt.PositionPt;
             var face = (fmt.Bold, fmt.Italic) switch
             {
@@ -4913,9 +4919,9 @@ public sealed partial class DocumentView : Control
             }
 
             var textWidth = string.IsNullOrEmpty(item.Text)
-                ? 0 : Build(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+                ? 0 : BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
             var alignedX = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, textWidth, isLast: true);
-            AddTextRegion(item.Text, item.Fmt, alignedX, item.Y);
+            AddTextRegion(item.Text, item.Fmt, alignedX, item.Y, item.LineHeight);
             if (item.Link is { HasTarget: true } link && textWidth > 0)
             {
                 var pageIndex = PageIndexFromPageSpaceY(item.Y);
@@ -4978,7 +4984,7 @@ public sealed partial class DocumentView : Control
                 var decision = reviewPolicy.RevisionDecision(item.SourceRun?.Revision ?? RevisionKind.None);
                 var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, item.SourceRun?.RevisionAuthor);
                 var format = decision.IsRevisionStylingApplied ? item.Fmt with { ColorHex = colorHex } : item.Fmt;
-                AddTextRegion(item.Text, format, item.X, item.Y);
+                AddTextRegion(item.Text, format, item.X, item.Y, item.LineHeight);
                 var page = PageIndexFromPageSpaceY(item.Y);
                 if (decision.IsRevisionStylingApplied && page >= 0 && item.Text.Length > 0)
                 {
@@ -9728,7 +9734,7 @@ public sealed partial class DocumentView : Control
                     ? segment.Width
                     : string.IsNullOrEmpty(segment.Text)
                         ? 0
-                        : Build(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+                        : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
 
             double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
             {
@@ -9745,7 +9751,7 @@ public sealed partial class DocumentView : Control
                     if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
                     {
                         if (separator < offset + text.Length)
-                            return width + (separator == offset ? 0 : Build(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
+                            return width + (separator == offset ? 0 : BuildForLayout(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
                         offset += text.Length;
                     }
                     width += SegmentWidth(segment);
@@ -16331,7 +16337,7 @@ public sealed partial class DocumentView : Control
 
                 if (string.IsNullOrEmpty(item.Text))
                     continue;
-                var ft = Build(item.Text, item.Fmt);
+                var ft = BuildForLayout(item.Text, item.Fmt);
                 var alignOffset = AlignmentOffset(item.Alignment, item.AvailableWidth,
                     ft.WidthIncludingTrailingWhitespace, isLast: true);
                 var baselineOffsetDip = RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint);
@@ -16347,7 +16353,14 @@ public sealed partial class DocumentView : Control
                             item.LineHeight > 0 ? item.LineHeight : ft.Height));
                 }
 
-                DrawTextWithEffects(context, ft, item.Fmt, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
+                var scriptOffset = item.Fmt.VerticalAlign switch
+                {
+                    VerticalAlign.Superscript => item.LineHeight * SuperYRaiseFraction,
+                    VerticalAlign.Subscript => item.LineHeight * SubYLowerFraction,
+                    _ => 0
+                };
+                DrawTextWithEffects(context, ft, item.Fmt,
+                    new Point(item.X + alignOffset, item.Y + baselineOffsetDip + scriptOffset));
             }
 
             // AV-NOTERENDER: footnote-band separators + footnote/endnote text (pre-computed in
@@ -16756,7 +16769,7 @@ public sealed partial class DocumentView : Control
         if (overlapEnd <= overlapStart)
             return;
 
-        var ft = Build(item.Text, item.Fmt);
+        var ft = BuildForLayout(item.Text, item.Fmt);
         var alignOffset = AlignmentOffset(
             item.Alignment,
             item.AvailableWidth,
@@ -16766,10 +16779,10 @@ public sealed partial class DocumentView : Control
         var localEnd = Math.Clamp(overlapEnd - itemStart, localStart, item.Text.Length);
         var prefixWidth = localStart == 0
             ? 0
-            : Build(item.Text[..localStart], item.Fmt).WidthIncludingTrailingWhitespace;
+            : BuildForLayout(item.Text[..localStart], item.Fmt).WidthIncludingTrailingWhitespace;
         var selectedWidth = localEnd == localStart
             ? 0
-            : Build(item.Text[localStart..localEnd], item.Fmt).WidthIncludingTrailingWhitespace;
+            : BuildForLayout(item.Text[localStart..localEnd], item.Fmt).WidthIncludingTrailingWhitespace;
         context.FillRectangle(
             SelectionBrush,
             new Rect(
@@ -16809,13 +16822,13 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
-        var ft = Build(hostItem.Text.Length == 0 ? " " : hostItem.Text, hostItem.Fmt);
+        var ft = BuildForLayout(hostItem.Text.Length == 0 ? " " : hostItem.Text, hostItem.Fmt);
         var alignOffset = AlignmentOffset(hostItem.Alignment, hostItem.AvailableWidth,
             ft.WidthIncludingTrailingWhitespace, isLast: true);
         var localOffset = Math.Clamp(hc.Offset - hostItem.ModelStartOffset, 0, hostItem.Text.Length);
         var prefixW = hostItem.Text.Length == 0 || localOffset == 0
             ? 0
-            : Build(hostItem.Text[..localOffset], hostItem.Fmt).WidthIncludingTrailingWhitespace;
+            : BuildForLayout(hostItem.Text[..localOffset], hostItem.Fmt).WidthIncludingTrailingWhitespace;
         var caretX = hostItem.X + alignOffset + prefixW;
         var caretH = hostItem.LineHeight > 0 ? hostItem.LineHeight : ft.Height;
         rect = new Rect(caretX, hostItem.Y, 1.5, caretH);
@@ -21283,7 +21296,7 @@ public sealed partial class DocumentView : Control
         {
             if (item.Control is null || string.IsNullOrEmpty(item.Text))
                 continue;
-            var text = Build(item.Text, item.Fmt);
+            var text = BuildForLayout(item.Text, item.Fmt);
             var left = item.X + AlignmentOffset(
                 item.Alignment,
                 item.AvailableWidth,
@@ -28034,7 +28047,7 @@ public sealed partial class DocumentView : Control
         {
             if (item.Link is not { HasTarget: true } storyLink || string.IsNullOrEmpty(item.Text))
                 continue;
-            var width = Build(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
+            var width = BuildForLayout(item.Text, item.Fmt).WidthIncludingTrailingWhitespace;
             var x = item.X + AlignmentOffset(item.Alignment, item.AvailableWidth, width, isLast: true);
             if (point.X >= x && point.X <= x + width && point.Y >= item.Y && point.Y <= item.Y + item.LineHeight)
             {
