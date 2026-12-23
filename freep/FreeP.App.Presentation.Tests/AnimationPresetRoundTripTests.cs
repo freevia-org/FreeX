@@ -83,7 +83,7 @@ public sealed class AnimationPresetRoundTripTests
         var slideXml = XDocument.Parse(reader.ReadToEnd());
         XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
         var cTn = slideXml.Descendants(p + "cTn")
-            .Single(element => element.Attribute("nodeType")?.Value == "withEffect");
+            .Single(element => element.Attribute("presetID") is not null);
 
         cTn.Attribute("presetClass")!.Value.Should().Be(kind == AnimationKind.Entrance ? "entr" : "exit");
         cTn.Attribute("presetID")!.Value.Should().Be(expectedPresetId.ToString());
@@ -117,7 +117,7 @@ public sealed class AnimationPresetRoundTripTests
             var slideXml = XDocument.Parse(reader.ReadToEnd());
             XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
             slideXml.Descendants(p + "cTn")
-                .Single(element => element.Attribute("nodeType")?.Value == "withEffect")
+                .Single(element => element.Attribute("presetID") is not null)
                 .Attribute("presetID")!.Value
                 .Should().Be("32");
         }
@@ -135,7 +135,7 @@ public sealed class AnimationPresetRoundTripTests
         var secondXml = XDocument.Parse(secondReader.ReadToEnd());
         XNamespace p2 = "http://schemas.openxmlformats.org/presentationml/2006/main";
         secondXml.Descendants(p2 + "cTn")
-            .Single(element => element.Attribute("nodeType")?.Value == "withEffect")
+            .Single(element => element.Attribute("presetID") is not null)
             .Attribute("presetID")!.Value
             .Should().Be("32");
     }
@@ -188,8 +188,7 @@ public sealed class AnimationPresetRoundTripTests
         var slideXml = XDocument.Parse(reader.ReadToEnd());
         XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
         var cTn = slideXml.Descendants(p + "cTn")
-            .Single(element => element.Attribute("presetID")?.Value is not null
-                && element.Attribute("nodeType")?.Value == "withEffect");
+            .Single(element => element.Attribute("presetID")?.Value is not null);
         // Repeat counts are thousandths of a pass.
         cTn.Attribute("repeatCount")!.Value.Should().Be("3000");
         cTn.Attribute("autoRev")!.Value.Should().Be("1");

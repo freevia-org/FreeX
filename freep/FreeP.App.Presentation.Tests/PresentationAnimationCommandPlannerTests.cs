@@ -1,4 +1,7 @@
+using System.IO.Compression;
+using System.Xml.Linq;
 using FreeP.App.Compositor;
+using FreeP.Core.IO;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor.Tests;
@@ -550,6 +553,49 @@ public sealed class PresentationAnimationCommandPlannerTests
         editor.CurrentSlideAnimations.Should().Equal(original);
         editor.Bus.Redo();
         editor.CurrentSlideAnimations.Should().Equal(updated);
+    }
+
+    [Fact]
+    public void MultiSelectionTiming_RoundTripsNodeTypesAndDelaysForEffectsAndMotion()
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        presentation.Slides[0].Shapes.Add(new SlideShape { Id = second, Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle, ExtentCxEmu = 1000000, ExtentCyEmu = 1000000 });
+        editor.Select(second, addToSelection: true);
+        foreach (var command in new[] { "freep.anim.entrance.fade", "freep.anim.motion.right", "freep.anim.exit.fade-out" })
+        {
+            PresentationAnimationCommandPlanner.TryPlan(command, out var plan).Should().BeTrue();
+            PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        }
+
+        var triggers = new[] { AnimationTrigger.OnClick, AnimationTrigger.WithPrevious, AnimationTrigger.AfterPrevious,
+            AnimationTrigger.OnClick, AnimationTrigger.WithPrevious, AnimationTrigger.AfterPrevious };
+        var delays = new[] { 375, 225, 0, 125, 0, 500 };
+        for (int i = 0; i < triggers.Length; i++)
+        {
+            editor.CurrentSlideAnimations[i].Trigger = triggers[i];
+            editor.CurrentSlideAnimations[i].DelayMs = delays[i];
+        }
+
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(presentation, output);
+        using (var zip = new ZipArchive(new MemoryStream(output.ToArray()), ZipArchiveMode.Read))
+        using (var reader = new StreamReader(zip.GetEntry("ppt/slides/slide1.xml")!.Open()))
+        {
+            var xml = XDocument.Parse(reader.ReadToEnd());
+            XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+            var effects = xml.Descendants(p + "cTn").Where(e => e.Attribute("presetID") is not null).ToArray();
+            effects.Select(e => e.Attribute("nodeType")!.Value).Should().Equal(
+                "clickEffect", "withEffect", "afterEffect", "clickEffect", "withEffect", "afterEffect");
+            effects.Select(e => e.Element(p + "stCondLst")!.Element(p + "cond")!.Attribute("delay")!.Value)
+                .Should().Equal(delays.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        var reopened = PptxPackageReader.Read(new MemoryStream(output.ToArray()));
+        reopened.Slides[0].Animations.Select(a => a.ShapeId).Should().Equal(first, second, first, second, first, second);
+        reopened.Slides[0].Animations.Select(a => a.Trigger).Should().Equal(triggers);
+        reopened.Slides[0].Animations.Select(a => a.DelayMs).Should().Equal(delays);
     }
 
     [Theory]
