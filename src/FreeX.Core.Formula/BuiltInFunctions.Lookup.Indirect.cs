@@ -418,7 +418,14 @@ public static partial class BuiltInFunctions
         }
 
         refText = ToText(args[0]).Trim();
-        useA1 = args.Count < 2 || args[1] is BlankValue || ToBool(args[1]);
+        // An omitted argument list entry or a referenced blank is FALSE. Only an
+        // absent second argument defaults to A1 notation. Excel also accepts the
+        // logical text literals TRUE and FALSE here.
+        if (args.Count > 1 && !TryDirectLogicalBool(args[1], out useA1))
+        {
+            error = ErrorValue.Value;
+            return false;
+        }
         int bangIdx = FindSheetQualifierBangIndex(refText);
         if (bangIdx >= 0)
         {
