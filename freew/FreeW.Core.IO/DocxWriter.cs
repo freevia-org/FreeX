@@ -10103,12 +10103,7 @@ public static partial class DocxWriter
             try
             {
                 using var input = new StringReader(source.BibliographyXml);
-                using var reader = XmlReader.Create(input, new XmlReaderSettings
-                {
-                    DtdProcessing = DtdProcessing.Prohibit,
-                    XmlResolver = null,
-                    MaxCharactersInDocument = 4 * 1024 * 1024
-                });
+                using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create(4 * 1024 * 1024));
                 original = XElement.Load(reader, LoadOptions.PreserveWhitespace);
             }
             catch (XmlException)
