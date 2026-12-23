@@ -110,6 +110,10 @@ public sealed partial class DocumentView
                 {
                     var previous = elements[last - 1];
                     var next = elements[last];
+                    // Keep expanded spaces separate so PDF glyph scaling does not stretch words.
+                    if (line.Tracking is not null && (_placed[index + previous.Start].Ch == ' '
+                        || _placed[index + next.Start].Ch == ' '))
+                        break;
                     var adjacent = start.Rtl
                         ? Math.Abs(next.X + next.Width - previous.X) < 0.75
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;

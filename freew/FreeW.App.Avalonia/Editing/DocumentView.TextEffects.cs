@@ -157,6 +157,25 @@ public sealed partial class DocumentView
 
     private void DrawBidiWithEffects(DrawingContext context, BidiLine line, Point origin)
     {
+        if (line.Tracking is { } tracking)
+        {
+            foreach (var run in tracking.Runs)
+            {
+                using var glyph = new GlyphRun(run.Typeface, run.Size, run.Text, run.Glyphs, biDiLevel: run.BidiLevel);
+                using var transform = context.PushTransform(Matrix.CreateTranslation(origin.X + run.X, origin.Y + run.Y));
+                if (line.Formats.TryGetValue(run.Brush, out var formatting)
+                    && ResolveTextEffectPlan(formatting) is { } plan && glyph.BuildGeometry() is { } shape)
+                {
+                    var geometry = new GeometryGroup { FillRule = FillRule.NonZero };
+                    geometry.Children.Add(shape);
+                    PaintTextEffectGeometry(context, new TextEffectGlyphRun(plan, run.Brush, formatting, null, 0, null), geometry);
+                }
+                else
+                    context.DrawGlyphRun(run.Brush, glyph);
+            }
+            return;
+        }
+
         if (!line.Formats.Values.Any(f => f.TextEffects is not null))
         {
             line.Layout.Draw(context, origin);
