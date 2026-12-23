@@ -19653,7 +19653,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 fontSizeBox.Text = size;
         };
 
-        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"), allowAutomatic: true);
+        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"), allowAutomatic: true, theme: _session.Workbook.Theme);
         AutomationProperties.SetName(fontColorBox, UiText.Get("FormatCells_FontColorTitle"));
         AutomationProperties.SetAutomationId(fontColorBox, "FormatCellsFontColorBox");
         var normalFontBox = CreateFormatCellsCheckBox(UiText.Get("FormatCells_NormalFont"), "FormatCellsNormalFontBox", false);
@@ -20491,6 +20491,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontSizeText: fontSizeBox.Text,
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
                 ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true,
+                SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
                 FillColorText: fillEditor.FillColorTextBox.Text,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
@@ -21432,8 +21433,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     ];
 
     private FormatCellsColorPicker CreateFormatCellsColorPicker(
-        string noColorLabel, bool includeClear, string moreColorsTitle, bool allowAutomatic = false) =>
-        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, allowAutomatic: allowAutomatic);
+        string noColorLabel, bool includeClear, string moreColorsTitle, bool allowAutomatic = false, WorkbookTheme? theme = null) =>
+        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, allowAutomatic: allowAutomatic, theme: theme);
 
     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices() =>
     [
