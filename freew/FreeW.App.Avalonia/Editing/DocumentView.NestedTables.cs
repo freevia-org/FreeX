@@ -13,6 +13,10 @@ public sealed partial class DocumentView
     private sealed record NestedCaretStop(int Block, TableParagraphAddress Address, Paragraph Paragraph,
         int Offset, Rect Caret, Rect Cell, bool Bidi = false);
     private readonly List<NestedCaretStop> _nestedCaretStops = new();
+    private sealed record NestedAutomationCell(int Block, IReadOnlyList<NestedCellStep> Path, int Row, int Column, Rect Bounds);
+    private sealed record NestedAutomationText(Paragraph Paragraph, int Start, int Length, Rect Bounds);
+    private readonly List<NestedAutomationCell> _nestedAutomationCells = new();
+    private readonly List<NestedAutomationText> _nestedAutomationText = new();
     private sealed record NestedLink(Rect Bounds, LinkInfo Link);
     private readonly List<NestedLink> _nestedLinks = new();
     private sealed record NestedEquationVisual(int Block, TableParagraphAddress Address, Paragraph Paragraph,
@@ -216,6 +220,8 @@ public sealed partial class DocumentView
                     var border = TableCellBorderVisualPlanner.Build(cell.Cell.Borders, PxPerPoint);
                     var regionHeight = TableCellVerticalLayoutPlanner.ResolveRegionHeight(table, rowHeights, rowIndex, cell.Column);
                     var rect = new Rect(cell.X + xShift, paintY, cell.Width, regionHeight);
+                    if (path is not null)
+                        _nestedAutomationCells.Add(new(blockIndex, path, rowIndex, cell.Column, rect));
                     var fill = DocumentViewLayoutPlanner.BuildTableCellEffectiveFillPlan(table, rowIndex, cell.Index,
                         TableGridProjection.StartColumn(row, cell.Index), cell.Cell.GridSpan, columns);
                     _rects.Add((rect, ParseSolidBrush(fill.EffectiveFillHex),
@@ -281,6 +287,9 @@ public sealed partial class DocumentView
                             paragraph, bidi.StartOffset, line.Height));
                         foreach (var element in bidi.Line.Elements)
                         {
+                            if (element.Width > 0)
+                                _nestedAutomationText.Add(new(paragraph, bidi.StartOffset + element.Start, element.Length,
+                                    new Rect(x + element.X, y, element.Width, line.Height)));
                             if (element.Width > 0 && bidi.Cells[element.Start].Link is { HasTarget: true } link)
                                 _nestedLinks.Add(new(new Rect(x + element.X, y, element.Width, line.Height), link));
                             var caretX = x + element.X + (element.Rtl ? element.Width : 0);
@@ -307,6 +316,9 @@ public sealed partial class DocumentView
                     else if (paint && !item.Hidden && item.EmbeddedObject is null && !item.IsHardBreak
                         && !item.IsTextElementContinuation)
                     {
+                        if (item.Width > 0)
+                            _nestedAutomationText.Add(new(paragraph, item.SourceStart,
+                                item.TextElement?.Length ?? item.SourceLength, new Rect(x, y, item.Width, line.Height)));
                         var run = paragraph.Runs[item.RunIndex];
                         var format = ResolveRunFmt(run, paragraph);
                         if (HfRunLink(run) is { } link)
@@ -454,6 +466,18 @@ public sealed partial class DocumentView
 
     private void MoveNestedCaretStops(Func<double, double, Point> move)
     {
+        for (var index = 0; index < _nestedAutomationCells.Count; index++)
+        {
+            var cell = _nestedAutomationCells[index];
+            var point = move(cell.Bounds.X, cell.Bounds.Y);
+            _nestedAutomationCells[index] = cell with { Bounds = new Rect(point.X, point.Y, cell.Bounds.Width, cell.Bounds.Height) };
+        }
+        for (var index = 0; index < _nestedAutomationText.Count; index++)
+        {
+            var text = _nestedAutomationText[index];
+            var point = move(text.Bounds.X, text.Bounds.Y);
+            _nestedAutomationText[index] = text with { Bounds = new Rect(point.X, point.Y, text.Bounds.Width, text.Bounds.Height) };
+        }
         for (var index = 0; index < _nestedBidiVisuals.Count; index++)
         {
             var visual = _nestedBidiVisuals[index];

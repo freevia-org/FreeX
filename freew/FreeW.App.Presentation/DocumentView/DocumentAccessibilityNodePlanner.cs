@@ -45,6 +45,8 @@ public enum DocumentAccessibilityStoryKind
 /// Toolkit-neutral semantic node consumed by accessibility renderers. Model coordinates are retained
 /// solely so a renderer can attach bounds and interaction without rediscovering document semantics.
 /// </summary>
+public sealed record DocumentAccessibilityTableStep(int RowIndex, int CellIndex, int TableIndex);
+
 public sealed record DocumentAccessibilityNode(
     string Id,
     DocumentAccessibilityNodeKind Kind,
@@ -82,7 +84,8 @@ public sealed record DocumentAccessibilityNode(
     /// comparing <see cref="Value"/> to the app's fixed glyph. A document that uses its own symbols
     /// (a tick and a cross, say) otherwise reports every ticked box as unticked to a screen reader.
     /// </summary>
-    bool IsCheckBoxChecked = false)
+    bool IsCheckBoxChecked = false,
+    IReadOnlyList<DocumentAccessibilityTableStep>? TablePath = null)
 {
     public IReadOnlyList<DocumentAccessibilityNode> SemanticChildren => Children ?? [];
 }
@@ -452,7 +455,8 @@ public static class DocumentAccessibilityNodePlanner
         Table table,
         int blockIndex,
         int tableNumber,
-        string id)
+        string id,
+        IReadOnlyList<DocumentAccessibilityTableStep>? path = null)
     {
         var columnCount = TableGridProjection.TableWidth(table);
         var rows = new List<DocumentAccessibilityNode>(table.Rows.Count);
@@ -477,11 +481,12 @@ public static class DocumentAccessibilityNodePlanner
                         cell.NestedTables[nestedIndex],
                         blockIndex,
                         nestedIndex + 1,
-                        $"{cellId}:nested:{nestedIndex}"));
+                        $"{cellId}:nested:{nestedIndex}",
+                        (path ?? []).Append(new DocumentAccessibilityTableStep(rowIndex, projected.CellIndex, nestedIndex)).ToArray()));
                 }
                 for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
                 {
-                    content.Add(BuildParagraph(
+                    content.Add(WithTablePath(BuildParagraph(
                         document,
                         cell.Paragraphs[paragraphIndex],
                         blockIndex,
@@ -489,7 +494,7 @@ public static class DocumentAccessibilityNodePlanner
                         gridColumn,
                         paragraphIndex,
                         $"{cellId}:paragraph:{paragraphIndex}",
-                        $"Paragraph {paragraphIndex + 1}"));
+                        $"Paragraph {paragraphIndex + 1}"), path));
                 }
 
                 var rowSpan = cell.VerticalMerge == VerticalMergeState.Restart
@@ -508,7 +513,7 @@ public static class DocumentAccessibilityNodePlanner
                     ColumnSpan: span,
                     RowSpan: rowSpan,
                     IsHeader: table.Formatting.HeaderRow && rowIndex == 0,
-                    Children: content));
+                    Children: content, TablePath: path));
             }
 
             rows.Add(new DocumentAccessibilityNode(
@@ -519,7 +524,7 @@ public static class DocumentAccessibilityNodePlanner
                 null,
                 blockIndex,
                 rowIndex,
-                Children: cells));
+                Children: cells, TablePath: path));
         }
 
         return new DocumentAccessibilityNode(
@@ -529,8 +534,15 @@ public static class DocumentAccessibilityNodePlanner
             null,
             null,
             blockIndex,
-            Children: rows);
+            Children: rows, TablePath: path);
     }
+
+    private static DocumentAccessibilityNode WithTablePath(DocumentAccessibilityNode node,
+        IReadOnlyList<DocumentAccessibilityTableStep>? path) => path is null ? node : node with
+    {
+        TablePath = path,
+        Children = node.SemanticChildren.Select(child => WithTablePath(child, path)).ToArray()
+    };
 
     private static DocumentAccessibilityNode BuildParagraph(
         TextDocument document,

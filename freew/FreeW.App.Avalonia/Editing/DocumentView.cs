@@ -7534,6 +7534,8 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedAutomationCells.Clear();
+        _nestedAutomationText.Clear();
         _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
@@ -9166,6 +9168,8 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedAutomationCells.Clear();
+        _nestedAutomationText.Clear();
         _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
