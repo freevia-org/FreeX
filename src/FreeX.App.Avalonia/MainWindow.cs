@@ -28218,13 +28218,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Place plain text AND an HTML table fragment on the OS clipboard together, matching real
         // Excel and the WPF host's M7 CF_HTML export: destinations that understand HTML (LibreOffice
         // Writer/Calc, browsers, Word/Outlook) pick up bold/fill/merges/number-format display styling
-        // instead of only flattened TSV text. Only single-range selections build the HTML fragment
-        // (mirroring TryCopySelectedRangeText's own single-range Viewport/SelectedRange usage) —
-        // multi-area selections keep the existing plain-text-only behavior.
+        // instead of only flattened TSV text. Multi-area copies compact the selected areas
+        // while retaining their source formatting.
         PlatformClipboardContent clipboardContent;
-        if (_session.SelectedRanges.Count > 1)
+        if (copyResult.CopyAreas is { } areas && copyResult.CopyOrientation is { } orientation)
         {
-            clipboardContent = new PlatformClipboardContent(Text: copiedText);
+            clipboardContent = BuildClipboardTextAndHtmlContent(copiedText,
+                ClipboardHtmlSerializer.SerializeAreas(areas,
+                    orientation == MultiRangeCopyOrientation.SideBySideColumns,
+                    _session.ActiveSheet, _session.Workbook.Theme));
         }
         else
         {
