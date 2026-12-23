@@ -47,7 +47,7 @@ public sealed class AnimationRepeatCountScalingTests
 
     private static XElement FindWithEffectCTn(XDocument slideXml) =>
         slideXml.Descendants(P + "cTn")
-            .Single(element => element.Attribute("nodeType")?.Value == "withEffect");
+            .Single(element => element.Attribute("presetID") is not null);
 
     [Theory]
     [InlineData(2147483.648)]

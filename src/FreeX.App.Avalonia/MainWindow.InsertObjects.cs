@@ -402,14 +402,20 @@ public sealed partial class MainWindow
         {
             using var stream = new MemoryStream(imageBytes);
             using var bitmap = new Bitmap(stream);
-            var width = PictureDecodePixelsToDip(bitmap.PixelSize.Width, bitmap.Dpi.X);
-            var height = PictureDecodePixelsToDip(bitmap.PixelSize.Height, bitmap.Dpi.Y);
-            return PictureInsertionPlacementPlanner.NormalizeSize(width, height);
+            return ResolveDecodedPictureSize(bitmap, imageBytes);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static PictureInsertionSize? ResolveDecodedPictureSize(Bitmap bitmap, byte[] imageBytes)
+    {
+        var (dpiX, dpiY) = ImageDpi.GetDpi(imageBytes, bitmap.Dpi.X, bitmap.Dpi.Y);
+        return PictureInsertionPlacementPlanner.NormalizeSize(
+            PictureDecodePixelsToDip(bitmap.PixelSize.Width, dpiX),
+            PictureDecodePixelsToDip(bitmap.PixelSize.Height, dpiY));
     }
 
     private static double PictureDecodePixelsToDip(int pixels, double dpi) =>
@@ -916,9 +922,7 @@ public sealed partial class MainWindow
         {
             using var stream = new MemoryStream(bytes);
             using var bitmap = new Bitmap(stream);
-            var native = PictureInsertionPlacementPlanner.NormalizeSize(
-                PictureDecodePixelsToDip(bitmap.PixelSize.Width, bitmap.Dpi.X),
-                PictureDecodePixelsToDip(bitmap.PixelSize.Height, bitmap.Dpi.Y));
+            var native = ResolveDecodedPictureSize(bitmap, bytes);
             if (native is not { } size)
                 return null;
 

@@ -1,4 +1,7 @@
+using System.IO.Compression;
+using System.Xml.Linq;
 using FreeP.App.Compositor;
+using FreeP.Core.IO;
 using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor.Tests;
@@ -12,6 +15,34 @@ public sealed class PresentationAnimationCommandPlannerTests
         shapeId = presentation.Slides[0].Shapes[0].Id;
         editor.Select(shapeId);
         return editor;
+    }
+
+    [Theory]
+    [InlineData("freep.anim.entrance.fade")]
+    [InlineData("freep.anim.emphasis.bold")]
+    [InlineData("freep.anim.motion.right")]
+    public void TryApply_AddEffectOrMotion_TargetsEverySelectedShapeInOneUndoStep(string commandId)
+    {
+        var editor = MakeSession(out var presentation, out var firstId);
+        var secondId = firstId + 100;
+        presentation.Slides[0].Shapes.Add(new SlideShape { Id = secondId });
+        editor.Select(secondId, addToSelection: true);
+        PresentationAnimationCommandPlanner.TryPlan(commandId, out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        var animations = editor.CurrentSlideAnimations;
+        animations.Select(a => a.ShapeId).Should().Equal(firstId, secondId);
+        animations.Select(a => a.Trigger).Should().Equal(AnimationTrigger.OnClick, AnimationTrigger.WithPrevious);
+        animations[0].Should().NotBeSameAs(animations[1]);
+        if (commandId == "freep.anim.emphasis.bold")
+            animations[1].PreservedFontStyleBehaviorXml.Should().Contain($"spid=\"{secondId}\"");
+        if (commandId == "freep.anim.motion.right")
+            animations[0].Motion.Should().NotBeSameAs(animations[1].Motion);
+
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().BeEmpty();
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Select(a => a.ShapeId).Should().Equal(firstId, secondId);
     }
 
     [Theory]
@@ -465,6 +496,106 @@ public sealed class PresentationAnimationCommandPlannerTests
 
         editor.CurrentSlideAnimations.Should().ContainSingle();
         editor.CurrentSlideAnimations[0].ShapeId.Should().Be(shapeId + 1);
+    }
+
+    [Fact]
+    public void TryApply_None_RemovesAllSelectedShapeEffectsInOneUndoStep()
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        editor.Select(second, addToSelection: true);
+        var animations = presentation.Slides[0].Animations;
+        animations.Add(new ShapeAnimation { ShapeId = first, Preset = AnimationPreset.Fade });
+        animations.Add(new ShapeAnimation { ShapeId = first + 200, Preset = AnimationPreset.Zoom });
+        animations.Add(new ShapeAnimation { ShapeId = second, Preset = AnimationPreset.Appear });
+        animations.Add(new ShapeAnimation { ShapeId = first, Preset = AnimationPreset.Spin });
+        var original = animations.ToArray();
+        PresentationAnimationCommandPlanner.TryPlan("freep.anim.none", out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        editor.CurrentSlideAnimations.Should().ContainSingle().Which.ShapeId.Should().Be(first + 200);
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().Equal(original);
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Should().ContainSingle().Which.ShapeId.Should().Be(first + 200);
+    }
+
+    [Theory]
+    [InlineData("freep.anim.trigger", "After Previous")]
+    [InlineData("freep.anim.duration", "1.50s")]
+    [InlineData("freep.anim.delay", "0.25s")]
+    public void TryApply_Timing_UpdatesLatestEffectPerSelectedShapeInOneUndoStep(string command, string value)
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        editor.Select(second, addToSelection: true);
+        var animations = presentation.Slides[0].Animations;
+        animations.Add(new ShapeAnimation { ShapeId = first, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+        animations.Add(new ShapeAnimation { ShapeId = second, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin });
+        animations.Add(new ShapeAnimation { ShapeId = first, Kind = AnimationKind.Exit, Preset = AnimationPreset.Zoom });
+        animations.Add(new ShapeAnimation { ShapeId = first + 200, Preset = AnimationPreset.Appear });
+        var original = animations.ToArray();
+        PresentationAnimationCommandPlanner.TryPlan(command, out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan, value).Should().BeTrue();
+        var updated = editor.CurrentSlideAnimations.ToArray();
+        updated[0].Should().BeSameAs(original[0]);
+        updated[3].Should().BeSameAs(original[3]);
+        updated[1].Kind.Should().Be(AnimationKind.Emphasis);
+        updated[2].Kind.Should().Be(AnimationKind.Exit);
+        foreach (var index in new[] { 1, 2 })
+        {
+            if (command == "freep.anim.trigger") updated[index].Trigger.Should().Be(AnimationTrigger.AfterPrevious);
+            if (command == "freep.anim.duration") updated[index].DurationMs.Should().Be(1500);
+            if (command == "freep.anim.delay") updated[index].DelayMs.Should().Be(250);
+        }
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().Equal(original);
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Should().Equal(updated);
+    }
+
+    [Fact]
+    public void MultiSelectionTiming_RoundTripsNodeTypesAndDelaysForEffectsAndMotion()
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        presentation.Slides[0].Shapes.Add(new SlideShape { Id = second, Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle, ExtentCxEmu = 1000000, ExtentCyEmu = 1000000 });
+        editor.Select(second, addToSelection: true);
+        foreach (var command in new[] { "freep.anim.entrance.fade", "freep.anim.motion.right", "freep.anim.exit.fade-out" })
+        {
+            PresentationAnimationCommandPlanner.TryPlan(command, out var plan).Should().BeTrue();
+            PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        }
+
+        var triggers = new[] { AnimationTrigger.OnClick, AnimationTrigger.WithPrevious, AnimationTrigger.AfterPrevious,
+            AnimationTrigger.OnClick, AnimationTrigger.WithPrevious, AnimationTrigger.AfterPrevious };
+        var delays = new[] { 375, 225, 0, 125, 0, 500 };
+        for (int i = 0; i < triggers.Length; i++)
+        {
+            editor.CurrentSlideAnimations[i].Trigger = triggers[i];
+            editor.CurrentSlideAnimations[i].DelayMs = delays[i];
+        }
+
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(presentation, output);
+        using (var zip = new ZipArchive(new MemoryStream(output.ToArray()), ZipArchiveMode.Read))
+        using (var reader = new StreamReader(zip.GetEntry("ppt/slides/slide1.xml")!.Open()))
+        {
+            var xml = XDocument.Parse(reader.ReadToEnd());
+            XNamespace p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+            var effects = xml.Descendants(p + "cTn").Where(e => e.Attribute("presetID") is not null).ToArray();
+            effects.Select(e => e.Attribute("nodeType")!.Value).Should().Equal(
+                "clickEffect", "withEffect", "afterEffect", "clickEffect", "withEffect", "afterEffect");
+            effects.Select(e => e.Element(p + "stCondLst")!.Element(p + "cond")!.Attribute("delay")!.Value)
+                .Should().Equal(delays.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        var reopened = PptxPackageReader.Read(new MemoryStream(output.ToArray()));
+        reopened.Slides[0].Animations.Select(a => a.ShapeId).Should().Equal(first, second, first, second, first, second);
+        reopened.Slides[0].Animations.Select(a => a.Trigger).Should().Equal(triggers);
+        reopened.Slides[0].Animations.Select(a => a.DelayMs).Should().Equal(delays);
     }
 
     [Theory]

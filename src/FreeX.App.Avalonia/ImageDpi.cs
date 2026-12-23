@@ -5,30 +5,32 @@ using Free.Shared.Drawing;
 namespace FreeX.App.Avalonia;
 
 /// <summary>Reads physical image density from source bytes, which Skia's bitmap decoder does not retain.</summary>
-internal static class WorksheetImageDpi
+internal static class ImageDpi
 {
     private const double DefaultDpi = 96;
 
     public static Size GetLogicalSize(ReadOnlySpan<byte> imageBytes, int pixelWidth, int pixelHeight)
     {
-        var (dpiX, dpiY) = ReadDpi(imageBytes);
+        var (dpiX, dpiY) = GetDpi(imageBytes);
         return new Size(Math.Max(0, pixelWidth) * DefaultDpi / dpiX, Math.Max(0, pixelHeight) * DefaultDpi / dpiY);
     }
 
-    private static (double X, double Y) ReadDpi(ReadOnlySpan<byte> bytes)
+    public static (double X, double Y) GetDpi(
+        ReadOnlySpan<byte> bytes, double fallbackX = DefaultDpi, double fallbackY = DefaultDpi)
     {
+        var fallback = (NormalizeDpi(fallbackX), NormalizeDpi(fallbackY));
         if (ImageHeader.HasPngSignature(bytes))
-            return ReadPngDpi(bytes[8..]);
+            return ReadPngDpi(bytes[8..], fallback);
         if (bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8)
-            return ReadJpegDpi(bytes[2..]);
-        return (DefaultDpi, DefaultDpi);
+            return ReadJpegDpi(bytes[2..], fallback);
+        return fallback;
     }
 
     // Reject implausible densities independently for each axis.
     private static double NormalizeDpi(double dpi) =>
         double.IsFinite(dpi) && dpi is >= 1 and <= 12000 ? dpi : DefaultDpi;
 
-    private static (double X, double Y) ReadPngDpi(ReadOnlySpan<byte> chunks)
+    private static (double X, double Y) ReadPngDpi(ReadOnlySpan<byte> chunks, (double X, double Y) fallback)
     {
         while (chunks.Length >= 12)
         {
@@ -50,10 +52,10 @@ internal static class WorksheetImageDpi
                 break;
             chunks = chunks[(count + 12)..];
         }
-        return (DefaultDpi, DefaultDpi);
+        return fallback;
     }
 
-    private static (double X, double Y) ReadJpegDpi(ReadOnlySpan<byte> segments)
+    private static (double X, double Y) ReadJpegDpi(ReadOnlySpan<byte> segments, (double X, double Y) fallback)
     {
         while (segments.Length >= 2 && segments[0] == 0xff)
         {
@@ -87,6 +89,6 @@ internal static class WorksheetImageDpi
             }
             segments = segments[length..];
         }
-        return (DefaultDpi, DefaultDpi);
+        return fallback;
     }
 }
