@@ -221,4 +221,47 @@ public sealed class WordFadeAnimationTests
         var step = Assert.IsType<AdvanceResult.PlayStep>(controller.Advance()).Step;
         Assert.Equal(800, step.Entries[1].StartDelayMs);
     }
+
+    [Fact]
+    public void PreviewAcrossClickStepsDoesNotShortenReconciledTimingTwice()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        slide.Shapes.Add(new SlideShape { Id = 9, Kind = SlideShapeKind.AutoShape,
+            ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
+            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "First two words" } } } } } });
+        foreach (uint id in new uint[] { 7, 9 })
+        {
+            slide.Animations.Add(new ShapeAnimation { ShapeId = id, Kind = AnimationKind.Entrance,
+                Preset = AnimationPreset.Fade, Trigger = AnimationTrigger.OnClick,
+                DurationMs = 400, PreservedIterationXml = Iterator });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = id + 1, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
+        }
+
+        SlideShowAnimationPlaybackTargetAvailability Materialize(bool measurable)
+        {
+            var targets = new SlideShowAnimationTargetRegistry<object>();
+            SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+                SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(), (_, _) => new object(),
+                _ => { }, targets, new HashSet<uint>(),
+                measureCharacters: (_, start, end) => measurable
+                    ? [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)] : null);
+            return targets.BuildAvailability();
+        }
+
+        var controller = new SlideShowController(deck.Slides, 0);
+        controller.ReconcileWordFadeTiming(Materialize(false));
+        Assert.True(controller.StartAtAnimationIndex(0));
+        var first = Assert.IsType<AdvanceResult.PlayStep>(controller.Advance()).Step;
+        Assert.Equal(400, first.Entries[1].StartDelayMs);
+
+        foreach (bool measurable in new[] { true, false, false, true, false, true })
+        {
+            controller.ReconcileWordFadeTiming(Materialize(measurable));
+            Assert.Equal(1, controller.PendingStepIndex);
+            Assert.Equal(measurable ? 800 : 400, controller.CurrentSteps[1].Entries[1].StartDelayMs);
+        }
+        var second = Assert.IsType<AdvanceResult.PlayStep>(controller.Advance()).Step;
+        Assert.Equal(800, second.Entries[1].StartDelayMs);
+    }
 }
