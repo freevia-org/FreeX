@@ -3,6 +3,31 @@ namespace FreeW.Core.Model.Tests;
 public sealed class CitationStyleCommandTests
 {
     [Fact]
+    public void RefreshCitation_SourceLocaleOverridesFieldLocalePerSource()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "De", Author = "Muller", Year = "2024", LocaleId = "1031" });
+        document.Sources.Add(new Source { Tag = "En", Author = "Smith", Year = "2023", LocaleId = "1033" });
+        document.Sources.Add(new Source { Tag = "Default", Author = "Jones", Year = "2022" });
+        var field = new ComplexField(@" CITATION \l 2055 De \p 12-14 \v 3 \m En \p 7 \m Default \p 9 ");
+        Citations.ResolveCitationField(document, field, "cached")
+            .Should().Be("(Muller, 2024, Bd. 3, S. 12-14; Smith, 2023, p. 7; Jones, 2022, S. 9)");
+
+        var englishField = new ComplexField(@" CITATION De \p 4 \l 1033 ");
+        Citations.ResolveCitationField(document, englishField, "cached")
+            .Should().Be("(Muller, 2024, S. 4)");
+    }
+
+    [Fact]
+    public void RefreshCitation_InvalidLocalePreservesCachedResult()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Sources.Add(new Source { Tag = "Work", Author = "Smith", Year = "2024" });
+        Citations.ResolveCitationField(document, new ComplexField(@" CITATION Work \l invalid \p 4 "), "cached")
+            .Should().Be("cached");
+    }
+
+    [Fact]
     public void RefreshCitation_ResolvesVolumeForEachSource()
     {
         var document = TextDocument.CreateEmpty();
