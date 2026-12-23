@@ -7615,8 +7615,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Each section keeps the image anchored to A1 as the body scrolls.
         var rows = WorksheetBackgroundLayoutPlanner.Rows(sheet, rowMetrics);
         var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics, showFormulas ? 2 : 1);
-        var tileWidth = backgroundImage.PixelSize.Width * zoomFactor;
-        var tileHeight = backgroundImage.PixelSize.Height * zoomFactor;
+        var tileSize = backgroundBrush.DestinationRect.Rect.Size;
+        var tileWidth = tileSize.Width * zoomFactor;
+        var tileHeight = tileSize.Height * zoomFactor;
         foreach (var row in rows)
         foreach (var column in columns)
         {
@@ -7655,13 +7656,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return null;
         }
 
+        // Skia decodes stream bitmaps at 96 DPI. Read the source density for the logical tile size.
+        var tileSize = WorksheetImageDpi.GetLogicalSize(background.ImageBytes, bitmap.PixelSize.Width, bitmap.PixelSize.Height);
         var brush = new ImageBrush(bitmap)
         {
             TileMode = TileMode.Tile,
             Stretch = Stretch.None,
             AlignmentX = AlignmentX.Left,
             AlignmentY = AlignmentY.Top,
-            DestinationRect = new RelativeRect(0, 0, bitmap.PixelSize.Width, bitmap.PixelSize.Height, RelativeUnit.Absolute),
+            DestinationRect = new RelativeRect(0, 0, tileSize.Width, tileSize.Height, RelativeUnit.Absolute),
         };
 
         // Dispose the previously cached brush's native bitmap before replacing the reference — Avalonia's
