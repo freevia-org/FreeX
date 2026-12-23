@@ -255,7 +255,7 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e) return e;
         if (args.Count > 1 && args[1] is ErrorValue returnTypeError) return returnTypeError;
-        var returnTypeArg = args.Count > 1 && args[1] is not BlankValue ? args[1] : new NumberValue(1);
+        var returnTypeArg = args.Count > 1 ? args[1] : new NumberValue(1);
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         return MapBinaryMathArgs(args[0], returnTypeArg, (value, returnType) => WeekdayScalarWithReturnType(value, returnType, uses1904DateSystem));
     }
@@ -271,11 +271,17 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WeekdayScalar(ScalarValue value, int returnType, bool uses1904DateSystem)
     {
-        double rawSerial = ToNumber(value);
-        if (!ExcelDateSystem.TrySerialToDate(rawSerial, uses1904DateSystem, out var date)) return ErrorValue.Num;
+        var serialValue = WeekDateSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double rawSerial = ((NumberValue)serialValue).Value;
+        if (!double.IsFinite(rawSerial) || rawSerial < 0) return ErrorValue.Num;
+        // WEEKDAY rounds the time to seconds before resolving the calendar day.
+        double day = Math.Floor(rawSerial);
+        if ((rawSerial - day) * 86400.0 + 0.5 + 1e-7 >= 86400.0) day++;
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var date)) return ErrorValue.Num;
         int dow = uses1904DateSystem
             ? (int)date.DayOfWeek
-            : (((int)Math.Floor(rawSerial) - 1) % 7 + 7) % 7; // 0=Sunday...6=Saturday in Excel's 1900 date system
+            : (((int)day - 1) % 7 + 7) % 7; // 0=Sunday...6=Saturday in Excel's 1900 date system
         return returnType switch
         {
             1 => new NumberValue(dow + 1),                     // Sun=1..Sat=7
@@ -748,12 +754,17 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WeeknumScalar(ScalarValue value, int returnType, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(value, uses1904DateSystem, out var dt)) return ErrorValue.Num;
+        if (value is BoolValue) return ErrorValue.Value;
+        var serialValue = WeekDateSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double rawSerial = Math.Floor(((NumberValue)serialValue).Value);
+        // Excel evaluates a direct text argument to WEEKNUM in the 1900
+        // calendar after coercing it to a workbook serial. A text cell uses
+        // the workbook calendar, as does a numeric argument.
+        bool calendar1904 = uses1904DateSystem && value is not DirectTextLiteralValue;
+        if (!ExcelDateSystem.TrySerialToDate(rawSerial, calendar1904, out var dt)) return ErrorValue.Num;
         if (returnType == 21)
-            return new NumberValue(ExcelIsoWeeknum(dt, uses1904DateSystem));
-        double rawSerial = Math.Floor(ToNumber(value));
-        if (!uses1904DateSystem && rawSerial == 0)
-            return new NumberValue(0);
+            return new NumberValue(ExcelIsoWeeknum(dt, calendar1904));
 
         int firstDay = returnType switch
         {
@@ -767,9 +778,11 @@ public static partial class BuiltInFunctions
             _ => -1
         };
         if (firstDay < 0) return ErrorValue.Num;
+        if (!calendar1904 && rawSerial == 0)
+            return new NumberValue(firstDay == 6 ? 0 : 1);
         var jan1 = new DateTime(dt.Year, 1, 1);
-        int jan1Serial = (int)Math.Floor(DateToSerial(jan1, uses1904DateSystem));
-        int jan1Dow = (ExcelDowToMonIndex(jan1, uses1904DateSystem) - firstDay + 7) % 7;
+        int jan1Serial = (int)Math.Floor(DateToSerial(jan1, calendar1904));
+        int jan1Dow = (ExcelDowToMonIndex(jan1, calendar1904) - firstDay + 7) % 7;
         // Day-of-year computed from raw serial arithmetic rather than DateTime subtraction:
         // ExcelDateSystem.SerialToDate collapses the 1900 phantom leap day (serial 60,
         // "1900-02-29") onto the same real DateTime as serial 59 ("1900-02-28"), so a
@@ -788,8 +801,28 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue IsoweeknumScalar(ScalarValue value, bool uses1904DateSystem)
     {
-        if (!TrySerialToDateTime(value, uses1904DateSystem, out var dt)) return ErrorValue.Num;
+        var serialValue = WeekDateSerial(value, uses1904DateSystem);
+        if (serialValue is ErrorValue error) return error;
+        double day = Math.Floor(((NumberValue)serialValue).Value);
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var dt)) return ErrorValue.Num;
         return new NumberValue(ExcelIsoWeeknum(dt, uses1904DateSystem));
+    }
+
+    private static ScalarValue WeekDateSerial(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is ErrorValue error) return error;
+        if (value is not (TextValue or DirectTextLiteralValue))
+            return new NumberValue(ToNumber(value));
+
+        string text = ToText(value);
+        if (!ExcelTextNumberParser.TryParse(text, out double serial, uses1904DateSystem))
+            return ErrorValue.Value;
+        bool hasDate = ExcelTextNumberParser.IsUsStyle(ExcelCulture.Current)
+            ? ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var parsed) && parsed.HasDate
+            : TextHasDateComponent(text);
+        if (hasDate && serial < (uses1904DateSystem ? 0 : 1))
+            return ErrorValue.Value;
+        return new NumberValue(serial);
     }
 
     private static ScalarValue Workday(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
