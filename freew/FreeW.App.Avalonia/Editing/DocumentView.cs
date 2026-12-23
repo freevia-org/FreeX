@@ -25395,7 +25395,7 @@ public sealed partial class DocumentView : Control
 
     private readonly record struct TableCellEntry(int TableBlock, int Row, int Col, TableCell Cell);
 
-    private void DeleteSelection()
+    private void DeleteSelection(bool pruneAnchors = true)
     {
         if (IsEditingLocked)
             return;
@@ -25424,7 +25424,8 @@ public sealed partial class DocumentView : Control
             // session's fast path can drop the last surviving Run.CommentId in the document (a
             // cross-paragraph comment's anchor paragraph, deleted alone) without ever reaching the local
             // ParaCells fallback below, so it must prune here too.
-            PruneOrphanedCommentAndNoteAnchorsIfAny();
+            if (pruneAnchors)
+                PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
         }
 
@@ -25476,7 +25477,8 @@ public sealed partial class DocumentView : Control
         // editing, which triggers PruneOrphanedNoteAndCommentAnchorsAfterNativeEdit afterward; this hand
         // -rolled editor has no such choke point, so it must prune here or the anchorless entry lingers
         // in TextDocument.Comments forever and keeps being written into every future save.
-        PruneOrphanedCommentAndNoteAnchorsIfAny();
+        if (pruneAnchors)
+            PruneOrphanedCommentAndNoteAnchorsIfAny();
         _selectionAnchor = _caret;
     }
 
@@ -30348,6 +30350,7 @@ public sealed partial class DocumentView : Control
         // undo unit. DeleteSelection enforces the content-control locks, so a selection it refuses to
         // remove leaves the paste refused too.
         var ownsUndoGroup = NormalizedSelection() is not null && !_bus.IsUndoGroupOpen;
+        var replacingSelection = NormalizedSelection() is not null;
         var originalCaret = _caret;
         var originalAnchor = _selectionAnchor;
         if (ownsUndoGroup)
@@ -30357,7 +30360,7 @@ public sealed partial class DocumentView : Control
         {
             if (NormalizedSelection() is not null)
             {
-                DeleteSelection();
+                DeleteSelection(pruneAnchors: false);
                 if (NormalizedSelection() is not null)
                     return false;
             }
@@ -30369,6 +30372,8 @@ public sealed partial class DocumentView : Control
                     TrackChangesEnabled))
                 return false;
 
+            if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                _bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
             completed = true;
             _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
             _selectionAnchor = _caret;
