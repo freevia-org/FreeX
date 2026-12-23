@@ -40,7 +40,7 @@ public sealed class DissolveVideoTransitionTests
         Assert.Null(samples[^1].TransitionProgress);
         foreach (var (milliseconds, tiles) in new[] { (0, 0), (125, 1), (250, 10), (500, 96), (750, 178) })
         {
-            var sample = Assert.Single(samples.Where(s => s.Offset == TimeSpan.FromMilliseconds(milliseconds)));
+            var sample = Assert.Single(samples, s => s.Offset == TimeSpan.FromMilliseconds(milliseconds));
             var elapsed = sample.TransitionProgress!.Value;
             Assert.Equal(milliseconds / 1000.0, elapsed);
             Assert.Equal(tiles, plan.Sample(elapsed, 96, 48).Count);
@@ -63,7 +63,7 @@ public sealed class DissolveVideoTransitionTests
         {
             var transition = new SlideTransition { Kind = TransitionKind.Dissolve, DurationMs = durationMs };
             var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(2), budget);
-            var sample = Assert.Single(samples.Where(s => s.TransitionProgress.HasValue));
+            var sample = Assert.Single(samples, s => s.TransitionProgress.HasValue);
             Assert.Equal(0.5, sample.TransitionProgress!.Value);
             var plan = SlideShowDissolveVideoTransitionPlan.FromPlayback(SlideShowPlaybackPlanner.PlanTransition(transition));
             var tiles = plan.Sample(sample.TransitionProgress.Value, 96, 48);
