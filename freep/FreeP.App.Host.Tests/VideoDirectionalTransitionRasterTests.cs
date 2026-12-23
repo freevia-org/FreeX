@@ -12,6 +12,24 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionDirection.In)]
+    [InlineData(TransitionDirection.Out)]
+    public void ZoomScalesIncomingAroundCenter(TransitionDirection direction)
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Zoom, Direction = direction };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96, centerStripe: true);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        Assert.Equal(direction == TransitionDirection.In ? new byte[] { 0, 0, 255, 255 } : new byte[] { 255, 0, 0, 255 }, Pixel(middle, 2, 48));
+        Assert.Equal(direction == TransitionDirection.In ? new byte[] { 255, 0, 0, 255 } : new byte[] { 0, 255, 0, 255 }, Pixel(middle, 31, 48));
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(middle, 48, 48));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]
     public void RandomBarRevealsShuffledBandsOnAuthoredAxis(TransitionDirection direction)
@@ -364,7 +382,7 @@ public sealed class VideoDirectionalTransitionRasterTests
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(Image(last), last.WidthPx * 5 / 6, last.HeightPx / 2));
     }
 
-    private static byte[] Solid(byte red, byte green, byte blue, int width = 8, int height = 8)
+    private static byte[] Solid(byte red, byte green, byte blue, int width = 8, int height = 8, bool centerStripe = false)
     {
         var pixels = new byte[width * height * 4];
         for (var i = 0; i < pixels.Length; i += 4)
@@ -373,6 +391,13 @@ public sealed class VideoDirectionalTransitionRasterTests
             pixels[i + 1] = green;
             pixels[i + 2] = red;
             pixels[i + 3] = 255;
+            var x = i / 4 % width;
+            if (centerStripe && x >= width / 3 && x < 2 * width / 3)
+            {
+                pixels[i] = 0;
+                pixels[i + 1] = 255;
+                pixels[i + 2] = 0;
+            }
         }
         var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         var encoder = new PngBitmapEncoder();

@@ -28743,19 +28743,19 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleFieldCodeAtCaret()
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.ToggleComplexFieldCodes(complex).Applied;
+        foreach (var run in fields.Where(run => run.ComplexField is null && run.FieldKind != RunFieldKind.None))
         {
-            var result = ReferenceEdits.ToggleComplexFieldCodes(
-                fields.Select(run => run.ComplexField!).ToArray());
-            if (!result.Applied)
-                return;
+            run.FieldCodeVisible = !run.FieldCodeVisible;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        ToggleSimpleFieldCodeAtCaret();
     }
 
     /// <summary>
@@ -28788,20 +28788,24 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetFieldLockAtCaret(bool isLocked)
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        if (IsEditingLocked)
+            return;
+
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.SetComplexFieldsLocked(complex, isLocked).Applied;
+        foreach (var run in fields.Where(run => run.ComplexField is null))
         {
-            var result = ReferenceEdits.SetComplexFieldsLocked(
-                fields.Select(run => run.ComplexField!).ToArray(),
-                isLocked);
-            if (!result.Applied)
-                return;
+            if (run.FieldLocked == isLocked)
+                continue;
+            run.FieldLocked = isLocked;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        SetSimpleFieldLockAtCaret(isLocked);
     }
 
     /// <summary>
@@ -29231,6 +29235,15 @@ public sealed partial class DocumentView : Control
             : [];
     }
 
+    private IReadOnlyList<Run> SelectedOrCurrentFieldRuns()
+    {
+        if (HasActiveFieldSelection())
+            return SelectedComplexFields(includeSimple: true);
+
+        var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
+        return current is null ? [] : [current];
+    }
+
     private void UpdateComplexFields(IReadOnlyCollection<Run> fields)
     {
         var result = ReferenceEdits.UpdateComplexFields(
@@ -29255,21 +29268,36 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UnlinkFieldAtCaret()
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        if (IsEditingLocked)
+            return;
+
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null)
+            .Select(run => new DocumentComplexFieldTarget(run.ComplexField!)).ToArray();
+        var other = fields.Where(run => run.ComplexField is null).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.UnlinkComplexFields(complex).Applied;
+        foreach (var run in other)
         {
-            var result = ReferenceEdits.UnlinkComplexFields(
-                fields
-                    .Select(run => new DocumentComplexFieldTarget(run.ComplexField!))
-                    .ToArray());
-            if (!result.Applied)
-                return;
+            if (run.FieldKind != RunFieldKind.None)
+            {
+                if (!run.FieldLocked)
+                    run.Text = ResolveSimpleField(run);
+                run.FieldKind = RunFieldKind.None;
+            }
+            else if (run.CrossReference is not null)
+            {
+                ReferenceEdits.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution);
+                run.CrossReference = null;
+            }
+            run.FieldLocked = false;
+            run.FieldCodeVisible = false;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        UnlinkSimpleFieldAtCaret();
     }
 
     /// <summary>

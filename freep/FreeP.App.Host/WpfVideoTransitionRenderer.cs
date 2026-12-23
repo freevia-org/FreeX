@@ -150,6 +150,12 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.Zoom:
+                    var zoom = (frame.ZoomPlan ?? throw new InvalidDataException("Missing Zoom plan."))
+                        .Sample(frame.Progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    context.DrawImage(to, new Rect(zoom.X, zoom.Y, zoom.Width, zoom.Height));
+                    break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:
                     var state = SlideShowPushFrameStatePlanner.Build(frame.Playback, frame.Progress, bounds.Width, bounds.Height);
