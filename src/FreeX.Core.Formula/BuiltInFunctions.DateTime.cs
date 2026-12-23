@@ -423,6 +423,28 @@ public static partial class BuiltInFunctions
     {
         try
         {
+            // Excel's YD calculation has a discontinuity for a Feb 29 start
+            // when the ending year is not a leap year. On Feb 28 it counts
+            // from the previous year's February anniversary. On March 1–28
+            // it counts from March 1. March 29 and later use the usual clamp.
+            if (start.Month == 2 && start.Day == 29 && !DateTime.IsLeapYear(end.Year))
+            {
+                if (end.Month == 2 && end.Day == 28)
+                {
+                    int previousYear = end.Year - 1;
+                    var previousAnniversary = new DateTime(previousYear, 2, DateTime.DaysInMonth(previousYear, 2));
+                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
+                        DateToSerial(previousAnniversary, uses1904DateSystem));
+                }
+
+                if (end.Month == 3 && end.Day < 29)
+                {
+                    var marchFirst = new DateTime(end.Year, 3, 1);
+                    return new NumberValue(DateToSerial(end, uses1904DateSystem) -
+                        DateToSerial(marchFirst, uses1904DateSystem));
+                }
+            }
+
             // Clamp startDay in case start is Feb 29 (leap, or the 1900 phantom leap day) and
             // the anchor year is non-leap.
             int anchorYear = end.Year;

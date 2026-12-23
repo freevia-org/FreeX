@@ -476,7 +476,12 @@ public sealed partial class FormulaEvaluator
             }
             else
             {
-                var value = EvaluateNode(arg, context);
+                // RANK's ref argument requires a worksheet reference. Preserve references returned
+                // by INDEX, IF, CHOOSE, OFFSET and INDIRECT, including single-cell references.
+                bool rankReference = argIndex == 1 && functionName is ("RANK" or "RANK.EQ" or "RANK.AVG");
+                var value = rankReference ? EvaluateReferenceOrValue(arg, context) : EvaluateNode(arg, context);
+                if (rankReference && value is not (RangeValue { IsSheetReference: true } or UnionValue or ErrorValue))
+                    value = ErrorValue.Value;
                 if (!isStructured && isAggregate && value is RangeValue rangeValue)
                     AddAggregateRangeValue(expandedArgs, rangeValue, functionName, preservesReferenceProvenance);
                 else if (!isStructured && isAggregate && value is UnionValue union)
