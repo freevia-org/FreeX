@@ -342,11 +342,8 @@ public sealed class AvaloniaSharedWorkbookWindowTests
     /// time when <c>desktop.TryShutdown</c>'s cascade reached the sibling's own
     /// <c>MainWindow_Closing</c> -- because Discard never clears the shared document's dirty flag and
     /// <c>_allowCloseWithoutDirtyPrompt</c> was previously set on only the invoking window. This test
-    /// drives the real Quit entry point (see <c>TryQuitApplicationAsyncForTest</c>'s doc comment for
-    /// why a headless test cannot raise the native OS menu's own <c>Click</c>) and then closes the
-    /// sibling directly -- exactly what <c>desktop.TryShutdown</c>'s cascade does to every remaining
-    /// window once <c>TryQuitApplicationAsync</c> returns -- to prove the fix's sibling propagation
-    /// makes that second Close() a no-op prompt-wise.
+    /// drives the real Quit entry point and verifies that both views close without a second
+    /// confirmation for the shared document.
     /// </summary>
     [Fact]
     public async Task TryQuitApplicationAsync_TwoWindowsOnOneDirtyDocument_PromptsExactlyOnceAndDiscardClosesBothWindows()
@@ -377,11 +374,7 @@ public sealed class AvaloniaSharedWorkbookWindowTests
 
                 first.IsVisible.Should().BeFalse("the quitting window closes once Discard is chosen");
 
-                // Simulates desktop.TryShutdown's cascade reaching the sibling. Before the fix this
-                // Close() would find the shared document still dirty (Discard never clears it) and no
-                // other window left for it (first already unregistered) and pop a SECOND, redundant
-                // confirmation -- the exact bug under test.
-                second.Close();
+                // Quit must close the sibling as well, without a second confirmation.
                 await DrainInputAsync();
 
                 second.OwnedWindows.Should().BeEmpty(
@@ -455,6 +448,108 @@ public sealed class AvaloniaSharedWorkbookWindowTests
             }
 
             // See the sibling test's comment above -- required for assertion failures to propagate.
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Quit_IndependentDirtyDocuments_CancelSecondKeepsBothOpenAndCloseStillPrompts()
+    {
+        await Session.Dispatch(async () =>
+        {
+            CloseRegisteredWorkbookWindows();
+            var first = new MainWindow([]);
+            var second = new MainWindow([]);
+            Show(first);
+            Show(second);
+
+            try
+            {
+                first.Session.Workbook.Should().NotBeSameAs(second.Session.Workbook);
+                first.Session.CommitCellText("first dirty document").Success.Should().BeTrue();
+                second.Session.CommitCellText("second dirty document").Success.Should().BeTrue();
+
+                var quit = first.TryQuitApplicationAsyncForTest();
+                await DrainInputAsync();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookDiscardButton");
+                await DrainInputAsync();
+                second.OwnedWindows.Should().ContainSingle();
+                first.IsVisible.Should().BeTrue();
+                second.IsVisible.Should().BeTrue();
+                ClickDirtyWorkbookButton(second.OwnedWindows.Single(), "DirtyWorkbookCancelButton");
+                await DrainInputAsync();
+                await quit;
+
+                first.IsVisible.Should().BeTrue();
+                second.IsVisible.Should().BeTrue();
+                first.Session.IsDirty.Should().BeTrue();
+                second.Session.IsDirty.Should().BeTrue();
+
+                // Discard was chosen for the first document during the aborted quit. It must
+                // not leave a close bypass behind for subsequent edits or ordinary closes.
+                first.Session.CommitCellText("edited after cancelled quit").Success.Should().BeTrue();
+                first.Close();
+                await DrainInputAsync();
+                first.IsVisible.Should().BeTrue();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookCancelButton");
+                await DrainInputAsync();
+                first.IsVisible.Should().BeTrue();
+            }
+            finally
+            {
+                first.AllowCloseWithoutDirtyPromptForParityCapture();
+                second.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (first.IsVisible)
+                    first.Close();
+                if (second.IsVisible)
+                    second.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Quit_IndependentDirtyDocuments_DiscardBothClosesWithoutRepeatPrompts()
+    {
+        await Session.Dispatch(async () =>
+        {
+            CloseRegisteredWorkbookWindows();
+            var first = new MainWindow([]);
+            var second = new MainWindow([]);
+            Show(first);
+            Show(second);
+
+            try
+            {
+                first.Session.CommitCellText("first dirty document").Success.Should().BeTrue();
+                second.Session.CommitCellText("second dirty document").Success.Should().BeTrue();
+
+                var quit = first.TryQuitApplicationAsyncForTest();
+                await DrainInputAsync();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookDiscardButton");
+                await DrainInputAsync();
+                second.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(second.OwnedWindows.Single(), "DirtyWorkbookDiscardButton");
+                await DrainInputAsync();
+                await quit;
+
+                first.IsVisible.Should().BeFalse();
+                second.IsVisible.Should().BeFalse();
+                first.OwnedWindows.Should().BeEmpty();
+                second.OwnedWindows.Should().BeEmpty();
+            }
+            finally
+            {
+                first.AllowCloseWithoutDirtyPromptForParityCapture();
+                second.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (first.IsVisible)
+                    first.Close();
+                if (second.IsVisible)
+                    second.Close();
+            }
             return true;
         }, CancellationToken.None);
     }

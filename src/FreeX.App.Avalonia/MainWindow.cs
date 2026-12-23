@@ -917,6 +917,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // new on-disk write time after every successful save to this path so the save's own write is
     // never mistaken for an external modification next time.
     private DateTime? _currentFileSourceLastWriteTimeUtc;
+    private static bool _isQuitInProgress;
     private bool _allowCloseWithoutDirtyPrompt;
     private bool _isDirtyCloseDialogOpen;
     private Task? _pendingDirtyWorkbookGate;
@@ -31058,7 +31059,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     UiText.Get("DirtyWorkbook_DiscardAndClose")))
             {
                 _allowCloseWithoutDirtyPrompt = true;
-                Close();
+                try
+                {
+                    Close();
+                }
+                finally
+                {
+                    _allowCloseWithoutDirtyPrompt = false;
+                }
             }
         }
         catch (Exception ex)
@@ -31069,46 +31077,71 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task TryQuitApplicationAsync()
     {
-        if (_isOpening || _isSaving)
+        if (_isQuitInProgress)
+            return;
+
+        _isQuitInProgress = true;
+        try
         {
-            ShowOpenIssue(UiText.Get("File_FinishOperationBeforeQuitting"));
-            return;
+            var approved = new Dictionary<WorkbookId, int>();
+            while (true)
+            {
+                // Commit pending edits in every view before asking about its document. A window
+                // may open or change while an earlier document's dialog is awaiting a response.
+                var windows = WindowRegistry.Windows.ToArray();
+                foreach (var window in windows)
+                {
+                    if (window._isOpening || window._isSaving)
+                    {
+                        window.ShowOpenIssue(UiText.Get("File_FinishOperationBeforeQuitting"));
+                        return;
+                    }
+
+                    if (!window.TryCommitPendingFormulaEdit())
+                        return;
+                }
+
+                var next = windows
+                    .OrderBy(window => ReferenceEquals(window, this) ? 0 : 1)
+                    .FirstOrDefault(window => window._session.IsDirty &&
+                        (!approved.TryGetValue(window.DocumentId, out var generation) ||
+                         generation != window._session.DirtyGeneration));
+                if (next is null)
+                    break;
+
+                var documentId = next.DocumentId;
+                var dirtyGeneration = next._session.DirtyGeneration;
+                if (!await next.ConfirmBeforeDestructiveWorkbookActionAsync(
+                        UiText.Get("DirtyWorkbook_QuitFreeXTitle"),
+                        UiText.Get("DirtyWorkbook_DiscardAndQuit")))
+                    return;
+
+                approved[documentId] = dirtyGeneration;
+            }
+
+            // The close cascade is synchronous. Limit the bypass to that call so a canceled
+            // shutdown leaves every surviving window protected by its normal close prompt.
+            var closingWindows = WindowRegistry.Windows.ToArray();
+            foreach (var window in closingWindows)
+                window._allowCloseWithoutDirtyPrompt = true;
+            try
+            {
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                    desktop.TryShutdown(0);
+                else
+                    foreach (var window in closingWindows)
+                        window.Close();
+            }
+            finally
+            {
+                foreach (var window in closingWindows)
+                    window._allowCloseWithoutDirtyPrompt = false;
+            }
         }
-
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
-                UiText.Get("DirtyWorkbook_QuitFreeXTitle"),
-                UiText.Get("DirtyWorkbook_DiscardAndQuit")))
-            return;
-
-        // The confirmation above answers for the shared document, not just this window: a
-        // "New Window" sibling views the SAME WorkbookSession document state (CreateSiblingView),
-        // so on Discard the document stays dirty (only Save clears it) and _allowCloseWithoutDirtyPrompt
-        // is otherwise a per-window flag. Without propagating it here, desktop.TryShutdown's cascade
-        // reaches each sibling's own MainWindow_Closing, which re-checks the still-dirty shared session
-        // and -- once this window has already unregistered -- finds itself the "last" window for the
-        // document and prompts a SECOND time for the identical file. If the user cancels that redundant
-        // prompt, shutdown aborts with this window already gone: a half-quit split of one document
-        // across an open and a closed window. Marking every sibling here keeps the single confirmation
-        // authoritative for the whole document and matches the WPF host, which has no separate quit
-        // gate at all -- it relies solely on the per-window Closing handler's own
-        // DocumentSharedWithOtherWindows() check (see MainWindow.WorkbookLifecycle.cs), so it never
-        // duplicates a prompt in the first place.
-        foreach (var sibling in WindowRegistry.Windows)
+        finally
         {
-            if (sibling.DocumentId == DocumentId)
-                sibling._allowCloseWithoutDirtyPrompt = true;
+            _isQuitInProgress = false;
         }
-
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            desktop.TryShutdown(0);
-            return;
-        }
-
-        Close();
     }
 
     private void BeginActiveCellEditFromKeyboard()
