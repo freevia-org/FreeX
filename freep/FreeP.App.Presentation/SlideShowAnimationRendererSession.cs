@@ -266,8 +266,10 @@ public static class SlideShowAnimationOverlayMaterializer
             {
                 if (measureCharacters is not null && TryMaterializeWordFade(shapePlan, wordFade, measureCharacters,
                     renderShape, createElement, addElement, targets, ref materializedCount))
+                {
                     suppressedShapeIds.Add(shapePlan.ShapeId);
-                continue;
+                    continue;
+                }
             }
             if (shapePlan.CharacterRanges.Count > 0)
             {
@@ -966,11 +968,6 @@ public static class SlideShowAnimationOverlayPlanner
         var animationsByShapeId = new Dictionary<uint, List<ShapeAnimation>>();
         foreach (var animation in slide.Animations)
         {
-            if (SlideShowWordFadePlanner.IsWordFade(animation) &&
-                (!shapesById.TryGetValue(animation.ShapeId, out var wordShape) ||
-                 slide.Animations.Count(a => a.ShapeId == animation.ShapeId) != 1 ||
-                 SlideShowWordFadePlanner.Plan(wordShape, animation) is null))
-                continue;
             if (animation.HasUnsupportedTextTarget)
                 continue;
             if (animation.HasCharacterRange &&
@@ -1086,7 +1083,7 @@ public static class SlideShowAnimationOverlayPlanner
                 CharacterRanges = characterRanges,
                 BrushUnderline = hasBrush && shapeAnimations.Count == 1
                     ? shapeAnimations[0] : null,
-                WordFade = shapeAnimations.Count == 1 && SlideShowWordFadePlanner.IsWordFade(shapeAnimations[0])
+                WordFade = shapeAnimations.Count == 1 && SlideShowWordFadePlanner.Plan(shape, shapeAnimations[0]) is not null
                     ? shapeAnimations[0] : null
             });
         }
@@ -1302,15 +1299,14 @@ public static class SlideShowAnimationStepRendererPlanner
             if (playback.Animation.HasUnsupportedTextTarget)
                 continue;
             var shapeId = playback.Animation.ShapeId;
-            if (SlideShowWordFadePlanner.IsWordFade(playback.Animation))
+            if (targets.WordFadeTimings.TryGetValue(playback.Animation, out var timing) &&
+                targets.GroupedAuxiliaryCounts.TryGetValue(
+                (shapeId, SlideShowAnimationPlaybackTargetKind.WordFade), out var wordCount) &&
+                wordCount == timing.Words.Count)
             {
-                if (targets.WordFadeTimings.TryGetValue(playback.Animation, out var timing) &&
-                    targets.GroupedAuxiliaryCounts.TryGetValue(
-                    (shapeId, SlideShowAnimationPlaybackTargetKind.WordFade), out var wordCount) &&
-                    wordCount == timing.Words.Count)
-                    for (int index = 0; index < wordCount; index++)
-                        operations.Add(BuildOperation(SlideShowAnimationPlaybackTargetKind.WordFade,
-                            playback with { DelayMs = (int)Math.Min(int.MaxValue, (long)playback.DelayMs + timing.Words[index].OffsetMs) }, index));
+                for (int index = 0; index < wordCount; index++)
+                    operations.Add(BuildOperation(SlideShowAnimationPlaybackTargetKind.WordFade,
+                        playback with { DelayMs = (int)Math.Min(int.MaxValue, (long)playback.DelayMs + timing.Words[index].OffsetMs) }, index));
                 continue;
             }
             if (targets.BrushUnderlineOffsets.TryGetValue(playback.Animation, out var offsets))

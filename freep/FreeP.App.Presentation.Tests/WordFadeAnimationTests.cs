@@ -100,6 +100,51 @@ public sealed class WordFadeAnimationTests
         Assert.Equal("wd", (string?)XElement.Parse(again.Slides[0].Animations.Single().PreservedIterationXml!).Attribute("type"));
         animation.PreservedIterationXml = Iterator.Replace("wd", "lt");
         Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
-        Assert.Empty(SlideShowAnimationOverlayPlanner.Build(imported, imported.Slides[0]).Shapes);
+        Assert.Null(Assert.Single(SlideShowAnimationOverlayPlanner.Build(imported, imported.Slides[0]).Shapes).WordFade);
+    }
+
+    [Theory]
+    [InlineData("letters")]
+    [InlineData("backwards")]
+    [InlineData("malformed")]
+    [InlineData("unicode")]
+    [InlineData("paragraphs")]
+    [InlineData("measurement")]
+    public void UnsupportedOrUnmeasurableWordFadeUsesWholeShapeFallback(string caseName)
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var shape = slide.Shapes.Single(s => s.Id == 7);
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        switch (caseName)
+        {
+            case "letters": animation.PreservedIterationXml = Iterator.Replace("wd", "lt"); break;
+            case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\""); break;
+            case "malformed": animation.PreservedIterationXml = "<broken"; break;
+            case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Caf\u00e9 words"; break;
+            case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Next" } } }); break;
+        }
+        slide.Animations.Add(animation);
+        var plan = SlideShowAnimationOverlayPlanner.Build(deck, slide);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        var suppressed = new HashSet<uint>();
+        var elements = new List<SlideShowAnimationOverlayElementPlan>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(plan, _ => new object(),
+            (_, element) => { elements.Add(element); return new object(); }, _ => { }, targets, suppressed,
+            measureCharacters: (_, _, _) => null);
+        Assert.Contains(7u, suppressed);
+        Assert.Contains(elements, e => e.TargetKind == SlideShowAnimationPlaybackTargetKind.Primary && e.InitialOpacity == 0);
+        var step = Assert.Single(SlideShowController.BuildSteps(slide));
+        var operation = Assert.Single(SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability()));
+        Assert.Equal(SlideShowAnimationPlaybackTargetKind.Primary, operation.TargetKind);
+        Assert.Equal(SlideShowShapeAnimationEffectKind.Fade, operation.Playback.EffectKind);
+        Assert.NotNull(targets.Resolve(operation));
+
+        var noTargets = new SlideShowAnimationTargetRegistry<object>();
+        var fallback = Assert.Single(SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, noTargets.BuildAvailability()));
+        Assert.Equal(SlideShowAnimationPlaybackTargetKind.Fallback, fallback.TargetKind);
+        Assert.True(fallback.FallbackVisibility!.SuppressAtStart);
+        Assert.False(fallback.FallbackVisibility.SuppressAtCompletion);
     }
 }
