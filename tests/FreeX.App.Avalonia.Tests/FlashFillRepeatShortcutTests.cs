@@ -49,13 +49,14 @@ public sealed class FlashFillRepeatShortcutTests
                 Assert.Equal(new TextValue("Jane"), sheet.GetValue(2, 2));
                 Assert.True(window.Session.UndoLastEdit().Success);
                 Assert.IsType<BlankValue>(sheet.GetValue(2, 2));
-                Assert.Equal(new TextValue("Alan Turing"), sheet.GetValue(6, 1));
+                Assert.Equal(new TextValue("Alan Turing"), sheet.GetValue(7, 1));
             }
             finally
             {
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }
+            return true;
         }, CancellationToken.None);
     }
 }
