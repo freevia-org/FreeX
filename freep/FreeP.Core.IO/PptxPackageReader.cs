@@ -7741,6 +7741,10 @@ public static class PptxPackageReader
         }
 
         // Node type identifies the trigger independently of the start-condition delay.
+        // Older FreeP wrote withEffect for both With Previous and After Previous.
+        // Their positive delays are indistinguishable from genuine With Previous;
+        // package properties are retained from arbitrary producers, not a version marker.
+        // Prefer the OOXML node type rather than guessing from the delay.
         var delay = cTn.Element(P + "stCondLst")?.Element(P + "cond")?.Attribute("delay")?.Value;
         bool hasDelay = int.TryParse(delay, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delayMs);
         var innerTrigger = delay == "indefinite" ? AnimationTrigger.OnClick : cTn.Attribute("nodeType")?.Value switch
