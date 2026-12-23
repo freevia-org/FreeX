@@ -27,6 +27,41 @@ public sealed class PrintPreviewReviewDisplaySyncTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Fact]
+    public Task PrintPreview_UsesTheActiveFileNameForLiveFields() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs.Add(Run.FileNameField("old.docx"));
+            var dialog = new PrintPreviewDialog(document, "current.docx", currentFileName: "/docs/current.docx");
+            dialog.Show();
+            dialog.UpdateLayout();
+            var preview = FindPreviewDocumentView(dialog);
+            Assert.Equal("/docs/current.docx", preview.CurrentFileName);
+            Assert.Contains("/docs/current.docx", string.Concat(
+                preview.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().Select(op => op.Text)));
+            dialog.Close();
+        }, CancellationToken.None);
+
+    [Fact]
+    public async Task PrintProjection_PreservesTheActiveFileName()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            var paragraph = Assert.IsType<Paragraph>(document.Blocks[0]);
+            paragraph.Runs.Add(Run.FileNameField("old.docx"));
+            var editor = new DocumentView { CurrentFileName = "/docs/current.docx" };
+            editor.LoadDocument(document);
+            var print = editor.CreatePrintView(document);
+            Assert.Equal(editor.CurrentFileName, print.CurrentFileName);
+            Assert.Contains("/docs/current.docx", string.Concat(
+                print.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().Select(op => op.Text)));
+        });
+        Assert.True(ran);
+    }
+
     private static TextDocument DocWithTrackedDeletion()
     {
         var document = TextDocument.CreateEmpty();
