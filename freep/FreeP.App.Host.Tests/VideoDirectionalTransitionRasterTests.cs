@@ -12,6 +12,29 @@ namespace FreeP.App.Host.Tests;
 public sealed class VideoDirectionalTransitionRasterTests
 {
     [Theory]
+    [InlineData(TransitionKind.Wheel, 1)]
+    [InlineData(TransitionKind.Wheel, 4)]
+    [InlineData(TransitionKind.WheelReverse, 1)]
+    [InlineData(TransitionKind.WheelReverse, 4)]
+    public void WheelRevealsInAuthoredDirectionAndSpokes(TransitionKind kind, int spokes)
+    {
+        var transition = new SlideTransition { Kind = kind, WheelSpokeCount = spokes };
+        var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+        var outgoing = Solid(255, 0, 0, 96, 96);
+        var incoming = Solid(0, 0, 255, 96, 96);
+        using var renderer = new WpfVideoTransitionRenderer(CancellationToken.None);
+        Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+        Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+        var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+        bool reverse = kind == TransitionKind.WheelReverse;
+        var blue = new byte[] { 255, 0, 0, 255 };
+        var red = new byte[] { 0, 0, 255, 255 };
+        Assert.Equal(blue, Pixel(middle, reverse ? 36 : 60, 18));
+        Assert.Equal(red, Pixel(middle, reverse ? 60 : 36, 18));
+        Assert.Equal(spokes == 1 ? blue : red, Pixel(middle, reverse ? 18 : 78, 36));
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]
     public void BlindsRevealAlongAuthoredAxis(TransitionDirection direction)

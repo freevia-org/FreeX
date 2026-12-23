@@ -44,7 +44,7 @@ public static class FreeWAvaloniaPdfExport
         if (!stream.CanWrite)
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
-        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(), selection), stream);
+        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(includePageBackground: false), selection), stream);
     }
 
     private static FreeWAvaloniaPdfExportResult Write(PdfContentDocument document, Stream stream)
