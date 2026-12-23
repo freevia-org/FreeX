@@ -9670,6 +9670,7 @@ public sealed partial class DocumentView : Control
                 sectionOrdinal,
                 sectionPageCount,
                 DateTime.Now,
+                FileName: CurrentFileName,
                 Culture: CultureInfo.CurrentCulture,
                 LogicalPageNumber: pageNumberDisplay[pageNumber - 1].LogicalPageNumber,
                 ResolvePageReference: field => ResolveHeaderPageReference(field, pageNumber - 1, slot, pageNumberDisplay));
