@@ -1889,9 +1889,7 @@ public sealed class AvaloniaShellSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
-        source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
+        source.Should().Contain("MoveOrExtendActiveCellTo(target, extendSelection: false);");
         source.Should().Contain("var result = _session.CommitCellText(_formulaBox.Text ?? \"\", UseR1C1ReferenceStyle);");
         source.Should().Contain("if (_isOpening || _isSaving)");
         source.Should().Contain("UiText.Get(\"File_FinishSavingBeforeEditing\")");
