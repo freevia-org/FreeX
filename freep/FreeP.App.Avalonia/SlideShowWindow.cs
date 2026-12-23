@@ -2446,7 +2446,11 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.SuppressedShapeIds.Clear();
 
         var overlayPlan = _runtime.AnimationRendererSession.PlanOverlay(slide);
-        if (overlayPlan.Shapes.Count == 0) return;
+        if (overlayPlan.Shapes.Count == 0)
+        {
+            _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
+            return;
+        }
         foreach (var diagnostic in overlayPlan.BrushDiagnostics) ReportBrushDiagnostic(diagnostic);
 
         double w = _slideCanvas.Bounds.Width  > 0 ? _slideCanvas.Bounds.Width  : 960;
@@ -2455,7 +2459,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _animOverlay.Width  = w;
         _animOverlay.Height = h;
 
-        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0 || p.BrushUnderline is not null)
+        using var characters = overlayPlan.Shapes.Any(p => p.CharacterRanges.Count > 0 || p.BrushUnderline is not null || p.WordFade is not null)
             ? FreeP.App.Rendering.Avalonia.SlideCanvas.CreateCharacterRangeMeasure(_presentation, slide) : null;
         SlideShowAnimationOverlayMaterializer.Materialize<Control, RenderTargetBitmap>(
             overlayPlan,
@@ -2481,6 +2485,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 ((Canvas)group).Children.Add(child);
             },
             characters is null ? null : characters.Measure, ReportBrushDiagnostic);
+
+        _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
 
         // DA1: trigger a repaint so the suppressed shapes are hidden from the base canvas.
         _slideCanvas.Refresh();
