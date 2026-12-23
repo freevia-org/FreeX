@@ -4348,9 +4348,14 @@ public static partial class DocxWriter
         // switches (e.g. " REF _Ref1 \h "), wrapping a run whose w:t is the cached resolved display text. The
         // reader recovers the field from the instruction and the cached text from the wrapped run.
         if (run.CrossReference is { } crossReference)
-            return new XElement(W + "fldSimple",
-                new XAttribute(W + "instr", CrossReferenceInstruction(crossReference)),
-                BuildTextRun(run, drawings, hyperlinks, preservedNumbering, restartOverrides));
+        {
+            var fieldElement = new XElement(W + "fldSimple",
+                new XAttribute(W + "instr", CrossReferenceInstruction(crossReference)));
+            if (run.FieldLocked)
+                fieldElement.Add(new XAttribute(W + "fldLock", "1"));
+            fieldElement.Add(BuildTextRun(run, drawings, hyperlinks, preservedNumbering, restartOverrides));
+            return fieldElement;
+        }
 
         // A table-cell formula field (Word's Table > Data > Formula) emits a w:fldSimple whose w:instr is
         // the formula plus an optional number-format switch (e.g. " =SUM(ABOVE) \# "#,##0.00" "), wrapping a
