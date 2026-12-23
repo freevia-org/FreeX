@@ -1411,10 +1411,10 @@ function Test-SourceWiring {
                 "NativeFileMenuItemId.BackstageExport => _backstageExportMenuItem,",
                 "NativeFileMenuItemId.BackstageInfo => _backstageInfoMenuItem,",
                 "NativeFileMenuItemId.BackstageAccount => _backstageAccountMenuItem,",
-                # File > Print (Cmd+P) and Print Preview (Cmd+Shift+P) - native print via portable IPlatformPrinter/CUPS.
+                # File > Print and Print Preview open the full preview with portable printer support.
                 "private readonly NativeMenuItem _printMenuItem = new();",
                 "ConfigureNativeFileMenuItem(_printMenuItem, NativeFileMenuItemId.Print);",
-                "_printMenuItem.Click += (_, _) => RunGuarded(ShowPrintDialogAsync);",
+                "_printMenuItem.Click += (_, _) => RunGuarded(() => ShowPrintPreviewDialogAsync());",
                 "NativeFileMenuItemId.Print => _printMenuItem,",
                 "private readonly NativeMenuItem _printPreviewMenuItem = new();",
                 "ConfigureNativeFileMenuItem(_printPreviewMenuItem, NativeFileMenuItemId.PrintPreview);",

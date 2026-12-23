@@ -1436,15 +1436,9 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     }
 
     /// <summary>
-    /// Delete Shift Left: named ranges fully inside [bandStartRow..bandEndRow] are removed when
-    /// entirely within the deleted columns — R21-defined-name-management-3: Excel would turn such a
-    /// name into #REF!, but GridRange cannot represent that sentinel here (see Workbook.cs's
-    /// RemoveNamedRangesForSheet, which drops a dangling global/scoped range for the same reason),
-    /// so it is dropped instead of being left pointing at whatever now occupies the old address —
-    /// or shifted left by <paramref name="count"/> when entirely right of the deleted columns.
-    /// R38-commands-insert-delete-shift-2-1: a range straddling the delete boundary now SHRINKS to
-    /// its surviving portion (mirroring RowColumnShiftHelpers.Rules.cs's TranslateRangeDeleteLeft
-    /// fix for CF/DV rule ranges) instead of being left stale.
+    /// Delete Shift Left: named ranges fully inside the row band shift or shrink with the
+    /// surviving cells. A fully deleted target becomes a #REF! named formula, preserving
+    /// its identity and metadata in Name Manager.
     /// </summary>
     internal static void DeleteNamedRangesInBandLeft(
         Workbook workbook, SheetId sheetId,
@@ -1458,7 +1452,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                workbook.RemoveNamedRange(name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1483,7 +1477,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Col < deletedStartCol) continue;
             if (range.Start.Col >= deletedStartCol && range.End.Col <= deletedEndCol)
             {
-                workbook.RemoveScopedNamedRange(name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
                 continue;
             }
             if (range.Start.Col > deletedEndCol)
@@ -1517,7 +1511,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                workbook.RemoveNamedRange(name);
+                RowColumnShiftHelpers.ConvertNamedRangeToRefError(workbook, name);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)
@@ -1542,7 +1536,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (range.End.Row < deletedStartRow) continue;
             if (range.Start.Row >= deletedStartRow && range.End.Row <= deletedEndRow)
             {
-                workbook.RemoveScopedNamedRange(name, scopeSheet);
+                RowColumnShiftHelpers.ConvertScopedNamedRangeToRefError(workbook, name, scopeSheet);
                 continue;
             }
             if (range.Start.Row > deletedEndRow)
@@ -1566,8 +1560,8 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// <summary>
     /// Delete Shift Left: a chart DataRange fully inside [bandStartRow..bandEndRow] and fully within
     /// the deleted columns collapses to a single column at the delete boundary -- unlike a named
-    /// range (dropped by <see cref="DeleteNamedRangesInBandLeft"/> above; Excel would turn such a
-    /// name into #REF!), <see cref="ChartModel.DataRange"/> is a non-nullable GridRange with no
+    /// range (converted to #REF! by <see cref="DeleteNamedRangesInBandLeft"/> above),
+    /// <see cref="ChartModel.DataRange"/> is a non-nullable GridRange with no
     /// sentinel to express "source is gone" (the exact rationale documented on
     /// RowColumnShiftHelpers.CollapseDeletedChartRowRange for the whole-row/whole-column delete
     /// sibling of this fix). A DataRange straddling the delete boundary shrinks to its surviving
@@ -2126,8 +2120,7 @@ public sealed class DeleteCellsCommand : IWorkbookCommand, IAffectedCellsCommand
                     cfFormulas, cfThresholds, dvFormulas));
 
             // R21-defined-name-management-1/-3: named ranges fully inside the band's row span are
-            // shifted left (surviving portion) or removed (fully inside the deleted columns — see
-            // InsertCellsCommand.DeleteNamedRangesInBandLeft for the #REF!-vs-drop rationale).
+            // shifted left (surviving portion) or converted to #REF! when fully deleted.
             InsertCellsCommand.DeleteNamedRangesInBandLeft(ctx.Workbook, _sheetId, _range.Start.Row, _range.End.Row, _range.Start.Col, _range.End.Col, width);
 
             // chart-binding F1 follow-up: remap SeriesIndex/PointIndex-keyed chart formatting BEFORE
