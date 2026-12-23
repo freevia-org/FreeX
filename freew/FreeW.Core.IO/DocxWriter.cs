@@ -432,9 +432,17 @@ public static partial class DocxWriter
             // F2: the data part carries a dgm:dataModelExt pointing at the rendered-geometry drawing part.
             // Word resolves that relationship against document.xml.rels, matching native Word packages.
             WritePart(archive, "word/diagrams/" + smartArt.DataFileName, BuildDiagramData(smartArt.SmartArt, smartArt.DrawingRelationshipId));
-            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName, BuildDiagramLayout(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName, BuildDiagramQuickStyle(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName, BuildDiagramColors(smartArt.SmartArt));
+            var diagram = smartArt.SmartArt;
+            var imported = diagram.ImportedDefinitions;
+            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName,
+                ReadImportedDefinition(imported?.Kind == diagram.Kind && imported.LayoutId == diagram.LayoutId
+                    ? imported.LayoutXml : null, "layoutDef") ?? BuildDiagramLayout(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName,
+                ReadImportedDefinition(imported?.StyleId == diagram.StyleId ? imported?.StyleXml : null, "styleDef")
+                    ?? BuildDiagramQuickStyle(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName,
+                ReadImportedDefinition(imported?.ColorSchemeId == diagram.ColorSchemeId ? imported?.ColorsXml : null, "colorsDef")
+                    ?? BuildDiagramColors(diagram));
             WritePart(archive, "word/diagrams/" + smartArt.DrawingFileName, BuildDiagramDrawing(smartArt.SmartArt));
         }
         // Unmodelled-but-preserved parts (customXml/*, word/webSettings.xml): re-emitted byte-for-byte. Their
@@ -628,6 +636,27 @@ public static partial class DocxWriter
         string DrawingRelationshipId,
         string DrawingFileName,
         uint DrawingId);
+
+    private static XDocument? ReadImportedDefinition(string? xml, string rootName)
+    {
+        if (string.IsNullOrEmpty(xml))
+            return null;
+
+        try
+        {
+            using var input = new StringReader(xml);
+            using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create());
+            var document = XDocument.Load(reader);
+            return document.Root?.Name == Dgm + rootName
+                && !document.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
+                    && !string.IsNullOrEmpty(attribute.Value))
+                ? document : null;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
 
     private static List<SmartArtPart> CollectSmartArts(TextDocument document, int drawingIdSeed = 0)
     {
@@ -10005,6 +10034,11 @@ public static partial class DocxWriter
             new XAttribute("SelectedStyle", Citations.StyleName(document.BibliographyStyle)));
 
         foreach (var source in document.Sources)
+            sources.Add(PreserveSource(source));
+
+        return new XDocument(sources);
+
+        static XElement BuildSource(Source source)
         {
             var element = new XElement(B + "Source",
                 new XElement(B + "Tag", source.Tag),
@@ -10056,10 +10090,80 @@ public static partial class DocxWriter
                 AddBibliographyField(element, "YearAccessed", source.Accessed);
             }
 
-            sources.Add(element);
+            return element;
         }
 
-        return new XDocument(sources);
+        static XElement PreserveSource(Source source)
+        {
+            var current = BuildSource(source);
+            if (string.IsNullOrEmpty(source.BibliographyXml))
+                return current;
+
+            XElement original;
+            try
+            {
+                using var input = new StringReader(source.BibliographyXml);
+                using var reader = XmlReader.Create(input, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = 4 * 1024 * 1024
+                });
+                original = XElement.Load(reader, LoadOptions.PreserveWhitespace);
+            }
+            catch (XmlException)
+            {
+                return current;
+            }
+
+            if (original.Name != B + "Source")
+                return current;
+
+            var baseline = BuildSource(DocxReader.ReadBibliographySource(original));
+            OverlayChanges(original, baseline, current);
+            return original;
+        }
+
+        static void OverlayChanges(XElement original, XElement baseline, XElement current)
+        {
+            var names = baseline.Elements().Concat(current.Elements())
+                .Select(element => element.Name).Distinct().ToList();
+            foreach (var name in names)
+            {
+                var before = baseline.Elements(name).ToList();
+                var after = current.Elements(name).ToList();
+                if (before.Count == after.Count && before.Zip(after, XNode.DeepEquals).All(equal => equal))
+                    continue;
+
+                var existing = original.Elements(name).ToList();
+                if (original.Name == B + "Source" && name == B + "Author"
+                    && existing.Count == 1 && before.Count <= 1 && after.Count <= 1)
+                {
+                    OverlayChanges(existing[0],
+                        before.FirstOrDefault() ?? new XElement(name),
+                        after.FirstOrDefault() ?? new XElement(name));
+                    if (!existing[0].HasElements && !existing[0].HasAttributes)
+                        existing[0].Remove();
+                    continue;
+                }
+
+                if (existing.Count > 0)
+                {
+                    existing[0].AddBeforeSelf(after.Select(element => new XElement(element)));
+                    existing.Remove();
+                }
+                else if (after.Count > 0)
+                {
+                    var following = current.Elements().SkipWhile(element => element.Name != name)
+                        .Skip(1).Select(element => original.Element(element.Name))
+                        .FirstOrDefault(element => element is not null);
+                    if (following is null)
+                        original.Add(after.Select(element => new XElement(element)));
+                    else
+                        following.AddBeforeSelf(after.Select(element => new XElement(element)));
+                }
+            }
+        }
 
         static void AddBibliographyField(XElement parent, string localName, string? value)
         {
