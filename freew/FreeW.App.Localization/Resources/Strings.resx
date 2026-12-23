@@ -1451,6 +1451,7 @@
   <data name="CitationOptions_MenuLabel" xml:space="preserve"><value>Edit Citation...</value></data>
   <data name="CitationOptions_Source_Label" xml:space="preserve"><value>Source</value></data>
   <data name="CitationOptions_Pages_Label" xml:space="preserve"><value>Pages</value></data>
+  <data name="CitationOptions_Volume_Label" xml:space="preserve"><value>Volume</value></data>
   <data name="CitationOptions_Prefix_Label" xml:space="preserve"><value>Prefix</value></data>
   <data name="CitationOptions_Suffix_Label" xml:space="preserve"><value>Suffix</value></data>
   <data name="CitationOptions_SuppressAuthor_Label" xml:space="preserve"><value>Suppress author</value></data>

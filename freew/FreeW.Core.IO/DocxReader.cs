@@ -941,6 +941,7 @@ public static partial class DocxReader
         return new Source
         {
             BibliographyXml = element.ToString(SaveOptions.DisableFormatting),
+            LocaleId = Field(element, "LCID"),
             Tag = Field(element, "Tag") ?? string.Empty,
             Type = ParseSourceType(Field(element, "SourceType")),
             Author = author.DisplayText,
