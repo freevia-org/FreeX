@@ -15,11 +15,17 @@ public sealed class ImportedChartWorkbookPreservationTests
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void EditingImportedChartPreservesOtherWorkbookPartsAndCellFormatting(bool editFormula, bool sharedFormula)
+    [InlineData(false, false, false, null, false)]
+    [InlineData(true, false, false, null, false)]
+    [InlineData(true, true, false, null, false)]
+    [InlineData(false, false, true, null, false)]
+    [InlineData(false, false, false, "array", false)]
+    [InlineData(false, false, false, "dataTable", false)]
+    [InlineData(false, false, false, null, true)]
+    public void EditingImportedChartPreservesOtherWorkbookPartsAndCellFormatting(
+        bool editFormula, bool sharedFormula, bool dependent, string? formulaRangeType, bool macroSource)
     {
+        bool arrayFollower = formulaRangeType is not null;
         var deck = new Presentation();
         var slide = new Slide();
         var chart = new ChartShape { ChartType = ChartType.ColumnClustered, RegenerateWorkbookOnSave = true };
@@ -62,18 +68,25 @@ public sealed class ImportedChartWorkbookPreservationTests
         workbook["xl/styles.xml"] = Bytes(styles);
         var sheet = Xml(workbook["xl/worksheets/sheet1.xml"]);
         sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B2").SetAttributeValue("s", 1);
-        var formula = new XElement(S + "f", "100*2");
+        var anchorFormula = new XElement(S + "f", dependent ? "B2*2" : "100*2");
         if (sharedFormula)
         {
-            formula.SetAttributeValue("t", "shared");
-            formula.SetAttributeValue("si", "0");
-            formula.SetAttributeValue("ref", "B3:B3");
+            anchorFormula.SetAttributeValue("t", "shared");
+            anchorFormula.SetAttributeValue("si", "0");
+            anchorFormula.SetAttributeValue("ref", "B3:B3");
         }
-        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3").AddFirst(formula);
+        if (arrayFollower)
+        {
+            anchorFormula.SetAttributeValue("t", formulaRangeType);
+            anchorFormula.SetAttributeValue("ref", "B3:B4");
+        }
+        if (editFormula || dependent || arrayFollower)
+            sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3").AddFirst(anchorFormula);
         // The workbook has newer data than the chart cache. An unrelated chart
         // edit must not restore the stale cached value to the workbook.
-        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B4")
-            .Element(S + "v")!.Value = "777";
+        if (!arrayFollower)
+            sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B4")
+                .Element(S + "v")!.Value = "777";
         workbook["xl/worksheets/sheet1.xml"] = Bytes(sheet);
         workbook["xl/worksheets/sheet2.xml"] = Bytes(new XDocument(new XElement(S + "worksheet",
             new XElement(S + "sheetData", new XElement(S + "row", new XAttribute("r", 1),
@@ -84,6 +97,17 @@ public sealed class ImportedChartWorkbookPreservationTests
             formula.Value = formula.Value.Replace("ChartData!", "'Sales Data'!", StringComparison.Ordinal);
         package["ppt/charts/chart1.xml"] = Bytes(chartXml);
         package[embedded] = Pack(workbook);
+        if (macroSource)
+        {
+            package["ppt/embeddings/chartWorkbook1.xlsm"] = package[embedded];
+            package.Remove(embedded);
+            const string chartRels = "ppt/charts/_rels/chart1.xml.rels";
+            var chartRelationships = Xml(package[chartRels]);
+            var target = chartRelationships.Root!.Elements(P + "Relationship")
+                .Single(r => ((string?)r.Attribute("Target"))?.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) == true);
+            target.SetAttributeValue("Target", ((string)target.Attribute("Target")!).Replace(".xlsx", ".xlsm", StringComparison.OrdinalIgnoreCase));
+            package[chartRels] = Bytes(chartRelationships);
+        }
 
         using var imported = new MemoryStream(Pack(package));
         var loaded = PptxPackageReader.Read(imported);
@@ -92,8 +116,9 @@ public sealed class ImportedChartWorkbookPreservationTests
         editor.Select(7);
         editor.SetChartValue(0, 0, 999);
         if (editFormula) editor.SetChartValue(0, 1, 333);
+        if (arrayFollower) editor.SetChartValue(0, 2, 333);
         using var saved = new MemoryStream();
-        if (sharedFormula)
+        if (sharedFormula || dependent || arrayFollower || macroSource)
         {
             Assert.Throws<InvalidDataException>(() => PptxPackageWriter.Write(loaded, saved));
             return;
@@ -111,7 +136,7 @@ public sealed class ImportedChartWorkbookPreservationTests
         Assert.Equal(workbook["xl/worksheets/sheet2.xml"], savedWorkbook["xl/worksheets/sheet2.xml"]);
         var savedSheet = Xml(savedWorkbook["xl/worksheets/sheet1.xml"]);
         var formulaCell = savedSheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3");
-        Assert.Equal(editFormula ? null : "100*2", (string?)formulaCell.Element(S + "f"));
+        Assert.Null(formulaCell.Element(S + "f"));
         Assert.Equal(editFormula ? "333" : "200", (string?)formulaCell.Element(S + "v"));
         Assert.Equal("777", (string?)savedSheet.Descendants(S + "c")
             .Single(c => (string?)c.Attribute("r") == "B4").Element(S + "v"));

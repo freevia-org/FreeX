@@ -101,12 +101,12 @@ internal static class PptxChartWriter
 
             AddExternalData(chartDoc, workbookRelId);
             byte[]? preservedWorkbook = null;
-            var sourceChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
-            if (!string.IsNullOrWhiteSpace(chart.SourcePartPath) &&
-                TryReadSourceWorkbook(packageSnapshot, sourceChartPath, out var sourceWorkbook))
+            var importedChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
+            if (!string.IsNullOrWhiteSpace(chart.SourcePartPath))
             {
-                if (mergedRelBytes is null ||
-                    packageSnapshot?.TryGetEntry(sourceChartPath, out var sourceChartBytes) != true ||
+                if (!TryReadSourceWorkbook(packageSnapshot, importedChartPath, out var sourceWorkbook) ||
+                    mergedRelBytes is null ||
+                    packageSnapshot?.TryGetEntry(importedChartPath, out var sourceChartBytes) != true ||
                     OpcXml.TryLoadXml(sourceChartBytes) is not { } sourceChart ||
                     !ChartWorkbookPreserver.TryUpdate(sourceWorkbook, sourceChart, chartDoc, chart,
                         BuildWorksheetXml(chart), out var updatedWorkbook))
@@ -143,10 +143,10 @@ internal static class PptxChartWriter
             return false;
 
         var candidates = OpcRelationships.Load(rels)
-            .Where(r => !r.IsExternal && r.Type == PackageRelType &&
-                        r.Target.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+            .Where(r => r.Type == PackageRelType)
             .ToArray();
-        return candidates.Length == 1 &&
+        return candidates.Length == 1 && !candidates[0].IsExternal &&
+            candidates[0].Target.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) &&
             snapshot.TryGetEntry(OpcPathHelper.ResolveRelationshipTargetZipPath(
                 OpcPathHelper.GetDirectoryName(chartPath), candidates[0].Target), out workbook) &&
             workbook.Length > 0;

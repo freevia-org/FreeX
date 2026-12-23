@@ -102,6 +102,12 @@ internal static class ChartWorkbookPreserver
             {
                 if (zip.Entries.Any(e => e.FullName.StartsWith("_xmlsignatures/", StringComparison.OrdinalIgnoreCase)))
                     return false;
+                var contentTypes = ReadXml(zip, "[Content_Types].xml");
+                if (contentTypes?.Root is null || contentTypes.Root.Elements().Any(e =>
+                        ((string?)e.Attribute("ContentType"))?.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase) == true ||
+                        ((string?)e.Attribute("ContentType"))?.Contains("vbaProject", StringComparison.OrdinalIgnoreCase) == true) ||
+                    zip.Entries.Any(e => e.FullName.Contains("vbaProject", StringComparison.OrdinalIgnoreCase)))
+                    return false;
                 var workbook = ReadXml(zip, "xl/workbook.xml");
                 var rels = ReadXml(zip, "xl/_rels/workbook.xml.rels");
                 if (workbook?.Root is null || rels is null) return false;
@@ -121,11 +127,16 @@ internal static class ChartWorkbookPreserver
                 }
 
                 var changedSheets = new List<(string Path, XDocument Document)>();
-                foreach (var group in cells.Where(p => p.Value.Before != p.Value.After).GroupBy(p => p.Key.Sheet))
+                bool hasEdits = cells.Values.Any(c => c.Before != c.After);
+                foreach (var group in cells.GroupBy(p => p.Key.Sheet))
                 {
                     if (!sheetPaths.TryGetValue(group.Key, out var path) || ReadXml(zip, path) is not { } sheet ||
                         sheet.Root?.Element(S + "sheetData") is not { } data)
                         return false;
+                    var targets = group.ToDictionary(p => p.Key.Address, p => p.Value, StringComparer.OrdinalIgnoreCase);
+                    if (hasEdits && !CanEditFormulaOwnership(data, targets))
+                        return false;
+                    if (!targets.Values.Any(v => v.Before != v.After)) continue;
                     var rows = new Dictionary<int, XElement>();
                     foreach (var row in data.Elements(S + "row"))
                     {
@@ -170,7 +181,8 @@ internal static class ChartWorkbookPreserver
                             // Shared, array and data-table formulas cannot be replaced in isolation.
                             if (((string?)formula.Attribute("t") is { } type && type != "normal") ||
                                 formula.Attribute("ref") is not null || formula.Attribute("si") is not null ||
-                                zip.GetEntry("xl/calcChain.xml") is not null)
+                                zip.GetEntry("xl/calcChain.xml") is not null ||
+                                relationships.Any(r => r.Type.EndsWith("/calcChain", StringComparison.Ordinal)))
                                 return false;
                             formula.Remove();
                         }
@@ -217,6 +229,62 @@ internal static class ChartWorkbookPreserver
         {
             return false;
         }
+    }
+
+    private static bool CanEditFormulaOwnership(XElement data, IReadOnlyDictionary<string, CellUpdate> targets)
+    {
+        // Array, shared and data-table followers may have no formula element of
+        // their own. Inspect every anchor before touching any chart cell.
+        foreach (var cell in data.Descendants(S + "c"))
+        {
+            string? address = (string?)cell.Attribute("r");
+            if (address is null) return false;
+            if (targets.ContainsKey(address) && (cell.Attribute("cm") is not null || cell.Attribute("vm") is not null))
+                return false;
+            foreach (var formula in cell.Elements(S + "f"))
+            {
+                string? type = (string?)formula.Attribute("t");
+                string? range = (string?)formula.Attribute("ref");
+                if (range is not null)
+                {
+                    if (!TryFormulaBounds(range, out var first, out var last)) return false;
+                    foreach (var targetAddress in targets.Keys)
+                    {
+                        if (!TryCell(targetAddress, out int col, out int row)) return false;
+                        if (col >= first.Col && col <= last.Col && row >= first.Row && row <= last.Row)
+                            return false;
+                    }
+                }
+                else if (type is not (null or "normal") || formula.Attribute("si") is not null)
+                    return false;
+                else if (targets.TryGetValue(address, out var targetUpdate) && targetUpdate.Before == targetUpdate.After)
+                {
+                    // Its cached chart point may depend on the edited cell. A
+                    // workbook recalc flag cannot update the PPTX chart cache.
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static bool TryFormulaBounds(string range, out (int Col, int Row) first, out (int Col, int Row) last)
+    {
+        first = last = default;
+        var parts = range.Split(':');
+        if (parts.Length is < 1 or > 2) return false;
+        static bool Parse(string value, out int col, out int row)
+        {
+            col = row = 0;
+            if (!Regex.IsMatch(value, @"^\$?[A-Z]{1,3}\$?[1-9][0-9]*$", RegexOptions.CultureInvariant))
+                return false;
+            return TryCell(value.Replace("$", "", StringComparison.Ordinal), out col, out row);
+        }
+        if (!Parse(parts[0], out int c1, out int r1) ||
+            !Parse(parts[^1], out int c2, out int r2) || c2 < c1 || r2 < r1) return false;
+        first = (c1, r1);
+        last = (c2, r2);
+        return true;
     }
 
     private static string ReadString(XElement element) => string.Concat(
