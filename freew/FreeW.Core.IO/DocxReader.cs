@@ -6879,6 +6879,10 @@ public static partial class DocxReader
             return null;
 
         var chartXml = LoadPart(archive, partPath);
+        // Avoid allocating unbounded category level arrays; preserve deeper charts as drawings.
+        if (chartXml?.Descendants(C + "multiLvlStrCache")
+            .Any(cache => cache.Elements(C + "lvl").Count() > 16) == true)
+            return null;
         var chartElement = chartXml?.Root?.Element(C + "chart");
         if (chartElement is null)
             return null;
@@ -6916,7 +6920,8 @@ public static partial class DocxReader
         // Categories: read once from the first series, shared across series. Scatter has no c:cat — its
         // categories live in c:xVal (a number cache), so read those as their invariant string form.
         // Series: name (c:tx string cache) + values (c:val number cache, or c:yVal for scatter / bubble).
-        ReadChartSeries(layout, chart);
+        using var workbook = new ChartEmbeddedWorkbookReader(archive, partPath, chartXml!.Root!);
+        ReadChartSeries(layout, chart, workbook);
 
         // Size: the inline or anchor extent (EMU) maps back to points.
         var extent = container.Element(Wp + "extent");
@@ -7771,21 +7776,27 @@ public static partial class DocxReader
     /// <summary>
     /// Reads string references, literal lists and inline series names. Cache points are indexed, not positional.
     /// </summary>
-    private static List<string> ReadStringCache(XElement? parent)
+    private static List<string> ReadStringCache(XElement? parent, ChartEmbeddedWorkbookReader workbook)
     {
         if (parent?.Element(C + "v") is { } value)
             return [value.Value];
         var cache = parent?.Descendants(C + "strCache").FirstOrDefault()
             ?? parent?.Descendants(C + "strLit").FirstOrDefault();
-        return ReadCacheValues(cache).Select(value => value ?? string.Empty).ToList();
+        var values = ReadCacheValues(cache);
+        if (cache?.Elements(C + "pt").Any() != true)
+            values = workbook.Read(parent?.Element(C + "strRef")?.Element(C + "f")?.Value) ?? values;
+        return values.Select(value => value ?? string.Empty).ToList();
     }
 
     /// <summary>Reads numeric references or literal lists, retaining missing point positions as zero.</summary>
-    private static List<double> ReadNumberCache(XElement? parent)
+    private static List<double> ReadNumberCache(XElement? parent, ChartEmbeddedWorkbookReader workbook)
     {
         var cache = parent?.Descendants(C + "numCache").FirstOrDefault()
             ?? parent?.Descendants(C + "numLit").FirstOrDefault();
-        return ReadCacheValues(cache)
+        var values = ReadCacheValues(cache);
+        if (cache?.Elements(C + "pt").Any() != true)
+            values = workbook.Read(parent?.Element(C + "numRef")?.Element(C + "f")?.Value) ?? values;
+        return values
             // r547: IsFinite -- an overflowing cached value parses as true with Infinity, and the
             // chart planners treat a missing point as 0 already.
             .Select(value => double.TryParse(value, System.Globalization.NumberStyles.Any,

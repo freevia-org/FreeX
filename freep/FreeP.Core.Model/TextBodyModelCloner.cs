@@ -397,7 +397,7 @@ public static class TextBodyModelCloner
     };
 
     private static ShapeLineEnd? CloneLineEnd(ShapeLineEnd? source) =>
-        source is null ? null : new ShapeLineEnd(source.Kind);
+        source is null ? null : source with { };
 
     private static TextStyleLevels? CloneTextStyleLevels(TextStyleLevels? source)
     {

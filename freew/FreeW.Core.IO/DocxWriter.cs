@@ -8135,7 +8135,7 @@ public static partial class DocxWriter
         {
             var name = chart.Series[c].Name;
             if (!string.IsNullOrEmpty(name))
-                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ColumnLetter(c + 1)}1", name));
+                headerRow.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ChartSeriesColumn(chart, c)}1", name));
         }
         if (chart.Kind == ChartKind.Bubble)
             for (var c = 0; c < chart.Series.Count; c++)
@@ -8154,17 +8154,23 @@ public static partial class DocxWriter
             var row = new XElement(s + "row", new XAttribute("r", rowNumber));
             if (rowIdx < chart.Categories.Count)
             {
+                var depth = ChartCategoryColumnCount(chart);
+                for (var level = depth - 2; level >= 0; level--)
+                    if (rowIdx < chart.CategoryParentLevels[level].Count
+                        && chart.CategoryParentLevels[level][rowIdx] is { } label)
+                        row.Add(EmbeddedChartWorkbookPackage.InlineStringCell(
+                            $"{ColumnLetter(depth - 2 - level)}{rowNumber}", label));
                 if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble)
                     row.Add(ChartNumberCell(s, $"A{rowNumber}", ChartXValue(chart.Categories[rowIdx], rowIdx)));
                 else
-                    row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"A{rowNumber}", chart.Categories[rowIdx]));
+                    row.Add(EmbeddedChartWorkbookPackage.InlineStringCell($"{ColumnLetter(depth - 1)}{rowNumber}", chart.Categories[rowIdx]));
             }
             for (var c = 0; c < chart.Series.Count; c++)
             {
                 var values = chart.Series[c].Values;
                 if (rowIdx < values.Count)
                     row.Add(new XElement(s + "c",
-                        new XAttribute("r", $"{ColumnLetter(c + 1)}{rowNumber}"),
+                        new XAttribute("r", $"{ChartSeriesColumn(chart, c)}{rowNumber}"),
                         new XElement(s + "v", values[rowIdx].ToString(System.Globalization.CultureInfo.InvariantCulture))));
             }
             if (chart.Kind == ChartKind.Bubble)
@@ -8193,6 +8199,11 @@ public static partial class DocxWriter
     private static XElement ChartNumberCell(XNamespace s, string address, double value) =>
         new(s + "c", new XAttribute("r", address),
             new XElement(s + "v", value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    private static int ChartCategoryColumnCount(Chart chart) =>
+        chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? 1 : 1 + chart.CategoryParentLevels.Count;
+
+    private static string ChartSeriesColumn(Chart chart, int index) => ColumnLetter(ChartCategoryColumnCount(chart) + index);
 
     private static string BubbleSizeColumn(Chart chart, int index) => ColumnLetter(chart.Series.Count + 1 + index);
 
@@ -8287,13 +8298,13 @@ public static partial class DocxWriter
             new XElement(C + "idx", new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
 
-        ser.Add(BuildSeriesName(series, index));
+        ser.Add(BuildSeriesName(chart, series, index));
         if (UsesPerPointPalette(chart))
             ser.Add(BuildDataPointProperties(chart, series));
         else
             ser.Add(BuildSeriesProperties(chart, index));
-        ser.Add(BuildCategoryCache(chart.Categories));
-        ser.Add(BuildValueCache(series.Values, index));
+        ser.Add(BuildCategoryCache(chart));
+        ser.Add(BuildValueCache(chart, series.Values, index));
         return ser;
     }
 
@@ -8308,7 +8319,7 @@ public static partial class DocxWriter
             new XElement(C + "idx", new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
 
-        ser.Add(BuildSeriesName(series, index));
+        ser.Add(BuildSeriesName(chart, series, index));
         if (UsesPerPointPalette(chart))
             ser.Add(BuildDataPointProperties(chart, series));
         else
@@ -8332,7 +8343,7 @@ public static partial class DocxWriter
                 BuildNumCache(xValues))));
         ser.Add(new XElement(C + "yVal",
             new XElement(C + "numRef",
-                new XElement(C + "f", $"Sheet1!${ColumnLetter(index + 1)}$2:${ColumnLetter(index + 1)}${series.Values.Count + 1}"),
+                new XElement(C + "f", $"Sheet1!${ChartSeriesColumn(chart, index)}$2:${ChartSeriesColumn(chart, index)}${series.Values.Count + 1}"),
                 BuildNumCache(series.Values))));
         return ser;
     }
@@ -8382,19 +8393,36 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds the optional c:tx (series display name) backed by a single-cell string cache + workbook ref.</summary>
-    private static XElement? BuildSeriesName(ChartSeries series, int index)
+    private static XElement? BuildSeriesName(Chart chart, ChartSeries series, int index)
     {
         if (series.Name is not { Length: > 0 } name)
             return null;
         return new XElement(C + "tx",
             new XElement(C + "strRef",
-                new XElement(C + "f", $"Sheet1!${ColumnLetter(index + 1)}$1"),
+                new XElement(C + "f", $"Sheet1!${ChartSeriesColumn(chart, index)}$1"),
                 DrawingMlChartCache.CreateStringData(C, "strCache", 1, [new(0, name)])));
     }
 
     /// <summary>Builds c:cat → c:strRef/c:strCache: the shared category labels as a literal string cache.</summary>
-    private static XElement BuildCategoryCache(IReadOnlyList<string> categories)
+    private static XElement BuildCategoryCache(Chart chart)
     {
+        var categories = chart.Categories;
+        if (chart.CategoryParentLevels.Count > 0)
+        {
+            XElement Level(IEnumerable<KeyValuePair<int, string>> points) => new(C + "lvl",
+                points.Select(point => new XElement(C + "pt", new XAttribute("idx", point.Key),
+                    new XElement(C + "v", point.Value))));
+            var multi = new XElement(C + "multiLvlStrCache",
+                new XElement(C + "ptCount", new XAttribute("val", categories.Count)),
+                Level(categories.Select((value, index) => new KeyValuePair<int, string>(index, value))));
+            foreach (var level in chart.CategoryParentLevels)
+                multi.Add(Level(level.Select((value, index) => (value, index))
+                    .Where(point => point.value is not null && point.index < categories.Count)
+                    .Select(point => new KeyValuePair<int, string>(point.index, point.value!))));
+            return new XElement(C + "cat", new XElement(C + "multiLvlStrRef",
+                new XElement(C + "f", $"Sheet1!$A$2:${ColumnLetter(ChartCategoryColumnCount(chart) - 1)}${Math.Max(2, categories.Count + 1)}"),
+                multi));
+        }
         var cache = DrawingMlChartCache.CreateStringData(
             C,
             "strCache",
@@ -8408,9 +8436,9 @@ public static partial class DocxWriter
     }
 
     /// <summary>Builds c:val → c:numRef/c:numCache: the series values as a literal number cache for column B+index.</summary>
-    private static XElement BuildValueCache(IReadOnlyList<double> values, int index)
+    private static XElement BuildValueCache(Chart chart, IReadOnlyList<double> values, int index)
     {
-        var column = ColumnLetter(index + 1);
+        var column = ChartSeriesColumn(chart, index);
         return new XElement(C + "val",
             new XElement(C + "numRef",
                 new XElement(C + "f", $"Sheet1!${column}$2:${column}${Math.Max(2, values.Count + 1)}"),

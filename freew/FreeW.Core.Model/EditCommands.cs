@@ -5714,6 +5714,9 @@ public sealed class ReplaceChartDataCommand(int paragraphIndex, int runIndex, Ch
             target.HeightPt = source.HeightPt;
         target.Categories.Clear();
         target.Categories.AddRange(source.Categories);
+        target.CategoryParentLevels.Clear();
+        foreach (var level in source.CategoryParentLevels)
+            target.CategoryParentLevels.Add([.. level]);
         target.Series.Clear();
         foreach (var series in source.Series)
             target.Series.Add(series.Clone());

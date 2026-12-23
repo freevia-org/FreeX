@@ -126,7 +126,7 @@ public static partial class DocxReader
     /// Reads the shared categories and every series of <paramref name="layout"/> into the chart. Scatter
     /// and bubble take their categories from c:xVal; combination series are merged back into c:order.
     /// </summary>
-    private static void ReadChartSeries(ChartLayout layout, Chart chart)
+    private static void ReadChartSeries(ChartLayout layout, Chart chart, ChartEmbeddedWorkbookReader workbook)
     {
         var numericX = layout.Kind is ChartKind.Scatter or ChartKind.Bubble;
         var firstSeries = layout.Primary.Elements(C + "ser").FirstOrDefault();
@@ -134,16 +134,39 @@ public static partial class DocxReader
         {
             if (numericX)
             {
-                foreach (var x in ReadNumberCache(firstSeries.Element(C + "xVal")))
+                foreach (var x in ReadNumberCache(firstSeries.Element(C + "xVal"), workbook))
                     chart.Categories.Add(x.ToString(CultureInfo.InvariantCulture));
             }
             else
             {
-                var categories = ReadStringCache(firstSeries.Element(C + "cat"));
+                var categorySource = firstSeries.Element(C + "cat");
+                var multi = categorySource?.Element(C + "multiLvlStrRef")?.Element(C + "multiLvlStrCache");
+                var levels = multi?.Elements(C + "lvl").ToList() ?? [];
+                var workbookLevels = levels.Count == 0
+                    ? workbook.ReadCategoryLevels(categorySource?.Element(C + "multiLvlStrRef")?.Element(C + "f")?.Value)
+                    : null;
+                var categories = levels.Count > 0
+                    ? ReadCacheValues(levels[0]).Select(value => value ?? string.Empty).ToList()
+                    : workbookLevels is not null ? workbookLevels[0].Select(value => value ?? string.Empty).ToList()
+                    : ReadStringCache(categorySource, workbook);
+                if (levels.Count > 0 && int.TryParse(multi?.Element(C + "ptCount")?.Attribute("val")?.Value,
+                    NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count <= 100_000)
+                    while (categories.Count < count)
+                        categories.Add(string.Empty);
+                foreach (var level in levels.Skip(1))
+                {
+                    var values = ReadCacheValues(level);
+                    while (values.Count < categories.Count)
+                        values.Add(null);
+                    chart.CategoryParentLevels.Add(values.Take(categories.Count).ToList());
+                }
+                if (workbookLevels is not null)
+                    foreach (var level in workbookLevels.Skip(1))
+                        chart.CategoryParentLevels.Add(level);
                 // Numeric categories (including dates) can occur in any chart family.
                 if (categories.Count == 0)
                 {
-                    categories = ReadNumberCache(firstSeries.Element(C + "cat"))
+                    categories = ReadNumberCache(categorySource, workbook)
                         .Select(value => value.ToString(CultureInfo.InvariantCulture))
                         .ToList();
                 }
@@ -158,16 +181,16 @@ public static partial class DocxReader
         {
             foreach (var ser in plot.Element.Elements(C + "ser"))
             {
-                var name = ReadStringCache(ser.Element(C + "tx")).FirstOrDefault();
+                var name = ReadStringCache(ser.Element(C + "tx"), workbook).FirstOrDefault();
                 var series = new ChartSeries
                 {
                     Name = string.IsNullOrEmpty(name) ? null : name,
                     PlotAsLine = plot.SeriesAreLines,
                     UseSecondaryAxis = plot.SeriesAreLines && plot.UsesSecondaryAxis,
                 };
-                series.Values.AddRange(ReadNumberCache(ser.Element(C + valueElementName)));
+                series.Values.AddRange(ReadNumberCache(ser.Element(C + valueElementName), workbook));
                 if (layout.Kind == ChartKind.Bubble)
-                    series.BubbleSizes.AddRange(ReadBubbleSizes(ser.Element(C + "bubbleSize"), series.Values.Count));
+                    series.BubbleSizes.AddRange(ReadBubbleSizes(ser.Element(C + "bubbleSize"), series.Values.Count, workbook));
 
                 var order = int.TryParse(
                     ser.Element(C + "order")?.Attribute("val")?.Value,
@@ -189,11 +212,14 @@ public static partial class DocxReader
     }
 
     /// <summary>Bubble sizes come from a number cache or a literal list; missing points default to 1.</summary>
-    private static List<double> ReadBubbleSizes(XElement? bubbleSize, int pointCount)
+    private static List<double> ReadBubbleSizes(XElement? bubbleSize, int pointCount, ChartEmbeddedWorkbookReader workbook)
     {
         var source = bubbleSize?.Descendants(C + "numCache").FirstOrDefault()
             ?? bubbleSize?.Descendants(C + "numLit").FirstOrDefault();
-        var sizes = ReadCacheValues(source)
+        var values = ReadCacheValues(source);
+        if (source?.Elements(C + "pt").Any() != true)
+            values = workbook.Read(bubbleSize?.Element(C + "numRef")?.Element(C + "f")?.Value) ?? values;
+        var sizes = values
             .Select(value => value is null ? 1 : double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var size)
                 // Accept range: a bubble size is a positive, bounded magnitude.
                 && size >= 0 && size <= 1e15

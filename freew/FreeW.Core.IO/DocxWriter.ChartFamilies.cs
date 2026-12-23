@@ -222,7 +222,7 @@ public static partial class DocxWriter
         var ser = new XElement(C + "ser",
             new XElement(C + "idx", new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
-        ser.Add(BuildSeriesName(series, index));
+        ser.Add(BuildSeriesName(chart, series, index));
 
         if (!connectPoints)
         {
@@ -241,8 +241,8 @@ public static partial class DocxWriter
         if (markerSymbol != "none")
             marker.Add(new XElement(C + "size", new XAttribute("val", 3)));
         ser.Add(marker);
-        ser.Add(BuildCategoryCache(chart.Categories));
-        ser.Add(BuildValueCache(series.Values, index));
+        ser.Add(BuildCategoryCache(chart));
+        ser.Add(BuildValueCache(chart, series.Values, index));
         ser.Add(new XElement(C + "smooth", new XAttribute("val", "0")));
         return ser;
     }

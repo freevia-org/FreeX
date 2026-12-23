@@ -2334,10 +2334,10 @@ public static class SmartArtEditingPlanner
                     new XElement(A + "srgbClr",
                         new XAttribute("val", ToHex(outline.Color.Resolved)))),
                 shape.Kind == SlideShapeKind.Connector || shape.AutoShapeKind == DrawingShapeKind.Line
-                    ? BuildLineEndElement(A + "headEnd", outline.EndLineEnd)
+                    ? BuildLineEndElement(A + "headEnd", outline.BeginLineEnd)
                     : null,
                 shape.Kind == SlideShapeKind.Connector || shape.AutoShapeKind == DrawingShapeKind.Line
-                    ? BuildLineEndElement(A + "tailEnd", outline.BeginLineEnd)
+                    ? BuildLineEndElement(A + "tailEnd", outline.EndLineEnd)
                     : null));
         }
         else if (shape.Outline is ShapeOutline.None)
@@ -2351,7 +2351,10 @@ public static class SmartArtEditingPlanner
     private static XElement? BuildLineEndElement(XName name, ShapeLineEnd? lineEnd) =>
         lineEnd is null
             ? null
-            : new XElement(name, new XAttribute("type", lineEnd.Kind == ShapeLineEndKind.Triangle ? "triangle" : "none"));
+            : new XElement(name,
+                new XAttribute("type", ShapeLineEndTokens.WriteKind(lineEnd.Kind)),
+                ShapeLineEndTokens.WriteSize(lineEnd.Width) is { } width ? new XAttribute("w", width) : null,
+                ShapeLineEndTokens.WriteSize(lineEnd.Length) is { } length ? new XAttribute("len", length) : null);
 
     private static XElement BuildTextBody(TextBody? textBody)
     {
