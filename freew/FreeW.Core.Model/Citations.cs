@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FreeW.Core.Model;
 
 /// <summary>
@@ -215,6 +217,7 @@ public static class Citations
 
         var tokens = ComplexFieldEngine.FieldTokens(field.Instruction);
         var entries = new List<CitationFieldEntry>();
+        string? fieldLocale = null;
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
@@ -254,6 +257,9 @@ public static class Citations
             switch (char.ToLowerInvariant(token[1]))
             {
                 case 'l': // Locale may precede the first tag.
+                    if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                        return cached;
+                    fieldLocale = value;
                     break;
                 case '*' when value.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase)
                     || value.Equals("CHARFORMAT", StringComparison.OrdinalIgnoreCase):
@@ -289,7 +295,7 @@ public static class Citations
                 string.Equals(s.Tag?.Trim(), entry.Tag, StringComparison.Ordinal));
             if (source is null)
                 return cached;
-            var text = FormatCitationEntry(document, source, entry);
+            var text = FormatCitationEntry(document, source, entry, fieldLocale);
             if (text.Length == 0 && entry.Prefix.Length == 0 && entry.Suffix.Length == 0)
                 continue;
             var wrapped = text.Length >= 2 && text[0] == '(' && text[^1] == ')';
@@ -353,7 +359,8 @@ public static class Citations
         string Tag, string Prefix = "", string Suffix = "", string Pages = "",
         bool SuppressAuthor = false, bool SuppressYear = false, bool SuppressTitle = false, string Volume = "");
 
-    private static string FormatCitationEntry(TextDocument document, Source source, CitationFieldEntry entry)
+    private static string FormatCitationEntry(
+        TextDocument document, Source source, CitationFieldEntry entry, string? fieldLocale)
     {
         var style = document.BibliographyStyle;
         if (!entry.SuppressAuthor && !entry.SuppressYear && !entry.SuppressTitle
@@ -378,16 +385,21 @@ public static class Citations
 
         var pages = entry.Pages.Trim();
         var volume = entry.Volume.Trim();
+        // A source LCID takes precedence over the field's locale switch.
+        var locale = string.IsNullOrWhiteSpace(source.LocaleId) ? fieldLocale : source.LocaleId;
+        var german = int.TryParse(locale, NumberStyles.None, CultureInfo.InvariantCulture, out var lcid)
+            && (lcid & 0x3ff) == 7;
         if (pages.Length == 0 && volume.Length == 0)
             return result;
         var locator = pages;
         if (pages.Length > 0 && style is not (CitationStyle.Mla or CitationStyle.Chicago or CitationStyle.Turabian)
             && !pages.StartsWith("p.", StringComparison.OrdinalIgnoreCase)
-            && !pages.StartsWith("pp.", StringComparison.OrdinalIgnoreCase))
-            locator = (pages.Contains('-') || pages.Contains('\u2013') ? "pp. " : "p. ") + pages;
+            && !pages.StartsWith("pp.", StringComparison.OrdinalIgnoreCase)
+            && !pages.StartsWith("S.", StringComparison.OrdinalIgnoreCase))
+            locator = (german ? "S. " : pages.Contains('-') || pages.Contains('\u2013') ? "pp. " : "p. ") + pages;
         if (volume.Length > 0)
         {
-            var volumeLabel = "vol. " + volume;
+            var volumeLabel = (german ? "Bd. " : "vol. ") + volume;
             locator = locator.Length == 0 ? volumeLabel : volumeLabel + ", " + locator;
         }
         if (result.Length >= 2 && result[0] == '[' && result[^1] == ']')

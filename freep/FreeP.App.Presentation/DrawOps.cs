@@ -151,6 +151,7 @@ public sealed class ResolvedParagraph
     public TextAlign Align { get; init; } = TextAlign.Left;
     /// <summary>Resolved paragraph reading direction after model/style inheritance.</summary>
     public bool RightToLeft { get; init; }
+    public double DefaultTabSizeDip { get; init; } = 96;
     public int Level { get; init; }
     public BulletKind BulletKind { get; init; } = BulletKind.None;
     public string? BulletChar { get; init; }

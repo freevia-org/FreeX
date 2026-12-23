@@ -19,6 +19,9 @@ public sealed class TextStyleLevel
     /// <summary>Indent (negative for hanging) in EMU, or null if not set.</summary>
     public long? IndentEmu { get; set; }
 
+    /// <summary>Default tab interval in EMU, or null to inherit.</summary>
+    public long? DefaultTabSizeEmu { get; set; }
+
     // ── Paragraph spacing (a:spcBef / a:spcAft / a:lnSpc) ──────────────────────
     // PowerPoint's stock body placeholder carries spcBef at this level, so a deck that
     // authors spacing only in its master/layout depends entirely on these being inherited.
@@ -105,6 +108,16 @@ public sealed class TextStyleLevels
 {
     private readonly TextStyleLevel?[] _levels = new TextStyleLevel?[9];
 
+    /// <summary>Default paragraph tab interval from a:defPPr, in EMU.</summary>
+    public long? DefaultTabSizeEmu { get; set; }
+
+    public long? ResolveDefaultTabSizeEmu(int level)
+    {
+        for (int i = Math.Min(level, 8); i >= 0; i--)
+            if (_levels[i]?.DefaultTabSizeEmu is { } size) return size;
+        return DefaultTabSizeEmu;
+    }
+
     /// <summary>Returns the level properties, or null if that level has no explicit settings.</summary>
     public TextStyleLevel? this[int level]
     {
@@ -113,7 +126,7 @@ public sealed class TextStyleLevels
     }
 
     /// <summary>True if at least one level has been set.</summary>
-    public bool HasAny => _levels.Any(l => l is not null);
+    public bool HasAny => DefaultTabSizeEmu.HasValue || _levels.Any(l => l is not null);
 
     /// <summary>Returns the effective (first-set) level properties walking from the given level up to 0.</summary>
     public TextStyleLevel? Resolve(int level)

@@ -347,6 +347,12 @@ public static partial class BuiltInFunctions
         if (startValue is ErrorValue startError) return startError;
         if (endValue is ErrorValue endError) return endError;
         if (unitValue is ErrorValue unitError) return unitError;
+        // DATEDIF accepts date text as well as numeric serials, including text from cells.
+        // Normalize it before both serial comparisons and calendar conversion.
+        startValue = DatedifDateArgument(startValue, uses1904DateSystem);
+        if (startValue is ErrorValue invalidStart) return invalidStart;
+        endValue = DatedifDateArgument(endValue, uses1904DateSystem);
+        if (endValue is ErrorValue invalidEnd) return invalidEnd;
         if (!TrySerialToDateTime(startValue, uses1904DateSystem, out var startRaw)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endValue, uses1904DateSystem, out var endRaw)) return ErrorValue.Num;
         // DATEDIF operates on whole dates — discard any time portion so that
@@ -387,6 +393,15 @@ public static partial class BuiltInFunctions
             "MD" => DateDifMD(end, startDay, endDay),
             _    => ErrorValue.Num
         };
+    }
+
+    private static ScalarValue DatedifDateArgument(ScalarValue value, bool uses1904DateSystem)
+    {
+        if (value is not (TextValue or DirectTextLiteralValue)) return value;
+        var text = ToText(value);
+        return ExcelTextNumberParser.TryParse(text, out var serial, uses1904DateSystem)
+            ? new NumberValue(serial)
+            : DatevalueScalar(value, uses1904DateSystem);
     }
 
     private static double MonthDiff(DateTime start, DateTime end, int startDay, int endDay)

@@ -730,6 +730,7 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
 
     private readonly IReadOnlyList<SourceManagementSourceTypeChoice> _typeChoices;
     private readonly ComboBox _typeBox = new() { MinWidth = 260 };
+    private readonly ComboBox _localeBox = new() { MinWidth = 260, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Grid _grid = new() { Margin = new Thickness(16, 12, 16, 0) };
     private readonly Dictionary<SourceManagementSourceField, TextBox> _fields;
     private SourceManagementSourceEntry _entryBaseline;
@@ -752,8 +753,13 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
         _entryBaseline = entry;
         _fields = SourceManagementDialogPlanner
             .BuildEntryFieldPlans(entry, includeLocale: true)
+            .Where(plan => plan.Field != SourceManagementSourceField.LocaleId)
             .ToDictionary(plan => plan.Field, plan => NewField(plan.Text));
 
+        var locales = SourceManagementDialogPlanner.BuildLocaleChoices(entry.LocaleId);
+        _localeBox.ItemsSource = locales;
+        _localeBox.SelectedItem = locales.First(choice => choice.Id == entry.LocaleId);
+        AvaloniaCompactDialogChrome.ApplyComboBox(_localeBox, DialogChromeStyle);
         _typeBox.ItemsSource = _typeChoices;
         _typeBox.SelectedIndex = SourceManagementDialogPlanner.SourceTypeSelectedIndex(entry.Type);
         _typeBox.SelectionChanged += (_, _) => RefreshFields();
@@ -784,11 +790,13 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
             ? _typeChoices[_typeBox.SelectedIndex].Type
             : SourceType.Book;
 
-    private SourceManagementSourceEntry CurrentEntry() =>
-        SourceManagementDialogPlanner.CreateEntry(
-            SelectedType,
-            _fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text),
-            _entryBaseline);
+    private SourceManagementSourceEntry CurrentEntry()
+    {
+        var values = _fields.ToDictionary(pair => pair.Key, pair => (string?)pair.Value.Text);
+        values[SourceManagementSourceField.LocaleId] =
+            (_localeBox.SelectedItem as SourceManagementLocaleChoice)?.Id ?? string.Empty;
+        return SourceManagementDialogPlanner.CreateEntry(SelectedType, values, _entryBaseline);
+    }
 
     private async Task EditPrimaryAuthorAsync()
     {
@@ -826,6 +834,12 @@ internal sealed class SourceEntryDialog : FreeWDialogWindow
         var row = 1;
         foreach (var plan in SourceManagementDialogPlanner.BuildEntryFieldPlans(CurrentEntry(), includeLocale: true))
         {
+            if (plan.Field == SourceManagementSourceField.LocaleId)
+            {
+                AddLabeledRow(_grid, row++, plan.Label, _localeBox);
+                continue;
+            }
+
             if (!_fields.TryGetValue(plan.Field, out var field))
             {
                 field = NewField(plan.Text);
