@@ -29812,7 +29812,7 @@ public sealed partial class DocumentView : Control
     /// AV-INSERT2: Insert a Quick Part / AutoText snippet's text at the caret as ordinary, editable text
     /// (Word's Insert &gt; Quick Parts). A single-line snippet is inserted in place via the normal
     /// text-edit/undo path (<see cref="InsertText"/>); a multi-line snippet inserts its first line at the
-    /// caret and the remaining lines as fresh paragraphs after the caret's block, grouped into one undo. A
+    /// caret and splits the surrounding paragraph for the remaining lines, grouped into one undo. A
     /// null/empty snippet is a no-op. Mirrors the WPF host's Insert Quick Part.
     /// </summary>
     public void InsertQuickPartText(string text)
@@ -29820,26 +29820,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(text))
             return;
 
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        if (lines.Length == 1)
-        {
-            InsertText(lines[0]);
-            Focus();
-            return;
-        }
-
-        // Multi-line: first line into the caret paragraph, the rest as new paragraphs after the caret block.
-        _bus.BeginUndoGroup();
-        InsertText(lines[0]);
-        var index = Math.Clamp(_caret.Block + 1, 0, _doc.Blocks.Count);
-        for (var i = 1; i < lines.Length; i++)
-            _bus.Execute(new InsertParagraphCommand(index++, new Paragraph(lines[i])));
-        _bus.CommitUndoGroup("Insert Quick Part");
-
-        var last = Math.Clamp(index - 1, 0, Math.Max(0, _doc.Blocks.Count - 1));
-        _caret = new DocPosition(last, BlockLength(last));
-        _selectionAnchor = _caret;
-        Focus();
+        PasteNormalizedText(text, DocumentPasteTextKind.MergeFormatting, "Insert Quick Part");
     }
 
     // Resolve the body paragraph that should host a reference marker (footnote/endnote/cross-ref). Prefer
@@ -30894,7 +30875,8 @@ public sealed partial class DocumentView : Control
         Focus();
     }
 
-    private bool PasteNormalizedText(string? clipboardText, DocumentPasteTextKind kind)
+    private bool PasteNormalizedText(
+        string? clipboardText, DocumentPasteTextKind kind, string? undoLabel = null)
     {
         if (IsEditingLocked)
             return false;
@@ -30903,7 +30885,7 @@ public sealed partial class DocumentView : Control
         if (!plan.HasText)
             return false;
         if (_nestedCaret is not null && plan.Lines.Count > 1)
-            return PasteNestedLines(plan.Lines, plan.UndoLabel);
+            return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
         _bus.BeginUndoGroup();
         try
@@ -30916,7 +30898,7 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            _bus.CommitUndoGroup(plan.UndoLabel);
+            _bus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {
