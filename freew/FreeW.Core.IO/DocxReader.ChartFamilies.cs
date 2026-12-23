@@ -140,8 +140,8 @@ public static partial class DocxReader
             else
             {
                 var categories = ReadStringCache(firstSeries.Element(C + "cat"));
-                // Stock and radar categories are often numeric (dates, angles) and so sit in a number cache.
-                if (categories.Count == 0 && layout.Kind is ChartKind.Stock or ChartKind.Radar or ChartKind.Combo)
+                // Numeric categories (including dates) can occur in any chart family.
+                if (categories.Count == 0)
                 {
                     categories = ReadNumberCache(firstSeries.Element(C + "cat"))
                         .Select(value => value.ToString(CultureInfo.InvariantCulture))
@@ -193,8 +193,8 @@ public static partial class DocxReader
     {
         var source = bubbleSize?.Descendants(C + "numCache").FirstOrDefault()
             ?? bubbleSize?.Descendants(C + "numLit").FirstOrDefault();
-        var sizes = ReadCachePoints(source)
-            .Select(point => double.TryParse(point.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var size)
+        var sizes = ReadCacheValues(source)
+            .Select(value => value is null ? 1 : double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var size)
                 // Accept range: a bubble size is a positive, bounded magnitude.
                 && size >= 0 && size <= 1e15
                 ? size
