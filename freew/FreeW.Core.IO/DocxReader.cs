@@ -7561,6 +7561,25 @@ public static partial class DocxReader
             IsWordSuppressedByDuplicateDrawingId = isWordSuppressedByDuplicateDrawingId
         };
         ReadSmartArtGalleryIds(relIds, relationships, archive, smartArt);
+        smartArt.ImportedDefinitions = new SmartArtImportedDefinitions(
+            smartArt.Kind, smartArt.LayoutId, smartArt.StyleId, smartArt.ColorSchemeId,
+            ReadDefinition("lo", "layoutDef"), ReadDefinition("qs", "styleDef"), ReadDefinition("cs", "colorsDef"));
+
+        string? ReadDefinition(string relationshipAttribute, string rootName)
+        {
+            var id = relIds?.Attribute(R + relationshipAttribute)?.Value;
+            if (id is null || !relationships.TryGetValue(id, out var path)
+                || OpcPathHelper.FindEntry(archive, OpcPathHelper.GetRelationshipPartPath(path)) is not null)
+                return null;
+
+            var xml = LoadPart(archive, path);
+            if (xml?.Root?.Name != Dgm + rootName
+                || xml.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
+                    && !string.IsNullOrEmpty(attribute.Value)))
+                return null;
+
+            return xml.ToString(SaveOptions.DisableFormatting);
+        }
         // Word's flat List/Process galleries may use a presentation scaffold that represents the visual
         // flow as a parent chain. The authored model remains a flat node list, so recover that shape here;
         // hierarchy diagrams keep their semantic tree intact.

@@ -45,6 +45,45 @@ public class SmartArtRoundTripTests
         return stream.ToArray();
     }
 
+    [Fact]
+    public void ImportedDefinitions_SurviveTextEditsAndAreReplacedPerChangedGallerySetting()
+    {
+        var bytes = WriteBytes(SingleDiagramDocument(SmartArt.Create(SmartArtKind.List, ["One", "Two"])));
+        using var source = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        using var modified = new MemoryStream();
+        using (var destination = new ZipArchive(modified, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                var target = destination.CreateEntry(entry.FullName);
+                using var output = target.Open();
+                using var input = entry.Open();
+                if (entry.FullName is "word/diagrams/layout1.xml" or "word/diagrams/quickStyle1.xml" or "word/diagrams/colors1.xml")
+                {
+                    var xml = XDocument.Load(input);
+                    xml.Root!.SetAttributeValue("testDefinition", "original");
+                    xml.Save(output);
+                }
+                else
+                    input.CopyTo(output);
+            }
+        }
+
+        modified.Position = 0;
+        var document = DocxReader.Read(modified);
+        var diagram = document.Paragraphs.Single().Runs.Single(run => run.SmartArt is not null).SmartArt!;
+        diagram.Nodes[0].Text = "Edited";
+        diagram.StyleId = "subtle1";
+        var saved = WriteBytes(document);
+
+        EntryXml(saved, "word/diagrams/layout1.xml").Root!.Attribute("testDefinition")!.Value.Should().Be("original");
+        EntryXml(saved, "word/diagrams/colors1.xml").Root!.Attribute("testDefinition")!.Value.Should().Be("original");
+        EntryXml(saved, "word/diagrams/quickStyle1.xml").Root!.Attribute("testDefinition").Should().BeNull();
+        using var savedStream = new MemoryStream(saved);
+        DocxReader.Read(savedStream).Paragraphs.Single().Runs.Single(run => run.SmartArt is not null)
+            .SmartArt!.Nodes[0].Text.Should().Be("Edited");
+    }
+
     private static byte[] WithDuplicateSmartArtDrawingIdentity(byte[] sourceBytes)
     {
         using var sourceStream = new MemoryStream(sourceBytes);

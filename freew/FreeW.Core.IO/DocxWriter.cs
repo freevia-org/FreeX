@@ -432,9 +432,17 @@ public static partial class DocxWriter
             // F2: the data part carries a dgm:dataModelExt pointing at the rendered-geometry drawing part.
             // Word resolves that relationship against document.xml.rels, matching native Word packages.
             WritePart(archive, "word/diagrams/" + smartArt.DataFileName, BuildDiagramData(smartArt.SmartArt, smartArt.DrawingRelationshipId));
-            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName, BuildDiagramLayout(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName, BuildDiagramQuickStyle(smartArt.SmartArt));
-            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName, BuildDiagramColors(smartArt.SmartArt));
+            var diagram = smartArt.SmartArt;
+            var imported = diagram.ImportedDefinitions;
+            WritePart(archive, "word/diagrams/" + smartArt.LayoutFileName,
+                ReadImportedDefinition(imported?.Kind == diagram.Kind && imported.LayoutId == diagram.LayoutId
+                    ? imported.LayoutXml : null, "layoutDef") ?? BuildDiagramLayout(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.QuickStyleFileName,
+                ReadImportedDefinition(imported?.StyleId == diagram.StyleId ? imported?.StyleXml : null, "styleDef")
+                    ?? BuildDiagramQuickStyle(diagram));
+            WritePart(archive, "word/diagrams/" + smartArt.ColorsFileName,
+                ReadImportedDefinition(imported?.ColorSchemeId == diagram.ColorSchemeId ? imported?.ColorsXml : null, "colorsDef")
+                    ?? BuildDiagramColors(diagram));
             WritePart(archive, "word/diagrams/" + smartArt.DrawingFileName, BuildDiagramDrawing(smartArt.SmartArt));
         }
         // Unmodelled-but-preserved parts (customXml/*, word/webSettings.xml): re-emitted byte-for-byte. Their
@@ -628,6 +636,27 @@ public static partial class DocxWriter
         string DrawingRelationshipId,
         string DrawingFileName,
         uint DrawingId);
+
+    private static XDocument? ReadImportedDefinition(string? xml, string rootName)
+    {
+        if (string.IsNullOrEmpty(xml))
+            return null;
+
+        try
+        {
+            using var input = new StringReader(xml);
+            using var reader = XmlReader.Create(input, SecureXmlReaderSettings.Create());
+            var document = XDocument.Load(reader);
+            return document.Root?.Name == Dgm + rootName
+                && !document.Descendants().Attributes().Any(attribute => attribute.Name.Namespace == R
+                    && !string.IsNullOrEmpty(attribute.Value))
+                ? document : null;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
 
     private static List<SmartArtPart> CollectSmartArts(TextDocument document, int drawingIdSeed = 0)
     {
