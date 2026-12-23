@@ -6717,6 +6717,39 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void ClearSelectedRangeFontColor_ClearsThemeAndDirectColorAndRestoresOnUndo()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var theme = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1);
+        sheet.SetCell(a1, new TextValue("value"));
+        sheet.GetCell(a1)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            FontColor = new CellColor(12, 34, 56),
+            FontThemeColor = theme,
+            Bold = true
+        });
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectRange(new GridRange(a1, b1));
+
+        session.ClearSelectedRangeFontColor().Success.Should().BeTrue();
+        var cleared = workbook.GetStyle(sheet.GetCell(a1)!.StyleId);
+        cleared.FontColor.Should().Be(CellColor.Black);
+        cleared.FontThemeColor.Should().BeNull();
+        cleared.Bold.Should().BeTrue();
+        session.ActiveCell.Should().Be(a1);
+        session.SelectedRange.Should().Be(new GridRange(a1, b1));
+        session.IsDirty.Should().BeTrue();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        var restored = workbook.GetStyle(sheet.GetCell(a1)!.StyleId);
+        restored.FontColor.Should().Be(new CellColor(12, 34, 56));
+        restored.FontThemeColor.Should().Be(theme);
+        sheet.GetStyleOnly(b1.Row, b1.Col).Should().BeNull();
+    }
+
+    [Fact]
     public void SetSelectedRangeFontColor_AppliesStylePreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();
