@@ -669,6 +669,7 @@ public sealed class PresentationReviewWorkflowPlannerTests
                 Text = "Resolved thread.",
                 Idx = 1,
                 IsResolved = false,
+                NativeMetadata = new SlideCommentNativeMetadata { Status = "active" },
                 ResolvedDateTime = null,
                 ResolvedBy = string.Empty
             },
