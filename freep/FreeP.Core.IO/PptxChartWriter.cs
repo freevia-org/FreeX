@@ -100,8 +100,18 @@ internal static class PptxChartWriter
             }
 
             AddExternalData(chartDoc, workbookRelId);
+            byte[]? preservedWorkbook = null;
+            if (mergedRelBytes is not null &&
+                TryReadSourceWorkbook(packageSnapshot, PptxPackageWriter.SourceChartPath(chart, chartIndex), out var sourceWorkbook) &&
+                ChartWorkbookPreserver.TryUpdate(sourceWorkbook, chartDoc, chart, BuildWorksheetXml(chart), out var updatedWorkbook))
+            {
+                preservedWorkbook = updatedWorkbook;
+            }
             WriteEntry(archive, chartPath, chartDoc);
-            WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
+            if (preservedWorkbook is not null)
+                WriteBytes(archive, GetRegeneratedWorkbookPath(chartIndex), preservedWorkbook);
+            else
+                WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
             if (mergedRelBytes is not null)
                 WriteBytes(archive, OpcPathHelper.GetRelationshipPartPath(chartPath), mergedRelBytes);
             else
@@ -115,6 +125,25 @@ internal static class PptxChartWriter
         WritePreservedWorkbookRelationships(archive, packageSnapshot, sourceChartPath, chartPath);
 
         return chartPath;
+    }
+
+    private static bool TryReadSourceWorkbook(
+        PptxPackageSnapshot? snapshot, string chartPath, out byte[] workbook)
+    {
+        workbook = [];
+        if (snapshot is null ||
+            !snapshot.TryGetEntry(OpcPathHelper.GetRelationshipPartPath(chartPath), out var relBytes) ||
+            OpcXml.TryLoadXml(relBytes) is not { } rels)
+            return false;
+
+        var candidates = OpcRelationships.Load(rels)
+            .Where(r => !r.IsExternal && r.Type == PackageRelType &&
+                        r.Target.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return candidates.Length == 1 &&
+            snapshot.TryGetEntry(OpcPathHelper.ResolveRelationshipTargetZipPath(
+                OpcPathHelper.GetDirectoryName(chartPath), candidates[0].Target), out workbook) &&
+            workbook.Length > 0;
     }
 
     internal static string WriteChartExPart(

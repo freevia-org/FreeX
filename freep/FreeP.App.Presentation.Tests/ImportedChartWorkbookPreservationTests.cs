@@ -1,0 +1,132 @@
+using System.IO.Compression;
+using System.Text;
+using System.Xml.Linq;
+using FreeP.Core.IO;
+using FreeP.Core.Model;
+
+namespace FreeP.App.Compositor.Tests;
+
+public sealed class ImportedChartWorkbookPreservationTests
+{
+    private static readonly XNamespace S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly XNamespace P = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private static readonly XNamespace T = "http://schemas.openxmlformats.org/package/2006/content-types";
+    private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+
+    [Fact]
+    public void EditingImportedChartPreservesOtherWorkbookPartsAndCellFormatting()
+    {
+        var deck = new Presentation();
+        var slide = new Slide();
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, RegenerateWorkbookOnSave = true };
+        chart.Categories.AddRange(["Q1", "Q2", "Q3"]);
+        var series = new ChartSeries { Name = "Sales" };
+        series.Values.AddRange([100, 200, 150]);
+        chart.Series.Add(series);
+        slide.Shapes.Add(new SlideShape { Id = 7, Kind = SlideShapeKind.Chart, Chart = chart,
+            ExtentCxEmu = 5486400, ExtentCyEmu = 3657600 });
+        deck.Slides.Add(slide);
+
+        using var initial = new MemoryStream();
+        PptxPackageWriter.Write(deck, initial);
+        var package = Unpack(initial.ToArray());
+        const string embedded = "ppt/embeddings/chartWorkbook1.xlsx";
+        var workbook = Unpack(package[embedded]);
+
+        // Make an imported workbook with a non-default sheet name, styled data
+        // and a second sheet containing an unrelated formula.
+        var book = Xml(workbook["xl/workbook.xml"]);
+        book.Descendants(S + "sheet").Single().SetAttributeValue("name", "Sales Data");
+        book.Descendants(S + "sheets").Single().Add(new XElement(S + "sheet",
+            new XAttribute("name", "Analysis"), new XAttribute("sheetId", 2), new XAttribute(R + "id", "rId3")));
+        workbook["xl/workbook.xml"] = Bytes(book);
+        var rels = Xml(workbook["xl/_rels/workbook.xml.rels"]);
+        rels.Root!.Add(new XElement(P + "Relationship", new XAttribute("Id", "rId3"),
+            new XAttribute("Type", R.NamespaceName + "/worksheet"), new XAttribute("Target", "worksheets/sheet2.xml")));
+        workbook["xl/_rels/workbook.xml.rels"] = Bytes(rels);
+        var types = Xml(workbook["[Content_Types].xml"]);
+        types.Root!.Add(new XElement(T + "Override", new XAttribute("PartName", "/xl/worksheets/sheet2.xml"),
+            new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")));
+        workbook["[Content_Types].xml"] = Bytes(types);
+        var styles = Xml(workbook["xl/styles.xml"]);
+        var xfs = styles.Root!.Element(S + "cellXfs")!;
+        var styled = new XElement(xfs.Elements(S + "xf").First());
+        styled.SetAttributeValue("numFmtId", 4);
+        styled.SetAttributeValue("applyNumberFormat", 1);
+        xfs.Add(styled);
+        xfs.SetAttributeValue("count", xfs.Elements(S + "xf").Count());
+        workbook["xl/styles.xml"] = Bytes(styles);
+        var sheet = Xml(workbook["xl/worksheets/sheet1.xml"]);
+        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B2").SetAttributeValue("s", 1);
+        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3")
+            .AddFirst(new XElement(S + "f", "100*2"));
+        workbook["xl/worksheets/sheet1.xml"] = Bytes(sheet);
+        workbook["xl/worksheets/sheet2.xml"] = Bytes(new XDocument(new XElement(S + "worksheet",
+            new XElement(S + "sheetData", new XElement(S + "row", new XAttribute("r", 1),
+                new XElement(S + "c", new XAttribute("r", "A1"), new XElement(S + "f", "SUM('Sales Data'!B2:B4)"),
+                    new XElement(S + "v", 450)))))));
+        var chartXml = Xml(package["ppt/charts/chart1.xml"]);
+        foreach (var formula in chartXml.Descendants(C + "f"))
+            formula.Value = formula.Value.Replace("ChartData!", "'Sales Data'!", StringComparison.Ordinal);
+        package["ppt/charts/chart1.xml"] = Bytes(chartXml);
+        package[embedded] = Pack(workbook);
+
+        using var imported = new MemoryStream(Pack(package));
+        var loaded = PptxPackageReader.Read(imported);
+        var editor = new EditingSession(loaded, new PresentationCommandBus(loaded));
+        editor.SelectSlide(0);
+        editor.Select(7);
+        editor.SetChartValue(0, 0, 999);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+
+        var savedPackage = Unpack(saved.ToArray());
+        var savedWorkbook = Unpack(savedPackage[embedded]);
+        Assert.Equal(workbook["xl/workbook.xml"], savedWorkbook["xl/workbook.xml"]);
+        Assert.Equal(workbook["xl/styles.xml"], savedWorkbook["xl/styles.xml"]);
+        Assert.Equal(workbook["xl/worksheets/sheet2.xml"], savedWorkbook["xl/worksheets/sheet2.xml"]);
+        var savedSheet = Xml(savedWorkbook["xl/worksheets/sheet1.xml"]);
+        Assert.Equal("100*2", (string?)savedSheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == "B3").Element(S + "f"));
+        var editedCell = savedSheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == "B2");
+        Assert.Equal("1", (string?)editedCell.Attribute("s"));
+        Assert.Equal("999", (string?)editedCell.Element(S + "v"));
+        Assert.Contains(Xml(savedPackage["ppt/charts/chart1.xml"]).Descendants(C + "f"),
+            f => f.Value == "'Sales Data'!$B$2:$B$4");
+        saved.Position = 0;
+        var reopened = PptxPackageReader.Read(saved);
+        Assert.Equal(999d, reopened.Slides[0].Shapes.Single(s => s.Id == 7).Chart!.Series[0].Values[0]);
+    }
+
+    private static XDocument Xml(byte[] bytes) => XDocument.Parse(Encoding.UTF8.GetString(bytes));
+    private static byte[] Bytes(XDocument doc) => Encoding.UTF8.GetBytes(doc.ToString(SaveOptions.DisableFormatting));
+
+    private static Dictionary<string, byte[]> Unpack(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var parts = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var entry in zip.Entries)
+        {
+            using var input = entry.Open();
+            using var output = new MemoryStream();
+            input.CopyTo(output);
+            parts.Add(entry.FullName, output.ToArray());
+        }
+        return parts;
+    }
+
+    private static byte[] Pack(Dictionary<string, byte[]> parts)
+    {
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (name, bytes) in parts)
+            {
+                using var output = zip.CreateEntry(name).Open();
+                output.Write(bytes);
+            }
+        return stream.ToArray();
+    }
+}
