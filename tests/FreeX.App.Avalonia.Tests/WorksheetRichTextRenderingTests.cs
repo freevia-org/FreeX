@@ -66,4 +66,22 @@ public sealed class WorksheetRichTextRenderingTests
         Assert.Equal(24 * zoom, resolved[1].RenderedFontSize, 6);
         Assert.True(resolved[2].RenderedFontSize < resolved[0].RenderedFontSize);
     }
+
+    [Fact]
+    public void FormattedTextRunsRenderLiteralsAndKeepCharacterFormatting()
+    {
+        var style = new CellStyle { NumberFormat = @"0;0;0;""ID: ""@" };
+        CellTextRun[] runs =
+        [
+            new("A", true, null, null, null, null, null, null),
+            new("B", null, true, null, null, null, null, null)
+        ];
+        var resolved = MainWindow.ResolveWorksheetRichRuns(runs, style, new Workbook(), 1, "ID: AB");
+        var inlines = new global::Avalonia.Controls.Documents.InlineCollection();
+        CellRichTextInlinesBuilder.Build(resolved, inlines, _ => global::Avalonia.Media.Brushes.Black);
+        var rendered = inlines.Cast<global::Avalonia.Controls.Documents.Run>().ToArray();
+        Assert.Equal("ID: AB", string.Concat(rendered.Select(run => run.Text)));
+        Assert.Equal(global::Avalonia.Media.FontWeight.Bold, rendered[1].FontWeight);
+        Assert.Equal(global::Avalonia.Media.FontStyle.Italic, rendered[2].FontStyle);
+    }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Text;
+using FreeX.App.Presentation.Rendering;
 using FreeX.Core.Calc;
 using FreeX.Core.Model;
 
@@ -53,10 +54,11 @@ public static class PrintedRichCellTextPlanner
         LayoutRect bounds, double inset, double iconGutter, ConditionalFormatStylePlan? conditionalStyle = null,
         double? unshrunkFontSize = null)
     {
-        if (runs.Count == 0 || string.Concat(runs.Select(r => r.Text)) != displayText)
+        var formattedRuns = FormattedRichTextRuns.Resolve(displayText, style.NumberFormat, runs);
+        if (formattedRuns is null)
             return null;
 
-        runs = CellRichRunLayoutPlanner.ApplyCellScript(runs, style);
+        runs = CellRichRunLayoutPlanner.ApplyCellScript(formattedRuns, style);
 
         if (CellTextOrientationLayoutPlanner.IsStackedTextRotation(style.TextRotation))
         {
