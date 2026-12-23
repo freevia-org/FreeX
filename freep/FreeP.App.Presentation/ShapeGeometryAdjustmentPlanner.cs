@@ -109,7 +109,7 @@ public static class ShapeGeometryAdjustmentPlanner
         }
 
         if (shape.Kind != SlideShapeKind.AutoShape ||
-            shape.AutoShapeKind is not (DrawingShapeKind.Chord or DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion or
+            shape.AutoShapeKind is not (DrawingShapeKind.Chord or DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion or
                 DrawingShapeKind.RightArrow or DrawingShapeKind.LeftArrow or DrawingShapeKind.UpArrow or DrawingShapeKind.DownArrow or
                 DrawingShapeKind.LeftRightArrow or DrawingShapeKind.UpDownArrow or
                 DrawingShapeKind.Chevron or DrawingShapeKind.HomePlate or
@@ -123,6 +123,19 @@ public static class ShapeGeometryAdjustmentPlanner
                 CanEdit: false,
                 UnsupportedShapeMessage,
                 Array.Empty<ShapeGeometryAdjustmentHandlePlan>());
+        }
+
+        if (shape.AutoShapeKind is DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon)
+        {
+            if (boundsDip.Width <= 0 || boundsDip.Height <= 0)
+                return new(shape.Id, false, UnsupportedShapeMessage, []);
+            var hex = shape.AutoShapeKind == DrawingShapeKind.Hexagon;
+            var maximum = hex ? PresetShapeAdjustmentMath.HexagonMaximum(boundsDip.Width, boundsDip.Height) : 50000;
+            var adjustment = ReadAdjustment(shape, "adj", hex ? 25000 : 29289, maximum);
+            var inset = PresetShapeAdjustmentMath.PolygonInset(boundsDip.Width, boundsDip.Height, adjustment, maximum);
+            return new(shape.Id, true, null,
+                [new("adj", hex ? "Hexagon inset" : "Octagon corner inset",
+                    new(boundsDip.Left + inset, boundsDip.Top), adjustment, 0, maximum)]);
         }
 
         if (shape.AutoShapeKind == DrawingShapeKind.Triangle)
@@ -662,6 +675,16 @@ public static class ShapeGeometryAdjustmentPlanner
             }
 
             return new(false, null, null, InvalidHandleMessage);
+        }
+
+        if (shape.AutoShapeKind is DrawingShapeKind.Hexagon or DrawingShapeKind.Octagon)
+        {
+            if (handleName != "adj")
+                return new(false, null, null, InvalidHandleMessage);
+            var maximum = shape.AutoShapeKind == DrawingShapeKind.Hexagon
+                ? PresetShapeAdjustmentMath.HexagonMaximum(boundsDip.Width, boundsDip.Height) : 50000;
+            var value = (pointerDip.X - boundsDip.Left) / Math.Min(boundsDip.Width, boundsDip.Height) * 100000;
+            return new(true, "adj", Math.Clamp(value, 0, maximum), null);
         }
 
         if (shape.AutoShapeKind is DrawingShapeKind.Chevron or DrawingShapeKind.HomePlate)
