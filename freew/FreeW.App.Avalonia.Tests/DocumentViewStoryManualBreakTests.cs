@@ -73,7 +73,9 @@ public sealed class DocumentViewStoryManualBreakTests
             Assert.Equal(a.X, c.X, 3);
             Assert.Equal(b.X, d.X, 3);
             Assert.True(c.Y > a.Y);
-            Assert.Contains(items, item => item.Text.Length == 0 && item.Y > c.Y);
+            view.PlaceCaretInHeaderFooter(false, 0, paragraph.PlainText.Length);
+            view.SimulateKeyForTest(Key.Up);
+            Assert.True(view.HeaderFooterCaretInfo!.Value.Offset < paragraph.PlainText.Length);
             view.PlaceCaretInHeaderFooter(false, 0, 5);
             view.InsertText("X");
             Assert.Equal("A\tB\r\nXC\tD\n", paragraph.PlainText);

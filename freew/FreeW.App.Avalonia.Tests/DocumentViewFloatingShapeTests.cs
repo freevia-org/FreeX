@@ -563,7 +563,8 @@ public sealed class DocumentViewFloatingShapeTests
             view.Measure(new Size(816, 2000));
             view.SelectFloating(0, 1);
             view.EnterSelectedShapeTextEditing().Should().BeTrue();
-            view.SelectShapeTextRangeForTest(0, 5, 5).Should().BeTrue();
+            view.SelectShapeTextRangeForTest(0, 5, 6).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Left);
             view.SimulateKeyForTest(Key.Enter, shift: true);
             shape.TextParagraphs.Should().ContainSingle();
             shape.TextParagraphs[0].PlainText.Should().Be("First\nSecond");
