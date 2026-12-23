@@ -61,7 +61,7 @@ public sealed class CitationContextInsertionTests
             view.Undo();
             view.Undo();
             DocumentFieldStories.Enumerate(document).SelectMany(story => story.Paragraph.Runs)
-                .Should().NotContain(run => run.ComplexField?.Keyword == "CITATION");
+                .Should().NotContain(run => run.ComplexField != null && run.ComplexField.Keyword == "CITATION");
         });
         ran.Should().BeTrue();
     }
