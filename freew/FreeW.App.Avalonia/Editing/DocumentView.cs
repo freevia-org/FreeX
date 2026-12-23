@@ -4954,6 +4954,9 @@ public sealed partial class DocumentView : Control
             AddTextRegion(text.ToString(), marker.Fmt, marker.X, marker.Y);
         }
 
+        foreach (var visual in _nestedBidiVisuals)
+            AddTextRegion(visual.Text, visual.Format, visual.X, visual.Y);
+
         foreach (var item in _noteItems)
         {
             if (item.EquationPlan is { } equationPlan)
@@ -7529,6 +7532,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
@@ -9160,6 +9164,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedBidiVisuals.Clear();
         _nestedLinks.Clear();
         _nestedEquationVisuals.Clear();
         _rects.Clear();
@@ -16156,6 +16161,8 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+        foreach (var visual in _nestedBidiVisuals)
+            DrawBidiWithEffects(context, visual.Line, new Point(visual.X, visual.Y));
 
         DrawNestedProofingIndicators(context, visibleProofing);
 
@@ -30679,9 +30686,10 @@ public sealed partial class DocumentView : Control
         ClearEquationSelection();
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
         {
+            if (TryMoveNestedBidiCaret(nested, delta, extend, out var nestedDelta)) return;
             var text = nestedParagraph.PlainText;
-            var offset = delta < 0 ? DocumentTextElements.Previous(text, nested.Offset)
-                : delta > 0 ? DocumentTextElements.Next(text, nested.Offset) : nested.Offset;
+            var offset = nestedDelta < 0 ? DocumentTextElements.Previous(text, nested.Offset)
+                : nestedDelta > 0 ? DocumentTextElements.Next(text, nested.Offset) : nested.Offset;
             MoveNestedTo(nested with { Offset = offset }, extend);
             InvalidateVisual();
             CaretMoved?.Invoke();
