@@ -51,6 +51,7 @@ public sealed class EnterPastesCopiedRangeTests
 
                 sheet.GetValue(target).Should().Be(new NumberValue(42), "Enter pastes the copied cell");
                 window.ClipboardMarqueeRangeForTest.Should().BeNull("pasting with Enter ends copy mode, as in Excel");
+                window.Session.HasPendingClipboardMarquee.Should().BeFalse("Enter also retires the internal copy snapshot");
                 window.Session.ActiveCell.Should().Be(target, "Enter pastes in place instead of moving the selection");
             }
             finally

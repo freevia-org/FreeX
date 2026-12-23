@@ -30459,8 +30459,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             !IsTextEditingEventSource(e))
         {
             e.Handled = true;
+            var pasteSession = _session;
+            var marker = pasteSession.OwnedCellClipboardMarker;
             await PasteClipboardTextAsync();
-            SetClipboardMarquee(null, isCut: false);
+            if (!ReferenceEquals(_session, pasteSession))
+                return;
+            if (marker is not null)
+                _session.CancelOwnedCellClipboard(marker);
+            if (_session.OwnedCellClipboardMarker is null)
+                SetClipboardMarquee(null, isCut: false);
             return;
         }
 
@@ -30648,6 +30655,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 (_clipboardMarqueeRange is not null || _drawingObjectClipboard.HasContent))
             {
                 e.Handled = true;
+                _session.CancelOwnedCellClipboard();
                 SetClipboardMarquee(null, isCut: false);
                 _drawingObjectClipboard.Clear();
                 RefreshShell(UiText.Get("MainLoc_Ready"));
