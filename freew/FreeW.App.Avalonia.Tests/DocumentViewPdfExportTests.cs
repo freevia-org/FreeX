@@ -97,6 +97,35 @@ public sealed class DocumentViewPdfExportTests
         body.X.Should().BeApproximately(doc.Page.MarginLeftPt + 72, 0.5);
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(DocumentViewMode.WebLayout)]
+    [InlineData(DocumentViewMode.Draft)]
+    public Task BuildPdfContent_PreservesReviewPolicyWhenReprojecting(DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph
+        {
+            Runs =
+            {
+                new Run("Visible "),
+                new Run("SECRET") { Revision = RevisionKind.Deleted },
+                new Run("INSERTED") { Revision = RevisionKind.Inserted }
+            }
+        });
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+        string Text() => string.Concat(FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+            .OfType<PdfText>().Select(text => text.Text));
+
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        Text().Should().Contain("INSERTED").And.NotContain("SECRET");
+        view.ApplyDisplayForReview(ReviewDisplayMode.Original);
+        Text().Should().Contain("SECRET").And.NotContain("INSERTED");
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        Text().Should().Contain("SECRET").And.Contain("INSERTED");
+    }, CancellationToken.None);
+
     [Fact]
     public Task DeletedListParagraph_CollapsesOnlyInFinalView() => Session.Dispatch(() =>
     {

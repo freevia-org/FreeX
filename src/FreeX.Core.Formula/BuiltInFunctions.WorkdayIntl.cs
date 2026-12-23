@@ -71,6 +71,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue NetworkdaysIntlScalar(ScalarValue startDate, ScalarValue endDate, bool[] mask, HashSet<double> holidays, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
+        endDate = DateSerialArgument(endDate, uses1904DateSystem);
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         if (!TrySerialToDateTime(endDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         // Walk in Excel-serial space rather than via DateTime.AddDays: DateTime collapses the
@@ -110,6 +112,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WorkdayIntlScalar(ScalarValue startDate, ScalarValue daysValue, bool[] mask, HashSet<double> holidays, bool uses1904DateSystem)
     {
+        startDate = DateSerialArgument(startDate, uses1904DateSystem);
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         // WORKDAY.INTL always returns a whole-day serial — Excel discards any time-of-day
         // fraction carried by the start date before walking forward/back.
