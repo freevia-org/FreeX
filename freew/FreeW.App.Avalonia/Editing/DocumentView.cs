@@ -8189,6 +8189,12 @@ public sealed partial class DocumentView : Control
 
         var sections = ComputePageSectionMap(_pageCount);
         var offsets = new double[_pageCount];
+        static double Offset(PageSettings settings, int page)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
+            return pageLeft - baseLeft;
+        }
         for (var page = 0; page < offsets.Length; page++)
         {
             var settings = sections[page].PageSettings;
@@ -8196,22 +8202,55 @@ public sealed partial class DocumentView : Control
             if (_surfacePlan.PageStack is null &&
                 (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01))
                 settings = _doc.Page;
-            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
-            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
-            offsets[page] = pageLeft - baseLeft;
+            offsets[page] = Offset(settings, page);
         }
 
-        if (offsets.All(offset => Math.Abs(offset) < 0.01))
+        var sectionOffsets = _continuousColumnFlow
+            ? _layoutSections.Select(section => Enumerable.Range(0, _pageCount)
+                .Select(page => Offset(section.Page, page)).ToArray()).ToArray()
+            : [];
+        if (offsets.All(offset => Math.Abs(offset) < 0.01) &&
+            sectionOffsets.All(section => section.All(offset => Math.Abs(offset) < 0.01)))
             return;
 
-        TransformLayoutCoordinates((x, y) =>
+        int PageAt(double y) => Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
+        var segments = _continuousColumnFlow
+            ? Enumerable.Range(0, _pageCount).Select(page => _flowSegmentTops
+                .Where(entry => entry.Key.Page == LogicalBodyPageForPhysicalPage(page))
+                .OrderBy(entry => entry.Value).ThenBy(entry => entry.Key.Section)
+                .Select(entry => (Top: entry.Value, Section: entry.Key.Section)).ToArray()).ToArray()
+            : [];
+
+        Point Move(double x, double y)
         {
-            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
-            return new Point(x + offsets[page], y);
-        }, mirroredMargins: true);
+            var page = PageAt(y);
+            var offset = offsets[page];
+            if (_continuousColumnFlow)
+            {
+                var localY = y - _surfacePlan.PageTopDip(page);
+                if (_slotBodySections.TryGetValue(LogicalBodyPageForPhysicalPage(page), out var firstSection))
+                    offset = sectionOffsets[firstSection][page];
+                foreach (var segment in segments[page])
+                    if (localY >= segment.Top - 0.01)
+                        offset = sectionOffsets[segment.Section][page];
+            }
+            return new Point(x + offset, y);
+        }
+
+        Point MoveForBlock(double x, double y, int block)
+        {
+            if (!_continuousColumnFlow || block < 0 || block >= _bodyBlockSectionAssignments.Length)
+                return Move(x, y);
+            var section = Math.Clamp(_bodyBlockSectionAssignments[block], 0, sectionOffsets.Length - 1);
+            return new Point(x + sectionOffsets[section][PageAt(y)], y);
+        }
+
+        TransformLayoutCoordinates(Move, mirroredMargins: true, moveForBlock: MoveForBlock);
     }
 
-    private void TransformLayoutCoordinates(Func<double, double, Point> Move, bool mirroredMargins = false)
+    private void TransformLayoutCoordinates(
+        Func<double, double, Point> Move, bool mirroredMargins = false,
+        Func<double, double, int, Point>? moveForBlock = null)
     {
         bool IsPageAnchored(int block, int run)
         {
@@ -8227,14 +8266,14 @@ public sealed partial class DocumentView : Control
 
         Point MoveOwned(double x, double y, int block, int run)
         {
-            var point = Move(x, y);
+            var point = moveForBlock?.Invoke(x, y, block) ?? Move(x, y);
             return IsPageAnchored(block, run) ? new Point(x, point.Y) : point;
         }
 
 
-        Rect MoveRect(Rect rect)
+        Rect MoveRect(Rect rect, int block = -1)
         {
-            var point = Move(rect.X, rect.Y);
+            var point = moveForBlock?.Invoke(rect.X, rect.Y, block) ?? Move(rect.X, rect.Y);
             return new Rect(point.X, point.Y, rect.Width, rect.Height);
         }
 
@@ -8244,7 +8283,7 @@ public sealed partial class DocumentView : Control
         var placed = _placed
             .Select(item =>
             {
-                var point = Move(item.X, item.Y);
+                var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
                 return item with { X = point.X, Y = point.Y };
             })
             .ToList();
@@ -8270,7 +8309,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _automaticHyphenGlyphs.Count; i++)
         {
             var item = _automaticHyphenGlyphs[i];
-            var point = Move(item.X, item.Y);
+            var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
             _automaticHyphenGlyphs[i] = item with { X = point.X, Y = point.Y };
         }
 
@@ -8289,7 +8328,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _images.Count; i++)
         {
             var item = _images[i];
-            _images[i] = (MoveRect(item.Rect), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
+            _images[i] = (MoveRect(item.Rect, item.BlockIndex), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
         }
 
         for (var i = 0; i < _floatingImages.Count; i++)
@@ -8303,7 +8342,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _cellHits.Count; i++)
         {
             var item = _cellHits[i];
-            _cellHits[i] = (MoveRect(item.Rect), item.Block, item.Row, item.Col);
+            _cellHits[i] = (MoveRect(item.Rect, item.Block), item.Block, item.Row, item.Col);
         }
 
         for (var i = 0; i < _shapeTextCaretStops.Count; i++)
