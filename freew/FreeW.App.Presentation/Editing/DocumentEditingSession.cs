@@ -1272,6 +1272,29 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    /// <summary>Split the body at the selection and end the leading section there.</summary>
+    public bool TryInsertBodySectionBreak(
+        DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        result = default;
+        if (!TryResolveBodySpan(range, requireStructuralEdit: false, out var span) || !CanRestructure(span))
+            return false;
+
+        var remaining = BuildRangeReplacement(span, string.Empty, null, default);
+        var offset = Math.Clamp(span.Start.Offset, 0, remaining.PlainText.Length);
+        var first = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(first, remaining, 0, offset);
+        first.SectionBreak = section;
+        var second = CreateParagraph(remaining, keepStyle: true);
+        AppendClonedRuns(second, remaining, offset, remaining.PlainText.Length);
+        second.SectionBreak = remaining.SectionBreak;
+        var count = span.End.BlockIndex - span.Start.BlockIndex + 1;
+        _commands.Execute(new ReplaceBlocksCommand(span.Start.BlockIndex, count, [first, second]));
+        result = new DocumentParagraphEditResult(new DocumentTextPosition(span.Start.BlockIndex + 1, 0), count);
+        return true;
+    }
+
     /// <summary>
     /// Inserts tracked text at a model-relative body caret. Formatting and hyperlink state inherit from
     /// the character immediately before the caret, matching the WPF renderer's established behavior.
