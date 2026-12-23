@@ -27332,17 +27332,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a whole blank page after the caret block using the shared Word-compatible page-break pair.
+    /// Insert a blank page at the body selection as one undoable structural edit.
     /// </summary>
     public void InsertBlankPage()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlocksAfter(
-            _caret.Block,
-            DocumentOps.BuildBlankPage(),
-            "Insert Blank Page");
+        if (_editingSession.TryInsertBodyBlankPage(CurrentBodyTextRange(), out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
