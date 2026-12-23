@@ -1479,6 +1479,8 @@ function Test-SourceWiring {
                 "FontNameText: fontNameBox.Text",
                 "FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color",
                 "fontColorBox.SelectAutomaticFontColor()",
+                "SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor",
+                "theme: _session.Workbook.Theme",
                 "FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)",
                 "FillPatternColorText: fillEditor.PatternColorTextBox.Text",
                 "getText(`"FormatCells_PatternStyle`"),",
