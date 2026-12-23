@@ -1540,6 +1540,23 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookNavigationResult GoToAccessibilityIssue(AccessibilityIssue issue) =>
         GoToCell(ReviewWorkflowPlanner.GetAccessibilityNavigationTarget(issue));
 
+    public WorkbookCellEditResult? CopyFromAbove(CopyFromAboveMode mode)
+    {
+        var target = SelectedRange.Start;
+        if (CopyFromAbovePlanner.CreateEdit(ActiveSheet, target, mode) is not { } edit)
+            return null;
+
+        var sheetIds = GetCurrentGroupedEditSheetIds();
+        IWorkbookCommand command = sheetIds.Count > 1
+            ? new GroupedEditCellsCommand(sheetIds, target.Sheet, [edit])
+            : new EditCellsCommand(target.Sheet, [edit]);
+        var result = ExecuteReviewCommand(command, target);
+        // A committed cell edit invalidates this view's pending clipboard snapshot.
+        if (result.Success && !result.IsNoOp)
+            CancelPendingCutAfterMutatingEdit();
+        return result;
+    }
+
     public WorkbookCellEditResult ExecuteReviewCommand(IWorkbookCommand command, CellAddress? fallbackAddress = null)
     {
         ArgumentNullException.ThrowIfNull(command);
