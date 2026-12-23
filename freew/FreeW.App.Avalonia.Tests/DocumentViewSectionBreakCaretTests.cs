@@ -66,8 +66,8 @@ public sealed class DocumentViewSectionBreakCaretTests
             var second = (Paragraph)doc.Blocks[1];
             Assert.Equal("AlphaBe", first.PlainText);
             Assert.Equal("taOmega", second.PlainText);
-            Assert.Single(first.Runs.Where(run => run.IsPageBreak));
-            Assert.Single(second.Runs.Where(run => run.IsColumnBreak));
+            Assert.Single(first.Runs, run => run.IsPageBreak);
+            Assert.Single(second.Runs, run => run.IsColumnBreak);
             Assert.DoesNotContain(first.Runs, run => run.IsColumnBreak);
             Assert.DoesNotContain(second.Runs, run => run.IsPageBreak);
             view.Undo();
