@@ -90,15 +90,6 @@ jobs:
             libenchant-2-2 \
             hunspell-en-us
 
-      - name: Diagnose manual line break tests
-        shell: bash
-        run: |
-          dotnet test freew/FreeW.App.Avalonia.Tests/FreeW.App.Avalonia.Tests.csproj \
-            --configuration Release \
-            --filter FullyQualifiedName~DocumentViewManualLineBreakTests \
-            --logger "console;verbosity=detailed" \
-            --blame-hang --blame-hang-timeout 30s --blame-hang-dump-type none
-
       - name: Test FreeW core (portable) on Linux
         shell: bash
         run: |
