@@ -10,8 +10,7 @@ namespace FreeP.Core.IO;
 
 /// <summary>
 /// Updates direct chart ranges in an imported workbook without rebuilding its other
-/// sheets, styles, formulas or package parts. Unsupported references use the caller's
-/// existing generated-workbook path.
+/// sheets, styles, formulas or package parts. Unsupported edits fail closed.
 /// </summary>
 internal static class ChartWorkbookPreserver
 {
@@ -25,8 +24,10 @@ internal static class ChartWorkbookPreserver
         RegexOptions.CultureInvariant);
 
     private sealed record CellRange(string Sheet, IReadOnlyList<string> Cells);
+    private sealed record CacheValue(string Text, bool Numeric);
+    private sealed record CellUpdate(CacheValue? Before, CacheValue? After, string Generated);
 
-    public static bool TryUpdate(byte[] source, XDocument chartDoc, ChartShape chart,
+    public static bool TryUpdate(byte[] source, XDocument sourceChart, XDocument chartDoc, ChartShape chart,
         XDocument generatedSheet, out byte[] updated)
     {
         updated = [];
@@ -38,8 +39,10 @@ internal static class ChartWorkbookPreserver
             var generatedCells = generatedSheet.Descendants(S + "c")
                 .ToDictionary(c => (string)c.Attribute("r")!, StringComparer.OrdinalIgnoreCase);
             var formulaUpdates = new List<(XElement Formula, string Reference)>();
-            var cells = new Dictionary<(string Sheet, string Address), string?>();
+            var cells = new Dictionary<(string Sheet, string Address), CellUpdate>();
             var mappedFormulas = new HashSet<XElement>();
+            var sourceSeries = sourceChart.Descendants(C + "ser").ToLookup(
+                s => (string?)s.Element(C + "idx")?.Attribute("val"));
 
             foreach (var series in chartDoc.Descendants(C + "ser"))
             {
@@ -47,6 +50,8 @@ internal static class ChartWorkbookPreserver
                     index < 0 || index >= chart.Series.Count)
                     return false;
                 var refs = chart.Series[index].FormulaReferences;
+                var matching = sourceSeries(index.ToString(CultureInfo.InvariantCulture)).ToArray();
+                if (matching.Length != 1) return false;
                 foreach (var (role, original) in new (string, string?)[]
                 {
                     ("tx", refs.SeriesName), ("cat", refs.Category), ("val", refs.Values),
@@ -60,12 +65,26 @@ internal static class ChartWorkbookPreserver
                         from.Cells.Count != to.Cells.Count)
                         return false;
 
+                    var sourceRole = matching[0].Element(C + role);
+                    var generatedRole = series.Element(C + role);
+                    var sourceFormulas = sourceRole?.Descendants(C + "f").ToArray() ?? [];
+                    if (sourceFormulas.Length != 1 || sourceFormulas[0].Value != original ||
+                        (sourceRole!.Descendants(C + "numCache").Any() !=
+                         generatedRole!.Descendants(C + "numCache").Any()) ||
+                        !TryCache(sourceRole, to.Cells.Count, out var before) ||
+                        !TryCache(generatedRole, from.Cells.Count, out var after))
+                        return false;
                     for (int i = 0; i < from.Cells.Count; i++)
                     {
                         var key = (to.Sheet.ToUpperInvariant(), to.Cells[i]);
-                        if (cells.TryGetValue(key, out var previous) && previous != from.Cells[i])
+                        before.TryGetValue(i, out var oldValue);
+                        after.TryGetValue(i, out var newValue);
+                        var update = new CellUpdate(oldValue, newValue, from.Cells[i]);
+                        // Shared X ranges are safe when all references agree on the value.
+                        if (cells.TryGetValue(key, out var previous) &&
+                            (previous.Before != oldValue || previous.After != newValue))
                             return false;
-                        cells[key] = from.Cells[i];
+                        cells[key] = update;
                     }
                     mappedFormulas.Add(formulas[0]);
                     formulaUpdates.Add((formulas[0], original!));
@@ -102,7 +121,7 @@ internal static class ChartWorkbookPreserver
                 }
 
                 var changedSheets = new List<(string Path, XDocument Document)>();
-                foreach (var group in cells.GroupBy(p => p.Key.Sheet))
+                foreach (var group in cells.Where(p => p.Value.Before != p.Value.After).GroupBy(p => p.Key.Sheet))
                 {
                     if (!sheetPaths.TryGetValue(group.Key, out var path) || ReadXml(zip, path) is not { } sheet ||
                         sheet.Root?.Element(S + "sheetData") is not { } data)
@@ -122,6 +141,7 @@ internal static class ChartWorkbookPreserver
 
                     foreach (var item in group)
                     {
+                        if (item.Value.Before == item.Value.After) continue;
                         string address = item.Key.Address;
                         if (!TryCell(address, out int col, out int rowNumber)) return false;
                         if (!existing.TryGetValue(address, out var cell))
@@ -140,12 +160,19 @@ internal static class ChartWorkbookPreserver
                             if (nextCell is null) row.Add(cell); else nextCell.AddBeforeSelf(cell);
                             existing.Add(address, cell);
                         }
-                        generatedCells.TryGetValue(item.Value!, out var replacement);
-                        if (SameValue(cell, replacement, sharedStrings)) continue;
-                        if (cell.Element(S + "f") is not null)
-                        {
-                            // Never replace a formula with an edited literal.
+                        if (!MatchesCache(cell, item.Value.Before, sharedStrings))
                             return false;
+                        generatedCells.TryGetValue(item.Value.Generated, out var replacement);
+                        if (!MatchesCache(replacement ?? new XElement(S + "c"), item.Value.After, []))
+                            return false;
+                        if (cell.Element(S + "f") is { } formula)
+                        {
+                            // Shared, array and data-table formulas cannot be replaced in isolation.
+                            if (((string?)formula.Attribute("t") is { } type && type != "normal") ||
+                                formula.Attribute("ref") is not null || formula.Attribute("si") is not null ||
+                                zip.GetEntry("xl/calcChain.xml") is not null)
+                                return false;
+                            formula.Remove();
                         }
                         cell.SetAttributeValue("t", (string?)replacement?.Attribute("t"));
                         cell.Elements().Where(e => e.Name == S + "v" || e.Name == S + "is").Remove();
@@ -164,6 +191,22 @@ internal static class ChartWorkbookPreserver
                     using var stream = zip.CreateEntry(path, CompressionLevel.Optimal).Open();
                     sheet.Save(stream, SaveOptions.DisableFormatting);
                 }
+                if (cells.Values.Any(c => c.Before != c.After))
+                {
+                    var calc = workbook.Root.Element(S + "calcPr");
+                    if (calc is null)
+                    {
+                        calc = new XElement(S + "calcPr");
+                        if (workbook.Root.Element(S + "extLst") is { } ext) ext.AddBeforeSelf(calc);
+                        else workbook.Root.Add(calc);
+                    }
+                    calc.SetAttributeValue("calcMode", "auto");
+                    calc.SetAttributeValue("fullCalcOnLoad", "1");
+                    calc.SetAttributeValue("forceFullCalc", "1");
+                    zip.GetEntry("xl/workbook.xml")!.Delete();
+                    using var stream = zip.CreateEntry("xl/workbook.xml", CompressionLevel.Optimal).Open();
+                    workbook.Save(stream, SaveOptions.DisableFormatting);
+                }
             }
             updated = buffer.ToArray();
             foreach (var (formula, reference) in formulaUpdates) formula.Value = reference;
@@ -180,13 +223,36 @@ internal static class ChartWorkbookPreserver
         element.Elements(S + "t").Concat(element.Elements(S + "r").Elements(S + "t"))
             .Select(t => t.Value));
 
-    private static bool SameValue(XElement cell, XElement? replacement, IReadOnlyList<string> sharedStrings)
+    private static bool TryCache(XElement? role, int count, out Dictionary<int, CacheValue> values)
+    {
+        values = new();
+        var caches = role?.Descendants().Where(e => e.Name == C + "numCache" || e.Name == C + "strCache").ToArray();
+        if (caches?.Length != 1) return false;
+        var cache = caches[0];
+        bool numeric = cache.Name == C + "numCache";
+        foreach (var point in cache.Elements(C + "pt"))
+        {
+            if (!int.TryParse((string?)point.Attribute("idx"), out int index) || index < 0 || index >= count ||
+                (string?)point.Element(C + "v") is not { } value)
+                return false;
+            if (numeric)
+            {
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) ||
+                    !double.IsFinite(number)) return false;
+                value = number.ToString("R", CultureInfo.InvariantCulture);
+            }
+            if (!values.TryAdd(index, new(value, numeric))) return false;
+        }
+        return true;
+    }
+
+    private static bool MatchesCache(XElement cell, CacheValue? expected, IReadOnlyList<string> sharedStrings)
     {
         string? type = (string?)cell.Attribute("t");
         string? value = (string?)cell.Element(S + "v");
-        if (replacement is null)
+        if (expected is null)
             return value is null && cell.Element(S + "is") is null && cell.Element(S + "f") is null;
-        if ((string?)replacement.Attribute("t") == "inlineStr" && replacement.Element(S + "is") is { } text)
+        if (!expected.Numeric)
         {
             string? existing = type switch
             {
@@ -195,11 +261,11 @@ internal static class ChartWorkbookPreserver
                 "str" => value,
                 _ => null
             };
-            return existing == ReadString(text);
+            return existing == expected.Text;
         }
         return (type is null or "n") &&
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double oldNumber) &&
-            double.TryParse((string?)replacement.Element(S + "v"), NumberStyles.Float,
+            double.TryParse(expected.Text, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double newNumber) && oldNumber == newNumber;
     }
 

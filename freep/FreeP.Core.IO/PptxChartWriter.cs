@@ -101,10 +101,16 @@ internal static class PptxChartWriter
 
             AddExternalData(chartDoc, workbookRelId);
             byte[]? preservedWorkbook = null;
-            if (mergedRelBytes is not null &&
-                TryReadSourceWorkbook(packageSnapshot, PptxPackageWriter.SourceChartPath(chart, chartIndex), out var sourceWorkbook) &&
-                ChartWorkbookPreserver.TryUpdate(sourceWorkbook, chartDoc, chart, BuildWorksheetXml(chart), out var updatedWorkbook))
+            var sourceChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
+            if (!string.IsNullOrWhiteSpace(chart.SourcePartPath) &&
+                TryReadSourceWorkbook(packageSnapshot, sourceChartPath, out var sourceWorkbook))
             {
+                if (mergedRelBytes is null ||
+                    packageSnapshot?.TryGetEntry(sourceChartPath, out var sourceChartBytes) != true ||
+                    OpcXml.TryLoadXml(sourceChartBytes) is not { } sourceChart ||
+                    !ChartWorkbookPreserver.TryUpdate(sourceWorkbook, sourceChart, chartDoc, chart,
+                        BuildWorksheetXml(chart), out var updatedWorkbook))
+                    throw new InvalidDataException("The imported chart workbook cannot be updated without risking data loss.");
                 preservedWorkbook = updatedWorkbook;
             }
             WriteEntry(archive, chartPath, chartDoc);

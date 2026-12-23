@@ -14,8 +14,11 @@ public sealed class ImportedChartWorkbookPreservationTests
     private static readonly XNamespace T = "http://schemas.openxmlformats.org/package/2006/content-types";
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
-    [Fact]
-    public void EditingImportedChartPreservesOtherWorkbookPartsAndCellFormatting()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EditingImportedChartPreservesOtherWorkbookPartsAndCellFormatting(bool editFormula, bool sharedFormula)
     {
         var deck = new Presentation();
         var slide = new Slide();
@@ -59,8 +62,18 @@ public sealed class ImportedChartWorkbookPreservationTests
         workbook["xl/styles.xml"] = Bytes(styles);
         var sheet = Xml(workbook["xl/worksheets/sheet1.xml"]);
         sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B2").SetAttributeValue("s", 1);
-        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3")
-            .AddFirst(new XElement(S + "f", "100*2"));
+        var formula = new XElement(S + "f", "100*2");
+        if (sharedFormula)
+        {
+            formula.SetAttributeValue("t", "shared");
+            formula.SetAttributeValue("si", "0");
+            formula.SetAttributeValue("ref", "B3:B3");
+        }
+        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3").AddFirst(formula);
+        // The workbook has newer data than the chart cache. An unrelated chart
+        // edit must not restore the stale cached value to the workbook.
+        sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B4")
+            .Element(S + "v")!.Value = "777";
         workbook["xl/worksheets/sheet1.xml"] = Bytes(sheet);
         workbook["xl/worksheets/sheet2.xml"] = Bytes(new XDocument(new XElement(S + "worksheet",
             new XElement(S + "sheetData", new XElement(S + "row", new XAttribute("r", 1),
@@ -78,17 +91,30 @@ public sealed class ImportedChartWorkbookPreservationTests
         editor.SelectSlide(0);
         editor.Select(7);
         editor.SetChartValue(0, 0, 999);
+        if (editFormula) editor.SetChartValue(0, 1, 333);
         using var saved = new MemoryStream();
+        if (sharedFormula)
+        {
+            Assert.Throws<InvalidDataException>(() => PptxPackageWriter.Write(loaded, saved));
+            return;
+        }
         PptxPackageWriter.Write(loaded, saved);
 
         var savedPackage = Unpack(saved.ToArray());
         var savedWorkbook = Unpack(savedPackage[embedded]);
-        Assert.Equal(workbook["xl/workbook.xml"], savedWorkbook["xl/workbook.xml"]);
+        var savedBook = Xml(savedWorkbook["xl/workbook.xml"]);
+        var calc = savedBook.Root!.Element(S + "calcPr")!;
+        Assert.Equal("auto", (string?)calc.Attribute("calcMode"));
+        Assert.Equal("1", (string?)calc.Attribute("fullCalcOnLoad"));
+        Assert.Equal("1", (string?)calc.Attribute("forceFullCalc"));
         Assert.Equal(workbook["xl/styles.xml"], savedWorkbook["xl/styles.xml"]);
         Assert.Equal(workbook["xl/worksheets/sheet2.xml"], savedWorkbook["xl/worksheets/sheet2.xml"]);
         var savedSheet = Xml(savedWorkbook["xl/worksheets/sheet1.xml"]);
-        Assert.Equal("100*2", (string?)savedSheet.Descendants(S + "c")
-            .Single(c => (string?)c.Attribute("r") == "B3").Element(S + "f"));
+        var formulaCell = savedSheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B3");
+        Assert.Equal(editFormula ? null : "100*2", (string?)formulaCell.Element(S + "f"));
+        Assert.Equal(editFormula ? "333" : "200", (string?)formulaCell.Element(S + "v"));
+        Assert.Equal("777", (string?)savedSheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == "B4").Element(S + "v"));
         var editedCell = savedSheet.Descendants(S + "c")
             .Single(c => (string?)c.Attribute("r") == "B2");
         Assert.Equal("1", (string?)editedCell.Attribute("s"));
@@ -98,6 +124,71 @@ public sealed class ImportedChartWorkbookPreservationTests
         saved.Position = 0;
         var reopened = PptxPackageReader.Read(saved);
         Assert.Equal(999d, reopened.Slides[0].Shapes.Single(s => s.Id == 7).Chart!.Series[0].Values[0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedScatterXRangeIsPreservedOrConflictingWorkbookEditIsRejected(bool diverged)
+    {
+        var deck = new Presentation();
+        var slide = new Slide();
+        var chart = new ChartShape { ChartType = ChartType.Scatter, RegenerateWorkbookOnSave = true };
+        var first = new ChartSeries { Name = "First" };
+        first.XValues.AddRange([1, 2, 3]);
+        first.Values.AddRange([10, 20, 30]);
+        var second = new ChartSeries { Name = "Second" };
+        second.XValues.AddRange([1, 2, 3]);
+        second.Values.AddRange([40, 50, 60]);
+        chart.Series.Add(first);
+        chart.Series.Add(second);
+        slide.Shapes.Add(new SlideShape { Id = 7, Kind = SlideShapeKind.Chart, Chart = chart,
+            ExtentCxEmu = 5486400, ExtentCyEmu = 3657600 });
+        deck.Slides.Add(slide);
+
+        using var initial = new MemoryStream();
+        PptxPackageWriter.Write(deck, initial);
+        var package = Unpack(initial.ToArray());
+        var chartXml = Xml(package["ppt/charts/chart1.xml"]);
+        var xRefs = chartXml.Descendants(C + "xVal").SelectMany(x => x.Descendants(C + "f")).ToArray();
+        Assert.Equal(2, xRefs.Length);
+        xRefs[1].Value = xRefs[0].Value;
+        package["ppt/charts/chart1.xml"] = Bytes(chartXml);
+        const string embedded = "ppt/embeddings/chartWorkbook1.xlsx";
+        var workbook = Unpack(package[embedded]);
+        var sheet = Xml(workbook["xl/worksheets/sheet1.xml"]);
+        if (diverged)
+        {
+            sheet.Descendants(S + "c").Single(c => (string?)c.Attribute("r") == "B2")
+                .Element(S + "v")!.Value = "123";
+            workbook["xl/worksheets/sheet1.xml"] = Bytes(sheet);
+        }
+        package[embedded] = Pack(workbook);
+
+        using var imported = new MemoryStream(Pack(package));
+        var loaded = PptxPackageReader.Read(imported);
+        var editor = new EditingSession(loaded, new PresentationCommandBus(loaded));
+        editor.SelectSlide(0);
+        editor.Select(7);
+        editor.SetChartValue(0, 0, 999);
+        using var saved = new MemoryStream();
+        if (diverged)
+        {
+            Assert.Throws<InvalidDataException>(() => PptxPackageWriter.Write(loaded, saved));
+            return;
+        }
+        PptxPackageWriter.Write(loaded, saved);
+        var savedPackage = Unpack(saved.ToArray());
+        var savedRefs = Xml(savedPackage["ppt/charts/chart1.xml"]).Descendants(C + "xVal")
+            .SelectMany(x => x.Descendants(C + "f")).Select(f => f.Value).ToArray();
+        Assert.Equal(2, savedRefs.Length);
+        Assert.Equal(savedRefs[0], savedRefs[1]);
+        var savedSheet = Xml(Unpack(savedPackage[embedded])["xl/worksheets/sheet1.xml"]);
+        Assert.Equal("999", (string?)savedSheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == "B2").Element(S + "v"));
+        // The now-unreferenced second X column must not be discarded.
+        Assert.Equal("1", (string?)savedSheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == "C2").Element(S + "v"));
     }
 
     private static XDocument Xml(byte[] bytes) => XDocument.Parse(Encoding.UTF8.GetString(bytes));
