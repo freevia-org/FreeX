@@ -126,8 +126,10 @@ public sealed class ConnectorAttachmentTests
     [Theory]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Pentagon, 0, 0, 38)]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Pentagon, 1, 50, 0)]
-    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 0, 0, 50)]
-    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 100, 50)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 0, 100, 50)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 4, 25, 0)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 71, 100)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 7, 71, 0)]
     [InlineData(Free.Shared.Drawing.DrawingShapeKind.Cross, 3, 50, 100)]
     public void ConnectionSiteHelper_PolygonSitesFollowVisibleOutline(
         Free.Shared.Drawing.DrawingShapeKind kind,
@@ -142,6 +144,22 @@ public sealed class ConnectorAttachmentTests
 
         x.Should().Be(expectedX);
         y.Should().Be(expectedY);
+    }
+
+    [Theory]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 4, 10000, 60000, 10, 24)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Hexagon, 1, 10000, 60000, 190, 76)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 0, 40000, 0, 200, 40)]
+    [InlineData(Free.Shared.Drawing.DrawingShapeKind.Octagon, 2, 40000, 0, 160, 100)]
+    public void ConnectionSiteHelper_AdjustedPolygonsUseNativeIndexedGuides(
+        Free.Shared.Drawing.DrawingShapeKind kind, int index, double adj, double vf, long x, long y)
+    {
+        var shape = MakeRect(1, 30, 40, 200, 100);
+        shape.AutoShapeKind = kind;
+        shape.PresetGeometryAdjustments["adj"] = adj;
+        if (kind == Free.Shared.Drawing.DrawingShapeKind.Hexagon)
+            shape.PresetGeometryAdjustments["vf"] = vf;
+        ConnectionSiteHelper.Resolve(shape, index).Should().Be((30 + x, 40 + y));
     }
 
     [Fact]

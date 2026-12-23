@@ -8,6 +8,60 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
+    {
+        using var fonts = new PdfBidiFontResolver();
+        foreach (var visual in _nestedBidiVisuals)
+        {
+            var page = PageIndexFromPageSpaceY(visual.Y);
+            if (page < 0)
+                continue;
+            var elements = visual.Line.Elements;
+            for (var first = 0; first < elements.Length;)
+            {
+                var start = elements[first];
+                var format = visual.Formats[start.Start];
+                var typeface = fonts.Resolve(format, visual.Text.Substring(start.Start, start.Length));
+                var last = first + 1;
+                while (last < elements.Length)
+                {
+                    var previous = elements[last - 1];
+                    var next = elements[last];
+                    var adjacent = start.Rtl
+                        ? Math.Abs(next.X + next.Width - previous.X) < 0.75
+                        : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
+                    if (next.Rtl != start.Rtl || !adjacent || visual.Formats[next.Start] != format
+                        || !ReferenceEquals(fonts.Resolve(format, visual.Text.Substring(next.Start, next.Length)), typeface))
+                        break;
+                    last++;
+                }
+
+                var end = elements[last - 1].Start + elements[last - 1].Length;
+                var text = visual.Text[start.Start..end];
+                var left = elements.Skip(first).Take(last - first).Min(e => e.X);
+                var right = elements.Skip(first).Take(last - first).Max(e => e.X + e.Width);
+                var fontSize = Math.Max(1, format.FontSizePt ?? DefaultFontSizePt);
+                var clusters = SkiaTextClusterShaper.ShapeDirectional(text, typeface, fontSize, start.Rtl);
+                var naturalWidth = clusters.Sum(c => c.Width);
+                var scale = naturalWidth > 0 ? (right - left) / PxPerPoint / naturalWidth : 1;
+                var glyphs = new List<PdfGlyphPlacement>();
+                var advance = 0d;
+                foreach (var cluster in clusters)
+                {
+                    foreach (var glyph in cluster.Glyphs)
+                        glyphs.Add(glyph with { X = advance / fontSize + glyph.X * scale, TextOffset = cluster.TextOffset });
+                    advance += cluster.Width * scale;
+                }
+                emit(page, visual.X + left, visual.Y, right - left, visual.Height,
+                    visual.Y + visual.Line.Layout.TextLines[0].Baseline,
+                    format with { FontFamily = typeface.FamilyName }, text,
+                    glyphs.Count > 0 ? glyphs : null, null, null);
+                first = last;
+            }
+        }
+    }
+
     private void AddPdfBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
         IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
     {
