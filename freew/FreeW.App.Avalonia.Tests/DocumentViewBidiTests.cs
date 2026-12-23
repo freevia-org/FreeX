@@ -7,6 +7,42 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewBidiTests
 {
     [Fact]
+    public async Task Justified_rtl_lines_keep_shaping_and_expand_interword_spaces()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var text = string.Join(" ", Enumerable.Repeat("\u05d0\u05d1 ABC \u05d2\u05d3", 35));
+            DocumentView Create(TextAlignment alignment)
+            {
+                var paragraph = new Paragraph(text)
+                {
+                    Formatting = ParagraphFormatting.Default with { Rtl = true, Alignment = alignment, AlignmentIsSet = true }
+                };
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Blocks.Add(paragraph);
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                view.Measure(new Size(800, 2000));
+                return view;
+            }
+
+            var left = Create(TextAlignment.Left).BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            var justified = Create(TextAlignment.Justify);
+            var glyphs = justified.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            glyphs.Count.Should().Be(text.Length);
+            glyphs[0].X.Should().BeGreaterThan(glyphs[1].X);
+            glyphs[3].X.Should().BeLessThan(glyphs[4].X);
+            glyphs[2].Width.Should().BeGreaterThan(left[2].Width);
+            justified.MoveCaretToBlockForTest(0, 0);
+            justified.CaretRectForTest!.Value.X.Should().BeApproximately(glyphs[0].X + glyphs[0].Width, 0.1);
+            justified.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                .OfType<Free.Shared.Pdf.PdfText>().Should().NotBeEmpty();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Exact_row_bidi_layout_retains_source_and_exports_clipped_text()
     {
         var ran = await HeadlessUiThread.Run(() =>

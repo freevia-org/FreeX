@@ -12611,11 +12611,12 @@ public sealed partial class DocumentView : Control
 
         BidiLine? bidiLine = null;
         if ((dropCapPlan is null || dropCapStart < from || dropCapStart >= to)
-            && automaticHyphenWidth == 0 && _wrapExclusions.Count == 0 && alignment != TextAlignment.Justify
+            && automaticHyphenWidth == 0 && _wrapExclusions.Count == 0
             && (inlineFlowPlan is null || !inlineFlowPlan.HasInlineBreaks)
             && CanShapeBidi(cells, from, to, pf.Rtl))
         {
-            bidiLine = ShapeBidiLine(cells, from, to, pf.Rtl);
+            bidiLine = ShapeBidiLine(cells, from, to, pf.Rtl,
+                alignment == TextAlignment.Justify && !isLast ? availableWidth : 0);
             MeasureBidiElements(bidiLine, measured, from);
         }
 

@@ -44,7 +44,7 @@ public sealed partial class DocumentView
 
     private static TrackedShapeLine BuildTrackedShapeLine(
         TextLine line, int sourceStart, IReadOnlyList<(int Start, int Length, RunFormatting Formatting)> formats,
-        double justifyWidth = 0)
+        double justifyWidth = 0, int justificationEnd = int.MaxValue, bool applyCharacterSpacing = true)
     {
         RunFormatting FormatAt(int offset)
         {
@@ -61,15 +61,19 @@ public sealed partial class DocumentView
         var spaces = 0;
         if (justifyWidth > 0)
             foreach (var run in line.TextRuns.OfType<ShapedTextRun>())
-                foreach (var ch in run.Text.Span)
-                    if (ch == ' ') spaces++;
+            {
+                if (!MemoryMarshal.TryGetString(run.Text, out _, out var offset, out _)) continue;
+                for (var i = 0; i < run.Length && sourceStart + offset + i < justificationEnd; i++)
+                    if (run.Text.Span[i] == ' ') spaces++;
+            }
 
         // Justification is applied after measuring the same shaped line, so it does not break joining.
         var extra = 0d;
         if (spaces > 0)
         {
-            var measured = BuildTrackedShapeLine(line, sourceStart, formats).Width;
-            extra = Math.Max(0, justifyWidth - measured) / spaces;
+            var measured = BuildTrackedShapeLine(line, sourceStart, formats, applyCharacterSpacing: applyCharacterSpacing);
+            var trailing = measured.Clusters.Where(c => c.Start >= justificationEnd).Sum(c => c.Width);
+            extra = Math.Max(0, justifyWidth - (measured.Width - trailing)) / spaces;
         }
         foreach (var shaped in line.TextRuns.OfType<ShapedTextRun>())
         {
@@ -92,8 +96,9 @@ public sealed partial class DocumentView
                 for (var j = i; j < end; j++)
                 {
                     var g = buffer[j];
-                    var spacing = RunCharacterSpacingPlanner.ResolveAdvanceDip(FormatAt(start + cluster));
-                    var space = cluster < shaped.Length && shaped.Text.Span[cluster] == ' ' && j == end - 1 ? extra : 0;
+                    var spacing = applyCharacterSpacing ? RunCharacterSpacingPlanner.ResolveAdvanceDip(FormatAt(start + cluster)) : 0;
+                    var space = start + cluster < justificationEnd && cluster < shaped.Length
+                        && shaped.Text.Span[cluster] == ' ' && j == end - 1 ? extra : 0;
                     var advance = Math.Max(0, g.GlyphAdvance + spacing + space);
                     infos[j] = new GlyphInfo(g.GlyphIndex, g.GlyphCluster, advance, g.GlyphOffset);
                     naturalX += g.GlyphAdvance;
