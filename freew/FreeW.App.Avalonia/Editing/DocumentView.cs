@@ -28829,7 +28829,7 @@ public sealed partial class DocumentView : Control
     /// the simple-field analogue of <see cref="ComplexFieldRunAtCaret"/>, used by
     /// <see cref="SetSimpleFieldLockAtCaret"/> and <see cref="ToggleSimpleFieldCodeAtCaret"/>.
     /// </summary>
-    private Run? SimpleFieldRunAtCaret()
+    private Run? SimpleFieldRunAtCaret(bool includeCrossReference = false)
     {
         if (_shapeCaret is { } shapeCaret
             && TryGetShapeTextTarget(
@@ -28845,16 +28845,20 @@ public sealed partial class DocumentView : Control
             if (shapeCaret.TextRunIndex >= 0 && shapeCaret.TextRunIndex < paragraph.Runs.Count)
             {
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
-                return run.FieldKind != RunFieldKind.None ? run : null;
+                return run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null) ? run : null;
             }
         }
+
+        if (_nestedCaret is { } nestedCaret)
+            return ResolveNestedParagraph(nestedCaret) is { } nestedParagraph
+                ? SimpleFieldRunAtModelOffset(nestedParagraph, nestedCaret.Offset, includeCrossReference) : null;
 
         if (_hfCaret is { } headerFooterCaret)
         {
             var paragraph = GetHfParagraph(headerFooterCaret.Target);
             return paragraph is null
                 ? null
-                : SimpleFieldRunAtModelOffset(paragraph, headerFooterCaret.Offset);
+                : SimpleFieldRunAtModelOffset(paragraph, headerFooterCaret.Offset, includeCrossReference);
         }
 
         if (_cellCaret is { } cellCaret)
@@ -28866,21 +28870,21 @@ public sealed partial class DocumentView : Control
                 cellCaret.ParaIdx);
             return paragraph is null
                 ? null
-                : SimpleFieldRunAtDisplayOffset(cellCaret.TableBlock, paragraph, cellCaret.Offset);
+                : SimpleFieldRunAtDisplayOffset(cellCaret.TableBlock, paragraph, cellCaret.Offset, includeCrossReference);
         }
 
         return CurrentParagraph() is { } bodyParagraph
-            ? SimpleFieldRunAtDisplayOffset(_caret.Block, bodyParagraph, _caret.Offset)
+            ? SimpleFieldRunAtDisplayOffset(_caret.Block, bodyParagraph, _caret.Offset, includeCrossReference)
             : null;
     }
 
-    private static Run? SimpleFieldRunAtModelOffset(Paragraph paragraph, int offset)
+    private static Run? SimpleFieldRunAtModelOffset(Paragraph paragraph, int offset, bool includeCrossReference = false)
     {
         var modelOffset = 0;
         foreach (var run in paragraph.Runs)
         {
             var modelLength = run.Text.Length;
-            if (run.FieldKind != RunFieldKind.None
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
                 && offset >= modelOffset
                 && offset <= modelOffset + modelLength)
                 return run;
@@ -28897,7 +28901,8 @@ public sealed partial class DocumentView : Control
     /// identical reasoning), and a simple field's resolved display text can differ in length from its
     /// cached <see cref="Run.Text"/> once it is live-resolved (see <c>DisplayCells</c>).
     /// </summary>
-    private Run? SimpleFieldRunAtDisplayOffset(int blockIndex, Paragraph paragraph, int offset)
+    private Run? SimpleFieldRunAtDisplayOffset(
+        int blockIndex, Paragraph paragraph, int offset, bool includeCrossReference = false)
     {
         var displayOffset = 0;
         foreach (var run in paragraph.Runs)
@@ -28910,7 +28915,7 @@ public sealed partial class DocumentView : Control
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run).Length
                     : run.Text.Length;
-            if (run.FieldKind != RunFieldKind.None
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
                 && offset >= displayOffset
                 && offset <= displayOffset + displayLength)
                 return run;
@@ -28928,23 +28933,60 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UpdateFieldAtCaret()
     {
-        var selectedFields = SelectedComplexFields();
-        if (selectedFields.Count > 0)
-        {
-            UpdateComplexFields(selectedFields);
+        var selectedFields = SelectedComplexFields(includeSimple: true);
+        if (selectedFields.Count == 0 && HasActiveFieldSelection())
             return;
+
+        if (selectedFields.Count == 0)
+        {
+            if (TryRefreshGeneratedReferenceAtCaret())
+                return;
+
+            var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
+            if (current is null)
+                return;
+            selectedFields = [current];
         }
 
-        var fieldRun = ComplexFieldRunAtCaret();
-        if (fieldRun?.ComplexField is not { } field)
+        if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution))
         {
-            UpdateFields();
-            return;
+            InvalidateLayoutAndVisual();
+            Focus();
         }
-        UpdateComplexFields([fieldRun]);
     }
 
-    private IReadOnlyList<Run> SelectedBodyComplexFields()
+    private bool TryRefreshGeneratedReferenceAtCaret()
+    {
+        if (_shapeCaret is not null || _hfCaret is not null || _cellCaret is not null || _nestedCaret is not null
+            || _caret.Block < 0 || _caret.Block >= _doc.Blocks.Count)
+            return false;
+
+        var block = _doc.Blocks[_caret.Block];
+        if (!TableOfContents.IsTocParagraph(block) && !Citations.IsBibliographyParagraph(block)
+            && !DocumentIndex.IsIndexParagraph(block) && !TableOfFigures.IsTableOfFiguresParagraph(block)
+            && !TableOfAuthorities.IsTableOfAuthoritiesParagraph(block)
+            && block is not Paragraph { SpanningFieldOwner.Keyword: "BIBLIOGRAPHY" })
+            return false;
+
+        if (!IsEditingLocked && ReferenceEdits.RefreshGeneratedReferences(
+                BuildReferenceBlockPageResolution, BuildTableOfFiguresPageTextResolver,
+                BuildTableOfAuthoritiesPageResolver) > 0)
+        {
+            InvalidateLayoutAndVisual();
+            Focus();
+        }
+        return true;
+    }
+
+    private bool HasActiveFieldSelection() =>
+        _shapeCaret is not null ? CurrentShapeTextSelection is not null :
+        _hfCaret is not null ? NormalizedHfSelection() is not null :
+        _nestedCaret is not null ? HasNestedSelection() || _nestedBlockAnchor is not null :
+        _cellCaret is not null ? SelectedCellRange is not null ||
+            (_cellAnchor is { } anchor && _cellCaret is { } caret && CompareCellEndpoints(anchor, caret) != 0) :
+        NormalizedSelection() is not null;
+
+    private IReadOnlyList<Run> SelectedBodyComplexFields(bool includeSimple = false)
     {
         if (_cellCaret is not null || _hfCaret is not null || NormalizedSelection() is not { } selection)
             return [];
@@ -28959,13 +29001,13 @@ public sealed partial class DocumentView : Control
 
             var rangeStart = blockIndex == selection.Start.Block ? selection.Start.Offset : 0;
             var rangeEnd = blockIndex == selection.End.Block ? selection.End.Offset : int.MaxValue;
-            AddComplexFieldsInDisplayRange(blockIndex, paragraph, rangeStart, rangeEnd, selected);
+            AddComplexFieldsInDisplayRange(blockIndex, paragraph, rangeStart, rangeEnd, selected, includeSimple);
         }
 
         return selected;
     }
 
-    private IReadOnlyList<Run> SelectedCellComplexFields()
+    private IReadOnlyList<Run> SelectedCellComplexFields(bool includeSimple = false)
     {
         var selected = new List<Run>();
         if (SelectedCellRange is { } blockSelection
@@ -28984,7 +29026,7 @@ public sealed partial class DocumentView : Control
                         && projected.EndColumnExclusive - 1 >= blockSelection.MinCol
                         && projected.Cell.VerticalMerge != VerticalMergeState.Continue;
                     if (overlaps && visited.Add(projected.Cell))
-                        AddAllCellComplexFields(blockSelection.TableBlock, projected.Cell, selected);
+                        AddAllCellComplexFields(blockSelection.TableBlock, projected.Cell, selected, includeSimple);
                 }
             }
 
@@ -29026,7 +29068,8 @@ public sealed partial class DocumentView : Control
                     cell.Paragraphs[paragraphIndex],
                     rangeStart,
                     rangeEnd,
-                    selected);
+                    selected,
+                    includeSimple);
             }
 
             return selected;
@@ -29040,17 +29083,17 @@ public sealed partial class DocumentView : Control
             return selected;
 
         for (var index = firstIndex; index <= lastSelectedIndex; index++)
-            AddAllCellComplexFields(start.TableBlock, entries[index].Cell, selected);
+            AddAllCellComplexFields(start.TableBlock, entries[index].Cell, selected, includeSimple);
         return selected;
     }
 
-    private IReadOnlyList<Run> SelectedComplexFields()
+    private IReadOnlyList<Run> SelectedComplexFields(bool includeSimple = false)
     {
         if (_shapeCaret is not null)
-            return SelectedShapeComplexFields();
+            return SelectedShapeComplexFields(includeSimple);
 
         if (_hfCaret is not null)
-            return SelectedHeaderFooterComplexFields();
+            return SelectedHeaderFooterComplexFields(includeSimple);
 
         if (_nestedCaret is not null)
         {
@@ -29058,15 +29101,16 @@ public sealed partial class DocumentView : Control
                 return [];
             var nested = new List<Run>();
             foreach (var range in NestedSelectionRanges())
-                AddComplexFieldsInModelRange(range.Paragraph, range.Start, range.End, nested);
+                AddComplexFieldsInModelRange(range.Paragraph, range.Start, range.End, nested, includeSimple);
             return nested;
         }
 
-        var selected = SelectedCellComplexFields();
-        return selected.Count > 0 ? selected : SelectedBodyComplexFields();
+        return _cellCaret is not null || SelectedCellRange is not null
+            ? SelectedCellComplexFields(includeSimple)
+            : SelectedBodyComplexFields(includeSimple);
     }
 
-    private IReadOnlyList<Run> SelectedHeaderFooterComplexFields()
+    private IReadOnlyList<Run> SelectedHeaderFooterComplexFields(bool includeSimple)
     {
         if (_hfCaret is not { } caret
             || NormalizedHfSelection() is not { } selection
@@ -29080,25 +29124,30 @@ public sealed partial class DocumentView : Control
             var paragraph = story.Paragraphs[index];
             var start = index == selection.Start.ParagraphIndex ? selection.Start.Offset : 0;
             var end = index == selection.End.ParagraphIndex ? selection.End.Offset : paragraph.PlainText.Length;
-            AddComplexFieldsInModelRange(paragraph, start, end, selected);
+            AddComplexFieldsInModelRange(paragraph, start, end, selected, includeSimple);
         }
         return selected;
     }
 
-    private static void AddComplexFieldsInModelRange(Paragraph paragraph, int start, int end, List<Run> selected)
+    private static bool IsTargetField(Run run, bool includeSimple) =>
+        run.ComplexField is not null ||
+        (includeSimple && (run.FieldKind != RunFieldKind.None || run.CrossReference is not null));
+
+    private static void AddComplexFieldsInModelRange(
+        Paragraph paragraph, int start, int end, List<Run> selected, bool includeSimple)
     {
         var offset = 0;
         foreach (var run in paragraph.Runs)
         {
             var length = run.Text.Length;
-            if (run.ComplexField is not null
+            if (IsTargetField(run, includeSimple)
                 && (length == 0 ? offset >= start && offset < end : offset < end && offset + length > start))
                 selected.Add(run);
             offset += length;
         }
     }
 
-    private IReadOnlyList<Run> SelectedShapeComplexFields()
+    private IReadOnlyList<Run> SelectedShapeComplexFields(bool includeSimple)
     {
         if (CurrentShapeTextSelection is not { } selection
             || !TryGetShapeTextTarget(
@@ -29134,7 +29183,7 @@ public sealed partial class DocumentView : Control
                     && runIndex == selection.End.TextRunIndex
                         ? selection.End.Offset
                         : run.Text.Length;
-                if (run.ComplexField is not null && runStart < run.Text.Length && runEnd > 0)
+                if (IsTargetField(run, includeSimple) && runStart < run.Text.Length && runEnd > 0)
                     selected.Add(run);
             }
         }
@@ -29142,10 +29191,10 @@ public sealed partial class DocumentView : Control
         return selected;
     }
 
-    private void AddAllCellComplexFields(int blockIndex, TableCell cell, List<Run> selected)
+    private void AddAllCellComplexFields(int blockIndex, TableCell cell, List<Run> selected, bool includeSimple)
     {
         foreach (var paragraph in cell.Paragraphs)
-            AddComplexFieldsInDisplayRange(blockIndex, paragraph, 0, int.MaxValue, selected);
+            AddComplexFieldsInDisplayRange(blockIndex, paragraph, 0, int.MaxValue, selected, includeSimple);
     }
 
     private void AddComplexFieldsInDisplayRange(
@@ -29153,7 +29202,8 @@ public sealed partial class DocumentView : Control
         Paragraph paragraph,
         int rangeStart,
         int rangeEnd,
-        List<Run> selected)
+        List<Run> selected,
+        bool includeSimple)
     {
         var displayOffset = 0;
         foreach (var run in paragraph.Runs)
@@ -29161,10 +29211,10 @@ public sealed partial class DocumentView : Control
             if (IsFloatingDrawingRun(run))
                 continue;
 
-            var displayLength = run.ComplexField is null
-                ? run.Text.Length
-                : BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length;
-            if (run.ComplexField is not null
+            var displayLength = run.ComplexField is not null
+                ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
+                : run.FieldKind != RunFieldKind.None ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+            if (IsTargetField(run, includeSimple)
                 && displayOffset < rangeEnd
                 && displayOffset + displayLength > rangeStart)
                 selected.Add(run);
