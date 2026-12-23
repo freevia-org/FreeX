@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Avalonia;
+using Free.Shared.Drawing;
 
 namespace FreeX.App.Avalonia;
 
@@ -16,8 +17,7 @@ internal static class WorksheetImageDpi
 
     private static (double X, double Y) ReadDpi(ReadOnlySpan<byte> bytes)
     {
-        ReadOnlySpan<byte> pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-        if (bytes.StartsWith(pngSignature))
+        if (ImageHeader.HasPngSignature(bytes))
             return ReadPngDpi(bytes[8..]);
         if (bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8)
             return ReadJpegDpi(bytes[2..]);
