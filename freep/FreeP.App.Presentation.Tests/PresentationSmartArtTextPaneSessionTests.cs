@@ -175,6 +175,14 @@ public sealed class PresentationSmartArtTextPaneSessionTests
         var source = TextShape(drawing);
         var textId = (string)source.Attribute("modelId")!;
         source.Descendants(a + "rPr").First().SetAttributeValue("sz", 3100);
+        var firstRun = source.Descendants(a + "r").First();
+        var firstText = firstRun.Element(a + "t")!;
+        var remainingText = firstText.Value[1..];
+        firstText.Value = firstText.Value[..1];
+        var secondRun = new XElement(firstRun);
+        secondRun.Element(a + "t")!.Value = remainingText;
+        secondRun.Element(a + "rPr")!.SetAttributeValue("sz", 2200);
+        firstRun.AddAfterSelf(new XElement(a + "br", new XElement(a + "rPr", new XAttribute("sz", 1700))), secondRun);
         var properties = source.Element(dsp + "spPr")!;
         properties.Element(a + "effectLst")?.Remove();
         properties.Add(new XElement(a + "effectLst", new XElement(a + "glow", new XAttribute("rad", 12345),
@@ -193,6 +201,14 @@ public sealed class PresentationSmartArtTextPaneSessionTests
             var box = TextShape(cache);
             ((string?)box.Attribute("modelId")).Should().Be(textId);
             ((string?)box.Descendants(a + "rPr").First().Attribute("sz")).Should().Be("3100");
+            void CheckBreak(XElement textBox)
+            {
+                var lineBreak = textBox.Descendants(a + "br").Single();
+                ((string?)lineBreak.Element(a + "rPr")?.Attribute("sz")).Should().Be("1700");
+                ((string?)lineBreak.ElementsAfterSelf(a + "r").First().Element(a + "rPr")?.Attribute("sz"))
+                    .Should().Be("2200");
+            }
+            CheckBreak(box);
             ((string?)box.Element(dsp + "spPr")?.Element(a + "effectLst")?.Element(a + "glow")?.Attribute("rad"))
                 .Should().Be("12345");
             using var stream = new MemoryStream();
@@ -201,6 +217,7 @@ public sealed class PresentationSmartArtTextPaneSessionTests
             var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
             var savedBox = TextShape(XDocument.Parse(Encoding.UTF8.GetString(reopened.Parts[reopened.DrawingPartPath!].Bytes)));
             ((string?)savedBox.Descendants(a + "rPr").First().Attribute("sz")).Should().Be("3100");
+            CheckBreak(savedBox);
             ((string?)savedBox.Element(dsp + "spPr")?.Element(a + "effectLst")?.Element(a + "glow")?.Attribute("rad"))
                 .Should().Be("12345");
         }

@@ -2061,9 +2061,19 @@ public static partial class SmartArtEditingPlanner
 
         // Generated boxes may have one run even when the native body has many.
         // Preserve the complete body when the logical text is unchanged.
-        static string Text(XElement body) => string.Join("\n", body.Elements(A + "p")
-            .Select(paragraph => string.Concat(paragraph.Descendants(A + "t").Select(t => t.Value))));
+        static string Text(XElement body) => ReadAuthoredText(body);
         if (Text(sourceBody) == Text(generatedBody))
+        {
+            generatedBody.ReplaceWith(new XElement(sourceBody));
+            return;
+        }
+
+        // The generated cache can flatten soft breaks into a single run. Keep
+        // the authored body when that lossy representation has identical text.
+        static string FlatText(XElement body) => string.Join("\n", body.Elements(A + "p")
+            .Select(paragraph => string.Concat(paragraph.Descendants(A + "t").Select(t => t.Value))));
+        if (sourceBody.Descendants(A + "br").Any() && !generatedBody.Descendants(A + "br").Any() &&
+            FlatText(sourceBody) == FlatText(generatedBody))
         {
             generatedBody.ReplaceWith(new XElement(sourceBody));
             return;
@@ -2092,6 +2102,11 @@ public static partial class SmartArtEditingPlanner
             var generatedParagraph = generatedParagraphs[paragraphIndex];
             CopyTextChild(sourceParagraph, generatedParagraph, A + "pPr", insertAtStart: true);
             CopyTextChild(sourceParagraph, generatedParagraph, A + "endParaRPr", insertAtStart: false);
+
+            // A flattened or edited paragraph has no reliable positional run
+            // correspondence across a soft break.
+            if (sourceParagraph.Descendants(A + "br").Any() || generatedParagraph.Descendants(A + "br").Any())
+                continue;
 
             var sourceRuns = sourceParagraph.Elements(A + "r").ToArray();
             var generatedRuns = generatedParagraph.Elements(A + "r").ToArray();

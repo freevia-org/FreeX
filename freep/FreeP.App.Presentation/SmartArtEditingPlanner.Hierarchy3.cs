@@ -150,6 +150,8 @@ public static partial class SmartArtEditingPlanner
 
         // A reparent may shift sibling indices, but must not also reorder
         // unrelated siblings. Compare relative order after excluding the moved leaf.
+        // Independent root reordering was already unsupported before leaf reparenting;
+        // it remains outside this bounded rewrite.
         if (reparented.Length == 1 && oldNodes.Keys.Where(id => id != reparented[0])
             .GroupBy(id => oldNodes[id].Parent)
             .Any(group => !group.OrderBy(id => oldNodes[id].Index)
