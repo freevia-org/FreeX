@@ -33,8 +33,8 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellation.ThrowIfCancellationRequested();
         var progress = double.IsNaN(frame.Progress) ? 0 : Math.Clamp(frame.Progress, 0, 1);
-        // Pan's slideshow starts with a scaled incoming surface already overlapping the viewport.
-        if (progress <= 0 && frame.Kind != TransitionKind.Pan) return outgoing;
+        // Pan and Gallery already overlap the incoming surface at the slideshow's start.
+        if (progress <= 0 && frame.Kind is not (TransitionKind.Pan or TransitionKind.Gallery)) return outgoing;
         if (progress >= 1) return incoming;
         EnsureImages(outgoing, incoming);
         var from = _outgoingImage!;
@@ -76,6 +76,15 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                         .Sample(progress, bounds.Width, bounds.Height);
                     context.DrawImage(from, bounds);
                     context.DrawImage(to, new Rect(pan.X, pan.Y, pan.Width, pan.Height));
+                    break;
+                case TransitionKind.Gallery:
+                    var gallery = (frame.GalleryPlan ?? throw new InvalidDataException("Missing Gallery plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    context.DrawRectangle(Brushes.Black, null, bounds);
+                    var galleryFrom = gallery.Outgoing;
+                    var galleryTo = gallery.Incoming;
+                    context.DrawImage(from, new Rect(galleryFrom.X, galleryFrom.Y, galleryFrom.Width, galleryFrom.Height));
+                    context.DrawImage(to, new Rect(galleryTo.X, galleryTo.Y, galleryTo.Width, galleryTo.Height));
                     break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:
