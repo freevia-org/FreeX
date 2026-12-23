@@ -551,6 +551,33 @@ public sealed class DocumentViewFloatingShapeTests
     }
 
     [Fact]
+    public async Task Shift_enter_in_a_text_box_inserts_a_manual_break_without_splitting_the_paragraph()
+    {
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingShape(ShapeKind.TextBox, ImageWrapping.InFront,
+                hOffsetPt: 0, vOffsetPt: 0, fillColorHex: "#FFFFFF", text: "FirstSecond");
+            var shape = ((Paragraph)doc.Blocks[0]).Runs[1].Shape!;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            view.SelectFloating(0, 1);
+            view.EnterSelectedShapeTextEditing().Should().BeTrue();
+            view.SelectShapeTextRangeForTest(0, 5, 6).Should().BeTrue();
+            view.SimulateKeyForTest(Key.Left);
+            view.SimulateKeyForTest(Key.Enter, shift: true);
+            shape.TextParagraphs.Should().ContainSingle();
+            shape.TextParagraphs[0].PlainText.Should().Be("First\nSecond");
+            var glyphs = view.FloatingShapeTextGlyphsForTest;
+            glyphs.Where(g => g.Character == 'F').Single().Y.Should()
+                .BeLessThan(glyphs.Where(g => g.Character == 'S').Single().Y);
+            view.Undo();
+            shape.TextParagraphs[0].PlainText.Should().Be("FirstSecond");
+        });
+        if (!ran) return;
+    }
+
+    [Fact]
     public async Task Empty_shape_list_item_exits_list_on_enter_without_creating_a_paragraph()
     {
         var ran = await OnUiThread(() =>

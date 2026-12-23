@@ -2903,6 +2903,9 @@ public sealed partial class DocumentView : Control
             || HeaderFooterDialogPlanner.GetSlot(store, hc.Target.Slot) is not { } story)
             return;
 
+        if (TryMoveHfVisualLine(paragraphDelta, extendSelection))
+            return;
+
         if (extendSelection)
             _hfSelectionAnchor ??= hc;
         else
@@ -2914,6 +2917,56 @@ public sealed partial class DocumentView : Control
         _hfCaret = (hc.Target with { ParaIdx = position.ParagraphIndex }, position.Offset);
         InvalidateVisual();
         CaretMoved?.Invoke();
+    }
+
+    private bool TryMoveHfVisualLine(int direction, bool extendSelection)
+    {
+        if (_hfCaret is not { } caret || !TryGetHfCaretRect(out var rect))
+            return false;
+
+        var page = RenderedPageIndexForPoint(rect.X, rect.Y);
+        var candidates = _headerFooterItems.Where(item => item.Target is { } target
+            && target.Equals(caret.Target)
+            && RenderedPageIndexForPoint(item.X, item.Y) == page
+            && (item.Y - rect.Y) * direction > 1).ToArray();
+        if (candidates.Length == 0)
+            return false;
+
+        var nextY = candidates.Min(item => Math.Abs(item.Y - rect.Y));
+        var next = candidates.Where(item => Math.Abs(Math.Abs(item.Y - rect.Y) - nextY) < 1)
+            .OrderBy(item => HfItemHorizontalDistance(item, rect.X)).First();
+        if (extendSelection)
+            _hfSelectionAnchor ??= caret;
+        else
+            _hfSelectionAnchor = null;
+        _hfCaret = (caret.Target, HfOffsetFromPoint(next, rect.X));
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
+    private bool TryMoveHfVisualEdge(bool toStart, bool extendSelection)
+    {
+        if (_hfCaret is not { } caret || !TryGetHfCaretRect(out var rect))
+            return false;
+
+        var page = RenderedPageIndexForPoint(rect.X, rect.Y);
+        var line = _headerFooterItems.Where(item => item.Target is { } target
+            && target.Equals(caret.Target) && Math.Abs(item.Y - rect.Y) < 1
+            && RenderedPageIndexForPoint(item.X, item.Y) == page).ToArray();
+        if (line.Length == 0)
+            return false;
+
+        if (extendSelection)
+            _hfSelectionAnchor ??= caret;
+        else
+            _hfSelectionAnchor = null;
+        var offset = toStart ? line.Min(item => item.ModelStartOffset)
+            : line.Max(item => item.ModelStartOffset + item.Text.Length);
+        _hfCaret = (caret.Target, Math.Clamp(offset, 0, HfParaLength(caret.Target)));
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
     }
 
     private void SelectAllHeaderFooterText()
@@ -9529,6 +9582,7 @@ public sealed partial class DocumentView : Control
             // begins, so a click X maps to a model offset for the editing caret. Model offset advances
             // by run.Text.Length for each run (field runs are atomic — their resolved text may differ in
             // length, but the model span is run.Text.Length, including a single tab char per model tab).
+            var lines = new List<List<HfSegment>>();
             var segments = new List<HfSegment>();
             var sb = new System.Text.StringBuilder();
             RunFormatting segFmt = para.Runs.Count > 0 ? para.Runs[0].Formatting : RunFormatting.Default;
@@ -9678,149 +9732,147 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
 
-                // Split the literal run text on tab characters; model offset advances per literal char.
-                var parts = text.Split('\t');
-                for (var pi = 0; pi < parts.Length; pi++)
+                // Tabs advance the stop ordinal; manual breaks start a new visual line without
+                // changing the paragraph or its model offsets.
+                var start = 0;
+                for (var index = 0; index < text.Length; index++)
                 {
-                    sb.Append(parts[pi]);
-                    modelOffset += parts[pi].Length;
-                    if (pi < parts.Length - 1)
-                    {
-                        // A TAB was consumed — flush the current buffer as a segment and advance the stop index.
-                        FlushText(includeEmpty: true);
+                    var ch = text[index];
+                    if (ch is not ('\t' or '\r' or '\n')) continue;
+                    sb.Append(text[start..index]);
+                    modelOffset += index - start;
+                    FlushText(includeEmpty: segments.Count == 0);
+                    if (ch == '\t')
                         stopIndex++;
-                        modelOffset += 1;            // the consumed tab is one model char
-                        segModelStart = modelOffset; // next segment starts after the tab
+                    else
+                    {
+                        lines.Add(segments);
+                        segments = new List<HfSegment>();
+                        stopIndex = 0;
+                        if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                        {
+                            index++;
+                            modelOffset++;
+                        }
                     }
+                    modelOffset++;
+                    segModelStart = modelOffset;
+                    start = index + 1;
                 }
+                sb.Append(text[start..]);
+                modelOffset += text.Length - start;
             }
-            // Flush the final (or only) segment.
+            // An empty final segment keeps the caret reachable after a trailing break.
             FlushText(includeEmpty: segments.Count == 0);
+            lines.Add(segments);
 
-            // Whether the paragraph contains any tab characters at all.
-            var hasAnyTab = segments.Count > 1 || (segments.Count == 1 && stopIndex > 0);
-            var hasVisualObjects = segments.Any(s => s.IsVisual);
-
-            // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
-            var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
-            foreach (var segment in segments)
+            foreach (var lineSegments in lines)
             {
-                if (segment.IsVisual)
-                {
-                    lineH = Math.Max(lineH, segment.Height);
-                    continue;
-                }
+                segments = lineSegments;
+                // Whether the paragraph contains any tab characters at all.
+                var hasAnyTab = stopIndex > 0;
+                var hasVisualObjects = segments.Any(s => s.IsVisual);
 
-                if (!string.IsNullOrEmpty(segment.Text))
-                {
-                    var sampleText = segment.Text.Length > 1 ? segment.Text[..1] : segment.Text;
-                    lineH = Math.Max(lineH, Build(sampleText, segment.Fmt).Height * 1.15);
-                }
-            }
-
-            // Resolve explicit tab stops from the paragraph; sort by position.
-            var explicitStops = pf.TabStops
-                .Where(stop => !stop.IsClear)
-                .OrderBy(t => t.PositionPt)
-                .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
-                .ToList();
-
-            // Default Word H/F tab stops: centre at midpoint, right at full width.
-            var defaultCenterPx = availWidth / 2.0;
-            var defaultRightPx  = availWidth;
-
-            double SegmentWidth(HfSegment segment) =>
-                segment.IsVisual
-                    ? segment.Width
-                    : string.IsNullOrEmpty(segment.Text)
-                        ? 0
-                        : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
-
-            double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
-            {
-                var segments = group.ToArray();
-                var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
-                    string.Concat(segments.Where(s => !s.IsVisual).Select(s => s.Text)));
-                if (separator < 0)
-                    return totalWidth;
-
-                var width = 0.0;
-                var offset = 0;
+                // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
+                var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
                 foreach (var segment in segments)
                 {
-                    if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
+                    if (segment.IsVisual)
                     {
-                        if (separator < offset + text.Length)
-                            return width + (separator == offset ? 0 : BuildForLayout(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
-                        offset += text.Length;
+                        lineH = Math.Max(lineH, segment.Height);
+                        continue;
                     }
-                    width += SegmentWidth(segment);
+
+                    if (!string.IsNullOrEmpty(segment.Text))
+                    {
+                        var sampleText = segment.Text.Length > 1 ? segment.Text[..1] : segment.Text;
+                        lineH = Math.Max(lineH, Build(sampleText, segment.Fmt).Height * 1.15);
+                    }
                 }
-                return totalWidth;
-            }
 
-            void AddSegmentItem(HfSegment segment, double itemX)
-            {
-                var width = SegmentWidth(segment);
-                _headerFooterItems.Add(new HfRenderItem
-                {
-                    Text             = segment.Text,
-                    Fmt              = segment.Fmt,
-                    Image            = segment.Image,
-                    ImageSignature   = segment.ImageSignature,
-                    EmbeddedObject   = segment.EmbeddedObject,
-                    EmbeddedObjectIcon = segment.EmbeddedObjectIcon,
-                    EquationPlan     = segment.EquationPlan,
-                    RunIndex         = segment.RunIndex,
-                    Control          = segment.Control,
-                    Link             = segment.Link,
-                    Slot             = slot,
-                    Width            = width,
-                    Height           = segment.IsVisual
-                        ? segment.Height
-                        : lineH,
-                    X                = itemX,
-                    Y                = y,
-                    AvailableWidth   = 0,
-                    Alignment        = TextAlignment.Left,
-                    Target           = segment.IsVisual ? null : paraTarget,
-                    LineHeight       = lineH,
-                    ModelStartOffset = segment.ModelStart,
-                    OwnerTarget      = paraTarget,
-                });
-            }
-
-            if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
-            {
-                // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
-                // header/footer line is still clickable for editing (the caret needs a region to land in).
-                var seg = segments[0];
-                _headerFooterItems.Add(new HfRenderItem
-                {
-                    Text             = seg.Text,
-                    Control          = seg.Control,
-                    Link             = seg.Link,
-                    Fmt              = seg.Fmt,
-                    Slot             = slot,
-                    X                = _contentLeft,
-                    Y                = y,
-                    AvailableWidth   = availWidth,
-                    Alignment        = pf.Alignment,
-                    Target           = paraTarget,
-                    LineHeight       = lineH,
-                    ModelStartOffset = seg.ModelStart,
-                    OwnerTarget      = paraTarget,
-                });
-            }
-            else if (!hasAnyTab)
-            {
-                var visible = segments
-                    .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
+                // Resolve explicit tab stops from the paragraph; sort by position.
+                var explicitStops = pf.TabStops
+                    .Where(stop => !stop.IsClear)
+                    .OrderBy(t => t.PositionPt)
+                    .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
                     .ToList();
-                if (visible.Count == 0)
+
+                // Default Word H/F tab stops: centre at midpoint, right at full width.
+                var defaultCenterPx = availWidth / 2.0;
+                var defaultRightPx  = availWidth;
+
+                double SegmentWidth(HfSegment segment) =>
+                    segment.IsVisual
+                        ? segment.Width
+                        : string.IsNullOrEmpty(segment.Text)
+                            ? 0
+                            : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+
+                double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
                 {
+                    var segments = group.ToArray();
+                    var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
+                        string.Concat(segments.Where(s => !s.IsVisual).Select(s => s.Text)));
+                    if (separator < 0)
+                        return totalWidth;
+
+                    var width = 0.0;
+                    var offset = 0;
+                    foreach (var segment in segments)
+                    {
+                        if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
+                        {
+                            if (separator < offset + text.Length)
+                                return width + (separator == offset ? 0 : BuildForLayout(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
+                            offset += text.Length;
+                        }
+                        width += SegmentWidth(segment);
+                    }
+                    return totalWidth;
+                }
+
+                void AddSegmentItem(HfSegment segment, double itemX)
+                {
+                    var width = SegmentWidth(segment);
                     _headerFooterItems.Add(new HfRenderItem
                     {
+                        Text             = segment.Text,
+                        Fmt              = segment.Fmt,
+                        Image            = segment.Image,
+                        ImageSignature   = segment.ImageSignature,
+                        EmbeddedObject   = segment.EmbeddedObject,
+                        EmbeddedObjectIcon = segment.EmbeddedObjectIcon,
+                        EquationPlan     = segment.EquationPlan,
+                        RunIndex         = segment.RunIndex,
+                        Control          = segment.Control,
+                        Link             = segment.Link,
+                        Slot             = slot,
+                        Width            = width,
+                        Height           = segment.IsVisual
+                            ? segment.Height
+                            : lineH,
+                        X                = itemX,
+                        Y                = y,
+                        AvailableWidth   = 0,
+                        Alignment        = TextAlignment.Left,
+                        Target           = segment.IsVisual ? null : paraTarget,
+                        LineHeight       = lineH,
+                        ModelStartOffset = segment.ModelStart,
+                        OwnerTarget      = paraTarget,
+                    });
+                }
+
+                if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
+                {
+                    // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
+                    // header/footer line is still clickable for editing (the caret needs a region to land in).
+                    var seg = segments[0];
+                    _headerFooterItems.Add(new HfRenderItem
+                    {
+                        Text             = seg.Text,
+                        Control          = seg.Control,
+                        Link             = seg.Link,
+                        Fmt              = seg.Fmt,
                         Slot             = slot,
                         X                = _contentLeft,
                         Y                = y,
@@ -9828,84 +9880,105 @@ public sealed partial class DocumentView : Control
                         Alignment        = pf.Alignment,
                         Target           = paraTarget,
                         LineHeight       = lineH,
+                        ModelStartOffset = seg.ModelStart,
                         OwnerTarget      = paraTarget,
                     });
                 }
-                else
+                else if (!hasAnyTab)
                 {
-                    var totalWidth = visible.Sum(SegmentWidth);
-                    var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
-                    cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
-                    foreach (var segment in visible)
-                    {
-                        AddSegmentItem(segment, cursor);
-                        cursor += SegmentWidth(segment);
-                    }
-                }
-            }
-            else
-            {
-                // Tab-split: each segment is positioned by its tab-stop ordinal.
-                // StopIndex 0 → left (at _contentLeft, no stop lookup needed).
-                // StopIndex 1 → first tab stop  (default: centre).
-                // StopIndex 2 → second tab stop (default: right).
-                foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
-                {
-                    var visible = group
+                    var visible = segments
                         .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
                         .ToList();
                     if (visible.Count == 0)
-                        continue;
-
-                    double stopX;
-                    TabStopAlignment stopAlign;
-                    var si = group.Key;
-
-                    if (si == 0)
                     {
-                        stopX     = 0; // relative to _contentLeft
-                        stopAlign = TabStopAlignment.Left;
+                        _headerFooterItems.Add(new HfRenderItem
+                        {
+                            Slot             = slot,
+                            X                = _contentLeft,
+                            Y                = y,
+                            AvailableWidth   = availWidth,
+                            Alignment        = pf.Alignment,
+                            Target           = paraTarget,
+                            LineHeight       = lineH,
+                            OwnerTarget      = paraTarget,
+                        });
                     }
                     else
                     {
-                        // Tab stop ordinal within the explicit list is (si - 1).
-                        var stopIdx = si - 1;
-                        if (stopIdx < explicitStops.Count)
+                        var totalWidth = visible.Sum(SegmentWidth);
+                        var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
+                        cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
+                        foreach (var segment in visible)
                         {
-                            (stopX, stopAlign) = explicitStops[stopIdx];
+                            AddSegmentItem(segment, cursor);
+                            cursor += SegmentWidth(segment);
+                        }
+                    }
+                }
+                else
+                {
+                    // Tab-split: each segment is positioned by its tab-stop ordinal.
+                    // StopIndex 0 → left (at _contentLeft, no stop lookup needed).
+                    // StopIndex 1 → first tab stop  (default: centre).
+                    // StopIndex 2 → second tab stop (default: right).
+                    foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
+                    {
+                        var visible = group
+                            .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
+                            .ToList();
+                        if (visible.Count == 0)
+                            continue;
+
+                        double stopX;
+                        TabStopAlignment stopAlign;
+                        var si = group.Key;
+
+                        if (si == 0)
+                        {
+                            stopX     = 0; // relative to _contentLeft
+                            stopAlign = TabStopAlignment.Left;
                         }
                         else
                         {
-                            // Fall back to Word defaults for ordinal within the default set.
-                            if (si == 1) { stopX = defaultCenterPx; stopAlign = TabStopAlignment.Center; }
-                            else         { stopX = defaultRightPx;  stopAlign = TabStopAlignment.Right;  }
+                            // Tab stop ordinal within the explicit list is (si - 1).
+                            var stopIdx = si - 1;
+                            if (stopIdx < explicitStops.Count)
+                            {
+                                (stopX, stopAlign) = explicitStops[stopIdx];
+                            }
+                            else
+                            {
+                                // Fall back to Word defaults for ordinal within the default set.
+                                if (si == 1) { stopX = defaultCenterPx; stopAlign = TabStopAlignment.Center; }
+                                else         { stopX = defaultRightPx;  stopAlign = TabStopAlignment.Right;  }
+                            }
+                        }
+
+                        // Measure segment text to compute the draw X.
+                        var groupWidth = visible.Sum(SegmentWidth);
+
+                        var itemX = stopAlign switch
+                        {
+                            TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
+                            TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
+                            TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
+                                stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
+                            _                        => _contentLeft + stopX,
+                        };
+                        // Clamp to content area so text never overflows the page edge.
+                        itemX = Math.Max(_contentLeft, Math.Min(_contentLeft + availWidth - groupWidth, itemX));
+
+                        var cursor = itemX;
+                        foreach (var segment in visible)
+                        {
+                            AddSegmentItem(segment, cursor);
+                            cursor += SegmentWidth(segment);
                         }
                     }
-
-                    // Measure segment text to compute the draw X.
-                    var groupWidth = visible.Sum(SegmentWidth);
-
-                    var itemX = stopAlign switch
-                    {
-                        TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
-                        TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
-                        TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
-                            stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
-                        _                        => _contentLeft + stopX,
-                    };
-                    // Clamp to content area so text never overflows the page edge.
-                    itemX = Math.Max(_contentLeft, Math.Min(_contentLeft + availWidth - groupWidth, itemX));
-
-                    var cursor = itemX;
-                    foreach (var segment in visible)
-                    {
-                        AddSegmentItem(segment, cursor);
-                        cursor += SegmentWidth(segment);
-                    }
                 }
-            }
 
-            y += lineH;
+                y += lineH;
+            }
         }
 
         return y;
@@ -22723,8 +22796,7 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        if (e.Key == Key.Enter && shift && !ctrl && _hfCaret is null && _shapeCaret is null
-            && CurrentShapeTextSelection is null)
+        if (e.Key == Key.Enter && shift && !ctrl)
         {
             InsertText("\n");
             e.Handled = true;
@@ -22971,8 +23043,10 @@ public sealed partial class DocumentView : Control
                 case Key.Right:
                     HfMoveCaret(+1, shift); e.Handled = true; return;
                 case Key.Home:
+                    if (!ctrl && TryMoveHfVisualEdge(toStart: true, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: true, shift); e.Handled = true; return;
                 case Key.End:
+                    if (!ctrl && TryMoveHfVisualEdge(toStart: false, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: false, shift); e.Handled = true; return;
                 case Key.Back: Backspace(); e.Handled = true; return;
                 case Key.Delete: DeleteForward(); e.Handled = true; return;
