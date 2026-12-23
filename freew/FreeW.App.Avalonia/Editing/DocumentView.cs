@@ -30823,13 +30823,14 @@ public sealed partial class DocumentView : Control
             || source.Blocks.Any(block => block is not Paragraph)
             || _hfCaret is not { } original
             || ResolveHfStore(original.Target) is not { } store
-            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { Table: null } story)
+            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { } story)
             return false;
 
         var selection = NormalizedHfSelection();
         var startIndex = selection?.Start.ParagraphIndex ?? original.Target.ParaIdx;
         var startOffset = selection?.Start.Offset ?? original.Offset;
         if (startIndex < 0 || startIndex >= story.Paragraphs.Count
+            || !HeaderFooterTableParagraphMap.CanSplice(story, startIndex, 1)
             || !HfTypingIsAllowed(original.Target with { ParaIdx = startIndex }, startOffset))
             return false;
 
