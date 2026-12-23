@@ -2342,7 +2342,7 @@ public static class SlideCompositor
                 LineSpacingPercent = cellLineSpacing.Percent,
                 LineSpacingPointsExact = cellLineSpacing.PointsExact,
                 TabStops = ResolveTabStops(para),
-                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? cellStyle?.DefaultTabSizeEmu
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? body.LstStyle?.ResolveDefaultTabSizeEmu(para.Level)
                     ?? presentation.ResolveDefaultTabSizeEmu(para.Level) ?? 914400) / EmuPerDip
             });
         }
@@ -2520,9 +2520,10 @@ public static class SlideCompositor
         var layoutStyle = layoutBody?.LstStyle?.Resolve(paraLevel);
 
         TextStyleLevel? masterStyle = null;
+        TextStyleLevels? masterLevels = null;
         if (masterTextStyles is not null)
         {
-            var masterLevels = category switch
+            masterLevels = category switch
             {
                 TextStyleCategory.Title => masterTextStyles.TitleStyle,
                 TextStyleCategory.Body  => masterTextStyles.BodyStyle,
@@ -2531,10 +2532,15 @@ public static class SlideCompositor
             masterStyle = masterLevels.Resolve(paraLevel);
         }
 
-        if (shapeStyle is null && layoutStyle is null && masterStyle is null)
+        var tabSize = shapeLstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? layoutBody?.LstStyle?.ResolveDefaultTabSizeEmu(paraLevel)
+            ?? masterLevels?.ResolveDefaultTabSizeEmu(paraLevel);
+        if (shapeStyle is null && layoutStyle is null && masterStyle is null && tabSize is null)
             return null;
 
-        return MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        var merged = MergeTextStyleLevels(shapeStyle, layoutStyle, masterStyle);
+        merged.DefaultTabSizeEmu = tabSize;
+        return merged;
     }
 
     /// <summary>

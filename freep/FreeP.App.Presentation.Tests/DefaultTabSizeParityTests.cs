@@ -8,6 +8,56 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class DefaultTabSizeParityTests
 {
     [Fact]
+    public void RtlEffectTabsAdvanceFromTheRightEdgeInLogicalOrder()
+    {
+        var paragraph = new ResolvedParagraph
+        {
+            RightToLeft = true,
+            DefaultTabSizeDip = 48,
+            Runs = new[] { new ResolvedRun { Text = "A\tB\tC" } }
+        };
+        var segments = TextLayoutPlanner.PlanEffectRunPlacements(
+            paragraph, 100, (_, value, _) => value.Length * 10, availableWidth: 200);
+        segments.Select(s => (s.Text, s.X)).Should().Equal(("A", 290d), ("B", 242d), ("C", 194d));
+    }
+
+    [Fact]
+    public void DefaultParagraphTabSizeSurvivesAndInheritsAcrossStyleLayers()
+    {
+        var body = new TextBody { LstStyle = new TextStyleLevels { DefaultTabSizeEmu = 457200 } };
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run { Text = "A\tB" });
+        body.Paragraphs.Add(paragraph);
+        var deck = new Presentation();
+        var slide = new Slide();
+        slide.Shapes.Add(new SlideShape { Id = 2, Kind = SlideShapeKind.AutoShape, TextBody = body,
+            ExtentCxEmu = 2000000, ExtentCyEmu = 1000000 });
+        deck.Slides.Add(slide);
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(deck, output);
+        output.Position = 0;
+        var loaded = PptxPackageReader.Read(output);
+        var loadedBody = loaded.Slides[0].Shapes[0].TextBody!;
+        loadedBody.LstStyle!.DefaultTabSizeEmu.Should().Be(457200);
+        TextBodyModelCloner.CloneTextBody(loadedBody)!.LstStyle!.DefaultTabSizeEmu.Should().Be(457200);
+        var resolved = SlideCompositor.Compose(loaded, loaded.Slides[0])
+            .OfType<DrawOp.Shape>().Single().Text!.Paragraphs.Single();
+        resolved.DefaultTabSizeDip.Should().Be(48);
+
+        var master = new MasterTextStyles();
+        master.BodyStyle.DefaultTabSizeEmu = 228600;
+        var layout = new TextBody { LstStyle = new TextStyleLevels { DefaultTabSizeEmu = 685800 } };
+        var shapeStyle = new TextStyleLevels();
+        SlideCompositor.ResolveTextStyleInheritance(0, SlideCompositor.TextStyleCategory.Body, shapeStyle, layout, master)!
+            .DefaultTabSizeEmu.Should().Be(685800);
+        shapeStyle.DefaultTabSizeEmu = 457200;
+        SlideCompositor.ResolveTextStyleInheritance(0, SlideCompositor.TextStyleCategory.Body, shapeStyle, layout, master)!
+            .DefaultTabSizeEmu.Should().Be(457200);
+        SlideCompositor.ResolveTextStyleInheritance(0, SlideCompositor.TextStyleCategory.Body, null, null, master)!
+            .DefaultTabSizeEmu.Should().Be(228600);
+    }
+
+    [Fact]
     public void EffectAndWordArtSegmentsUseTheSameTabGeometry()
     {
         var paragraph = new ResolvedParagraph

@@ -1587,12 +1587,27 @@ public static class TextLayoutPlanner
         ResolvedParagraph paragraph,
         double startX,
         IReadOnlyList<ResolvedTabStop> tabStops,
-        Func<ResolvedRun, string, double> measureText)
+        Func<ResolvedRun, string, double> measureText,
+        double availableWidth = 0)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(tabStops);
         ArgumentNullException.ThrowIfNull(measureText);
 
+        // Tab positions are measured from the paragraph's leading edge. Plan in
+        // logical coordinates, then reflect boxes into the RTL text area.
+        if (paragraph.RightToLeft)
+            tabStops = tabStops.Select(stop => new ResolvedTabStop
+            {
+                PositionDip = stop.PositionDip,
+                Leader = stop.Leader,
+                Alignment = stop.Alignment switch
+                {
+                    TabStopAlignment.Left => TabStopAlignment.Right,
+                    TabStopAlignment.Right => TabStopAlignment.Left,
+                    _ => stop.Alignment
+                }
+            }).ToArray();
         var tokens = CreateTabTokens(paragraph);
         double currentX = startX;
         var pendingLeader = TabStopLeader.None;
@@ -1629,6 +1644,16 @@ public static class TextLayoutPlanner
             currentX += measureText(run, token.Text);
         }
 
+        if (paragraph.RightToLeft)
+        {
+            double width = availableWidth > 0 ? availableWidth : currentX - startX;
+            for (int i = 0; i < placements.Count; i++)
+            {
+                var segment = placements[i];
+                double segmentWidth = measureText(paragraph.Runs[segment.RunIndex], segment.Text);
+                placements[i] = segment with { X = startX + width - (segment.X - startX) - segmentWidth };
+            }
+        }
         return new TextTabLayoutPlan(placements);
     }
 
@@ -1641,7 +1666,7 @@ public static class TextLayoutPlanner
     /// </summary>
     public static IReadOnlyList<TextEffectRunPlacement> PlanEffectRunPlacements(
         ResolvedParagraph paragraph, double startX,
-        Func<ResolvedRun, string, bool, double> measureText)
+        Func<ResolvedRun, string, bool, double> measureText, double availableWidth = 0)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
         ArgumentNullException.ThrowIfNull(measureText);
@@ -1655,19 +1680,22 @@ public static class TextLayoutPlanner
                 .ToArray();
 
         var tabs = PlanTabStops(paragraph, startX,
-            (run, value) => measureText(run, value, Direction(run, value)));
+            paragraph.TabStops, (run, value) => measureText(run, value, Direction(run, value)), availableWidth);
         var result = new List<TextEffectRunPlacement>();
-        double previousEnd = startX;
+        double previousEnd = paragraph.RightToLeft ? double.PositiveInfinity : startX;
         foreach (var segment in tabs.Segments)
         {
             var run = paragraph.Runs[segment.RunIndex];
             bool rtl = Direction(run, segment.Text);
-            var leader = PlanTabLeaderFill(segment.Leader, previousEnd, segment.X,
+            double segmentWidth = measureText(run, segment.Text, rtl);
+            var leader = PlanTabLeaderFill(segment.Leader,
+                paragraph.RightToLeft ? segment.X + segmentWidth : previousEnd,
+                paragraph.RightToLeft ? previousEnd : segment.X,
                 glyph => measureText(run, glyph.ToString(), rtl));
-            if (leader.ShouldDraw)
+            if (leader.ShouldDraw && double.IsFinite(leader.StartX))
                 result.Add(new(segment.RunIndex, leader.Text, leader.StartX, rtl));
             result.Add(new(segment.RunIndex, segment.Text, segment.X, rtl));
-            previousEnd = segment.X + measureText(run, segment.Text, rtl);
+            previousEnd = paragraph.RightToLeft ? segment.X : segment.X + segmentWidth;
         }
         return result;
     }

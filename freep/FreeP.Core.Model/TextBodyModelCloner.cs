@@ -404,7 +404,7 @@ public static class TextBodyModelCloner
         if (source is null)
             return null;
 
-        var copy = new TextStyleLevels();
+        var copy = new TextStyleLevels { DefaultTabSizeEmu = source.DefaultTabSizeEmu };
         for (var index = 0; index < 9; index++)
             copy[index] = CloneTextStyleLevel(source[index]);
         return copy;

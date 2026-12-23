@@ -3684,6 +3684,8 @@ public static class PptxPackageWriter
     {
         if (!levels.HasAny) return null;
         var el = new XElement(elementName);
+        if (levels.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels[i];
@@ -5401,6 +5403,8 @@ public static class PptxPackageWriter
             return new XElement(A + "lstStyle");
 
         var el = new XElement(A + "lstStyle");
+        if (levels?.DefaultTabSizeEmu is > 0)
+            el.Add(new XElement(A + "defPPr", new XAttribute("defTabSz", levels.DefaultTabSizeEmu.Value)));
         for (int i = 0; i < 9; i++)
         {
             var level = levels?[i];

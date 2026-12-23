@@ -4,12 +4,70 @@ using System.Windows.Media.Imaging;
 using FreeP.App.Compositor;
 using FreeP.App.Host;
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 using Xunit;
 
 namespace FreeP.App.Host.Tests;
 
 public sealed class ParagraphBulletOpacityRasterTests
 {
+    [StaFact]
+    public void EffectAndWordArtTabsFollowAuthoredSpacingAndDirection()
+    {
+        foreach (bool wordArt in new[] { false, true })
+        foreach (bool rtl in new[] { false, true })
+        {
+            var deck = TabDeck(rtl, wordArt);
+            byte[] Render() => Pixels(WpfPresentationSlideImageRenderer.RenderOnSta(deck, 0, 960, 540, false));
+            var narrow = Render();
+            deck.Slides[0].Shapes[0].TextBody!.Paragraphs[0].DefaultTabSizeEmu = 120 * 9525;
+            var wide = Render();
+            double first = TabColorCenter(wide, false), second = TabColorCenter(wide, true);
+            Assert.True(rtl ? second < first : second > first);
+            Assert.True(Math.Abs(second - TabColorCenter(narrow, true)) > 30);
+        }
+    }
+
+    private static Presentation TabDeck(bool rtl, bool wordArt)
+    {
+        var deck = Presentation.CreateEmpty();
+        deck.SlideSizeCxEmu = 960 * 9525L;
+        deck.SlideSizeCyEmu = 540 * 9525L;
+        var slide = deck.Slides[0];
+        slide.Background = new ShapeFill.Solid(SrgbColor.White);
+        slide.Shapes.Clear();
+        var body = new TextBody { WarpPreset = wordArt ? "textArchUp" : null };
+        var paragraph = new Paragraph { RightToLeft = rtl, DefaultTabSizeEmu = 48 * 9525 };
+        paragraph.Runs.Add(new Run { Text = "A\t", FontSizePt = 32,
+            Color = new ThemeAwareColor(new SrgbColor(255, 0, 0)),
+            TextShadow = wordArt ? null : new RunTextShadow { Alpha = 0 } });
+        paragraph.Runs.Add(new Run { Text = "B", FontSizePt = 32,
+            Color = new ThemeAwareColor(new SrgbColor(0, 180, 0)),
+            TextShadow = wordArt ? null : new RunTextShadow { Alpha = 0 } });
+        body.Paragraphs.Add(paragraph);
+        slide.Shapes.Add(new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape,
+            AutoShapeKind = DrawingShapeKind.Rectangle, OffsetXEmu = 100 * 9525,
+            OffsetYEmu = 100 * 9525, ExtentCxEmu = 600 * 9525, ExtentCyEmu = 160 * 9525,
+            Fill = ShapeFill.None.Instance, Outline = ShapeOutline.None.Instance, TextBody = body });
+        return deck;
+    }
+
+    private static double TabColorCenter(byte[] pixels, bool green)
+    {
+        long sum = 0, count = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int other = Math.Max(pixels[i], pixels[i + 2]), g = pixels[i + 1];
+            if (green ? g > other + 70 : other > g + 70)
+            {
+                sum += i / 4 % 960;
+                count++;
+            }
+        }
+        Assert.True(count > 0);
+        return (double)sum / count;
+    }
+
     [StaFact]
     public void RotatedParagraphsFollowShapeTransformAndStacking()
     {
