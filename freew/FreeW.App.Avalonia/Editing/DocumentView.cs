@@ -3839,6 +3839,7 @@ public sealed partial class DocumentView : Control
         var view = new DocumentView
         {
             _reviewDisplayState = _reviewDisplayState,
+            CurrentFileName = CurrentFileName,
             ShowMarkupBalloons = ShowMarkupBalloons
         };
         view.LoadDocument(document);
