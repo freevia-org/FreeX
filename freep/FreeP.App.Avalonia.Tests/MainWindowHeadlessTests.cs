@@ -6477,6 +6477,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
         resolvePlan.Intent.Should().Be(PresentationReviewWorkflowIntentKind.ResolveComment);
         resolvedComment.Should().NotBeNull();
         resolvedComment!.IsResolved.Should().BeTrue();
+        resolvedComment.NativeMetadata.Status.Should().Be("resolved");
         resolvedComment.ResolvedDateTime.Should().Be(new DateTime(2026, 7, 2, 14, 0, 0, DateTimeKind.Utc));
         resolvedComment.ResolvedBy.Should().Be("FreeP User");
         resolvedPanePlan.Should().NotBeNull();
@@ -6486,6 +6487,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
             .DisabledReason.Should().Be(PresentationReviewWorkflowPlanner.CommentAlreadyResolvedMessage);
         reopenedComment.Should().NotBeNull();
         reopenedComment!.IsResolved.Should().BeFalse();
+        reopenedComment.NativeMetadata.Status.Should().Be("active");
         reopenedComment.ResolvedDateTime.Should().BeNull();
         reopenedComment.ResolvedBy.Should().BeEmpty();
         reopenedPanePlan.Should().NotBeNull();
