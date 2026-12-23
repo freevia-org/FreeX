@@ -11580,7 +11580,7 @@ public sealed partial class DocumentView : Control
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
     }
 
-    private static double MeasurePlainParagraphHeight(
+    private double MeasurePlainParagraphHeight(
         IReadOnlyList<Cell> cells,
         IReadOnlyList<double> measured,
         IReadOnlyList<double> heights,
@@ -11602,7 +11602,7 @@ public sealed partial class DocumentView : Control
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
     /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop.
     /// </summary>
-    private static List<double> MeasurePlainParagraphLineHeights(
+    private List<double> MeasurePlainParagraphLineHeights(
         IReadOnlyList<Cell> cells,
         IReadOnlyList<double> measured,
         IReadOnlyList<double> heights,
@@ -11652,6 +11652,18 @@ public sealed partial class DocumentView : Control
 
         for (var index = 0; index < cells.Count; index++)
         {
+            if (cells[index].Ch is '\r' or '\n'
+                && CurrentReviewDisplayPolicy.IsRevisionTextVisible(cells[index].Revision))
+            {
+                AddLine(lineStart, index);
+                if (cells[index].Ch == '\r' && index + 1 < cells.Count && cells[index + 1].Ch == '\n')
+                    index++;
+                lineStart = index + 1;
+                lineWidth = 0;
+                lastBreak = -1;
+                consecutiveAutomaticHyphenLines = 0;
+                continue;
+            }
             if (cells[index].Ch == ' ')
                 lastBreak = index;
 
