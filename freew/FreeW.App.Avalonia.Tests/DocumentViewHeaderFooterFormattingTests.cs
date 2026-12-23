@@ -10,6 +10,42 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewHeaderFooterFormattingTests
 {
     [Theory]
+    [InlineData(false, VerticalAlign.Superscript)]
+    [InlineData(false, VerticalAlign.Subscript)]
+    [InlineData(true, VerticalAlign.Superscript)]
+    [InlineData(true, VerticalAlign.Subscript)]
+    public async Task Script_segments_use_scaled_widths_in_headers_and_footers(bool footer, VerticalAlign alignment)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var paragraph = new Paragraph();
+            var format = RunFormatting.Default with { FontSizePt = 18 };
+            paragraph.Runs.Add(new Run("Script", format with { VerticalAlign = alignment }));
+            paragraph.Runs.Add(new Run("Script", format));
+            paragraph.Runs.Add(new Run("Tail", format with { Italic = true }));
+            var story = new HeaderFooter();
+            story.Paragraphs.Add(paragraph);
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.HeaderFooterItemsFull.Where(item => item.Text is "Script" or "Tail")
+                .OrderBy(item => item.X).ToArray();
+            items.Should().HaveCount(3);
+            var ratio = (items[1].X - items[0].X) / (items[2].X - items[1].X);
+            ratio.Should().BeInRange(0.53, 0.64);
+            var pdf = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .Where(op => op.Text is "Script" or "Tail").OrderBy(op => op.X).ToArray();
+            pdf.Should().HaveCount(3);
+            ((pdf[1].X - pdf[0].X) / (pdf[2].X - pdf[1].X)).Should().BeInRange(0.53, 0.64);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false, TextAlignment.Center)]
     [InlineData(true, TextAlignment.Right)]
     public async Task Formatted_story_segments_are_preserved_and_aligned(bool footer, TextAlignment alignment)
