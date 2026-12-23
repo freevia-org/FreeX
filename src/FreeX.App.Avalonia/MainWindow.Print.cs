@@ -446,10 +446,12 @@ public sealed partial class MainWindow
                     return WorkbookPrintFallbackResult.Canceled(UiText.Get("Print_SaveCanceled"));
                 }
 
-                path = exportTargetPlan.Path;
-
                 try
                 {
+                    var accessIdentity = await _workbookFileAccessService.CreateIdentityAsync(path, storageFile.StorageFile);
+                    using var access = await _workbookFileAccessService.BeginAccessAsync(
+                        (pickerOwner ?? this).StorageProvider, accessIdentity);
+                    path = exportTargetPlan.Path;
                     var exportExecution = await AtomicExportExecutorFactory.Create()
                         .ExecuteAsync<int>(
                             path,

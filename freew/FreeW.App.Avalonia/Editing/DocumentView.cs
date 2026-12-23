@@ -7528,6 +7528,7 @@ public sealed partial class DocumentView : Control
 
     private void Relayout(double width)
     {
+        _bidiRevisionColors = null;
         _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
         _placed.Clear();
