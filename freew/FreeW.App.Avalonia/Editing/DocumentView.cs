@@ -28195,6 +28195,22 @@ public sealed partial class DocumentView : Control
     public void MarkIndexEntry(IndexMark mark)
     {
         ArgumentNullException.ThrowIfNull(mark);
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            var run = DocumentIndex.MarkRun(mark);
+            if (DocumentIndex.MarkedEntry(run) is not { MainEntry.Length: > 0 } normalized
+                || ActiveReferenceParagraph() is not { } paragraph
+                || paragraph.Runs.Any(existing =>
+                    DocumentIndex.MarksEquivalent(DocumentIndex.MarkedEntry(existing), normalized)))
+                return;
+
+            InsertFieldRunAtActiveCaret(run);
+            return;
+        }
+
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
             return;
@@ -28304,8 +28320,14 @@ public sealed partial class DocumentView : Control
     public void MarkCitation(Citation citation)
     {
         ArgumentNullException.ThrowIfNull(citation);
-        if (citation.LongCitation.Length == 0)
+        if (IsEditingLocked || citation.LongCitation.Length == 0)
             return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            InsertFieldRunAtActiveCaret(Run.CitationMark(citation));
+            return;
+        }
 
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
@@ -28320,6 +28342,21 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
         _selectionAnchor = _caret;
         Focus();
+    }
+
+    private Paragraph? ActiveReferenceParagraph()
+    {
+        if (_shapeCaret is { } shapeCaret
+            && TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count
+                ? shape.TextParagraphs[shapeCaret.TextParagraphIndex] : null;
+        if (_nestedCaret is { } nestedCaret)
+            return ResolveNestedParagraph(nestedCaret);
+        if (_hfCaret is { } hfCaret)
+            return GetHfParagraph(hfCaret.Target);
+        if (_cellCaret is { } cellCaret)
+            return GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx);
+        return CurrentParagraph();
     }
 
     public void InsertTableOfAuthorities() => InsertTableOfAuthorities(ToaOptions.Default);
@@ -29012,8 +29049,53 @@ public sealed partial class DocumentView : Control
         if (_shapeCaret is not null)
             return SelectedShapeComplexFields();
 
+        if (_hfCaret is not null)
+            return SelectedHeaderFooterComplexFields();
+
+        if (_nestedCaret is not null)
+        {
+            if (!HasNestedSelection())
+                return [];
+            var nested = new List<Run>();
+            foreach (var range in NestedSelectionRanges())
+                AddComplexFieldsInModelRange(range.Paragraph, range.Start, range.End, nested);
+            return nested;
+        }
+
         var selected = SelectedCellComplexFields();
         return selected.Count > 0 ? selected : SelectedBodyComplexFields();
+    }
+
+    private IReadOnlyList<Run> SelectedHeaderFooterComplexFields()
+    {
+        if (_hfCaret is not { } caret
+            || NormalizedHfSelection() is not { } selection
+            || ResolveHfStore(caret.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
+            return [];
+
+        var selected = new List<Run>();
+        for (var index = selection.Start.ParagraphIndex; index <= selection.End.ParagraphIndex; index++)
+        {
+            var paragraph = story.Paragraphs[index];
+            var start = index == selection.Start.ParagraphIndex ? selection.Start.Offset : 0;
+            var end = index == selection.End.ParagraphIndex ? selection.End.Offset : paragraph.PlainText.Length;
+            AddComplexFieldsInModelRange(paragraph, start, end, selected);
+        }
+        return selected;
+    }
+
+    private static void AddComplexFieldsInModelRange(Paragraph paragraph, int start, int end, List<Run> selected)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var length = run.Text.Length;
+            if (run.ComplexField is not null
+                && (length == 0 ? offset >= start && offset < end : offset < end && offset + length > start))
+                selected.Add(run);
+            offset += length;
+        }
     }
 
     private IReadOnlyList<Run> SelectedShapeComplexFields()

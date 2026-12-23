@@ -4258,6 +4258,64 @@ public sealed partial class WorkbookSession : IDisposable
         return DataValidationEntryCheck.Allowed;
     }
 
+    public WorkbookCellEditResult InsertSymbol(string symbol)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(symbol);
+
+        var failure = TryBuildSymbolCommand(symbol, out var command);
+        if (failure is not null)
+            return failure;
+
+        IWorkbookCommand? initialCommand = command!;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var repeatFailure = TryBuildSymbolCommand(symbol, out var repeatCommand);
+            return repeatFailure is null
+                ? repeatCommand!
+                : new FailedWorkbookCommand(repeatFailure.ErrorMessage ?? "The symbol could not be inserted.");
+        });
+        if (result.Success && !result.IsNoOp)
+        {
+            CancelPendingCutAfterMutatingEdit();
+            ApplySuccessfulEditResult(result, SelectedRange.Start);
+        }
+        return result;
+    }
+
+    private WorkbookCellEditResult? TryBuildSymbolCommand(string symbol, out IWorkbookCommand? command)
+    {
+        command = null;
+        var target = SelectedRange.Start;
+        if (AuthorizeProtectedEdit([new GridRange(target, target)]) is { } protectionFailure)
+            return protectionFailure;
+
+        // The Windows host appends to a text value and replaces other cell values.
+        var text = (ActiveSheet.GetCell(target)?.Value as TextValue)?.Value ?? string.Empty;
+        var cell = Cell.FromValue(new TextValue(text + symbol));
+        var check = EvaluateDataValidationForEntry(cell, target);
+        if (check.Outcome == DataValidationEntryOutcome.Blocked)
+            return new WorkbookCellEditResult(false, check.Message, [], null,
+                new WorkbookCellEditFailure(WorkbookCellEditFailureKind.DataValidationBlocked, check.Title, check.AlertStyle));
+        if (check.Outcome == DataValidationEntryOutcome.NeedsConfirmation &&
+            DataValidationPromptResolver is { } resolvePrompt)
+        {
+            var decision = resolvePrompt(new DataValidationPromptRequest(check.Message!, check.Title!, check.AlertStyle));
+            if (decision is not (UserMessageResult.Yes or UserMessageResult.Ok))
+                return new WorkbookCellEditResult(false, check.Message, [], null,
+                    new WorkbookCellEditFailure(WorkbookCellEditFailureKind.DataValidationDeclined, check.Title, check.AlertStyle, decision));
+        }
+
+        command = CreateEditCellsCommand([(target, cell)]);
+        return null;
+    }
+
     public WorkbookCellEditResult InsertAutoSumFormula(string functionName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
@@ -7869,6 +7927,8 @@ public sealed partial class WorkbookSession : IDisposable
         var sheetIdsBefore = CaptureSheetIds();
         var hiddenStatesBefore = CaptureSheetHiddenStates();
         var result = _cellEditService.RepeatLastEdit(Workbook);
+        if (result.Success && !result.IsNoOp)
+            CancelPendingCutAfterMutatingEdit();
         ApplySuccessfulPreservedSelectionCommandResult(result, sheetIdsBefore, hiddenStatesBefore);
         return result;
     }
