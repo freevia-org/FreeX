@@ -35,4 +35,56 @@ public sealed class DocumentViewRichPasteRollbackTests
             view.CanUndo.Should().BeFalse();
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task RichPasteOverCommentRestoresCommentOnUndoAndPrunesOnRedo()
+    {
+        await Session.Dispatch(() =>
+        {
+            var document = new TextDocument();
+            document.Blocks.Add(new Paragraph("Hello world"));
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            view.SetSelectionRangePublic(0, 6, 0, 11);
+            var id = view.AddComment("Review", "Ann", "A");
+            id.Should().NotBeNull();
+            view.SetSelectionRangePublic(0, 6, 0, 11);
+
+            var source = new TextDocument();
+            source.Blocks.Add(new Paragraph("there"));
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            view.Document.Comments.Should().NotContainKey(id!.Value);
+            view.Undo();
+            ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("Hello world");
+            view.Document.Comments.Should().ContainKey(id.Value);
+            view.Redo();
+            view.Document.Comments.Should().NotContainKey(id.Value);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RejectedRichPasteKeepsCommentRecord()
+    {
+        await Session.Dispatch(() =>
+        {
+            var paragraph = new Paragraph("Hello world");
+            paragraph.BookmarkNames.Add("Marker");
+            var document = new TextDocument();
+            document.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(800, 2000));
+            view.SetSelectionRangePublic(0, 6, 0, 11);
+            var id = view.AddComment("Review", "Ann", "A");
+            id.Should().NotBeNull();
+            view.SetSelectionRangePublic(0, 6, 0, 11);
+
+            var source = new TextDocument();
+            source.Blocks.Add(new Paragraph("there"));
+            view.PasteKeepSourceFormatting(source).Should().BeFalse();
+            ((Paragraph)view.Document.Blocks[0]).PlainText.Should().Be("Hello world");
+            view.Document.Comments.Should().ContainKey(id!.Value);
+        }, CancellationToken.None);
+    }
 }
