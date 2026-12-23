@@ -2346,7 +2346,8 @@ public static class ChartLayoutEngine
         ChartDataLabelNumberFormat numberFormat,
         string? numberFormatCode = null,
         double labelAngle = 0,
-        bool secondary = false)
+        bool secondary = false,
+        string? defaultTitle = null)
     {
         var isXAxis = side is AxisSide.Bottom or AxisSide.Top;
         var displayUnit = secondary
@@ -2372,6 +2373,8 @@ public static class ChartLayoutEngine
         }
 
         var title = secondary ? chart.SecondaryAxisTitle : isXAxis ? chart.XAxisTitle : chart.YAxisTitle;
+        if (string.IsNullOrEmpty(title) && defaultTitle is not null)
+            title = defaultTitle;
         // A display unit scales tick values independently of its optional caption.
         var showUnitLabel = secondary ? chart.ShowSecondaryAxisDisplayUnitLabel
             : isXAxis ? chart.ShowXAxisDisplayUnitLabel : chart.ShowYAxisDisplayUnitLabel;
@@ -4506,15 +4509,10 @@ public static class ChartLayoutEngine
             Scale = categoryScale,
         };
 
-        var leftTitle = !string.IsNullOrEmpty(chart.YAxisTitle) ? chart.YAxisTitle : "Count";
-        var valAxis = new AxisLayout
-        {
-            Side = AxisSide.Left,
-            Title = leftTitle,
-            LinePosition = plot.Left,
-            Ticks = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle).Ticks,
-            Scale = valueScale,
-        };
+        var valAxis = BuildValueAxisLayout(
+            chart, valueScale, AxisSide.Left, plot.Left,
+            chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle,
+            defaultTitle: "Count");
 
         // Right axis: 0–100% with 20% major ticks.
         var pctTicks = new List<AxisTick>();
