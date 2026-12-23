@@ -6005,6 +6005,37 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult FlashFillSelectedRange()
     {
         var range = SelectedRange;
+        var failure = TryBuildFlashFillCommand(out var command);
+        if (failure is not null)
+            return failure;
+
+        // Repeat Last resolves examples, destinations and protection against the live selection.
+        IWorkbookCommand? initialCommand = command!;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var repeatFailure = TryBuildFlashFillCommand(out var repeatCommand);
+            return repeatFailure is null
+                ? repeatCommand!
+                : new FailedWorkbookCommand(repeatFailure.ErrorMessage ?? "No blank cells to fill.");
+        });
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulRangeEditResult(result, range);
+        return result;
+    }
+
+    private WorkbookCellEditResult? TryBuildFlashFillCommand(out IWorkbookCommand? command)
+    {
+        command = null;
+        var range = SelectedRange;
         var commands = new List<IWorkbookCommand>();
         var plans = new List<(Sheet Sheet, FlashFillCommandPlan Plan)>();
         var hasExamples = false;
@@ -6040,14 +6071,8 @@ public sealed partial class WorkbookSession : IDisposable
             is { } protectionFailure)
             return protectionFailure;
 
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            ToCommand("Flash Fill", commands));
-        if (!result.Success)
-            return result;
-
-        ApplySuccessfulRangeEditResult(result, range);
-        return result;
+        command = ToCommand("Flash Fill", commands);
+        return null;
     }
 
     /// <summary>
