@@ -21,13 +21,39 @@ public sealed class DissolveVideoTransitionTests
         foreach (var progress in new[] { 0.01, 0.5, 1.0 })
         {
             var expected = SlideShowMaskGeometryPlanner.BuildDissolveTransitionRects(
-                96, 48, plan.RowCount, plan.ColumnCount, progress);
+                96, 48, plan.RowCount, plan.ColumnCount, SlideShowDissolveTransitionTiming.MaskProgress(progress));
             Assert.Equal(expected, plan.Sample(progress, 96, 48));
             Assert.Equal(expected, plan.Sample(progress, 96, 48));
         }
         Assert.Equal(plan.RowCount * plan.ColumnCount, plan.Sample(1, 96, 48).Count);
         Assert.Throws<ArgumentException>(() => SlideShowDissolveVideoTransitionPlan.FromPlayback(
             SlideShowPlaybackPlanner.PlanTransition(new SlideTransition { Kind = TransitionKind.Fade })));
+    }
+
+    [Fact]
+    public void VideoSamplesUseClipStartAndTheSameDiscreteClockAsSlideshow()
+    {
+        var transition = new SlideTransition { Kind = TransitionKind.Dissolve, DurationMs = 1000 };
+        var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(2), 8);
+        var plan = SlideShowDissolveVideoTransitionPlan.FromPlayback(SlideShowPlaybackPlanner.PlanTransition(transition));
+        Assert.Equal(0, samples[0].TransitionProgress);
+        Assert.Null(samples[^1].TransitionProgress);
+        foreach (var (milliseconds, tiles) in new[] { (0, 0), (125, 1), (250, 10), (500, 96), (750, 178) })
+        {
+            var sample = Assert.Single(samples.Where(s => s.Offset == TimeSpan.FromMilliseconds(milliseconds)));
+            var elapsed = sample.TransitionProgress!.Value;
+            Assert.Equal(milliseconds / 1000.0, elapsed);
+            Assert.Equal(tiles, plan.Sample(elapsed, 96, 48).Count);
+            Assert.Equal(SlideShowMaskGeometryPlanner.BuildDissolveTransitionRects(
+                96, 48, plan.RowCount, plan.ColumnCount, SlideShowDissolveTransitionTiming.MaskProgress(elapsed)),
+                plan.Sample(elapsed, 96, 48));
+        }
+        for (var step = 0; step <= SlideShowDissolveTransitionTiming.StepCount; step++)
+        {
+            var time = step / (double)SlideShowDissolveTransitionTiming.StepCount;
+            Assert.Equal(SlideShowDissolveTransitionTiming.MaskProgress(time),
+                SlideShowDissolveTransitionTiming.MaskProgress(time + 1e-12));
+        }
     }
 
     [Fact]

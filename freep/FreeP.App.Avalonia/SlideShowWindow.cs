@@ -908,6 +908,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             w,
             h,
             durationMs,
+            slideTransitionTiming: true,
             onComplete: () =>
             {
                 _slideCanvas.Clip = null;
@@ -1075,7 +1076,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         double height,
         int durationMs,
         Action? onComplete = null,
-        bool reverse = false)
+        bool reverse = false,
+        bool slideTransitionTiming = false)
     {
         if (durationMs <= 0)
         {
@@ -1087,6 +1089,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         const int frameMs = 16;
         var steps = Math.Max(1, durationMs / frameMs);
         var frame = 0;
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(frameMs)
@@ -1094,14 +1097,17 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         timer.Tick += (_, _) =>
         {
             frame++;
-            var t = Math.Min(1.0, (double)frame / steps);
-            var progress = EaseInOut(t);
+            var t = slideTransitionTiming
+                ? Math.Min(1.0, elapsed.Elapsed.TotalMilliseconds / durationMs)
+                : Math.Min(1.0, (double)frame / steps);
+            var progress = slideTransitionTiming ? SlideShowDissolveTransitionTiming.MaskProgress(t) : EaseInOut(t);
             target.Clip = BuildDissolveTransitionGeometry(
                 width,
                 height,
                 reverse ? 1 - progress : progress);
-            if (frame >= steps)
+            if (t >= 1)
             {
+                elapsed.Stop();
                 timer.Stop();
                 _activeTimers.Remove(timer);
                 target.Clip = BuildDissolveTransitionGeometry(width, height, reverse ? 0 : 1);

@@ -947,12 +947,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             Duration = new Duration(TimeSpan.FromMilliseconds(durationMs))
         };
-        const int frameCount = 30;
+        const int frameCount = SlideShowDissolveTransitionTiming.StepCount;
         for (var frame = 0; frame <= frameCount; frame++)
         {
             var progress = frame / (double)frameCount;
             animation.KeyFrames.Add(new DiscreteObjectKeyFrame(
-                BuildDissolveTransitionGeometry(w, h, progress),
+                BuildDissolveTransitionGeometry(w, h, SlideShowDissolveTransitionTiming.MaskProgress(progress)),
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * progress))));
         }
 
