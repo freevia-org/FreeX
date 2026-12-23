@@ -434,8 +434,7 @@ public sealed partial class DocumentView
     }
 
     private static bool IsNestedTextParagraph(Paragraph paragraph) =>
-        !paragraph.PlainText.Contains('\r') && !paragraph.PlainText.Contains('\n')
-        && paragraph.Runs.All(run => (!RevisionEditPlanner.RunCarriesNonTextContent(run) || run.Equation is not null)
+        paragraph.Runs.All(run => (!RevisionEditPlanner.RunCarriesNonTextContent(run) || run.Equation is not null)
             && !run.IsPageBreak && !run.IsColumnBreak);
 
     private Paragraph? ResolveNestedParagraph(NestedCaretStop stop)
@@ -1053,7 +1052,7 @@ public sealed partial class DocumentView
             return ReplaceNestedParagraphSelection(ranges, text);
         var paragraph = ResolveNestedParagraph(caret);
         if (paragraph is null || !IsEditableCellParagraph(paragraph) || !IsNestedTextParagraph(paragraph)
-            || text.Contains('\r') || text.Contains('\n'))
+            || text.Contains('\r') || (text.Contains('\n') && text != "\n"))
             return true;
         var length = paragraph.PlainText.Length;
         var end = Math.Clamp(caret.Offset, 0, length);
@@ -1583,6 +1582,7 @@ public sealed partial class DocumentView
         else if (ctrl && e.Key == Key.B) ToggleBold();
         else if (ctrl && e.Key == Key.I) ToggleItalic();
         else if (ctrl && e.Key == Key.U) ToggleUnderline();
+        else if (!ctrl && shift && e.Key == Key.Enter) EditNestedText("\n");
         else if (!ctrl && !shift && e.Key == Key.Enter) SplitNestedParagraph(caret, paragraph);
         else if (ctrl && e.Key is Key.Back or Key.Delete)
         {

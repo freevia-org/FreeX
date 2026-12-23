@@ -2903,6 +2903,9 @@ public sealed partial class DocumentView : Control
             || HeaderFooterDialogPlanner.GetSlot(store, hc.Target.Slot) is not { } story)
             return;
 
+        if (TryMoveHfVisualLine(paragraphDelta, extendSelection))
+            return;
+
         if (extendSelection)
             _hfSelectionAnchor ??= hc;
         else
@@ -2914,6 +2917,56 @@ public sealed partial class DocumentView : Control
         _hfCaret = (hc.Target with { ParaIdx = position.ParagraphIndex }, position.Offset);
         InvalidateVisual();
         CaretMoved?.Invoke();
+    }
+
+    private bool TryMoveHfVisualLine(int direction, bool extendSelection)
+    {
+        if (_hfCaret is not { } caret || !TryGetHfCaretRect(out var rect))
+            return false;
+
+        var page = RenderedPageIndexForPoint(rect.X, rect.Y);
+        var candidates = _headerFooterItems.Where(item => item.Target is { } target
+            && target.Equals(caret.Target)
+            && RenderedPageIndexForPoint(item.X, item.Y) == page
+            && (item.Y - rect.Y) * direction > 1).ToArray();
+        if (candidates.Length == 0)
+            return false;
+
+        var nextY = candidates.Min(item => Math.Abs(item.Y - rect.Y));
+        var next = candidates.Where(item => Math.Abs(Math.Abs(item.Y - rect.Y) - nextY) < 1)
+            .OrderBy(item => HfItemHorizontalDistance(item, rect.X)).First();
+        if (extendSelection)
+            _hfSelectionAnchor ??= caret;
+        else
+            _hfSelectionAnchor = null;
+        _hfCaret = (caret.Target, HfOffsetFromPoint(next, rect.X));
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
+    private bool TryMoveHfVisualEdge(bool toStart, bool extendSelection)
+    {
+        if (_hfCaret is not { } caret || !TryGetHfCaretRect(out var rect))
+            return false;
+
+        var page = RenderedPageIndexForPoint(rect.X, rect.Y);
+        var line = _headerFooterItems.Where(item => item.Target is { } target
+            && target.Equals(caret.Target) && Math.Abs(item.Y - rect.Y) < 1
+            && RenderedPageIndexForPoint(item.X, item.Y) == page).ToArray();
+        if (line.Length == 0)
+            return false;
+
+        if (extendSelection)
+            _hfSelectionAnchor ??= caret;
+        else
+            _hfSelectionAnchor = null;
+        var offset = toStart ? line.Min(item => item.ModelStartOffset)
+            : line.Max(item => item.ModelStartOffset + item.Text.Length);
+        _hfCaret = (caret.Target, Math.Clamp(offset, 0, HfParaLength(caret.Target)));
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
     }
 
     private void SelectAllHeaderFooterText()
@@ -3761,6 +3814,17 @@ public sealed partial class DocumentView : Control
 
     // ---- PDF export ------------------------------------------------------------------------------
 
+    internal DocumentView CreatePrintView(TextDocument document)
+    {
+        var view = new DocumentView
+        {
+            _reviewDisplayState = _reviewDisplayState,
+            ShowMarkupBalloons = ShowMarkupBalloons
+        };
+        view.LoadDocument(document);
+        return view;
+    }
+
     /// <summary>
     /// Builds the app-agnostic shared <see cref="Free.Shared.Pdf.PdfContentDocument"/> draw-op model
     /// from the current layout (the same placed glyphs the editor renders). This is FreeW Avalonia's
@@ -3786,13 +3850,8 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView
-            {
-                ViewMode = DocumentViewMode.PrintLayout,
-                _reviewDisplayState = _reviewDisplayState,
-                ShowMarkupBalloons = ShowMarkupBalloons
-            };
-            printView.LoadDocument(_doc);
+            var printView = CreatePrintView(_doc);
+            printView.ViewMode = DocumentViewMode.PrintLayout;
             return printView.BuildPdfContent(includePageBackground);
         }
 
@@ -7652,7 +7711,8 @@ public sealed partial class DocumentView : Control
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid))
             && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)
                 || ColumnLayoutDiffers(section.Page, _doc.Page)
-                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween))
+                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween
+                || HorizontalMarginsDiffer(section.Page, _doc.Page)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -8129,27 +8189,68 @@ public sealed partial class DocumentView : Control
 
         var sections = ComputePageSectionMap(_pageCount);
         var offsets = new double[_pageCount];
+        static double Offset(PageSettings settings, int page)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
+            return pageLeft - baseLeft;
+        }
         for (var page = 0; page < offsets.Length; page++)
         {
             var settings = sections[page].PageSettings;
-            if (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01)
+            // Without a section stack, multi-column layout uses the document's geometry.
+            if (_surfacePlan.PageStack is null &&
+                (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01))
                 settings = _doc.Page;
-            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
-            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
-            offsets[page] = pageLeft - baseLeft;
+            offsets[page] = Offset(settings, page);
         }
 
-        if (offsets.All(offset => Math.Abs(offset) < 0.01))
+        var sectionOffsets = _continuousColumnFlow
+            ? _layoutSections.Select(section => Enumerable.Range(0, _pageCount)
+                .Select(page => Offset(section.Page, page)).ToArray()).ToArray()
+            : [];
+        if (offsets.All(offset => Math.Abs(offset) < 0.01) &&
+            sectionOffsets.All(section => section.All(offset => Math.Abs(offset) < 0.01)))
             return;
 
-        TransformLayoutCoordinates((x, y) =>
+        int PageAt(double y) => Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
+        var segments = _continuousColumnFlow
+            ? Enumerable.Range(0, _pageCount).Select(page => _flowSegmentTops
+                .Where(entry => entry.Key.Page == LogicalBodyPageForPhysicalPage(page))
+                .OrderBy(entry => entry.Value).ThenBy(entry => entry.Key.Section)
+                .Select(entry => (Top: entry.Value, Section: entry.Key.Section)).ToArray()).ToArray()
+            : [];
+
+        Point Move(double x, double y)
         {
-            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
-            return new Point(x + offsets[page], y);
-        }, mirroredMargins: true);
+            var page = PageAt(y);
+            var offset = offsets[page];
+            if (_continuousColumnFlow)
+            {
+                var localY = y - _surfacePlan.PageTopDip(page);
+                if (_slotBodySections.TryGetValue(LogicalBodyPageForPhysicalPage(page), out var firstSection))
+                    offset = sectionOffsets[firstSection][page];
+                foreach (var segment in segments[page])
+                    if (localY >= segment.Top - 0.01)
+                        offset = sectionOffsets[segment.Section][page];
+            }
+            return new Point(x + offset, y);
+        }
+
+        Point MoveForBlock(double x, double y, int block)
+        {
+            if (!_continuousColumnFlow || block < 0 || block >= _bodyBlockSectionAssignments.Length)
+                return Move(x, y);
+            var section = Math.Clamp(_bodyBlockSectionAssignments[block], 0, sectionOffsets.Length - 1);
+            return new Point(x + sectionOffsets[section][PageAt(y)], y);
+        }
+
+        TransformLayoutCoordinates(Move, mirroredMargins: true, moveForBlock: MoveForBlock);
     }
 
-    private void TransformLayoutCoordinates(Func<double, double, Point> Move, bool mirroredMargins = false)
+    private void TransformLayoutCoordinates(
+        Func<double, double, Point> Move, bool mirroredMargins = false,
+        Func<double, double, int, Point>? moveForBlock = null)
     {
         bool IsPageAnchored(int block, int run)
         {
@@ -8165,14 +8266,14 @@ public sealed partial class DocumentView : Control
 
         Point MoveOwned(double x, double y, int block, int run)
         {
-            var point = Move(x, y);
+            var point = moveForBlock?.Invoke(x, y, block) ?? Move(x, y);
             return IsPageAnchored(block, run) ? new Point(x, point.Y) : point;
         }
 
 
-        Rect MoveRect(Rect rect)
+        Rect MoveRect(Rect rect, int block = -1)
         {
-            var point = Move(rect.X, rect.Y);
+            var point = moveForBlock?.Invoke(rect.X, rect.Y, block) ?? Move(rect.X, rect.Y);
             return new Rect(point.X, point.Y, rect.Width, rect.Height);
         }
 
@@ -8182,7 +8283,7 @@ public sealed partial class DocumentView : Control
         var placed = _placed
             .Select(item =>
             {
-                var point = Move(item.X, item.Y);
+                var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
                 return item with { X = point.X, Y = point.Y };
             })
             .ToList();
@@ -8208,7 +8309,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _automaticHyphenGlyphs.Count; i++)
         {
             var item = _automaticHyphenGlyphs[i];
-            var point = Move(item.X, item.Y);
+            var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
             _automaticHyphenGlyphs[i] = item with { X = point.X, Y = point.Y };
         }
 
@@ -8227,7 +8328,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _images.Count; i++)
         {
             var item = _images[i];
-            _images[i] = (MoveRect(item.Rect), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
+            _images[i] = (MoveRect(item.Rect, item.BlockIndex), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
         }
 
         for (var i = 0; i < _floatingImages.Count; i++)
@@ -8241,7 +8342,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _cellHits.Count; i++)
         {
             var item = _cellHits[i];
-            _cellHits[i] = (MoveRect(item.Rect), item.Block, item.Row, item.Col);
+            _cellHits[i] = (MoveRect(item.Rect, item.Block), item.Block, item.Row, item.Col);
         }
 
         for (var i = 0; i < _shapeTextCaretStops.Count; i++)
@@ -9529,6 +9630,7 @@ public sealed partial class DocumentView : Control
             // begins, so a click X maps to a model offset for the editing caret. Model offset advances
             // by run.Text.Length for each run (field runs are atomic — their resolved text may differ in
             // length, but the model span is run.Text.Length, including a single tab char per model tab).
+            var lines = new List<List<HfSegment>>();
             var segments = new List<HfSegment>();
             var sb = new System.Text.StringBuilder();
             RunFormatting segFmt = para.Runs.Count > 0 ? para.Runs[0].Formatting : RunFormatting.Default;
@@ -9678,149 +9780,147 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
 
-                // Split the literal run text on tab characters; model offset advances per literal char.
-                var parts = text.Split('\t');
-                for (var pi = 0; pi < parts.Length; pi++)
+                // Tabs advance the stop ordinal; manual breaks start a new visual line without
+                // changing the paragraph or its model offsets.
+                var start = 0;
+                for (var index = 0; index < text.Length; index++)
                 {
-                    sb.Append(parts[pi]);
-                    modelOffset += parts[pi].Length;
-                    if (pi < parts.Length - 1)
-                    {
-                        // A TAB was consumed — flush the current buffer as a segment and advance the stop index.
-                        FlushText(includeEmpty: true);
+                    var ch = text[index];
+                    if (ch is not ('\t' or '\r' or '\n')) continue;
+                    sb.Append(text[start..index]);
+                    modelOffset += index - start;
+                    FlushText(includeEmpty: segments.Count == 0);
+                    if (ch == '\t')
                         stopIndex++;
-                        modelOffset += 1;            // the consumed tab is one model char
-                        segModelStart = modelOffset; // next segment starts after the tab
+                    else
+                    {
+                        lines.Add(segments);
+                        segments = new List<HfSegment>();
+                        stopIndex = 0;
+                        if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                        {
+                            index++;
+                            modelOffset++;
+                        }
                     }
+                    modelOffset++;
+                    segModelStart = modelOffset;
+                    start = index + 1;
                 }
+                sb.Append(text[start..]);
+                modelOffset += text.Length - start;
             }
-            // Flush the final (or only) segment.
+            // An empty final segment keeps the caret reachable after a trailing break.
             FlushText(includeEmpty: segments.Count == 0);
+            lines.Add(segments);
 
-            // Whether the paragraph contains any tab characters at all.
-            var hasAnyTab = segments.Count > 1 || (segments.Count == 1 && stopIndex > 0);
-            var hasVisualObjects = segments.Any(s => s.IsVisual);
-
-            // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
-            var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
-            foreach (var segment in segments)
+            foreach (var lineSegments in lines)
             {
-                if (segment.IsVisual)
-                {
-                    lineH = Math.Max(lineH, segment.Height);
-                    continue;
-                }
+                segments = lineSegments;
+                // Whether the paragraph contains any tab characters at all.
+                var hasAnyTab = stopIndex > 0;
+                var hasVisualObjects = segments.Any(s => s.IsVisual);
 
-                if (!string.IsNullOrEmpty(segment.Text))
-                {
-                    var sampleText = segment.Text.Length > 1 ? segment.Text[..1] : segment.Text;
-                    lineH = Math.Max(lineH, Build(sampleText, segment.Fmt).Height * 1.15);
-                }
-            }
-
-            // Resolve explicit tab stops from the paragraph; sort by position.
-            var explicitStops = pf.TabStops
-                .Where(stop => !stop.IsClear)
-                .OrderBy(t => t.PositionPt)
-                .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
-                .ToList();
-
-            // Default Word H/F tab stops: centre at midpoint, right at full width.
-            var defaultCenterPx = availWidth / 2.0;
-            var defaultRightPx  = availWidth;
-
-            double SegmentWidth(HfSegment segment) =>
-                segment.IsVisual
-                    ? segment.Width
-                    : string.IsNullOrEmpty(segment.Text)
-                        ? 0
-                        : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
-
-            double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
-            {
-                var segments = group.ToArray();
-                var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
-                    string.Concat(segments.Where(s => !s.IsVisual).Select(s => s.Text)));
-                if (separator < 0)
-                    return totalWidth;
-
-                var width = 0.0;
-                var offset = 0;
+                // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
+                var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
                 foreach (var segment in segments)
                 {
-                    if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
+                    if (segment.IsVisual)
                     {
-                        if (separator < offset + text.Length)
-                            return width + (separator == offset ? 0 : BuildForLayout(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
-                        offset += text.Length;
+                        lineH = Math.Max(lineH, segment.Height);
+                        continue;
                     }
-                    width += SegmentWidth(segment);
+
+                    if (!string.IsNullOrEmpty(segment.Text))
+                    {
+                        var sampleText = segment.Text.Length > 1 ? segment.Text[..1] : segment.Text;
+                        lineH = Math.Max(lineH, Build(sampleText, segment.Fmt).Height * 1.15);
+                    }
                 }
-                return totalWidth;
-            }
 
-            void AddSegmentItem(HfSegment segment, double itemX)
-            {
-                var width = SegmentWidth(segment);
-                _headerFooterItems.Add(new HfRenderItem
-                {
-                    Text             = segment.Text,
-                    Fmt              = segment.Fmt,
-                    Image            = segment.Image,
-                    ImageSignature   = segment.ImageSignature,
-                    EmbeddedObject   = segment.EmbeddedObject,
-                    EmbeddedObjectIcon = segment.EmbeddedObjectIcon,
-                    EquationPlan     = segment.EquationPlan,
-                    RunIndex         = segment.RunIndex,
-                    Control          = segment.Control,
-                    Link             = segment.Link,
-                    Slot             = slot,
-                    Width            = width,
-                    Height           = segment.IsVisual
-                        ? segment.Height
-                        : lineH,
-                    X                = itemX,
-                    Y                = y,
-                    AvailableWidth   = 0,
-                    Alignment        = TextAlignment.Left,
-                    Target           = segment.IsVisual ? null : paraTarget,
-                    LineHeight       = lineH,
-                    ModelStartOffset = segment.ModelStart,
-                    OwnerTarget      = paraTarget,
-                });
-            }
-
-            if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
-            {
-                // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
-                // header/footer line is still clickable for editing (the caret needs a region to land in).
-                var seg = segments[0];
-                _headerFooterItems.Add(new HfRenderItem
-                {
-                    Text             = seg.Text,
-                    Control          = seg.Control,
-                    Link             = seg.Link,
-                    Fmt              = seg.Fmt,
-                    Slot             = slot,
-                    X                = _contentLeft,
-                    Y                = y,
-                    AvailableWidth   = availWidth,
-                    Alignment        = pf.Alignment,
-                    Target           = paraTarget,
-                    LineHeight       = lineH,
-                    ModelStartOffset = seg.ModelStart,
-                    OwnerTarget      = paraTarget,
-                });
-            }
-            else if (!hasAnyTab)
-            {
-                var visible = segments
-                    .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
+                // Resolve explicit tab stops from the paragraph; sort by position.
+                var explicitStops = pf.TabStops
+                    .Where(stop => !stop.IsClear)
+                    .OrderBy(t => t.PositionPt)
+                    .Select(t => (PosPx: t.PositionPt * PxPerPoint, t.Alignment))
                     .ToList();
-                if (visible.Count == 0)
+
+                // Default Word H/F tab stops: centre at midpoint, right at full width.
+                var defaultCenterPx = availWidth / 2.0;
+                var defaultRightPx  = availWidth;
+
+                double SegmentWidth(HfSegment segment) =>
+                    segment.IsVisual
+                        ? segment.Width
+                        : string.IsNullOrEmpty(segment.Text)
+                            ? 0
+                            : BuildForLayout(segment.Text, segment.Fmt).WidthIncludingTrailingWhitespace;
+
+                double DecimalPrefixWidth(IEnumerable<HfSegment> group, double totalWidth)
                 {
+                    var segments = group.ToArray();
+                    var separator = ParagraphTabStopLayoutPlanner.FindDecimalSeparator(
+                        string.Concat(segments.Where(s => !s.IsVisual).Select(s => s.Text)));
+                    if (separator < 0)
+                        return totalWidth;
+
+                    var width = 0.0;
+                    var offset = 0;
+                    foreach (var segment in segments)
+                    {
+                        if (!segment.IsVisual && segment.Text is { Length: > 0 } text)
+                        {
+                            if (separator < offset + text.Length)
+                                return width + (separator == offset ? 0 : BuildForLayout(text[..(separator - offset)], segment.Fmt).WidthIncludingTrailingWhitespace);
+                            offset += text.Length;
+                        }
+                        width += SegmentWidth(segment);
+                    }
+                    return totalWidth;
+                }
+
+                void AddSegmentItem(HfSegment segment, double itemX)
+                {
+                    var width = SegmentWidth(segment);
                     _headerFooterItems.Add(new HfRenderItem
                     {
+                        Text             = segment.Text,
+                        Fmt              = segment.Fmt,
+                        Image            = segment.Image,
+                        ImageSignature   = segment.ImageSignature,
+                        EmbeddedObject   = segment.EmbeddedObject,
+                        EmbeddedObjectIcon = segment.EmbeddedObjectIcon,
+                        EquationPlan     = segment.EquationPlan,
+                        RunIndex         = segment.RunIndex,
+                        Control          = segment.Control,
+                        Link             = segment.Link,
+                        Slot             = slot,
+                        Width            = width,
+                        Height           = segment.IsVisual
+                            ? segment.Height
+                            : lineH,
+                        X                = itemX,
+                        Y                = y,
+                        AvailableWidth   = 0,
+                        Alignment        = TextAlignment.Left,
+                        Target           = segment.IsVisual ? null : paraTarget,
+                        LineHeight       = lineH,
+                        ModelStartOffset = segment.ModelStart,
+                        OwnerTarget      = paraTarget,
+                    });
+                }
+
+                if (!hasAnyTab && !hasVisualObjects && segments.Count == 1)
+                {
+                    // No tabs — use paragraph alignment as before. Emit even an EMPTY paragraph so an empty
+                    // header/footer line is still clickable for editing (the caret needs a region to land in).
+                    var seg = segments[0];
+                    _headerFooterItems.Add(new HfRenderItem
+                    {
+                        Text             = seg.Text,
+                        Control          = seg.Control,
+                        Link             = seg.Link,
+                        Fmt              = seg.Fmt,
                         Slot             = slot,
                         X                = _contentLeft,
                         Y                = y,
@@ -9828,84 +9928,105 @@ public sealed partial class DocumentView : Control
                         Alignment        = pf.Alignment,
                         Target           = paraTarget,
                         LineHeight       = lineH,
+                        ModelStartOffset = seg.ModelStart,
                         OwnerTarget      = paraTarget,
                     });
                 }
-                else
+                else if (!hasAnyTab)
                 {
-                    var totalWidth = visible.Sum(SegmentWidth);
-                    var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
-                    cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
-                    foreach (var segment in visible)
-                    {
-                        AddSegmentItem(segment, cursor);
-                        cursor += SegmentWidth(segment);
-                    }
-                }
-            }
-            else
-            {
-                // Tab-split: each segment is positioned by its tab-stop ordinal.
-                // StopIndex 0 → left (at _contentLeft, no stop lookup needed).
-                // StopIndex 1 → first tab stop  (default: centre).
-                // StopIndex 2 → second tab stop (default: right).
-                foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
-                {
-                    var visible = group
+                    var visible = segments
                         .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
                         .ToList();
                     if (visible.Count == 0)
-                        continue;
-
-                    double stopX;
-                    TabStopAlignment stopAlign;
-                    var si = group.Key;
-
-                    if (si == 0)
                     {
-                        stopX     = 0; // relative to _contentLeft
-                        stopAlign = TabStopAlignment.Left;
+                        _headerFooterItems.Add(new HfRenderItem
+                        {
+                            Slot             = slot,
+                            X                = _contentLeft,
+                            Y                = y,
+                            AvailableWidth   = availWidth,
+                            Alignment        = pf.Alignment,
+                            Target           = paraTarget,
+                            LineHeight       = lineH,
+                            OwnerTarget      = paraTarget,
+                        });
                     }
                     else
                     {
-                        // Tab stop ordinal within the explicit list is (si - 1).
-                        var stopIdx = si - 1;
-                        if (stopIdx < explicitStops.Count)
+                        var totalWidth = visible.Sum(SegmentWidth);
+                        var cursor = _contentLeft + AlignmentOffset(pf.Alignment, availWidth, totalWidth, isLast: true);
+                        cursor = Math.Max(_contentLeft, Math.Min(_contentLeft + Math.Max(0, availWidth - totalWidth), cursor));
+                        foreach (var segment in visible)
                         {
-                            (stopX, stopAlign) = explicitStops[stopIdx];
+                            AddSegmentItem(segment, cursor);
+                            cursor += SegmentWidth(segment);
+                        }
+                    }
+                }
+                else
+                {
+                    // Tab-split: each segment is positioned by its tab-stop ordinal.
+                    // StopIndex 0 → left (at _contentLeft, no stop lookup needed).
+                    // StopIndex 1 → first tab stop  (default: centre).
+                    // StopIndex 2 → second tab stop (default: right).
+                    foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
+                    {
+                        var visible = group
+                            .Where(s => s.IsVisual || !string.IsNullOrEmpty(s.Text))
+                            .ToList();
+                        if (visible.Count == 0)
+                            continue;
+
+                        double stopX;
+                        TabStopAlignment stopAlign;
+                        var si = group.Key;
+
+                        if (si == 0)
+                        {
+                            stopX     = 0; // relative to _contentLeft
+                            stopAlign = TabStopAlignment.Left;
                         }
                         else
                         {
-                            // Fall back to Word defaults for ordinal within the default set.
-                            if (si == 1) { stopX = defaultCenterPx; stopAlign = TabStopAlignment.Center; }
-                            else         { stopX = defaultRightPx;  stopAlign = TabStopAlignment.Right;  }
+                            // Tab stop ordinal within the explicit list is (si - 1).
+                            var stopIdx = si - 1;
+                            if (stopIdx < explicitStops.Count)
+                            {
+                                (stopX, stopAlign) = explicitStops[stopIdx];
+                            }
+                            else
+                            {
+                                // Fall back to Word defaults for ordinal within the default set.
+                                if (si == 1) { stopX = defaultCenterPx; stopAlign = TabStopAlignment.Center; }
+                                else         { stopX = defaultRightPx;  stopAlign = TabStopAlignment.Right;  }
+                            }
+                        }
+
+                        // Measure segment text to compute the draw X.
+                        var groupWidth = visible.Sum(SegmentWidth);
+
+                        var itemX = stopAlign switch
+                        {
+                            TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
+                            TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
+                            TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
+                                stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
+                            _                        => _contentLeft + stopX,
+                        };
+                        // Clamp to content area so text never overflows the page edge.
+                        itemX = Math.Max(_contentLeft, Math.Min(_contentLeft + availWidth - groupWidth, itemX));
+
+                        var cursor = itemX;
+                        foreach (var segment in visible)
+                        {
+                            AddSegmentItem(segment, cursor);
+                            cursor += SegmentWidth(segment);
                         }
                     }
-
-                    // Measure segment text to compute the draw X.
-                    var groupWidth = visible.Sum(SegmentWidth);
-
-                    var itemX = stopAlign switch
-                    {
-                        TabStopAlignment.Center  => _contentLeft + stopX - groupWidth / 2,
-                        TabStopAlignment.Right   => _contentLeft + stopX - groupWidth,
-                        TabStopAlignment.Decimal => _contentLeft + ParagraphTabStopLayoutPlanner.AlignedSegmentStart(
-                            stopX, stopAlign, groupWidth, DecimalPrefixWidth(visible, groupWidth)),
-                        _                        => _contentLeft + stopX,
-                    };
-                    // Clamp to content area so text never overflows the page edge.
-                    itemX = Math.Max(_contentLeft, Math.Min(_contentLeft + availWidth - groupWidth, itemX));
-
-                    var cursor = itemX;
-                    foreach (var segment in visible)
-                    {
-                        AddSegmentItem(segment, cursor);
-                        cursor += SegmentWidth(segment);
-                    }
                 }
-            }
 
-            y += lineH;
+                y += lineH;
+            }
         }
 
         return y;
@@ -10977,6 +11098,19 @@ public sealed partial class DocumentView : Control
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>
         Math.Abs(first.WidthPt - second.WidthPt) < 0.01 && Math.Abs(first.HeightPt - second.HeightPt) < 0.01;
 
+    private bool HorizontalMarginsDiffer(PageSettings first, PageSettings second)
+    {
+        var mirrored = _doc.Page.MirrorMargins;
+        for (var page = 0; page < (mirrored ? 2 : 1); page++)
+        {
+            var a = PageLayout.MarginsDip(first, page, mirrored);
+            var b = PageLayout.MarginsDip(second, page, mirrored);
+            if (Math.Abs(a.Left - b.Left) >= 0.01 || Math.Abs(a.Right - b.Right) >= 0.01)
+                return true;
+        }
+        return false;
+    }
+
     private static bool ColumnLayoutDiffers(PageSettings first, PageSettings second) =>
         first.ColumnCount != second.ColumnCount
         || Math.Abs(first.ColumnSpacingPt - second.ColumnSpacingPt) > 0.01
@@ -11519,7 +11653,7 @@ public sealed partial class DocumentView : Control
             for (var c = 0; c < nextCells.Count; c++)
             {
                 var decision = reviewPolicy.RevisionDecision(nextCells[c].Revision);
-                if (!decision.IsTextVisible || nextCells[c].Ch == '\t') continue;
+                if (!decision.IsTextVisible || nextCells[c].Ch is '\t' or '\r' or '\n') continue;
                 if (nextCells[c].EquationElement is { } equation)
                 {
                     var size = MeasureEquationVisualElement(equation, nextCells[c].Fmt);
@@ -11566,6 +11700,7 @@ public sealed partial class DocumentView : Control
         {
             if (IsTextHiddenInCurrentView(cell.Fmt)) continue;
             if (!CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible) continue;
+            if (cell.Ch is '\r' or '\n') continue;
             sawVisibleText = true;
             var h = cell.EquationElement is { } equation
                 ? MeasureEquationVisualElement(equation, cell.Fmt).Height
@@ -11579,7 +11714,7 @@ public sealed partial class DocumentView : Control
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
     }
 
-    private static double MeasurePlainParagraphHeight(
+    private double MeasurePlainParagraphHeight(
         IReadOnlyList<Cell> cells,
         IReadOnlyList<double> measured,
         IReadOnlyList<double> heights,
@@ -11601,7 +11736,7 @@ public sealed partial class DocumentView : Control
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
     /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop.
     /// </summary>
-    private static List<double> MeasurePlainParagraphLineHeights(
+    private List<double> MeasurePlainParagraphLineHeights(
         IReadOnlyList<Cell> cells,
         IReadOnlyList<double> measured,
         IReadOnlyList<double> heights,
@@ -11651,6 +11786,18 @@ public sealed partial class DocumentView : Control
 
         for (var index = 0; index < cells.Count; index++)
         {
+            if (cells[index].Ch is '\r' or '\n'
+                && CurrentReviewDisplayPolicy.IsRevisionTextVisible(cells[index].Revision))
+            {
+                AddLine(lineStart, index);
+                if (cells[index].Ch == '\r' && index + 1 < cells.Count && cells[index + 1].Ch == '\n')
+                    index++;
+                lineStart = index + 1;
+                lineWidth = 0;
+                lastBreak = -1;
+                consecutiveAutomaticHyphenLines = 0;
+                continue;
+            }
             if (cells[index].Ch == ' ')
                 lastBreak = index;
 
@@ -11992,6 +12139,7 @@ public sealed partial class DocumentView : Control
                 : run.Text;
             foreach (var ch in measuredText)
             {
+                if (ch is '\r' or '\n') continue;
                 var h = BuildForLayout(ch.ToString(), effectiveFormatting).Height;
                 if (h > firstLineNaturalH) firstLineNaturalH = h;
                 // VV1: do NOT break — scan all chars across ALL text runs (max over all cells).
@@ -12101,7 +12249,8 @@ public sealed partial class DocumentView : Control
             }
             if (cells[c].IsTextElementContinuation)
                 continue;
-            if (cells[c].IsPageBreak || cells[c].IsColumnBreak)
+            if (cells[c].IsPageBreak || cells[c].IsColumnBreak
+                || cells[c].Ch is '\r' or '\n')
             {
                 measured[c] = 0;
                 heights[c] = 0;
@@ -12265,6 +12414,28 @@ public sealed partial class DocumentView : Control
                 availableWidth = AvailableWidthAt(PeekFirstLineContentY(ApplyLineSpacing(natural * naturalLineHeightScale, pf)));
             }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
+            if (cells[i].Ch is '\r' or '\n' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
+            {
+                var extraInset = lineIndex == 0 && firstMarkerTextInset > 0 ? firstMarkerTextInset :
+                    lineIndex == 0 && indentFirst > 0 ? indentFirst :
+                    lineIndex > 0 && indentFirst < 0 ? -indentFirst : 0;
+                extraInset += DropCapLineInset(lineIndex);
+                var lineWidthAvailable = Math.Max(20, availableWidth - extraInset);
+                BreakForWidowOrphanPlan(lineIndex);
+                EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
+                    lineWidthAvailable, paraLeftInset + extraInset, pf,
+                    naturalLineHeightScale: naturalLineHeightScale, inlineFlowPlan: flowBreakPlan,
+                    dropCapPlan: dropCapPlan, dropCapStart: capStart, endsWithManualBreak: true);
+                lineIndex++;
+                if (cells[i].Ch == '\r' && i + 1 < cells.Count && cells[i + 1].Ch == '\n')
+                    i++;
+                i++;
+                lineStart = i;
+                lineWidth = 0;
+                lastBreak = -1;
+                consecutiveAutomaticHyphenLines = 0;
+                continue;
+            }
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
                 if (i > lineStart)
@@ -12654,7 +12825,8 @@ public sealed partial class DocumentView : Control
         int automaticHyphenBreakOffset = -1,
         InlineFlowBreakSegmentationPlan? inlineFlowPlan = null,
         DocumentDropCapLayoutPlan? dropCapPlan = null,
-        int dropCapStart = -1)
+        int dropCapStart = -1,
+        bool endsWithManualBreak = false)
     {
         int SourceOffsetAt(int cellIndex) => inlineFlowPlan is null
             ? cellIndex
@@ -13047,7 +13219,7 @@ public sealed partial class DocumentView : Control
         }
 
         // End-of-line / end-of-paragraph sentinel carries the caret slot after the last char.
-        if (isLast)
+        if (isLast || endsWithManualBreak)
             _placed.Add(new PlacedChar(blockIndex, SourceOffsetAtBoundary(to), x, pageSpaceY, 0, lineHeight, RunFormatting.Default, '\0', Sentinel: true));
 
         _layoutContentY = contentY + lineHeight;
@@ -22685,6 +22857,19 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.Key == Key.Enter && ctrl)
+        {
+            if (shift) InsertColumnBreak();
+            else InsertPageBreak();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Enter && shift && !ctrl)
+        {
+            InsertText("\n");
+            e.Handled = true;
+            return;
+        }
         var input = DocumentEditorInteractionSession.PlanBodyKey(
             ToEditorInputKey(e.Key),
             ToEditorInputModifiers(e.KeyModifiers));
@@ -22926,8 +23111,10 @@ public sealed partial class DocumentView : Control
                 case Key.Right:
                     HfMoveCaret(+1, shift); e.Handled = true; return;
                 case Key.Home:
+                    if (!ctrl && TryMoveHfVisualEdge(toStart: true, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: true, shift); e.Handled = true; return;
                 case Key.End:
+                    if (!ctrl && TryMoveHfVisualEdge(toStart: false, shift)) { e.Handled = true; return; }
                     HfMoveToParagraphEdge(toStart: false, shift); e.Handled = true; return;
                 case Key.Back: Backspace(); e.Handled = true; return;
                 case Key.Delete: DeleteForward(); e.Handled = true; return;
@@ -23282,7 +23469,7 @@ public sealed partial class DocumentView : Control
             {
                 // BE4 (body parity): insert at an incrementing position so multi-char text (paste / IME /
                 // model inserts like a citation string) keeps its order — a fixed insert index would reverse it.
-                nextBodyOffset = RevisionEditPlanner.InsertText(
+                nextBodyOffset = InsertTextAfterFlowBoundary(
                     p,
                     bodyOffset,
                     text,
@@ -23610,6 +23797,30 @@ public sealed partial class DocumentView : Control
             paragraph.Runs.RemoveAt(index + 1);
             index--;
         }
+    }
+
+    private static int InsertTextAfterFlowBoundary(
+        Paragraph paragraph, int offset, string text, RunFormatting formatting,
+        RevisionEditPlanner.InsertOptions options)
+    {
+        var position = 0;
+        var breakIndex = -1;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            if (position == offset && (run.IsPageBreak || run.IsColumnBreak))
+                breakIndex = index;
+            position += run.Text.Length;
+            if (position > offset) break;
+        }
+
+        if (breakIndex < 0 || text.Length == 0)
+            return RevisionEditPlanner.InsertText(paragraph, offset, text, formatting, options);
+
+        var inserted = new Paragraph();
+        RevisionEditPlanner.InsertText(inserted, 0, text, formatting, options);
+        paragraph.Runs.InsertRange(breakIndex + 1, inserted.Runs);
+        return offset + text.Length;
     }
 
     private static bool IsPlainTextRun(Run run) =>
@@ -27164,30 +27375,31 @@ public sealed partial class DocumentView : Control
     // ── AV-INSERT: Insert-tab inserts (page break / picture / shape / text box / symbol) ──────────
 
     /// <summary>
-    /// Insert a page break at the caret: an empty paragraph that forces a page break before it,
-    /// placed after the caret's block. Routed through the undo/redo bus, so a single undo removes it.
-    /// Mirrors the WPF host's <c>DocumentView.InsertPageBreak</c>.
+    /// Insert an inline page break at the body caret, replacing the selection as one undoable edit.
     /// </summary>
     public void InsertPageBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreatePageBreak());
+        InsertRunAtActiveCaret(Run.PageBreak(), "Insert Page Break");
     }
 
     /// <summary>
-    /// Insert a whole blank page after the caret block using the shared Word-compatible page-break pair.
+    /// Insert a blank page at the body selection as one undoable structural edit.
     /// </summary>
     public void InsertBlankPage()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlocksAfter(
-            _caret.Block,
-            DocumentOps.BuildBlankPage(),
-            "Insert Blank Page");
+        if (_editingSession.TryInsertBodyBlankPage(CurrentBodyTextRange(), out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
@@ -27202,18 +27414,19 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a column break after the caret block using the shared model command path.
+    /// Insert an inline column break at the body caret.
     /// </summary>
     public void InsertColumnBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateColumnBreak());
+        InsertRunAtActiveCaret(Run.ColumnBreak(), "Insert Column Break");
     }
 
     /// <summary>
-    /// Insert a section break after the caret block, inheriting the page settings of the section the
+    /// Insert a section break at the caret, inheriting the page settings of the section the
     /// caret is actually in (resolved via <see cref="PageSettingsSectionResolver"/>), not necessarily the
     /// document's final section, so the new section starts with the same layout as the text it was split
     /// out of -- and likewise inherits that section's effective header/footer (see
@@ -27223,15 +27436,20 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertSectionBreak(SectionBreakKind breakKind)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null ||
+            _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        var sectionIndex = CurrentPageSettingsSectionIndex();
+        var range = CurrentBodyTextRange();
+        var sectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(_doc, range.Normalize().Start.BlockIndex);
         var inheritedPage = PageSettingsSectionResolver.Resolve(_doc, sectionIndex);
         var inheritedHeadersFooters = DocumentOps.ResolveInheritedHeadersFooters(_doc, sectionIndex);
-        _editingSession.InsertBlockAfter(
-            _caret.Block,
-            DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters));
+        var section = DocumentOps.CreateSectionBreak(breakKind, inheritedPage, inheritedHeadersFooters).SectionBreak!;
+        if (_editingSession.TryInsertBodySectionBreak(range, section, out var result))
+        {
+            _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
+            _selectionAnchor = _caret;
+        }
     }
 
     /// <summary>
@@ -28633,7 +28851,9 @@ public sealed partial class DocumentView : Control
         InsertFieldRunAtActiveCaret(run);
     }
 
-    private void InsertFieldRunAtActiveCaret(Run run)
+    private void InsertFieldRunAtActiveCaret(Run run) => InsertRunAtActiveCaret(run, "Insert Field");
+
+    private void InsertRunAtActiveCaret(Run run, string label)
     {
         if (IsEditingLocked)
             return;
@@ -28733,7 +28953,7 @@ public sealed partial class DocumentView : Control
             }
 
             if (ownsUndoGroup)
-                bus.CommitUndoGroup("Insert Field");
+                bus.CommitUndoGroup(label);
             InvalidateVisual();
             Focus();
         }
@@ -29592,7 +29812,7 @@ public sealed partial class DocumentView : Control
     /// AV-INSERT2: Insert a Quick Part / AutoText snippet's text at the caret as ordinary, editable text
     /// (Word's Insert &gt; Quick Parts). A single-line snippet is inserted in place via the normal
     /// text-edit/undo path (<see cref="InsertText"/>); a multi-line snippet inserts its first line at the
-    /// caret and the remaining lines as fresh paragraphs after the caret's block, grouped into one undo. A
+    /// caret and splits the surrounding paragraph for the remaining lines, grouped into one undo. A
     /// null/empty snippet is a no-op. Mirrors the WPF host's Insert Quick Part.
     /// </summary>
     public void InsertQuickPartText(string text)
@@ -29600,26 +29820,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(text))
             return;
 
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        if (lines.Length == 1)
-        {
-            InsertText(lines[0]);
-            Focus();
-            return;
-        }
-
-        // Multi-line: first line into the caret paragraph, the rest as new paragraphs after the caret block.
-        _bus.BeginUndoGroup();
-        InsertText(lines[0]);
-        var index = Math.Clamp(_caret.Block + 1, 0, _doc.Blocks.Count);
-        for (var i = 1; i < lines.Length; i++)
-            _bus.Execute(new InsertParagraphCommand(index++, new Paragraph(lines[i])));
-        _bus.CommitUndoGroup("Insert Quick Part");
-
-        var last = Math.Clamp(index - 1, 0, Math.Max(0, _doc.Blocks.Count - 1));
-        _caret = new DocPosition(last, BlockLength(last));
-        _selectionAnchor = _caret;
-        Focus();
+        PasteNormalizedText(text, DocumentPasteTextKind.MergeFormatting, "Insert Quick Part");
     }
 
     // Resolve the body paragraph that should host a reference marker (footnote/endnote/cross-ref). Prefer
@@ -30540,6 +30741,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_hfCaret is not null)
+            return PasteHeaderFooterDocument(source);
         if (_shapeCaret is not null)
             return PasteShapeTextDocument(source);
         if (_nestedCaret is not null)
@@ -30614,6 +30817,76 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
+    private bool PasteHeaderFooterDocument(TextDocument source)
+    {
+        if (IsEditingLocked || source is null || source.Blocks.Count == 0
+            || source.Blocks.Any(block => block is not Paragraph)
+            || _hfCaret is not { } original
+            || ResolveHfStore(original.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { Table: null } story)
+            return false;
+
+        var selection = NormalizedHfSelection();
+        var startIndex = selection?.Start.ParagraphIndex ?? original.Target.ParaIdx;
+        var startOffset = selection?.Start.Offset ?? original.Offset;
+        if (startIndex < 0 || startIndex >= story.Paragraphs.Count
+            || !HfTypingIsAllowed(original.Target with { ParaIdx = startIndex }, startOffset))
+            return false;
+
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        var anchor = _hfSelectionAnchor;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            if (selection is not null && !TryDeleteHfSelection())
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                return false;
+            }
+            if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } destination)
+                throw new InvalidOperationException("The header/footer paste target could not be resolved.");
+            var atoms = HfAtoms(destination);
+            if (HfAtomIndexForOffset(atoms, caret.Offset).InsideField)
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                _hfCaret = original;
+                _hfSelectionAnchor = anchor;
+                return false;
+            }
+
+            var inserted = DocumentMerge.CloneBlocksForInsertion(_doc, source).Cast<Paragraph>().ToList();
+            if (TrackChangesEnabled)
+                foreach (var paragraph in inserted) MarkPastedBlockAsInserted(paragraph);
+            var prefix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, 0, caret.Offset, RevisionClonePolicy.Preserve);
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, caret.Offset, destination.PlainText.Length, RevisionClonePolicy.Preserve);
+            prefix.Runs.AddRange(inserted[0].Runs);
+            inserted[0] = prefix;
+            var last = inserted[^1];
+            var nextOffset = last.PlainText.Length;
+            last.Runs.AddRange(suffix.Runs);
+            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+                caret.Target.SectionIndex, caret.Target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
+                caret.Target.ParaIdx, 1, () => inserted));
+            _hfCaret = (caret.Target with { ParaIdx = caret.Target.ParaIdx + inserted.Count - 1 }, nextOffset);
+            _hfSelectionAnchor = null;
+            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _hfCaret = original;
+            _hfSelectionAnchor = anchor;
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
     private bool PasteShapeTextDocument(TextDocument source)
     {
         if (IsEditingLocked || source.Blocks.Count == 0 || source.Blocks.Any(block => block is not Paragraph)
@@ -30674,7 +30947,8 @@ public sealed partial class DocumentView : Control
         Focus();
     }
 
-    private bool PasteNormalizedText(string? clipboardText, DocumentPasteTextKind kind)
+    private bool PasteNormalizedText(
+        string? clipboardText, DocumentPasteTextKind kind, string? undoLabel = null)
     {
         if (IsEditingLocked)
             return false;
@@ -30683,7 +30957,7 @@ public sealed partial class DocumentView : Control
         if (!plan.HasText)
             return false;
         if (_nestedCaret is not null && plan.Lines.Count > 1)
-            return PasteNestedLines(plan.Lines, plan.UndoLabel);
+            return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
         _bus.BeginUndoGroup();
         try
@@ -30696,7 +30970,7 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            _bus.CommitUndoGroup(plan.UndoLabel);
+            _bus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {

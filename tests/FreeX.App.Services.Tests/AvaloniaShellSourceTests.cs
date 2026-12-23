@@ -1889,9 +1889,7 @@ public sealed class AvaloniaShellSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
-        source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
+        source.Should().Contain("MoveOrExtendActiveCellTo(target, extendSelection: false);");
         source.Should().Contain("var result = _session.CommitCellText(_formulaBox.Text ?? \"\", UseR1C1ReferenceStyle);");
         source.Should().Contain("if (_isOpening || _isSaving)");
         source.Should().Contain("UiText.Get(\"File_FinishSavingBeforeEditing\")");
@@ -2871,7 +2869,7 @@ public sealed class AvaloniaShellSourceTests
         parityCaptureSource.Should().Contain("private Task ShowEvaluateFormulaParityDialogAsync()");
         parityCaptureSource.Should().Contain("ShowEvaluateFormulaDialogAsync");
         parityCaptureSource.Should().Contain("EvaluateFormulaParityFixture.CreateSummary(_session.ActiveSheet.Id)");
-        evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.ActiveCell)");
+        evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSummary(_session.Workbook, _session.SelectedRange.Start)");
         evaluateFormulaSource.Should().Contain("EvaluateFormulaDialogPlanner.CreateSession(summary)");
         evaluateFormulaSource.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"EvaluateFormulaDialog\")");
         evaluateFormulaSource.Should().Contain("UiText.Get(EvaluateFormulaDialogPlanner.TitleKey)");
@@ -4767,9 +4765,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("var result = _session.IncreaseSelectedRangeIndent();");
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_IncreaseIndentFailed\"));");
         source.Should().Contain("RefreshShell(UiText.Format(\"MainLoc_IncreasedIndentStatusFormat\", rangeReference));");
-        source.Should().Contain("var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
-        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style)");
-        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth;");
+        source.Should().Contain("var indentPadding = GetCellIndentPadding(style, horizontalAlignment) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
+        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style, CellHAlign alignment)");
+        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth");
         // The indent insets from the side the text is anchored to: for a right-anchored (right-aligned
         // or RTL) cell the indent is added to the RIGHT margin, otherwise to the left.
         source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? 0 : scaledIndentPadding),");

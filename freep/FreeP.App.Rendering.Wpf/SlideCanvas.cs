@@ -29,6 +29,16 @@ namespace FreeP.App.Rendering.Wpf;
 /// </summary>
 public sealed partial class SlideCanvas : FrameworkElement
 {
+    private static TextDecorationCollection? RunDecorations(ResolvedRun run)
+    {
+        if (!run.Underline) return run.Strikethrough ? TextDecorations.Strikethrough : null;
+        if (!run.Strikethrough) return TextDecorations.Underline;
+        var decorations = new TextDecorationCollection();
+        foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
+        foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+        return decorations;
+    }
+
     public IReadOnlyDictionary<uint, PresentationVideoShapeAnimationState>? VideoShapeStates { get; set; }
 
     /// <summary>Paint slide-owned shapes only, while retaining template inheritance.</summary>
@@ -2048,8 +2058,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             numberSubstitution: null,
             textFormattingMode: TextFormattingMode.Display,
             pixelsPerDip: 1.0);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, ft.Text.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, ft.Text.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, ft.Text.Length);
         return ft;
     }
 
@@ -2171,10 +2180,8 @@ public sealed partial class SlideCanvas : FrameworkElement
                 ft.SetFontWeight(FontWeights.Bold, pos, len);
             if (run.Italic)
                 ft.SetFontStyle(FontStyles.Italic, pos, len);
-            if (run.Underline)
-                ft.SetTextDecorations(TextDecorations.Underline, pos, len);
-            if (run.Strikethrough)
-                ft.SetTextDecorations(TextDecorations.Strikethrough, pos, len);
+            if (RunDecorations(run) is { } decorations)
+                ft.SetTextDecorations(decorations, pos, len);
 
             ft.SetFontFamily(new FontFamily(run.FontFamily), pos, len);
             ft.SetFontSize(run.FontSizePt * (96.0 / 72.0), pos, len);
@@ -2435,8 +2442,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             System.Globalization.CultureInfo.CurrentUICulture,
             flowDirection, typeface, emPx, brush,
             numberSubstitution: null, textFormattingMode: TextFormattingMode.Display, pixelsPerDip: 1.0);
-        if (run.Underline)     ft.SetTextDecorations(TextDecorations.Underline, 0, txt.Length);
-        if (run.Strikethrough) ft.SetTextDecorations(TextDecorations.Strikethrough, 0, txt.Length);
+        if (RunDecorations(run) is { } decorations) ft.SetTextDecorations(decorations, 0, txt.Length);
         if (maxWidth > 0) ft.MaxTextWidth = maxWidth;
         return ft;
     }

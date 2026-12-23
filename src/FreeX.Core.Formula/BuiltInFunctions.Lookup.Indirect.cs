@@ -417,8 +417,23 @@ public static partial class BuiltInFunctions
             return false;
         }
 
-        refText = ToText(args[0]).Trim();
-        useA1 = args.Count < 2 || args[1] is BlankValue || ToBool(args[1]);
+        refText = ToText(args[0]);
+        // An omitted argument list entry or a referenced blank is FALSE. Only an
+        // absent second argument defaults to A1 notation. Excel also accepts the
+        // logical text literals TRUE and FALSE here.
+        if (args.Count > 1 && !TryDirectLogicalBool(args[1], out useA1))
+        {
+            error = ErrorValue.Value;
+            return false;
+        }
+        // Excel accepts trailing spaces and spaces around the range operator,
+        // but a leading space is not part of a valid INDIRECT reference.
+        if (refText.StartsWith(' '))
+        {
+            error = ErrorValue.Ref;
+            return false;
+        }
+        refText = refText.TrimEnd(' ');
         int bangIdx = FindSheetQualifierBangIndex(refText);
         if (bangIdx >= 0)
         {
@@ -436,8 +451,14 @@ public static partial class BuiltInFunctions
                 sheetName = sheetPart;
             }
 
-            refText = refText[(bangIdx + 1)..];
+            refText = refText[(bangIdx + 1)..].TrimStart(' ');
         }
+
+        // Spaces surrounding the range operator are accepted by Excel. Keep
+        // spaces elsewhere intact so malformed cell addresses still fail.
+        int colon = refText.IndexOf(':');
+        if (colon >= 0 && colon == refText.LastIndexOf(':'))
+            refText = refText[..colon].TrimEnd(' ') + ":" + refText[(colon + 1)..].TrimStart(' ');
 
         return true;
     }
