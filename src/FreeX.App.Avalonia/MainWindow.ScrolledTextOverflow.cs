@@ -144,7 +144,7 @@ public sealed partial class MainWindow
             var baseSize = Math.Max(1, ToWorksheetDisplayFontSize(style?.FontSize) * zoom);
             IReadOnlyList<ResolvedCellTextRun>? runs = null;
             if (sheet.RichTextRuns.TryGetValue(address, out var rawRuns))
-                runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom);
+                runs = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoom, cell.DisplayText);
             var materialization = CellTextMaterializationPlanner.Plan(cell.DisplayText, false, style, baseSize, runs,
                 CellTextMaterializationProfile.Avalonia);
             var formatted = new FormattedText(cell.DisplayText, System.Globalization.CultureInfo.CurrentCulture, flow,
@@ -155,7 +155,7 @@ public sealed partial class MainWindow
             var sourceWidth = LogicalColumnWidth(sourceCol);
             var sourceLeft = fromLeft ? edge - distance : edge + distance - sourceWidth;
             var padding = CellTextHorizontalPadding * zoom;
-            var indent = GetCellIndentPadding(style) * zoom;
+            var indent = GetCellIndentPadding(style, alignment) * zoom;
             var textLeft = alignment switch
             {
                 CellHAlign.Right => sourceLeft + sourceWidth - padding - indent - textWidth,

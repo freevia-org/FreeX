@@ -39,7 +39,7 @@ public static class ChartStockDataTablePlanner
             foreach (var dimension in dimensions)
             {
                 var value = dimension.Values is { } values && point < values.Count ? values[point] : null;
-                row.Add(value is not { } number ? string.Empty
+                row.Add(value is not { } number || !double.IsFinite(number) ? string.Empty
                     : dimension.Display is { } display && point < display.Count ? display[point]
                     : ChartDataLabelTextPlanner.FormatAxisValue(chart.DataLabelNumberFormat, number, chart.DataLabelNumberFormatCode));
             }

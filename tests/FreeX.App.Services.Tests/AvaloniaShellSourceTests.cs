@@ -4765,9 +4765,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("var result = _session.IncreaseSelectedRangeIndent();");
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_IncreaseIndentFailed\"));");
         source.Should().Contain("RefreshShell(UiText.Format(\"MainLoc_IncreasedIndentStatusFormat\", rangeReference));");
-        source.Should().Contain("var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
-        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style)");
-        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth;");
+        source.Should().Contain("var indentPadding = GetCellIndentPadding(style, horizontalAlignment) + GetPivotRowLabelTextPadding(address.Row, address.Col);");
+        source.Should().Contain("private static double GetCellIndentPadding(CellStyle? style, CellHAlign alignment)");
+        source.Should().Contain("Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth");
         // The indent insets from the side the text is anchored to: for a right-anchored (right-aligned
         // or RTL) cell the indent is added to the RIGHT margin, otherwise to the left.
         source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? 0 : scaledIndentPadding),");

@@ -7411,7 +7411,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     cell.Text, Brushes.Transparent, foreground, textAlignment,
                     MapCellVerticalAlignment(verticalAlignment), style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap,
                     weight, fontStyle, fontSize, textDecorations, false,
-                    indentPadding: GetCellIndentPadding(style),
+                    indentPadding: GetCellIndentPadding(style, horizontalAlignment),
                     textRotation: style?.TextRotation ?? 0,
                     style: textStyle, showGridlines: false, cellWidth: cellWidth, cellHeight: cellHeight,
                     horizontalAlignment: horizontalAlignment, verticalAlignmentModel: verticalAlignment,
@@ -7932,7 +7932,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IReadOnlyList<ResolvedCellTextRun>? richRuns = null;
             if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawOverflowRuns))
             {
-                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
             }
             var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
             var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
@@ -7972,12 +7972,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : (Width: textWidth, Height: textHeight);
             var overflowExtentWidth = overflowExtent.Width;
             textHeight = overflowExtent.Height;
-            var indent = GetCellIndentPadding(style) * zoomFactor;
             var horizontalPadding = CellTextHorizontalPadding * zoomFactor;
             var effectiveAlignment = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
                 CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style?.HorizontalAlignment ?? CellHAlign.General, cell.RawValue),
                 isNumeric: false,
                 flowDirection == FlowDirection.RightToLeft);
+            var indent = GetCellIndentPadding(style, effectiveAlignment) * zoomFactor;
             var textLeft = effectiveAlignment switch
             {
                 CellHAlign.Right => left + colWidth - horizontalPadding - indent - overflowExtentWidth,
@@ -8204,16 +8204,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal static IReadOnlyList<ResolvedCellTextRun> ResolveWorksheetRichRuns(
-        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
+        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor, string? displayText = null)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
         var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
+        var scaled = CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
                 BaseFontSize = ToWorksheetDisplayFontSize(run.BaseFontSize) * zoomFactor
             }).ToArray();
+        return displayText is null ? scaled : FormattedRichTextRuns.Resolve(displayText, style.NumberFormat, scaled) ?? Array.Empty<ResolvedCellTextRun>();
     }
 
     /// <summary>
@@ -10227,7 +10228,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontSize = ToWorksheetDisplayFontSize(style?.FontSize);
         var fontFamily = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme);
         var textDecorations = BuildTextDecorations(style);
-        var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);
+        var indentPadding = GetCellIndentPadding(style, horizontalAlignment) + GetPivotRowLabelTextPadding(address.Row, address.Col);
         var textRotation = style?.TextRotation ?? CellStyle.Default.TextRotation;
 
         // Highlight and color-scale rules are already baked into cell.Style (fill/font) by the
@@ -10245,7 +10246,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (cell.ConditionalDataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.DisplayText) &&
             _session.ActiveSheet.RichTextRuns.TryGetValue(textSourceAddress, out var rawRuns))
         {
-            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
         }
 
         // A zero-width bar has no paint instruction, but Show Bar Only still hides the value.
@@ -13417,8 +13418,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // the continuation from the cell edge.
         var scaledCellEdgePadding = horizontalPadding * zoomFactor;
         var scaledHorizontalPadding = Math.Max(0, scaledCellEdgePadding - scaledBorderThickness);
-        var scaledIndentPadding = horizontalAlignment == CellHAlign.Justify
-            ? 0 : indentPadding * zoomFactor;
+        var scaledIndentPadding = indentPadding * zoomFactor;
 
         if (CellTextOrientationLayoutPlanner.IsStackedTextRotation(textRotation) && richRuns is { Count: > 0 })
             richRuns = string.Concat(richRuns.Select(run => run.Text)) == text
@@ -14482,8 +14482,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return menuItem;
     }
 
-    private static double GetCellIndentPadding(CellStyle? style) =>
-        style is null ? 0 : Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth;
+    // Center, Justify, Distributed and Fill ignore the cell's indent level.
+    // Pivot adornment space is added separately by the worksheet renderer.
+    private static double GetCellIndentPadding(CellStyle? style, CellHAlign alignment) =>
+        style is not null && alignment is CellHAlign.General or CellHAlign.Left or CellHAlign.Right
+            ? Math.Clamp(style.IndentLevel, 0, 15) * CellIndentLevelWidth
+            : 0;
 
     private static TextDecorationCollection? BuildTextDecorations(CellStyle? style)
     {

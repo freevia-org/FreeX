@@ -7711,7 +7711,8 @@ public sealed partial class DocumentView : Control
                 || !SamePaperSize(section.Page, sections[index + 1].Page)).All(valid => valid))
             && sections.Any(section => !SamePaperSize(section.Page, _doc.Page)
                 || ColumnLayoutDiffers(section.Page, _doc.Page)
-                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween))
+                || section.Page.ColumnsLineBetween != _doc.Page.ColumnsLineBetween
+                || HorizontalMarginsDiffer(section.Page, _doc.Page)))
         {
             var options = DocumentViewLayoutOptions.AvaloniaDefault;
             var baseSize = LayoutPaperSize(_doc.Page);
@@ -8188,27 +8189,68 @@ public sealed partial class DocumentView : Control
 
         var sections = ComputePageSectionMap(_pageCount);
         var offsets = new double[_pageCount];
+        static double Offset(PageSettings settings, int page)
+        {
+            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
+            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
+            return pageLeft - baseLeft;
+        }
         for (var page = 0; page < offsets.Length; page++)
         {
             var settings = sections[page].PageSettings;
-            if (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01)
+            // Without a section stack, multi-column layout uses the document's geometry.
+            if (_surfacePlan.PageStack is null &&
+                (settings.ColumnCount > 1 || Math.Abs(settings.WidthPt - _doc.Page.WidthPt) >= 0.01))
                 settings = _doc.Page;
-            var (baseLeft, _, _, _) = PageLayout.MarginsDip(settings, mirrorMargins: true);
-            var (pageLeft, _, _, _) = PageLayout.MarginsDip(settings, page, mirrorMargins: true);
-            offsets[page] = pageLeft - baseLeft;
+            offsets[page] = Offset(settings, page);
         }
 
-        if (offsets.All(offset => Math.Abs(offset) < 0.01))
+        var sectionOffsets = _continuousColumnFlow
+            ? _layoutSections.Select(section => Enumerable.Range(0, _pageCount)
+                .Select(page => Offset(section.Page, page)).ToArray()).ToArray()
+            : [];
+        if (offsets.All(offset => Math.Abs(offset) < 0.01) &&
+            sectionOffsets.All(section => section.All(offset => Math.Abs(offset) < 0.01)))
             return;
 
-        TransformLayoutCoordinates((x, y) =>
+        int PageAt(double y) => Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
+        var segments = _continuousColumnFlow
+            ? Enumerable.Range(0, _pageCount).Select(page => _flowSegmentTops
+                .Where(entry => entry.Key.Page == LogicalBodyPageForPhysicalPage(page))
+                .OrderBy(entry => entry.Value).ThenBy(entry => entry.Key.Section)
+                .Select(entry => (Top: entry.Value, Section: entry.Key.Section)).ToArray()).ToArray()
+            : [];
+
+        Point Move(double x, double y)
         {
-            var page = Math.Clamp(_surfacePlan.PageIndexFromPageSpaceY(y), 0, offsets.Length - 1);
-            return new Point(x + offsets[page], y);
-        }, mirroredMargins: true);
+            var page = PageAt(y);
+            var offset = offsets[page];
+            if (_continuousColumnFlow)
+            {
+                var localY = y - _surfacePlan.PageTopDip(page);
+                if (_slotBodySections.TryGetValue(LogicalBodyPageForPhysicalPage(page), out var firstSection))
+                    offset = sectionOffsets[firstSection][page];
+                foreach (var segment in segments[page])
+                    if (localY >= segment.Top - 0.01)
+                        offset = sectionOffsets[segment.Section][page];
+            }
+            return new Point(x + offset, y);
+        }
+
+        Point MoveForBlock(double x, double y, int block)
+        {
+            if (!_continuousColumnFlow || block < 0 || block >= _bodyBlockSectionAssignments.Length)
+                return Move(x, y);
+            var section = Math.Clamp(_bodyBlockSectionAssignments[block], 0, sectionOffsets.Length - 1);
+            return new Point(x + sectionOffsets[section][PageAt(y)], y);
+        }
+
+        TransformLayoutCoordinates(Move, mirroredMargins: true, moveForBlock: MoveForBlock);
     }
 
-    private void TransformLayoutCoordinates(Func<double, double, Point> Move, bool mirroredMargins = false)
+    private void TransformLayoutCoordinates(
+        Func<double, double, Point> Move, bool mirroredMargins = false,
+        Func<double, double, int, Point>? moveForBlock = null)
     {
         bool IsPageAnchored(int block, int run)
         {
@@ -8224,14 +8266,14 @@ public sealed partial class DocumentView : Control
 
         Point MoveOwned(double x, double y, int block, int run)
         {
-            var point = Move(x, y);
+            var point = moveForBlock?.Invoke(x, y, block) ?? Move(x, y);
             return IsPageAnchored(block, run) ? new Point(x, point.Y) : point;
         }
 
 
-        Rect MoveRect(Rect rect)
+        Rect MoveRect(Rect rect, int block = -1)
         {
-            var point = Move(rect.X, rect.Y);
+            var point = moveForBlock?.Invoke(rect.X, rect.Y, block) ?? Move(rect.X, rect.Y);
             return new Rect(point.X, point.Y, rect.Width, rect.Height);
         }
 
@@ -8241,7 +8283,7 @@ public sealed partial class DocumentView : Control
         var placed = _placed
             .Select(item =>
             {
-                var point = Move(item.X, item.Y);
+                var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
                 return item with { X = point.X, Y = point.Y };
             })
             .ToList();
@@ -8267,7 +8309,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _automaticHyphenGlyphs.Count; i++)
         {
             var item = _automaticHyphenGlyphs[i];
-            var point = Move(item.X, item.Y);
+            var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
             _automaticHyphenGlyphs[i] = item with { X = point.X, Y = point.Y };
         }
 
@@ -8286,7 +8328,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _images.Count; i++)
         {
             var item = _images[i];
-            _images[i] = (MoveRect(item.Rect), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
+            _images[i] = (MoveRect(item.Rect, item.BlockIndex), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
         }
 
         for (var i = 0; i < _floatingImages.Count; i++)
@@ -8300,7 +8342,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _cellHits.Count; i++)
         {
             var item = _cellHits[i];
-            _cellHits[i] = (MoveRect(item.Rect), item.Block, item.Row, item.Col);
+            _cellHits[i] = (MoveRect(item.Rect, item.Block), item.Block, item.Row, item.Col);
         }
 
         for (var i = 0; i < _shapeTextCaretStops.Count; i++)
@@ -11055,6 +11097,19 @@ public sealed partial class DocumentView : Control
 
     private static bool SamePaperSize(PageSettings first, PageSettings second) =>
         Math.Abs(first.WidthPt - second.WidthPt) < 0.01 && Math.Abs(first.HeightPt - second.HeightPt) < 0.01;
+
+    private bool HorizontalMarginsDiffer(PageSettings first, PageSettings second)
+    {
+        var mirrored = _doc.Page.MirrorMargins;
+        for (var page = 0; page < (mirrored ? 2 : 1); page++)
+        {
+            var a = PageLayout.MarginsDip(first, page, mirrored);
+            var b = PageLayout.MarginsDip(second, page, mirrored);
+            if (Math.Abs(a.Left - b.Left) >= 0.01 || Math.Abs(a.Right - b.Right) >= 0.01)
+                return true;
+        }
+        return false;
+    }
 
     private static bool ColumnLayoutDiffers(PageSettings first, PageSettings second) =>
         first.ColumnCount != second.ColumnCount
@@ -29757,7 +29812,7 @@ public sealed partial class DocumentView : Control
     /// AV-INSERT2: Insert a Quick Part / AutoText snippet's text at the caret as ordinary, editable text
     /// (Word's Insert &gt; Quick Parts). A single-line snippet is inserted in place via the normal
     /// text-edit/undo path (<see cref="InsertText"/>); a multi-line snippet inserts its first line at the
-    /// caret and the remaining lines as fresh paragraphs after the caret's block, grouped into one undo. A
+    /// caret and splits the surrounding paragraph for the remaining lines, grouped into one undo. A
     /// null/empty snippet is a no-op. Mirrors the WPF host's Insert Quick Part.
     /// </summary>
     public void InsertQuickPartText(string text)
@@ -29765,26 +29820,7 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(text))
             return;
 
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        if (lines.Length == 1)
-        {
-            InsertText(lines[0]);
-            Focus();
-            return;
-        }
-
-        // Multi-line: first line into the caret paragraph, the rest as new paragraphs after the caret block.
-        _bus.BeginUndoGroup();
-        InsertText(lines[0]);
-        var index = Math.Clamp(_caret.Block + 1, 0, _doc.Blocks.Count);
-        for (var i = 1; i < lines.Length; i++)
-            _bus.Execute(new InsertParagraphCommand(index++, new Paragraph(lines[i])));
-        _bus.CommitUndoGroup("Insert Quick Part");
-
-        var last = Math.Clamp(index - 1, 0, Math.Max(0, _doc.Blocks.Count - 1));
-        _caret = new DocPosition(last, BlockLength(last));
-        _selectionAnchor = _caret;
-        Focus();
+        PasteNormalizedText(text, DocumentPasteTextKind.MergeFormatting, "Insert Quick Part");
     }
 
     // Resolve the body paragraph that should host a reference marker (footnote/endnote/cross-ref). Prefer
@@ -30705,6 +30741,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_hfCaret is not null)
+            return PasteHeaderFooterDocument(source);
         if (_shapeCaret is not null)
             return PasteShapeTextDocument(source);
         if (_nestedCaret is not null)
@@ -30779,6 +30817,77 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
+    private bool PasteHeaderFooterDocument(TextDocument source)
+    {
+        if (IsEditingLocked || source is null || source.Blocks.Count == 0
+            || source.Blocks.Any(block => block is not Paragraph)
+            || _hfCaret is not { } original
+            || ResolveHfStore(original.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, original.Target.Slot) is not { } story)
+            return false;
+
+        var selection = NormalizedHfSelection();
+        var startIndex = selection?.Start.ParagraphIndex ?? original.Target.ParaIdx;
+        var startOffset = selection?.Start.Offset ?? original.Offset;
+        if (startIndex < 0 || startIndex >= story.Paragraphs.Count
+            || !HeaderFooterTableParagraphMap.CanSplice(story, startIndex, 1)
+            || !HfTypingIsAllowed(original.Target with { ParaIdx = startIndex }, startOffset))
+            return false;
+
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        var anchor = _hfSelectionAnchor;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            if (selection is not null && !TryDeleteHfSelection())
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                return false;
+            }
+            if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } destination)
+                throw new InvalidOperationException("The header/footer paste target could not be resolved.");
+            var atoms = HfAtoms(destination);
+            if (HfAtomIndexForOffset(atoms, caret.Offset).InsideField)
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                _hfCaret = original;
+                _hfSelectionAnchor = anchor;
+                return false;
+            }
+
+            var inserted = DocumentMerge.CloneBlocksForInsertion(_doc, source).Cast<Paragraph>().ToList();
+            if (TrackChangesEnabled)
+                foreach (var paragraph in inserted) MarkPastedBlockAsInserted(paragraph);
+            var prefix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, 0, caret.Offset, RevisionClonePolicy.Preserve);
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(
+                destination, caret.Offset, destination.PlainText.Length, RevisionClonePolicy.Preserve);
+            prefix.Runs.AddRange(inserted[0].Runs);
+            inserted[0] = prefix;
+            var last = inserted[^1];
+            var nextOffset = last.PlainText.Length;
+            last.Runs.AddRange(suffix.Runs);
+            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+                caret.Target.SectionIndex, caret.Target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(caret.Target.Slot),
+                caret.Target.ParaIdx, 1, () => inserted));
+            _hfCaret = (caret.Target with { ParaIdx = caret.Target.ParaIdx + inserted.Count - 1 }, nextOffset);
+            _hfSelectionAnchor = null;
+            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _hfCaret = original;
+            _hfSelectionAnchor = anchor;
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
     private bool PasteShapeTextDocument(TextDocument source)
     {
         if (IsEditingLocked || source.Blocks.Count == 0 || source.Blocks.Any(block => block is not Paragraph)
@@ -30839,7 +30948,8 @@ public sealed partial class DocumentView : Control
         Focus();
     }
 
-    private bool PasteNormalizedText(string? clipboardText, DocumentPasteTextKind kind)
+    private bool PasteNormalizedText(
+        string? clipboardText, DocumentPasteTextKind kind, string? undoLabel = null)
     {
         if (IsEditingLocked)
             return false;
@@ -30848,7 +30958,7 @@ public sealed partial class DocumentView : Control
         if (!plan.HasText)
             return false;
         if (_nestedCaret is not null && plan.Lines.Count > 1)
-            return PasteNestedLines(plan.Lines, plan.UndoLabel);
+            return PasteNestedLines(plan.Lines, undoLabel ?? plan.UndoLabel);
 
         _bus.BeginUndoGroup();
         try
@@ -30861,7 +30971,7 @@ public sealed partial class DocumentView : Control
                     InsertText(plan.Lines[i]);
             }
 
-            _bus.CommitUndoGroup(plan.UndoLabel);
+            _bus.CommitUndoGroup(undoLabel ?? plan.UndoLabel);
         }
         catch
         {

@@ -250,7 +250,9 @@ public sealed partial class FormulaEvaluator
                     AddRangeValues(expandedArgs, values, preservesReferenceProvenance);
                 }
             }
-            else if (arg is StringNode directText && isDirectTextCoercingAggregate)
+            // WEEKNUM resolves a literal text argument differently from a text
+            // cell in a 1904-date-system workbook. Preserve its provenance.
+            else if (arg is StringNode directText && (isDirectTextCoercingAggregate || functionName == "WEEKNUM"))
             {
                 expandedArgs.Add(new DirectTextLiteralValue(directText.Value));
             }
