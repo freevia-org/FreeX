@@ -7632,6 +7632,7 @@ public sealed partial class DocumentView : Control
 
     private void Relayout(double width)
     {
+        _lineEdgeCaret = null;
         _bidiRevisionColors = null;
         _verticalWrapOffsetForLine = null;
         _pageFlowProjected = false;
@@ -21269,6 +21270,11 @@ public sealed partial class DocumentView : Control
             rect = NestedCaretRect() ?? default;
             return rect.Height > 0;
         }
+        if (_lineEdgeCaret is { } edge && edge.Position == _caret && edge.Cell == _cellCaret)
+        {
+            rect = edge.Rect;
+            return true;
+        }
         // AV-TBL: when the caret is inside a cell, search by cell address + para-offset instead of
         // block+glyph-offset. This is robust after model edits (which invalidate glyph offsets).
         if (_cellCaret is { } cc)
@@ -22136,6 +22142,7 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        _lineEdgeCaret = null;
 
         Focus();
         var point = e.GetPosition(this);
@@ -22852,6 +22859,9 @@ public sealed partial class DocumentView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.Key is not (Key.Home or Key.End)
+            || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+            _lineEdgeCaret = null;
         if (e.Key == Key.OemPlus && e.KeyModifiers == KeyModifiers.Alt)
         { BeginNewEquation(); e.Handled = true; return; }
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && SelectedEquation() is not null)
@@ -31402,26 +31412,57 @@ public sealed partial class DocumentView : Control
         CaretMoved?.Invoke();
     }
 
-    private void MoveToLineEdge(bool toStart, bool extend)
+    private (DocPosition Position, (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? Cell, Rect Rect)? _lineEdgeCaret;
+
+    internal void MoveToLineEdge(bool toStart, bool extend)
     {
-        // AV-TBL: Home/End within a cell moves to start/end of the current cell paragraph.
+        var cell = _cellCaret;
+        var target = toStart ? 0 : cell is { } c
+            ? GetCellParagraph(c.TableBlock, c.Row, c.Col, c.ParaIdx) is { } p ? ParaCells(p).Count : 0
+            : CurrentLength();
+        Rect? edgeRect = null;
+        if (TryGetCaretRect(out var caretRect))
+        {
+            var line = _placed.Where(g => g.Block == _caret.Block
+                && (cell is { } activeCell
+                    ? g.CellRow == activeCell.Row && g.CellCol == activeCell.Col && g.CellParaIdx == activeCell.ParaIdx
+                    : !g.IsCell)
+                && Math.Abs(g.Y - caretRect.Y) < 0.5
+                && !g.IsTextElementContinuation && (g.Sentinel || g.W > 0)).ToArray();
+            if (line.Length > 0)
+            {
+                int Offset(PlacedChar g) => cell is null ? g.Offset : g.CellParaOffset;
+                var first = line.OrderBy(Offset).First();
+                var last = line.OrderBy(g => Offset(g) + (g.Sentinel ? 0 : g.TextElement?.Length ?? 1)).Last();
+                var glyph = toStart ? first : last;
+                target = Offset(glyph) + (toStart || glyph.Sentinel ? 0 : glyph.TextElement?.Length ?? 1);
+                var limit = cell is { } cellPos
+                    ? GetCellParagraph(cellPos.TableBlock, cellPos.Row, cellPos.Col, cellPos.ParaIdx) is { } para
+                        ? ParaCells(para).Count : 0
+                    : CurrentLength();
+                target = Math.Clamp(target, 0, limit);
+                var x = toStart || glyph.Sentinel ? glyph.CaretX : glyph.IsRightToLeft ? glyph.X : glyph.X + glyph.W;
+                edgeRect = new Rect(x, glyph.Y, 1.5, glyph.LineHeight);
+            }
+        }
+        if (extend)
+        {
+            _selectionAnchor ??= _caret;
+            _cellAnchor ??= cell;
+        }
         if (_cellCaret is { } cc)
         {
-            var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
-            var len = para != null ? ParaCells(para).Count : 0;
-            var newOffset = toStart ? 0 : len;
-            _cellCaret = cc with { Offset = newOffset };
-            _cellAnchor = _cellCaret;
-            _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, newOffset));
-            _selectionAnchor = _caret;
-            InvalidateVisual();
-            CaretMoved?.Invoke();
-            return;
+            _cellCaret = cc with { Offset = target };
+            _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, target));
         }
-
-        _caret = _caret with { Offset = toStart ? 0 : CurrentLength() };
+        else
+            _caret = _caret with { Offset = target };
         if (!extend)
+        {
+            _cellAnchor = _cellCaret;
             _selectionAnchor = _caret;
+        }
+        _lineEdgeCaret = edgeRect is { } rect ? (_caret, _cellCaret, rect) : null;
         InvalidateVisual();
         CaretMoved?.Invoke();
     }
