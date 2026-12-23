@@ -149,6 +149,7 @@ public sealed class PresentationReviewWorkflowSessionCommentUndoTests
             IsResolved = true,
             ResolvedDateTime = resolvedAt,
             ResolvedBy = "Reviewer",
+            NativeMetadata = new SlideCommentNativeMetadata { Status = "closed", Title = "Imported task" },
         });
         var before = Snapshot(slide.Comments[0]);
         session.SelectedCommentIndex = 0;
@@ -156,6 +157,8 @@ public sealed class PresentationReviewWorkflowSessionCommentUndoTests
         session.ReopenSelectedComment();
 
         slide.Comments[0].IsResolved.Should().BeFalse();
+        slide.Comments[0].NativeMetadata.Status.Should().Be("active");
+        slide.Comments[0].NativeMetadata.Title.Should().Be("Imported task");
         editor.CanUndo.Should().BeTrue();
 
         editor.Undo();
@@ -164,11 +167,14 @@ public sealed class PresentationReviewWorkflowSessionCommentUndoTests
             "undo of Reopen must restore the exact pre-reopen (resolved) comment");
         slide.Comments[0].IsResolved.Should().BeTrue();
         slide.Comments[0].ResolvedBy.Should().Be("Reviewer");
+        slide.Comments[0].NativeMetadata.Status.Should().Be("closed");
+        slide.Comments[0].NativeMetadata.Title.Should().Be("Imported task");
 
         editor.CanRedo.Should().BeTrue();
         editor.Redo();
 
         slide.Comments[0].IsResolved.Should().BeFalse();
+        slide.Comments[0].NativeMetadata.Status.Should().Be("active");
     }
 
     [Fact]
