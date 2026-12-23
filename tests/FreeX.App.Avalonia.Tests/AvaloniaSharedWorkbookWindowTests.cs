@@ -554,6 +554,109 @@ public sealed class AvaloniaSharedWorkbookWindowTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Quit_HiddenDirtyDocument_PromptsOnVisibleWindowAndCancelKeepsDocumentsOpen()
+    {
+        await Session.Dispatch(async () =>
+        {
+            CloseRegisteredWorkbookWindows();
+            var first = new MainWindow([]);
+            var hidden = new MainWindow([]);
+            Show(first);
+            Show(hidden);
+
+            try
+            {
+                first.Session.CommitCellText("visible dirty document").Success.Should().BeTrue();
+                hidden.Session.CommitCellText("hidden dirty document").Success.Should().BeTrue();
+                MainWindow.WindowRegistryForTest.Hide(hidden).Should().BeTrue();
+                hidden.IsVisible.Should().BeFalse();
+
+                var quit = first.TryQuitApplicationAsyncForTest();
+                await DrainInputAsync();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookDiscardButton");
+                await DrainInputAsync();
+
+                // A hidden window cannot own a modal dialog. Its document's prompt belongs
+                // to the visible window that initiated Quit.
+                first.OwnedWindows.Should().ContainSingle();
+                hidden.OwnedWindows.Should().BeEmpty();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookCancelButton");
+                await DrainInputAsync();
+                await quit;
+
+                first.IsVisible.Should().BeTrue();
+                hidden.IsVisible.Should().BeFalse();
+                MainWindow.WindowRegistryForTest.HiddenWindows.Should().Contain(hidden);
+                first.Session.IsDirty.Should().BeTrue();
+                hidden.Session.IsDirty.Should().BeTrue();
+            }
+            finally
+            {
+                first.AllowCloseWithoutDirtyPromptForParityCapture();
+                hidden.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (first.IsVisible)
+                    first.Close();
+                hidden.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Quit_HiddenDirtyDocument_CancelledSaveAsRestoresHiddenState()
+    {
+        await Session.Dispatch(async () =>
+        {
+            CloseRegisteredWorkbookWindows();
+            var first = new MainWindow([]);
+            var hidden = new MainWindow([]);
+            Show(first);
+            Show(hidden);
+            bool? visibleDuringPicker = null;
+            hidden.WorkbookSaveAsPickerOverrideForTest = _ =>
+            {
+                visibleDuringPicker = hidden.IsVisible;
+                return Task.FromResult<MainWindow.WorkbookSaveAsPickerSelection?>(null);
+            };
+
+            try
+            {
+                first.Session.CommitCellText("visible dirty document").Success.Should().BeTrue();
+                hidden.Session.CommitCellText("hidden dirty document").Success.Should().BeTrue();
+                MainWindow.WindowRegistryForTest.Hide(hidden).Should().BeTrue();
+
+                var quit = first.TryQuitApplicationAsyncForTest();
+                await DrainInputAsync();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookDiscardButton");
+                await DrainInputAsync();
+                first.OwnedWindows.Should().ContainSingle();
+                ClickDirtyWorkbookButton(first.OwnedWindows.Single(), "DirtyWorkbookSaveButton");
+                await DrainInputAsync();
+                await quit;
+
+                visibleDuringPicker.Should().BeTrue("the hidden workbook must be available to its Save As picker");
+                first.IsVisible.Should().BeTrue();
+                hidden.IsVisible.Should().BeFalse();
+                MainWindow.WindowRegistryForTest.HiddenWindows.Should().Contain(hidden);
+                first.Session.IsDirty.Should().BeTrue();
+                hidden.Session.IsDirty.Should().BeTrue();
+            }
+            finally
+            {
+                hidden.WorkbookSaveAsPickerOverrideForTest = null;
+                first.AllowCloseWithoutDirtyPromptForParityCapture();
+                hidden.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (first.IsVisible)
+                    first.Close();
+                hidden.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static void ClickDirtyWorkbookButton(Window dialog, string automationId)
     {
         var button = dialog.GetVisualDescendants().OfType<Button>()
