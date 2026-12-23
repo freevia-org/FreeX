@@ -186,7 +186,7 @@ public static class PresentationAnimationCommandPlanner
                 return RemoveSelectedShapeAnimations(editor);
 
             case PresentationAnimationCommandIntentKind.SetTrigger:
-                return TryApplyToSelectedShapeAnimation(editor, animation =>
+                return TryApplyToSelectedShapeAnimations(editor, animation =>
                 {
                     if (!TryParseTrigger(selectedValue, out var trigger))
                     {
@@ -199,7 +199,7 @@ public static class PresentationAnimationCommandPlanner
                 });
 
             case PresentationAnimationCommandIntentKind.SetDuration:
-                return TryApplyToSelectedShapeAnimation(editor, animation =>
+                return TryApplyToSelectedShapeAnimations(editor, animation =>
                 {
                     if (!FreePRibbonChoiceCatalog.TryResolve(
                             selectedValue,
@@ -216,7 +216,7 @@ public static class PresentationAnimationCommandPlanner
                 });
 
             case PresentationAnimationCommandIntentKind.SetDelay:
-                return TryApplyToSelectedShapeAnimation(editor, animation =>
+                return TryApplyToSelectedShapeAnimations(editor, animation =>
                 {
                     if (!FreePRibbonChoiceCatalog.TryResolve(
                             selectedValue,
@@ -703,23 +703,46 @@ public static class PresentationAnimationCommandPlanner
 
     private static bool RemoveSelectedShapeAnimations(EditingSession editor)
     {
-        if (!TryGetSelectedShapeId(editor, out uint shapeId))
-        {
-            return false;
-        }
-
+        var selected = editor.SelectedShapeIds.ToHashSet();
         var animations = editor.CurrentSlideAnimations;
-        var removed = false;
+        var commands = new List<IPresentationCommand>();
         for (int i = animations.Count - 1; i >= 0; i--)
         {
-            if (animations[i].ShapeId == shapeId)
-            {
-                editor.RemoveAnimation(i);
-                removed = true;
-            }
+            if (selected.Contains(animations[i].ShapeId))
+                commands.Add(new RemoveShapeAnimationCommand(editor.CurrentSlideIndex, i));
         }
 
-        return removed;
+        return ExecuteAnimationCommands(editor, "Remove Animations", commands);
+    }
+
+    private static bool TryApplyToSelectedShapeAnimations(
+        EditingSession editor, Func<ShapeAnimation, ShapeAnimation?> update)
+    {
+        var remaining = editor.SelectedShapeIds.ToHashSet();
+        var animations = editor.CurrentSlideAnimations;
+        var commands = new List<IPresentationCommand>();
+        for (int i = animations.Count - 1; i >= 0 && remaining.Count > 0; i--)
+        {
+            if (!remaining.Remove(animations[i].ShapeId))
+                continue;
+
+            var updated = update(animations[i]);
+            if (updated is null)
+                return false;
+
+            commands.Add(new SetShapeAnimationCommand(editor.CurrentSlideIndex, i, updated));
+        }
+
+        return ExecuteAnimationCommands(editor, "Edit Animation Timing", commands);
+    }
+
+    private static bool ExecuteAnimationCommands(EditingSession editor, string label, List<IPresentationCommand> commands)
+    {
+        if (commands.Count == 0)
+            return false;
+
+        editor.Bus.Execute(commands.Count == 1 ? commands[0] : new BatchCommand(label, commands));
+        return true;
     }
 
     private static bool TryApplyToSelectedShapeAnimation(

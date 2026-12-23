@@ -495,6 +495,63 @@ public sealed class PresentationAnimationCommandPlannerTests
         editor.CurrentSlideAnimations[0].ShapeId.Should().Be(shapeId + 1);
     }
 
+    [Fact]
+    public void TryApply_None_RemovesAllSelectedShapeEffectsInOneUndoStep()
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        editor.Select(second, addToSelection: true);
+        var animations = presentation.Slides[0].Animations;
+        animations.Add(new ShapeAnimation { ShapeId = first, Preset = AnimationPreset.Fade });
+        animations.Add(new ShapeAnimation { ShapeId = first + 200, Preset = AnimationPreset.Zoom });
+        animations.Add(new ShapeAnimation { ShapeId = second, Preset = AnimationPreset.Appear });
+        animations.Add(new ShapeAnimation { ShapeId = first, Preset = AnimationPreset.Spin });
+        var original = animations.ToArray();
+        PresentationAnimationCommandPlanner.TryPlan("freep.anim.none", out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan).Should().BeTrue();
+        editor.CurrentSlideAnimations.Should().ContainSingle().Which.ShapeId.Should().Be(first + 200);
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().Equal(original);
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Should().ContainSingle().Which.ShapeId.Should().Be(first + 200);
+    }
+
+    [Theory]
+    [InlineData("freep.anim.trigger", "After Previous")]
+    [InlineData("freep.anim.duration", "1.50s")]
+    [InlineData("freep.anim.delay", "0.25s")]
+    public void TryApply_Timing_UpdatesLatestEffectPerSelectedShapeInOneUndoStep(string command, string value)
+    {
+        var editor = MakeSession(out var presentation, out var first);
+        var second = first + 100;
+        editor.Select(second, addToSelection: true);
+        var animations = presentation.Slides[0].Animations;
+        animations.Add(new ShapeAnimation { ShapeId = first, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade });
+        animations.Add(new ShapeAnimation { ShapeId = second, Kind = AnimationKind.Emphasis, Preset = AnimationPreset.Spin });
+        animations.Add(new ShapeAnimation { ShapeId = first, Kind = AnimationKind.Exit, Preset = AnimationPreset.Zoom });
+        animations.Add(new ShapeAnimation { ShapeId = first + 200, Preset = AnimationPreset.Appear });
+        var original = animations.ToArray();
+        PresentationAnimationCommandPlanner.TryPlan(command, out var plan).Should().BeTrue();
+
+        PresentationAnimationCommandPlanner.TryApply(editor, plan, value).Should().BeTrue();
+        var updated = editor.CurrentSlideAnimations.ToArray();
+        updated[0].Should().BeSameAs(original[0]);
+        updated[3].Should().BeSameAs(original[3]);
+        updated[1].Kind.Should().Be(AnimationKind.Emphasis);
+        updated[2].Kind.Should().Be(AnimationKind.Exit);
+        foreach (var index in new[] { 1, 2 })
+        {
+            if (command == "freep.anim.trigger") updated[index].Trigger.Should().Be(AnimationTrigger.AfterPrevious);
+            if (command == "freep.anim.duration") updated[index].DurationMs.Should().Be(1500);
+            if (command == "freep.anim.delay") updated[index].DelayMs.Should().Be(250);
+        }
+        editor.Bus.Undo();
+        editor.CurrentSlideAnimations.Should().Equal(original);
+        editor.Bus.Redo();
+        editor.CurrentSlideAnimations.Should().Equal(updated);
+    }
+
     [Theory]
     [InlineData("On Click", AnimationTrigger.OnClick)]
     [InlineData("With Previous", AnimationTrigger.WithPrevious)]
