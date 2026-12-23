@@ -11443,7 +11443,7 @@ public sealed partial class DocumentView : Control
                 break;
             height += nextHeight;
             if (!continues || _doc.Blocks[blockIndex + 1] is not Paragraph next
-                || blockIndex + 2 >= _doc.Blocks.Count || _doc.Blocks[blockIndex + 2] is not Paragraph)
+                || blockIndex + 2 >= _doc.Blocks.Count || _doc.Blocks[blockIndex + 2] is not (Paragraph or Table))
                 break;
             height += ResolveParagraphFmt(next).SpaceAfterPt * PxPerPoint;
             blockIndex++;
@@ -11456,6 +11456,8 @@ public sealed partial class DocumentView : Control
         continues = false;
         if (blockIndex + 1 >= _doc.Blocks.Count)
             return 0.0;
+        if (_doc.Blocks[blockIndex + 1] is Table table)
+            return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
         if (nextParagraph.Runs.Any(r =>
@@ -11474,7 +11476,7 @@ public sealed partial class DocumentView : Control
                 !cell.IsPageBreak && !cell.IsColumnBreak);
 
         continues = nextPf.KeepWithNext && nextSupportsCompleteParagraphPlanning
-            && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is Paragraph;
+            && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
         var nextKeepsTogether = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(nextPf);
         var nextWidowControl = DocumentParagraphPaginationPlanner.IsWidowControlEffective(nextPf);
         if ((nextKeepsTogether || nextWidowControl) && nextSupportsCompleteParagraphPlanning)
@@ -13180,6 +13182,64 @@ public sealed partial class DocumentView : Control
         return merged;
     }
 
+    private double MeasureKeepWithNextTableHeight(int blockIndex, Table table, double textWidth)
+    {
+        // Floating tables do not participate in the following body-flow reservation.
+        if (table.TextWrapping || table.Rows.Count == 0)
+            return 0;
+
+        var widths = ComputeColumnWidths(table, Math.Max(1, table.ColumnCount), textWidth);
+        var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
+            table, page: _doc.Page,
+            firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex));
+        var bold = plan.Cells.Where(cell => cell.RowIndex == 0 && cell.EffectiveFill.EffectiveBold)
+            .Select(cell => cell.CellIndex).ToHashSet();
+        var spacing = table.CellSpacingPt is > 0 && plan.Pagination.Pages.Count == 1
+            ? 4 * table.CellSpacingPt.Value * PxPerPoint : 0;
+        return MeasureTableRowHeight(blockIndex, table, 0, widths, bold.Contains) + spacing;
+    }
+
+    private double MeasureTableRowHeight(
+        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
+    {
+        var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
+        var height = Build("Ag", RunFormatting.Default).Height
+            + (defaultMargins.TopPt + defaultMargins.BottomPt) * PxPerPoint;
+        var row = table.Rows[rowIndex];
+        foreach (var projected in TableGridProjection.ProjectRow(row))
+        {
+            var column = projected.StartColumn;
+            if (column >= widths.Count)
+                break;
+            var span = TableGridProjection.SpanWithinWidth(projected, widths.Count);
+            var cellWidth = 0d;
+            for (var index = 0; index < span; index++)
+                cellWidth += widths[column + index];
+
+            var cell = projected.Cell;
+            var bold = isBold(projected.CellIndex);
+            var format = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
+                ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                : RunFormatting.Default;
+            if (bold)
+                format = format with { Bold = true };
+            var margins = cell.Margins ?? defaultMargins;
+            var innerWidth = Math.Max(10, cellWidth - (margins.LeftPt + margins.RightPt) * PxPerPoint);
+            var paragraphs = cell.Paragraphs.Count > 0 ? cell.Paragraphs : [new Paragraph()];
+            var cellHeight = paragraphs.Sum(paragraph =>
+            {
+                var pf = ResolveParagraphFmt(paragraph);
+                var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
+                var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
+                return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
+                    forceBold: bold).Sum(line => line.Height) + before + after;
+            }) + NestedTablesHeight(cell, blockIndex, innerWidth)
+                + (margins.TopPt + margins.BottomPt) * PxPerPoint;
+            height = Math.Max(height, cellHeight);
+        }
+        return ApplyAuthoredTableRowHeight(row, height);
+    }
+
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
         var cols = Math.Max(1, table.ColumnCount);
@@ -13300,44 +13360,9 @@ public sealed partial class DocumentView : Control
         var rowHeights = new double[table.Rows.Count];
         for (var pr = 0; pr < table.Rows.Count; pr++)
         {
-            var prRow = table.Rows[pr];
-            var prRowHeight = Build("Ag", RunFormatting.Default).Height + defaultVerticalPad;
-            foreach (var projected in TableGridProjection.ProjectRow(prRow))
-            {
-                var cell = projected.Cell;
-                var cellIndex = projected.CellIndex;
-                var prCol = projected.StartColumn;
-                if (prCol >= cols)
-                    break;
-                var prSpan = TableGridProjection.SpanWithinWidth(projected, cols);
-                double prCellWidth = 0;
-                for (var s = 0; s < prSpan; s++)
-                    prCellWidth += colWidths[prCol + s];
-
-                var prFmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
-                    : RunFormatting.Default;
-                if (EffectiveFillFor(pr, cellIndex).EffectiveBold)
-                    prFmt = prFmt with { Bold = true };
-
-                var prMargins = ResolveCellMargins(cell);
-                var prHorizontalPad = (prMargins.LeftPt + prMargins.RightPt) * PxPerPoint;
-                var prVerticalPad = (prMargins.TopPt + prMargins.BottomPt) * PxPerPoint;
-                var prInnerW = Math.Max(10, prCellWidth - prHorizontalPad);
-                var prParagraphs = cell.Paragraphs.Count > 0
-                    ? cell.Paragraphs
-                    : [new Paragraph()];
-                var prCellHeight = prParagraphs.Sum(paragraph =>
-                {
-                    var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW, useRunFormatting: true,
-                            forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
-                        + spacing.Before + spacing.After;
-                }) + NestedTablesHeight(cell, blockIndex, prInnerW) + prVerticalPad;
-                if (prCellHeight > prRowHeight)
-                    prRowHeight = prCellHeight;
-            }
-            rowHeights[pr] = ApplyAuthoredTableRowHeight(prRow, prRowHeight) + flowCellSpacingRowReservation;
+            var rowIndex = pr;
+            rowHeights[pr] = MeasureTableRowHeight(blockIndex, table, pr, colWidths,
+                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold) + flowCellSpacingRowReservation;
         }
 
         var floatingAnchorContentY = _layoutContentY;
