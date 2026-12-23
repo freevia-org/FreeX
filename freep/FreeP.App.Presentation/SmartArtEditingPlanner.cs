@@ -2061,7 +2061,8 @@ public static partial class SmartArtEditingPlanner
 
         // Generated boxes may have one run even when the native body has many.
         // Preserve the complete body when the logical text is unchanged.
-        static string Text(XElement body) => string.Concat(body.Descendants(A + "t").Select(t => t.Value));
+        static string Text(XElement body) => string.Join("\n", body.Elements(A + "p")
+            .Select(paragraph => string.Concat(paragraph.Descendants(A + "t").Select(t => t.Value))));
         if (Text(sourceBody) == Text(generatedBody))
         {
             generatedBody.ReplaceWith(new XElement(sourceBody));
