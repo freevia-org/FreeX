@@ -842,9 +842,12 @@ public sealed partial class SlideCanvas : Control
         {
             var pen = MakePen(shape.Outline);
             if (pen is null) return;
+            var brush = shape.Outline is ResolvedOutline.Gradient gradient
+                ? MakeMarkerGradientBrush(gradient.Fill, shape.BoundsDip) : pen.Brush;
             var geometry = AvaloniaSlideGeometryFactory.ToGeometry(marker.Geometry);
-            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
-                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
+            if (geometry is null) return;
+            dc.DrawGeometry(marker.Filled ? brush : null,
+                marker.Filled ? null : new Pen(brush, pen.Thickness), geometry);
         }
 
         private readonly void DrawPaintedPaths(IBrush? brush, IPen? pen)
@@ -2648,6 +2651,31 @@ public sealed partial class SlideCanvas : Control
             Stretch         = Stretch.None,
             SourceRect      = new RelativeRect(new Size(tile.Width, tile.Height), RelativeUnit.Absolute),
             DestinationRect = new RelativeRect(new Size(tile.Width, tile.Height), RelativeUnit.Absolute),
+        };
+    }
+
+    internal static IBrush MakeMarkerGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    {
+        RelativePoint Map(GradientRenderPoint point)
+        {
+            var p = GradientFillRenderPlanner.InShapeBounds(point, bounds);
+            return new RelativePoint(p.X, p.Y, RelativeUnit.Absolute);
+        }
+        if (gradient.Kind == GradientKind.Radial)
+            return new RadialGradientBrush
+            {
+                Center = Map(new(0.5, 0.5)),
+                GradientOrigin = Map(new(0.5, 0.5)),
+                RadiusX = new RelativeScalar(Math.Max(bounds.Width, 1) / 2, RelativeUnit.Absolute),
+                RadiusY = new RelativeScalar(Math.Max(bounds.Height, 1) / 2, RelativeUnit.Absolute),
+                GradientStops = BuildGradientStops(gradient)
+            };
+        var endpoints = GradientFillRenderPlanner.PlanLinearEndpoints(gradient.AngleDegrees);
+        return new LinearGradientBrush
+        {
+            StartPoint = Map(endpoints.Start),
+            EndPoint = Map(endpoints.End),
+            GradientStops = BuildGradientStops(gradient)
         };
     }
 

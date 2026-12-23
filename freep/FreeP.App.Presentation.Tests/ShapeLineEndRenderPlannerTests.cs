@@ -78,4 +78,23 @@ public sealed class ShapeLineEndRenderPlannerTests
             new ShapeContour(new(0, 0), [ShapeSegment.LineTo(new(0, 0))], false, false)]);
         ShapeLineEndRenderPlanner.Plan(geometry, null, outline).Should().BeEmpty();
     }
+
+    [Fact]
+    public void CustomPathsOnlyProduceMarkersForStrokedPaths()
+    {
+        var outline = new ResolvedOutline.Visible(new SrgbColor(0, 0, 0), 2, OutlineDash.Solid)
+        {
+            BeginLineEnd = new(ShapeLineEndKind.Triangle),
+            EndLineEnd = new(ShapeLineEndKind.Diamond)
+        };
+        var hidden = new ShapeGeometry([new ShapeContour(new(200, 0),
+            [ShapeSegment.LineTo(new(300, 0))], false, false)]);
+        var paths = new[] { new ShapePathPaint(hidden, false, false), new ShapePathPaint(Line, false, true) };
+        var markers = ShapeLineEndRenderPlanner.Plan(new ShapeGeometry(
+            [.. hidden.Contours, .. Line.Contours]), null, outline, paths);
+        markers.Should().HaveCount(2);
+        markers[0].Geometry.Contours.Single().Start.Should().Be(new LayoutPoint(10, 20));
+        markers[1].Geometry.Contours.Single().Start.Should().Be(new LayoutPoint(110, 20));
+        ShapeLineEndRenderPlanner.Plan(hidden, null, outline, [paths[0]]).Should().BeEmpty();
+    }
 }

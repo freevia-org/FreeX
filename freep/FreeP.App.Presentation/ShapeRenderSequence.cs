@@ -126,7 +126,7 @@ public static class ShapeRenderSequence
         }
 
         if (strokeOutline)
-            foreach (var marker in ShapeLineEndRenderPlanner.Plan(shape.Geometry, shape.ElbowRouteDip, shape.Outline))
+            foreach (var marker in ShapeLineEndRenderPlanner.Plan(shape.Geometry, shape.ElbowRouteDip, shape.Outline, shape.PathPaints))
                 sink.DrawLineEnd(marker);
 
         if (fx is not null && hasContours)

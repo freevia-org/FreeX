@@ -931,9 +931,11 @@ public sealed partial class SlideCanvas : FrameworkElement
         {
             var pen = MakePen(shape.Outline);
             if (pen is null) return;
+            var brush = shape.Outline is ResolvedOutline.Gradient gradient
+                ? MakeMarkerGradientBrush(gradient.Fill, shape.BoundsDip) : pen.Brush;
             var geometry = ContourListToGeometry(marker.Geometry);
-            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
-                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
+            dc.DrawGeometry(marker.Filled ? brush : null,
+                marker.Filled ? null : new Pen(brush, pen.Thickness), geometry);
         }
 
         private readonly void DrawPaintedPaths(Brush? brush, Pen? pen)
@@ -2608,6 +2610,29 @@ public sealed partial class SlideCanvas : FrameworkElement
         Color foreground,
         Color background) =>
         role == PatternFillColorRole.Foreground ? foreground : background;
+
+    internal static Brush MakeMarkerGradientBrush(ResolvedFill.Gradient gradient, LayoutRect bounds)
+    {
+        Point Map(GradientRenderPoint point)
+        {
+            var p = GradientFillRenderPlanner.InShapeBounds(point, bounds);
+            return new Point(p.X, p.Y);
+        }
+        if (gradient.Kind == GradientKind.Radial)
+            return new RadialGradientBrush(BuildGradientStops(gradient))
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                Center = Map(new(0.5, 0.5)),
+                GradientOrigin = Map(new(0.5, 0.5)),
+                RadiusX = Math.Max(bounds.Width, 1) / 2,
+                RadiusY = Math.Max(bounds.Height, 1) / 2
+            };
+        var endpoints = GradientFillRenderPlanner.PlanLinearEndpoints(gradient.AngleDegrees);
+        return new LinearGradientBrush(BuildGradientStops(gradient), Map(endpoints.Start), Map(endpoints.End))
+        {
+            MappingMode = BrushMappingMode.Absolute
+        };
+    }
 
     private static Pen? MakePen(ResolvedOutline outline)
     {

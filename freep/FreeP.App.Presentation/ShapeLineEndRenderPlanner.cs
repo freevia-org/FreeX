@@ -9,7 +9,8 @@ public sealed record ShapeLineEndMarker(ShapeGeometry Geometry, bool Filled);
 public static class ShapeLineEndRenderPlanner
 {
     public static IReadOnlyList<ShapeLineEndMarker> Plan(
-        ShapeGeometry geometry, IReadOnlyList<LayoutPoint>? route, ResolvedOutline outline)
+        ShapeGeometry geometry, IReadOnlyList<LayoutPoint>? route, ResolvedOutline outline,
+        IReadOnlyList<ShapePathPaint>? paths = null)
     {
         var (begin, end, width) = outline switch
         {
@@ -25,6 +26,14 @@ public static class ShapeLineEndRenderPlanner
         {
             Add(begin, route[0], route.Skip(1), width, markers);
             Add(end, route[^1], route.Reverse().Skip(1), width, markers);
+            return markers;
+        }
+
+        if (paths is not null)
+        {
+            foreach (var path in paths)
+                if (path.Stroke)
+                    markers.AddRange(Plan(path.Geometry, null, outline));
             return markers;
         }
 
