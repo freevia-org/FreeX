@@ -8,10 +8,38 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private RunFormatting ResolvePdfBidiFormat(RunFormatting format, bool hyperlink, RevisionKind revision,
+        string? revisionAuthor, bool hasFormatRevision, string? formatAuthor,
+        IReadOnlyDictionary<string, string> colors)
+    {
+        if (hyperlink)
+            format = format with
+            {
+                ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
+                Underline = true
+            };
+        var policy = CurrentReviewDisplayPolicy;
+        var decision = policy.RevisionDecision(revision);
+        if (decision.IsRevisionStylingApplied)
+            return format with
+            {
+                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, revisionAuthor),
+                Underline = format.Underline || decision.IsInsertionDecorationApplied,
+                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
+            };
+        if (hasFormatRevision && policy.ShouldHighlightFormattingChanges && string.IsNullOrWhiteSpace(format.ColorHex))
+            return format with { ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, formatAuthor) };
+        return format;
+    }
+
     private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
         IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
     {
         using var fonts = new PdfBidiFontResolver();
+        var policy = CurrentReviewDisplayPolicy;
+        var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        RunFormatting Format(Cell cell) => ResolvePdfBidiFormat(cell.Fmt, cell.Link is { HasTarget: true },
+            cell.Revision, cell.RevisionAuthor, cell.FormatRevision is not null, cell.FormatRevision?.Author, colors);
         foreach (var visual in _nestedBidiVisuals)
         {
             var page = PageIndexFromPageSpaceY(visual.Y);
@@ -21,7 +49,13 @@ public sealed partial class DocumentView
             for (var first = 0; first < elements.Length;)
             {
                 var start = elements[first];
-                var format = visual.Formats[start.Start];
+                var cell = visual.Cells[start.Start];
+                if (!policy.IsRevisionTextVisible(cell.Revision))
+                {
+                    first++;
+                    continue;
+                }
+                var format = Format(cell);
                 var typeface = fonts.Resolve(format, visual.Text.Substring(start.Start, start.Length));
                 var last = first + 1;
                 while (last < elements.Length)
@@ -31,7 +65,10 @@ public sealed partial class DocumentView
                     var adjacent = start.Rtl
                         ? Math.Abs(next.X + next.Width - previous.X) < 0.75
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
-                    if (next.Rtl != start.Rtl || !adjacent || visual.Formats[next.Start] != format
+                    var nextCell = visual.Cells[next.Start];
+                    if (next.Start != previous.Start + previous.Length
+                        || !policy.IsRevisionTextVisible(nextCell.Revision) || nextCell.Link != cell.Link
+                        || next.Rtl != start.Rtl || !adjacent || Format(nextCell) != format
                         || !ReferenceEquals(fonts.Resolve(format, visual.Text.Substring(next.Start, next.Length)), typeface))
                         break;
                     last++;
@@ -56,7 +93,7 @@ public sealed partial class DocumentView
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
                     visual.Y + visual.Line.Layout.TextLines[0].Baseline,
                     format with { FontFamily = typeface.FamilyName }, text,
-                    glyphs.Count > 0 ? glyphs : null, null, null);
+                    glyphs.Count > 0 ? glyphs : null, null, cell.Link);
                 first = last;
             }
         }
@@ -74,21 +111,8 @@ public sealed partial class DocumentView
             for (var i = 0; i < chars.Length; i++) chars[i] = _placed[index + element.Start + i].Ch;
             return new string(chars);
         }
-        RunFormatting PdfFormat(PlacedChar glyph)
-        {
-            var format = glyph.IsHyperlink ? glyph.Fmt with
-            {
-                ColorHex = string.IsNullOrWhiteSpace(glyph.Fmt.ColorHex) ? HyperlinkColorHex : glyph.Fmt.ColorHex,
-                Underline = true
-            } : glyph.Fmt;
-            var decision = policy.RevisionDecision(glyph.Revision);
-            return decision.IsRevisionStylingApplied ? format with
-            {
-                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, glyph.RevisionAuthor),
-                Underline = format.Underline || decision.IsInsertionDecorationApplied,
-                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
-            } : format;
-        }
+        RunFormatting PdfFormat(PlacedChar glyph) => ResolvePdfBidiFormat(glyph.Fmt, glyph.IsHyperlink,
+            glyph.Revision, glyph.RevisionAuthor, glyph.HasFormatRevision, glyph.FormatRevisionAuthor, colors);
         for (var index = 0; index < _placed.Count; index++)
         {
             var anchor = _placed[index];
@@ -103,6 +127,11 @@ public sealed partial class DocumentView
             {
                 var start = elements[first];
                 var placed = _placed[index + start.Start];
+                if (!policy.RevisionDecision(placed.Revision).IsTextVisible)
+                {
+                    first++;
+                    continue;
+                }
                 var format = PdfFormat(placed);
                 var typeface = fonts.Resolve(format, ElementText(index, start));
                 var last = first + 1;
@@ -118,7 +147,9 @@ public sealed partial class DocumentView
                         ? Math.Abs(next.X + next.Width - previous.X) < 0.75
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
                     var nextPlaced = _placed[index + next.Start];
-                    if (next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
+                    if (next.Start != previous.Start + previous.Length
+                        || !policy.RevisionDecision(nextPlaced.Revision).IsTextVisible
+                        || next.Rtl != start.Rtl || !adjacent || PdfFormat(nextPlaced) != format
                         || nextPlaced.Link != placed.Link || nextPlaced.Revision != placed.Revision
                         || !ReferenceEquals(fonts.Resolve(format, ElementText(index, next)), typeface))
                         break;

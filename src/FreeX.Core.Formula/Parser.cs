@@ -860,8 +860,7 @@ public sealed class Parser
                     return fullRowRange;
 
                 var token = Advance();
-                return new NumberNode(ExcelNumericPrecision.CapSignificantDigits(
-                    double.Parse(token.Value, System.Globalization.CultureInfo.InvariantCulture)));
+                return new NumberNode(ParseExcelNumericLiteral(token.Value));
             }
 
             case TokenType.String:
@@ -1110,8 +1109,7 @@ public sealed class Parser
     {
         return Current.Type switch
         {
-            TokenType.Number => new NumberNode(ExcelNumericPrecision.CapSignificantDigits(
-                double.Parse(Advance().Value, System.Globalization.CultureInfo.InvariantCulture))),
+            TokenType.Number => new NumberNode(ParseExcelNumericLiteral(Advance().Value)),
             TokenType.String => new StringNode(Advance().Value),
             TokenType.Boolean => new BooleanNode(Advance().Value == "TRUE"),
             TokenType.Error => new ErrorNode(ParseErrorValue(Advance().Value)),
@@ -1129,9 +1127,27 @@ public sealed class Parser
             throw new FormulaParseException(
                 $"Expected number after array constant sign at position {Current.Position}");
 
-        var value = ExcelNumericPrecision.CapSignificantDigits(
-            double.Parse(Advance().Value, System.Globalization.CultureInfo.InvariantCulture));
+        var value = ParseExcelNumericLiteral(Advance().Value);
         return new NumberNode(negative ? -value : value);
+    }
+
+    private static double ParseExcelNumericLiteral(string literal)
+    {
+        // Excel truncates excess literal digits before converting to binary floating point.
+        // Parsing first can round a run of nines into the preceding digit or exponent.
+        var significantDigits = 0;
+        char[]? truncated = null;
+        for (var i = 0; i < literal.Length && literal[i] is not ('e' or 'E'); i++)
+        {
+            var digit = literal[i];
+            if (digit is < '0' or > '9' || (significantDigits == 0 && digit == '0')) continue;
+            if (++significantDigits <= ExcelNumericPrecision.SignificantDigits) continue;
+            truncated ??= literal.ToCharArray();
+            truncated[i] = '0';
+        }
+
+        return double.Parse(truncated is null ? literal : new string(truncated),
+            System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>

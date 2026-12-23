@@ -491,6 +491,7 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue EvaluateDirectQuartileInc(DirectSelectionBuffer numbers, double quartile)
     {
+        if (quartile < 0) return ErrorValue.Num;
         var rawQuartile = (int)Math.Truncate(quartile);
         if (rawQuartile < 0 || rawQuartile > 4)
             return ErrorValue.Num;

@@ -1,9 +1,34 @@
 using FreeP.Core.Model;
+using FreeP.App.Compositor.MathLayout;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class TextNativeRenderSequenceTests
 {
+    [Fact]
+    public void RenderMath_TransparentMathKeepsItsWidthWithoutDrawing()
+    {
+        var layout = MathLayoutEngine.Layout(new MathNode.Run("X"), "Calibri", 24);
+        var paragraph = new ResolvedParagraph
+        {
+            Runs = [
+                new ResolvedRun { MathLayout = layout, TextFill = new ResolvedFill.Solid(SrgbColor.Black, 0) },
+                new ResolvedRun { Text = "B" },
+                new ResolvedRun { MathLayout = layout }
+            ]
+        };
+        var text = new List<(string Text, double X)>();
+        var math = new List<MathDrawOp>();
+        TextNativeRenderSequence.RenderMath(paragraph, 0, 0,
+            (run, value, rtl) => Artifact(value),
+            (value, x, y) => text.Add((value, x)), math.Add);
+
+        Assert.Equal("B", Assert.Single(text).Text);
+        Assert.Equal(layout.Metrics.Width, text[0].X, 6);
+        Assert.Single(math);
+    }
+
     [Fact]
     public void RenderTabs_SequencesLeaderAndNativeArtifacts()
     {
