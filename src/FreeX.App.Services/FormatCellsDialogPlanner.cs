@@ -165,7 +165,8 @@ public sealed record FormatCellsCompactDialogInput(
     CellReadingOrder? ReadingOrder = null,
     string? UnderlineLabel = null,
     FormatCellsDialogFontLabels? UnderlineLabels = null,
-    bool ClearFontColor = false);
+    bool ClearFontColor = false,
+    WorkbookThemeColorReference? SelectedFontThemeColor = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
@@ -509,6 +510,7 @@ public static class FormatCellsDialogPlanner
                 : input.FontColor is not null && current.FontThemeColor is not null
                     ? fontColor
                     : Changed(current.FontColor, fontColor),
+            FontThemeColor: input.ClearFontColor || input.UseNormalFont ? null : input.SelectedFontThemeColor,
             BorderTop: input.BorderTop,
             BorderRight: input.BorderRight,
             BorderBottom: input.BorderBottom,
