@@ -3758,8 +3758,9 @@ public sealed partial class DocumentView : Control
     /// paragraph's edge, as the WPF host does by setting the caret to ContentStart / ContentEnd, and
     /// scrolls the caret into view. Returns false when the document has no paragraph block.
     /// </summary>
-    internal bool MoveCaretToDocumentEdge(bool toEnd)
+    internal bool MoveCaretToDocumentEdge(bool toEnd, bool extendSelection = false)
     {
+        var anchor = extendSelection ? _selectionAnchor ?? _caret : (DocPosition?)null;
         var count = _doc.Blocks.Count;
         for (var step = 0; step < count; step++)
         {
@@ -3768,6 +3769,8 @@ public sealed partial class DocumentView : Control
                 continue;
 
             MoveCaretToBlock(block, toEnd ? BlockLength(block) : 0);
+            if (anchor is { } start)
+                _selectionAnchor = start;
             Focus();
             InvalidateVisual();
             CaretMoved?.Invoke();
@@ -22857,6 +22860,13 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (ctrl && e.Key is Key.Home or Key.End
+            && _hfCaret is null && _shapeCaret is null && _cellCaret is null && _nestedCaret is null)
+        {
+            MoveCaretToDocumentEdge(e.Key == Key.End, shift);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter && ctrl)
         {
             if (shift) InsertColumnBreak();
