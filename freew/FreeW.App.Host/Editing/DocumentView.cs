@@ -2384,19 +2384,17 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>
-    /// Insert a full blank page after the block the caret sits in. FreeW represents this with two
-    /// page-break-before paragraphs so following content moves after the inserted blank page.
+    /// Insert a blank page at the body selection, preserving the surrounding paragraphs.
     /// </summary>
     public void InsertBlankPage()
     {
-        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit))
+        if (!AllowsRestrictEditingOperation(RestrictEditingOperationKind.BodyTextEdit)
+            || !TryGetCurrentBodyTextRange(out var range))
             return;
 
         CommitToModel();
-        _editingSession.InsertBlocksAfter(
-            CaretBlockIndex(),
-            DocumentOps.BuildBlankPage(),
-            "Insert Blank Page");
+        if (_editingSession.TryInsertBodyBlankPage(range, out var result))
+            PlaceCaretAtModelTextOffset(result.Caret.BlockIndex, result.Caret.Offset);
     }
 
     /// <summary>
