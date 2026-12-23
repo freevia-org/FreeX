@@ -10134,7 +10134,8 @@ public sealed partial class DocumentView : Control
         var spans = new List<(string, RunFormatting, Equation?, Run?)>();
         foreach (var run in paragraph.Runs)
         {
-            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run))
+            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run)
+                || !CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
                 continue;
             var text = run.Equation is not null ? "\uFFFC" : DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
             if (text.Length == 0)
@@ -10563,7 +10564,8 @@ public sealed partial class DocumentView : Control
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => LayoutNoteContentCore(
-                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false));
+                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
+                includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -25395,7 +25397,7 @@ public sealed partial class DocumentView : Control
 
     private readonly record struct TableCellEntry(int TableBlock, int Row, int Col, TableCell Cell);
 
-    private void DeleteSelection()
+    private void DeleteSelection(bool pruneAnchors = true)
     {
         if (IsEditingLocked)
             return;
@@ -25424,7 +25426,8 @@ public sealed partial class DocumentView : Control
             // session's fast path can drop the last surviving Run.CommentId in the document (a
             // cross-paragraph comment's anchor paragraph, deleted alone) without ever reaching the local
             // ParaCells fallback below, so it must prune here too.
-            PruneOrphanedCommentAndNoteAnchorsIfAny();
+            if (pruneAnchors)
+                PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
         }
 
@@ -25476,7 +25479,8 @@ public sealed partial class DocumentView : Control
         // editing, which triggers PruneOrphanedNoteAndCommentAnchorsAfterNativeEdit afterward; this hand
         // -rolled editor has no such choke point, so it must prune here or the anchorless entry lingers
         // in TextDocument.Comments forever and keeps being written into every future save.
-        PruneOrphanedCommentAndNoteAnchorsIfAny();
+        if (pruneAnchors)
+            PruneOrphanedCommentAndNoteAnchorsIfAny();
         _selectionAnchor = _caret;
     }
 
@@ -30348,39 +30352,52 @@ public sealed partial class DocumentView : Control
         // undo unit. DeleteSelection enforces the content-control locks, so a selection it refuses to
         // remove leaves the paste refused too.
         var ownsUndoGroup = NormalizedSelection() is not null && !_bus.IsUndoGroupOpen;
+        var replacingSelection = NormalizedSelection() is not null;
+        var originalCaret = _caret;
+        var originalAnchor = _selectionAnchor;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
-        if (NormalizedSelection() is not null)
+        var completed = false;
+        try
         {
-            DeleteSelection();
             if (NormalizedSelection() is not null)
             {
-                if (ownsUndoGroup)
-                    _bus.AbortUndoGroup();
+                DeleteSelection(pruneAnchors: false);
+                if (NormalizedSelection() is not null)
+                    return false;
+            }
+
+            if (!_editingSession.TryInsertDocumentAtBodyCaret(
+                    new DocumentTextPosition(_caret.Block, _caret.Offset),
+                    source,
+                    out var insertion,
+                    TrackChangesEnabled))
                 return false;
+
+            if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                _bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
+            completed = true;
+            _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
+            _selectionAnchor = _caret;
+            _pendingRunFmt = null;
+        }
+        finally
+        {
+            if (ownsUndoGroup)
+            {
+                if (completed)
+                    _bus.CommitUndoGroup("Paste");
+                else
+                {
+                    // Aborting only discards history; the deletion must also be reverted.
+                    _bus.RollbackUndoGroup();
+                    _caret = originalCaret;
+                    _selectionAnchor = originalAnchor;
+                    InvalidateLayoutAndVisual();
+                }
             }
         }
 
-        // The paste lands AT the caret, splicing the clipboard's first and last paragraphs into this
-        // one — it used to require an empty destination paragraph, which meant a rich paste anywhere in
-        // real text silently degraded to plain text.
-        if (!_editingSession.TryInsertDocumentAtBodyCaret(
-                new DocumentTextPosition(_caret.Block, _caret.Offset),
-                source,
-                out var insertion,
-                TrackChangesEnabled))
-        {
-            if (ownsUndoGroup)
-                _bus.AbortUndoGroup();
-            return false;
-        }
-
-        if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Paste");
-
-        _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
-        _selectionAnchor = _caret;
-        _pendingRunFmt = null;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
         Focus();

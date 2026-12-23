@@ -7740,24 +7740,21 @@ public static class PptxPackageReader
             }
         }
 
-        // Delay and inner trigger
-        int delayMs = 0;
-        var stCondLst = cTn.Element(P + "stCondLst");
-        var innerTrigger = outerTrigger;
-        if (stCondLst is not null)
+        // Node type identifies the trigger independently of the start-condition delay.
+        // Older FreeP wrote withEffect for both With Previous and After Previous.
+        // Their positive delays are indistinguishable from genuine With Previous;
+        // package properties are retained from arbitrary producers, not a version marker.
+        // Prefer the OOXML node type rather than guessing from the delay.
+        var delay = cTn.Element(P + "stCondLst")?.Element(P + "cond")?.Attribute("delay")?.Value;
+        bool hasDelay = int.TryParse(delay, NumberStyles.Integer, CultureInfo.InvariantCulture, out int delayMs);
+        var innerTrigger = delay == "indefinite" ? AnimationTrigger.OnClick : cTn.Attribute("nodeType")?.Value switch
         {
-            var cond = stCondLst.Element(P + "cond");
-            var delay = cond?.Attribute("delay")?.Value;
-            if (delay == "indefinite")
-                innerTrigger = AnimationTrigger.OnClick;
-            else if (delay != null && int.TryParse(delay, NumberStyles.Integer, CultureInfo.InvariantCulture, out var delayVal))
-            {
-                delayMs = delayVal;
-                innerTrigger = delayVal == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious;
-            }
-        }
-
-        if (TryReadBehaviorDelay(buildPar, out var behaviorDelayMs))
+            "clickEffect" => AnimationTrigger.OnClick,
+            "withEffect" => AnimationTrigger.WithPrevious,
+            "afterEffect" => AnimationTrigger.AfterPrevious,
+            _ => hasDelay ? (delayMs == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious) : outerTrigger
+        };
+        if ((!hasDelay || delayMs == 0) && TryReadBehaviorDelay(buildPar, out var behaviorDelayMs))
             delayMs = behaviorDelayMs;
 
         // Check for motion path: look for p:animMotion anywhere in descendants.
@@ -7774,6 +7771,8 @@ public static class PptxPackageReader
                 motionRepeat.Count,
                 motionRepeat.Indefinite,
                 ReadBoolean(cTn.Attribute("autoRev")?.Value));
+            if (motion is not null)
+                motion.DelayMs = delayMs;
             if (motion is not null && cTn.Attribute("autoRev") is null && FindSpTgt(buildPar) is { } motionTarget
                 && uint.TryParse(motionTarget.Attribute("spid")?.Value, NumberStyles.Integer,
                     CultureInfo.InvariantCulture, out var motionShapeId)
@@ -8156,30 +8155,6 @@ public static class PptxPackageReader
         if (cTnDur != null && int.TryParse(cTnDur, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) && d > 0)
             durationMs = d;
 
-        // Delay: read from the outer buildPar cTn/stCondLst/cond/@delay, mirroring
-        // ReadBuildItem. The writer emits the delay there for non-OnClick timing.
-        int delayMs = 0;
-        var outerStCondLst = buildPar.Element(P + "cTn")?.Element(P + "stCondLst");
-        if (outerStCondLst is not null)
-        {
-            var delayCond = outerStCondLst.Element(P + "cond");
-            var delayVal = delayCond?.Attribute("delay")?.Value;
-            if (delayVal != null && delayVal != "indefinite" && int.TryParse(delayVal, NumberStyles.Integer, CultureInfo.InvariantCulture, out var delayParsed))
-            {
-                delayMs = delayParsed;
-                if (trigger != AnimationTrigger.OnClick)
-                    trigger = delayParsed == 0 ? AnimationTrigger.WithPrevious : AnimationTrigger.AfterPrevious;
-            }
-        }
-
-        // FreeP writes the motion build delay on the outer withEffect cTn and
-        // leaves the animMotion/cBhvr condition at 0. Keep a non-zero outer
-        // delay instead of letting that inner sentinel erase it, while still
-        // honoring non-zero behavior delays used by real PowerPoint files.
-        if (TryReadBehaviorDelay(animMotion, out var behaviorDelayMs)
-            && (behaviorDelayMs != 0 || delayMs == 0))
-            delayMs = behaviorDelayMs;
-
         var motion = ParseMotionPath(pathStr, origin, ptsTypes);
 
         return new ShapeAnimation
@@ -8188,7 +8163,7 @@ public static class PptxPackageReader
             Kind           = AnimationKind.Motion,
             Preset         = AnimationPreset.Appear, // unused for motion
             Trigger        = trigger,
-            DelayMs        = delayMs,
+            DelayMs        = 0, // The enclosing effect supplies the start delay.
             DurationMs     = durationMs,
             RepeatCount    = repeatCount,
             RepeatIndefinitely = repeatIndefinitely,

@@ -69,8 +69,10 @@ public sealed class R166_HeaderFooterPictureDecodeSizeTests
         {
             var (width, height) = InvokeDecode(FourByTwoPngBytes);
 
-            width.Should().Be(1);
-            height.Should().Be(1);
+            // The headless decoder reports one pixel per axis. The PNG's pHYs chunk
+            // specifies 3779 pixels per metre, slightly below 96 DPI.
+            width.Should().BeApproximately(96d / (3779 * 0.0254), 0.000001);
+            height.Should().BeApproximately(96d / (3779 * 0.0254), 0.000001);
         }, CancellationToken.None);
     }
 
