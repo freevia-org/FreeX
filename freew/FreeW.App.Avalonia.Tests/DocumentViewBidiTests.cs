@@ -7,6 +7,43 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewBidiTests
 {
+    [Fact]
+    public async Task Table_cell_bidi_preserves_run_formatting_links_and_review_visibility()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var table = Table.Create(1, 1);
+            var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Formatting = ParagraphFormatting.Default with { Rtl = true };
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 "));
+            paragraph.Runs.Add(new Run("ABC") {
+                Formatting = RunFormatting.Default with { Bold = true },
+                HyperlinkUrl = "https://example.test/", CommentId = 7
+            });
+            paragraph.Runs.Add(new Run(" X") { Revision = RevisionKind.Deleted });
+            paragraph.Runs.Add(new Run(" \u05d2\u05d3"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(table);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(800, 2000));
+
+            var glyphs = view.BidiPlacementsForTest().ToDictionary(p => p.Offset);
+            glyphs[0].X.Should().BeGreaterThan(glyphs[1].X);
+            glyphs[3].X.Should().BeLessThan(glyphs[4].X);
+            var pages = view.BuildPdfContent().Pages;
+            var ops = pages.SelectMany(page => page.Ops).OfType<Free.Shared.Pdf.PdfText>().ToArray();
+            ops.Should().Contain(op => op.Text == "ABC" && op.Face == Free.Shared.Pdf.PdfFontFace.Bold && op.Glyphs != null);
+            string.Concat(ops.Select(op => op.Text)).Should().NotContain("X");
+            pages.SelectMany(page => page.LinkOverlays ?? [])
+                .Should().Contain(link => link.Uri == "https://example.test/");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(ReviewDisplayMode.NoMarkup, RevisionKind.Deleted)]
     [InlineData(ReviewDisplayMode.Original, RevisionKind.Inserted)]
