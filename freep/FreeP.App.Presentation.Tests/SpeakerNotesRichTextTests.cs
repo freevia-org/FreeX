@@ -147,6 +147,49 @@ public sealed class SpeakerNotesRichTextTests
     }
 
     [Fact]
+    public void UnhintedEditDoesNotDiscardLaterNativeEditIdentity()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://second.example/" } });
+        session.SetCurrentSlideNotesText("wordword!");
+        new PresentationNotesPaneSession(() => session).ApplyText("word!", 0);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Hyperlink!.Url.Should().Be("https://second.example/");
+    }
+
+    [Fact]
+    public void CrLfInsideFieldUsesNormalizedOffsetsWithoutChangingPayload()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "first\r\nsecond", Field = new FieldRun { FieldType = "custom" } });
+        runs.Add(new Run { Text = " after" });
+        var pane = new PresentationNotesPaneSession(() => session);
+        var text = PresentationNotesPaneSession.FormatText(session.CurrentSlideNotes) + "!";
+        pane.ApplyText(text, text.Length);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Field is not null)
+            .Text.Should().Be("first\r\nsecond");
+    }
+
+    [Fact]
+    public void LargeReplacementRetainsUniqueRichAnchor()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = new string('a', 1200) });
+        runs.Add(new Run { Text = "LINK", Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+        runs.Add(new Run { Text = new string('b', 1200) });
+        session.SetCurrentSlideNotesText(new string('c', 1200) + "LINK" + new string('d', 1200));
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single(r => r.Hyperlink is not null)
+            .Text.Should().Be("LINK");
+    }
+
+    [Fact]
     public void MultilineAtomicRunSurvivesAdjacentEdit()
     {
         var session = CreateSession();

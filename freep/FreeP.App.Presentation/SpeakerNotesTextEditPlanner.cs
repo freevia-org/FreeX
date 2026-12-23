@@ -44,14 +44,26 @@ internal static class SpeakerNotesTextEditPlanner
     }
 
     internal static string PlainText(TextBody? body) => body is null ? string.Empty
-        : string.Join("\n", body.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))));
+        : string.Join("\n", body.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => Normalize(r.Text)))));
 
     // Keep source identities outside the native edit. Newly inserted text can recover
     // deleted source characters only between its surviving neighbors.
-    internal static int[]? ComposeMapping(string original, string before, string after, int[]? previous, Change? change)
+    internal static int[]? ComposeMapping(TextBody? originalBody, string before, string after, int[]? previous, Change? change)
     {
+        var original = PlainText(originalBody);
         before = Normalize(before);
         after = Normalize(after);
+        if (change is null)
+        {
+            var prefix = 0;
+            while (prefix < before.Length && prefix < after.Length && before[prefix] == after[prefix])
+                prefix++;
+            var suffix = 0;
+            while (suffix < before.Length - prefix && suffix < after.Length - prefix
+                && before[before.Length - suffix - 1] == after[after.Length - suffix - 1])
+                suffix++;
+            change = new Change(prefix, before.Length - prefix - suffix, after.Length - prefix - suffix);
+        }
         if (change is not { } edit || edit.Start < 0 || edit.Removed < 0 || edit.Inserted < 0
             || edit.Start > before.Length - edit.Removed || edit.Start > after.Length - edit.Inserted)
             return null;
@@ -82,8 +94,8 @@ internal static class SpeakerNotesTextEditPlanner
         var sourceEnd = right == previous.Length ? original.Length : previous[right];
         if (sourceEnd < sourceStart || edit.Inserted == 0)
             return result;
-        var recovered = MatchUnbounded(original.Substring(sourceStart, sourceEnd - sourceStart),
-            after.Substring(edit.Start, edit.Inserted));
+        var recovered = MatchRich(original.Substring(sourceStart, sourceEnd - sourceStart),
+            after.Substring(edit.Start, edit.Inserted), RichSpans(originalBody), sourceStart);
         for (var i = 0; i < recovered.Length; i++)
             if (recovered[i] >= 0)
                 result[edit.Start + i] = sourceStart + recovered[i];
@@ -108,11 +120,12 @@ internal static class SpeakerNotesTextEditPlanner
             starts.Add(original.Length);
             foreach (var run in paragraph.Runs)
             {
-                if (run.Text.Length > 0)
-                    spans.Add(new RunSpan(run, original.Length, run.Text.Length));
+                var normalizedRun = Normalize(run.Text);
+                if (normalizedRun.Length > 0)
+                    spans.Add(new RunSpan(run, original.Length, normalizedRun.Length));
                 else if (HasPayload(run))
                     emptyRichRuns.Add((run, original.Length));
-                original.Append(run.Text);
+                original.Append(normalizedRun);
             }
         }
 
@@ -121,7 +134,7 @@ internal static class SpeakerNotesTextEditPlanner
             return TextBodyModelCloner.CloneTextBody(existing);
 
         var matches = mapping is not null && mapping.Length == updated.Length
-            ? mapping : MatchUnbounded(oldText, updated);
+            ? mapping : MatchRich(oldText, updated, spans, 0);
         var body = TextBodyModelCloner.CloneTextBody(existing) ?? new TextBody();
         body.Paragraphs.Clear();
 
@@ -217,7 +230,7 @@ internal static class SpeakerNotesTextEditPlanner
                 if (keepPayload && HasPayload(span!.Run))
                 {
                     var rich = TextBodyModelCloner.CloneRun(span.Run);
-                    rich.Text = value;
+                    rich.Text = whole ? span.Run.Text : value;
                     paragraph.Runs.Add(rich);
                     lastPlainSource = null;
                     continue;
@@ -271,6 +284,69 @@ internal static class SpeakerNotesTextEditPlanner
         run.Hyperlink = null;
         run.Field = null;
         run.Math = null;
+    }
+
+    private static List<RunSpan> RichSpans(TextBody? body)
+    {
+        var spans = new List<RunSpan>();
+        if (body is null)
+            return spans;
+        var offset = 0;
+        for (var i = 0; i < body.Paragraphs.Count; i++)
+        {
+            if (i > 0)
+                offset++;
+            foreach (var run in body.Paragraphs[i].Runs)
+            {
+                var length = Normalize(run.Text).Length;
+                if (length > 0 && HasPayload(run))
+                    spans.Add(new RunSpan(run, offset, length));
+                offset += length;
+            }
+        }
+        return spans;
+    }
+
+    private static int[] MatchRich(string original, string updated, IReadOnlyList<RunSpan> spans, int offset)
+    {
+        if ((long)(original.Length + 1) * (updated.Length + 1) <= 1_000_000)
+            return MatchUnbounded(original, updated);
+
+        var result = new int[updated.Length];
+        Array.Fill(result, -1);
+        var oldPos = 0;
+        var newPos = 0;
+        void MatchGap(int oldEnd, int newEnd)
+        {
+            var gap = MatchUnbounded(original.Substring(oldPos, oldEnd - oldPos),
+                updated.Substring(newPos, newEnd - newPos));
+            for (var i = 0; i < gap.Length; i++)
+                if (gap[i] >= 0)
+                    result[newPos + i] = oldPos + gap[i];
+        }
+
+        // Unique whole rich runs are reliable anchors even when a large paste exceeds
+        // the bounded character-diff budget. Ambiguous or reordered runs are not guessed.
+        foreach (var span in spans)
+        {
+            var start = span.Start - offset;
+            if (start < oldPos || span.Length > original.Length - start)
+                continue;
+            var value = original.Substring(start, span.Length);
+            if (original.IndexOf(value, StringComparison.Ordinal) != start
+                || original.LastIndexOf(value, StringComparison.Ordinal) != start)
+                continue;
+            var target = updated.IndexOf(value, newPos, StringComparison.Ordinal);
+            if (target < newPos || updated.LastIndexOf(value, StringComparison.Ordinal) != target)
+                continue;
+            MatchGap(start, target);
+            for (var i = 0; i < span.Length; i++)
+                result[target + i] = start + i;
+            oldPos = start + span.Length;
+            newPos = target + span.Length;
+        }
+        MatchGap(original.Length, updated.Length);
+        return result;
     }
 
     // Match the common edges first (the usual keystroke), then a bounded LCS for

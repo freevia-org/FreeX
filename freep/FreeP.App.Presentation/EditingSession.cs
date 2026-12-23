@@ -2019,7 +2019,7 @@ public sealed class EditingSession : ICanvasGestureEditingSession
             ? _notesCoalesceOriginal
             : TextBodyModelCloner.CloneTextBody(Presentation.Slides[slideIndex].Notes);
         var mapping = SpeakerNotesTextEditPlanner.ComposeMapping(
-            SpeakerNotesTextEditPlanner.PlainText(original),
+            original,
             SpeakerNotesTextEditPlanner.PlainText(Presentation.Slides[slideIndex].Notes),
             text ?? string.Empty,
             coalescing ? _notesCoalesceMapping : null,
