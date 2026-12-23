@@ -534,6 +534,8 @@ public sealed partial class DocumentView : Control
     // Number of discrete pages after the last layout pass.
     private int _pageCount = 1;
     private IReadOnlyList<HeaderFooterPageSectionPlan> _pageSectionPlans = [];
+    private int[] _pageLogicalNumbers = [];
+    private bool _differentOddEvenWatermarks;
     private readonly Dictionary<int, (double Left, double Width, double Gap, int Count, bool Rule, double Top, double Bottom)>
         _pageColumnGeometry = new();
     private IReadOnlyList<Section> _layoutSections = [];
@@ -5072,9 +5074,9 @@ public sealed partial class DocumentView : Control
             for (var pageIndex = 0; pageIndex < watermarkedPageCount; pageIndex++)
             {
                 var (width, height) = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
-                var settings = _pageSectionPlans[Math.Min(pageIndex, _pageSectionPlans.Count - 1)].PageSettings;
+                var watermark = WatermarkAt(pageIndex);
                 var watermarkOps = MapPdfPageHeight(
-                    BuildPdfWatermarkOps(settings, width, height), width, height, pageHeightPt);
+                    BuildPdfWatermarkOps(watermark, width, height), width, height, pageHeightPt);
                 pagesOps[pageIndex].InsertRange(0, watermarkOps);
             }
         }
@@ -5763,11 +5765,11 @@ public sealed partial class DocumentView : Control
     }
 
     private IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> BuildPdfWatermarkOps(
-        PageSettings page,
+        WatermarkOptions? watermark,
         double pageWidthPt,
         double pageHeightPt)
     {
-        if (page.EffectiveWatermark is not { } watermark)
+        if (watermark is null)
             return [];
 
         var pageWidthDip = pageWidthPt * PxPerPoint;
@@ -7833,6 +7835,10 @@ public sealed partial class DocumentView : Control
             BuildEndnoteItems();
             if (_surfacePlan.PageStack is not null && _pageCount != pagesBeforeEndnotes)
                 _pageSectionPlans = ComputePageSectionMap(_pageCount);
+            _differentOddEvenWatermarks = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
+            _pageLogicalNumbers = PageNumberFormatDialogPlanner.BuildDisplayPlans(
+                _pageSectionPlans, _doc, ComputeBlockPageAssignments(_pageCount))
+                .Select(plan => plan.LogicalPageNumber).ToArray();
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
             if (!_doc.DoNotDisplayPageBoundaries)
             {
@@ -15581,9 +15587,18 @@ public sealed partial class DocumentView : Control
         new(frame.X + point.XDip, frame.Y + point.YDip);
     // AV-DESIGN: faint watermark drawn behind the body on each page. Mirrors Word's Design >
     // Watermark: a large, low-opacity, optionally diagonal label or picture centred on the page.
-    private void DrawWatermark(DrawingContext context, Rect pageRect, PageSettings page)
+    private WatermarkOptions? WatermarkAt(int pageIndex)
     {
-        if (page.EffectiveWatermark is not { } wm)
+        if (_pageSectionPlans.Count == 0)
+            return _doc.Page.EffectiveWatermark;
+        var section = _pageSectionPlans[Math.Clamp(pageIndex, 0, _pageSectionPlans.Count - 1)];
+        var logical = pageIndex < _pageLogicalNumbers.Length ? _pageLogicalNumbers[pageIndex] : pageIndex + 1;
+        return HeaderFooterPagePlanner.ResolveWatermark(section, _differentOddEvenWatermarks, logical);
+    }
+
+    private void DrawWatermark(DrawingContext context, Rect pageRect, WatermarkOptions? wm)
+    {
+        if (wm is null)
             return;
 
         if (wm.IsPicture)
@@ -15757,10 +15772,7 @@ public sealed partial class DocumentView : Control
                 context.DrawRectangle(null, PageBorderPen, pageRect);
                 // The page background owns color and watermark. The authored border is painted later by
                 // its explicit behind-text or in-front-of-text compositor pass.
-                var settings = pi < _pageSectionPlans.Count
-                    ? _pageSectionPlans[pi].PageSettings
-                    : _doc.Page;
-                DrawWatermark(context, pageRect, settings);
+                DrawWatermark(context, pageRect, WatermarkAt(pi));
             }
 
             DrawPageBordersForLayer(context, PageBorderRenderLayer.BehindText);

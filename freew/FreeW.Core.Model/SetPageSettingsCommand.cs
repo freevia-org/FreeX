@@ -80,6 +80,7 @@ public sealed class SetPageSettingsCommand : IDocumentCommand
         dst.PageBorder = src.PageBorder;
         dst.Watermark = src.Watermark;
         dst.WatermarkOptions = PageSettings.CloneWatermarkOptions(src.WatermarkOptions);
+        dst.UseHeaderWatermarkVariants = src.UseHeaderWatermarkVariants;
         dst.LineNumberMode = src.LineNumberMode;
         dst.LineNumberCountBy = src.LineNumberCountBy;
         dst.LineNumberStartAt = src.LineNumberStartAt;

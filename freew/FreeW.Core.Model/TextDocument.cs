@@ -3379,6 +3379,9 @@ public sealed class HeaderFooter
 {
     public List<Paragraph> Paragraphs { get; } = [];
 
+    /// <summary>Native watermark in this first/even header, when variants are enabled.</summary>
+    public WatermarkOptions? WatermarkOptions { get; set; }
+
     /// <summary>
     /// Optional side-by-side layout table (e.g. Word's classic single-row, three-cell Left/Center/Right
     /// header/footer layout, <c>w:hdr</c>/<c>w:ftr</c> whose entire body is one <c>w:tbl</c>). When set, the
@@ -3779,6 +3782,9 @@ public sealed class PageSettings
     /// </summary>
     public WatermarkOptions? WatermarkOptions { get; set; }
 
+    /// <summary>Use the first/even header's own watermark instead of the default watermark.</summary>
+    public bool UseHeaderWatermarkVariants { get; set; }
+
     /// <summary>
     /// Returns the effective <see cref="WatermarkOptions"/> to render: <see cref="WatermarkOptions"/>
     /// when set, a migration of the legacy <see cref="Watermark"/> string when only that is set, or
@@ -3948,6 +3954,7 @@ public sealed class PageSettings
         PageBorder = PageBorder,
         Watermark = Watermark,
         WatermarkOptions = CloneWatermarkOptions(WatermarkOptions),
+        UseHeaderWatermarkVariants = UseHeaderWatermarkVariants,
         LineNumberMode = LineNumberMode,
         LineNumberCountBy = LineNumberCountBy,
         LineNumberStartAt = LineNumberStartAt,
