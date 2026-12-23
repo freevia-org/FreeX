@@ -109,7 +109,7 @@ public static class PresentationVideoFrameTimeline
             var start = sampledTicks / count * i + sampledTicks % count * i / count;
             var end = sampledTicks / count * (i + 1) + sampledTicks % count * (i + 1) / count;
             var progress = transition!.Kind == TransitionKind.Dissolve
-                ? start / (double)transitionTicks
+                ? count == 1 ? 0.5 : start / (double)transitionTicks
                 : transition.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
                     ? i / (double)(count - 1) : (i + 0.5) / count;
             samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), progress));

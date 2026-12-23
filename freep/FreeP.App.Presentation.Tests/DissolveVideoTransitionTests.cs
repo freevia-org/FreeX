@@ -57,6 +57,21 @@ public sealed class DissolveVideoTransitionTests
     }
 
     [Fact]
+    public void SingleSampleRetainsPartialDissolveMask()
+    {
+        foreach (var (durationMs, budget) in new[] { (100, 8), (1000, 1) })
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Dissolve, DurationMs = durationMs };
+            var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(2), budget);
+            var sample = Assert.Single(samples.Where(s => s.TransitionProgress.HasValue));
+            Assert.Equal(0.5, sample.TransitionProgress!.Value);
+            var plan = SlideShowDissolveVideoTransitionPlan.FromPlayback(SlideShowPlaybackPlanner.PlanTransition(transition));
+            var tiles = plan.Sample(sample.TransitionProgress.Value, 96, 48);
+            Assert.InRange(tiles.Count, 1, plan.RowCount * plan.ColumnCount - 1);
+        }
+    }
+
+    [Fact]
     public void PackageEmitsTypedDissolveFrames()
     {
         var deck = Presentation.CreateEmpty();
