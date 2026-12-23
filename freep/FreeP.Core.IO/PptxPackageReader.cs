@@ -325,6 +325,18 @@ public static class PptxPackageReader
         var presRoot = presXml.Root;
         var presDir = GetDirectoryName(presPath);
 
+        if (presRoot.Element(P + "defaultTextStyle") is { } defaultStyle)
+        {
+            presentation.DefaultTextStyleXml = defaultStyle.ToString(SaveOptions.DisableFormatting);
+            if (ParseLongNullable(defaultStyle.Element(A + "defPPr")?.Attribute("defTabSz")?.Value) is > 0 and { } defaultTab)
+                presentation.DefaultTabSizeEmu = defaultTab;
+            for (int level = 0; level < 9; level++)
+            {
+                if (ParseLongNullable(defaultStyle.Element(A + $"lvl{level + 1}pPr")?.Attribute("defTabSz")?.Value) is > 0 and { } levelTab)
+                    presentation.DefaultTabSizeByLevelEmu[level] = levelTab;
+            }
+        }
+
         // Slide size
         var sldSz = presRoot.Element(P + "sldSz");
         if (sldSz is not null)
@@ -1351,6 +1363,8 @@ public static class PptxPackageReader
     private static void ReadTextStyleLevels(XElement? styleEl, TextStyleLevels levels, PresentationColorScheme scheme)
     {
         if (styleEl is null) return;
+        if (ParseLongNullable(styleEl.Element(A + "defPPr")?.Attribute("defTabSz")?.Value) is > 0 and { } defaultTab)
+            levels.DefaultTabSizeEmu = defaultTab;
         for (int i = 1; i <= 9; i++)
         {
             var lvlEl = styleEl.Element(A + $"lvl{i}pPr");
@@ -1416,6 +1430,8 @@ public static class PptxPackageReader
 
         if (ParseLongNullable(lvlEl.Attribute("marL")?.Value) is { } ml)  level.MarginLeftEmu = ml;
         if (ParseLongNullable(lvlEl.Attribute("indent")?.Value) is { } ind) level.IndentEmu    = ind;
+        if (ParseLongNullable(lvlEl.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+            level.DefaultTabSizeEmu = tabSize;
 
         // Bullet
         if (lvlEl.Element(A + "buNone") is not null)
@@ -6540,16 +6556,9 @@ public static class PptxPackageReader
                 lstStyle.Element(A + "lvl1pPr")?.Attribute("rtl")?.Value);
 
             // Full lstStyle — read all 9 levels if any are present
-            bool hasAny = false;
             var levels = new TextStyleLevels();
-            for (int i = 1; i <= 9; i++)
-            {
-                var lvlEl = lstStyle.Element(A + $"lvl{i}pPr");
-                if (lvlEl is null) continue;
-                levels[i - 1] = ReadTextStyleLevel(lvlEl, scheme);
-                hasAny = true;
-            }
-            if (hasAny) body.LstStyle = levels;
+            ReadTextStyleLevels(lstStyle, levels, scheme);
+            if (levels.HasAny) body.LstStyle = levels;
         }
 
         foreach (var pEl in txBody.Elements(A + "p"))
@@ -6620,6 +6629,8 @@ public static class PptxPackageReader
             // Wave 19A: marL/indent/buClr/buSzPct/buFont
             if (ParseLongNullable(pPr.Attribute("marL")?.Value) is { } paraMarL) para.MarginLeftEmu = paraMarL;
             if (ParseLongNullable(pPr.Attribute("indent")?.Value) is { } paraInd) para.IndentEmu = paraInd;
+            if (ParseLongNullable(pPr.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+                para.DefaultTabSizeEmu = tabSize;
             if (pPr.Element(A + "buClrTx") is not null)
             {
                 para.BulletColorFollowsText = true;

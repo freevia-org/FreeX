@@ -4,6 +4,65 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class SlideShowMediaPlaybackSessionTests
 {
+    [Fact]
+    public void QueuedCompletionAfterNavigation_DoesNotReadReleasedPlayerOrAffectReplacement()
+    {
+        var session = new SlideShowMediaPlaybackSession();
+        session.EnterSlide(new SlideShowMediaEntry(0));
+        var oldPort = new FakePlaybackPort();
+        var old = session.Register(7, new MediaInfo { Loop = true }, oldPort);
+        session.EnterSlide(new SlideShowMediaEntry(1, true)).Released.Should().Equal(old);
+        oldPort.Disposed = true;
+        var replacementPort = new FakePlaybackPort();
+        var replacement = session.Register(7, new MediaInfo { Loop = true }, replacementPort);
+
+        session.TryHandleEnded(old, old.Generation, requireEndPosition: true, out var stale).Should().BeFalse();
+        stale.Should().BeNull();
+        replacementPort.PlayCount.Should().Be(0);
+        session.TryHandleEnded(replacement, replacement.Generation, requireEndPosition: false,
+            out var current).Should().BeTrue();
+        current!.Handle.Should().BeSameAs(replacement);
+        current.EndAction.Should().Be(SlideShowMediaEndAction.Loop);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QueuedCompletionAfterSeekOrRestart_DoesNotChangeNewPlayback(bool restart)
+    {
+        var session = new SlideShowMediaPlaybackSession();
+        var port = new FakePlaybackPort();
+        var handle = session.Register(1, new MediaInfo { Loop = true }, port);
+        var generation = handle.Generation;
+        if (restart)
+        {
+            session.TryHandleClick(1, out _).Should().BeTrue();
+        }
+        else
+        {
+            session.TrySeek(1, TimeSpan.FromSeconds(4), out _).Should().BeTrue();
+        }
+        var seeks = port.SeekCount;
+        var plays = port.PlayCount;
+
+        session.TryHandleEnded(handle, generation, requireEndPosition: false, out var stale).Should().BeFalse();
+        stale.Should().BeNull();
+        port.SeekCount.Should().Be(seeks);
+        port.PlayCount.Should().Be(plays);
+    }
+
+    [Fact]
+    public void LateNativeCompletionBeforeEnd_IsRejectedEvenWithCurrentGeneration()
+    {
+        var session = new SlideShowMediaPlaybackSession();
+        var port = new FakePlaybackPort();
+        var handle = session.Register(1, new MediaInfo { Loop = true }, port);
+        session.TrySeek(1, TimeSpan.FromSeconds(4), out _).Should().BeTrue();
+        session.TryHandleEnded(handle, handle.Generation, requireEndPosition: true, out _).Should().BeFalse();
+        port.Position = port.Duration;
+        session.TryHandleEnded(handle, handle.Generation, requireEndPosition: true, out _).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -664,7 +723,13 @@ public sealed class SlideShowMediaPlaybackSessionTests
 
     private sealed class FakePlaybackPort : IMediaPlaybackPort
     {
-        public bool IsPlaying { get; set; }
+        private bool _isPlaying;
+        public bool Disposed { get; set; }
+        public bool IsPlaying
+        {
+            get => Disposed ? throw new ObjectDisposedException(nameof(FakePlaybackPort)) : _isPlaying;
+            set => _isPlaying = value;
+        }
         public TimeSpan Position { get; set; }
         public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(1);
         public int VolumePercent { get; set; } = 100;
