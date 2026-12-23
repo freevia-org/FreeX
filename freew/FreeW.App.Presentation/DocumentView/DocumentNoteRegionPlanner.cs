@@ -371,7 +371,7 @@ public static class DocumentNoteRegionPlanner
     {
         foreach (var id in footnoteIds)
         {
-            var metrics = ResolveSingleFootnoteMetrics(document, id);
+            var metrics = ResolveSingleNoteMetrics(document, id, isFootnote: true);
             if (metrics is { } resolved)
                 return resolved;
         }
@@ -380,15 +380,37 @@ public static class DocumentNoteRegionPlanner
     }
 
     /// <summary>The metrics of one footnote (its first paragraph with text); null when it has none to read.</summary>
-    private static NoteTextMetrics? ResolveSingleFootnoteMetrics(TextDocument document, int id)
+    private static NoteTextMetrics ResolveEndnoteTextMetrics(TextDocument document, IReadOnlyList<int> endnoteIds)
+    {
+        foreach (var id in endnoteIds)
+        {
+            if (ResolveSingleNoteMetrics(document, id, isFootnote: false) is { } metrics)
+                return metrics;
+        }
+        return NoteTextMetrics.Default;
+    }
+
+    /// <summary>The metrics of one note's first text paragraph, or null when it has none.</summary>
+    private static NoteTextMetrics? ResolveSingleNoteMetrics(TextDocument document, int id, bool isFootnote)
     {
         {
-            if (!document.Footnotes.TryGetValue(id, out var footnote))
-                return null;
-            foreach (var paragraph in footnote.Content)
+            IReadOnlyList<Paragraph> content;
+            if (isFootnote)
+            {
+                if (!document.Footnotes.TryGetValue(id, out var footnote))
+                    return null;
+                content = footnote.Content;
+            }
+            else
+            {
+                if (!document.Endnotes.TryGetValue(id, out var endnote))
+                    return null;
+                content = endnote.Content;
+            }
+            foreach (var paragraph in content)
             {
                 var textRun = paragraph.Runs
-                    .Where(run => run.FootnoteId is null && !string.IsNullOrWhiteSpace(run.Text))
+                    .Where(run => run.FootnoteId is null && run.EndnoteId is null && !string.IsNullOrWhiteSpace(run.Text))
                     .OrderByDescending(run => run.Text.Length)
                     .FirstOrDefault();
                 if (textRun is null)
@@ -673,16 +695,19 @@ public static class DocumentNoteRegionPlanner
         IReadOnlyList<int> endnoteIds,
         int pageNumber,
         double contentWidthDip,
-        bool isSyntheticPage)
+        bool isSyntheticPage,
+        Func<NoteRowLayout, string, double>? measureText = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(endnoteIds);
 
-        var rows = BuildRows(document, endnoteIds, isFootnote: false, contentWidthDip);
+        var metrics = ResolveEndnoteTextMetrics(document, endnoteIds);
+        var rows = BuildRows(document, endnoteIds, isFootnote: false, contentWidthDip, metrics, measureText: measureText);
         var height = EstimateRegionHeight(
             rows,
             hasHeading: isSyntheticPage,
-            hasSeparator: rows.Count > 0);
+            hasSeparator: rows.Count > 0,
+            metrics);
         return new DocumentNoteRegionPlan(
             DocumentNoteRegionKind.Endnotes,
             Math.Max(1, pageNumber),
@@ -692,10 +717,19 @@ public static class DocumentNoteRegionPlanner
             // Word uses the same short two-inch separator for endnotes as footnotes, whether
             // they continue on the final body page or begin a dedicated endnote page.
             SeparatorWidthDip: Math.Min(FootnoteSeparatorWidthDip, Math.Max(0, contentWidthDip)),
-            TextFontSizePt: NoteTextFontSizePt,
-            LabelFontSizePt: NoteTextFontSizePt * LabelScale,
+            TextFontSizePt: metrics.FontSizePt,
+            LabelFontSizePt: metrics.FontSizePt * LabelScale,
             EstimatedHeightDip: height,
-            Rows: rows);
+            Rows: rows)
+        {
+            TextFontFamily = metrics.FontFamily,
+            SeparatorHeightDip = metrics.SeparatorHeightDip,
+            RowGapDip = metrics.RowGapDip,
+            ExactLineHeightDip = metrics.ExactLineDip,
+            TextIndentDip = metrics.IndentLeftDip,
+            HangingDip = metrics.HangingDip,
+            Justified = metrics.Justified,
+        };
     }
 
     public static IReadOnlyList<int> FootnoteIdsForEvidencePage(TextDocument document, int pageNumber)
@@ -959,11 +993,10 @@ public static class DocumentNoteRegionPlanner
             var label = HasAutomaticReferenceMark(document, id, isFootnote)
                 ? ComputeDisplayNumber(sequence, options)
                 : string.Empty;
-            // A footnote takes the layout of its own paragraph style; endnotes (and a footnote with nothing
-            // authored to read) keep the region's metrics.
-            var perNote = isFootnote && metrics is not null;
+            // Each note uses its own paragraph style when region metrics were requested.
+            var perNote = metrics is not null;
             var rowMetrics = perNote
-                ? ResolveSingleFootnoteMetrics(document, id) ?? NoteTextMetrics.Default
+                ? ResolveSingleNoteMetrics(document, id, isFootnote) ?? NoteTextMetrics.Default
                 : textMetrics;
             rows.Add(new DocumentNoteRegionRow(
                 id,

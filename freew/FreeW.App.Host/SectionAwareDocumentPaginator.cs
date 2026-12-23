@@ -308,7 +308,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         var plan = footnoteIds.Count > 0
             ? DocumentNoteRegionPlanner.BuildFootnoteRegion(_model, footnoteIds, box.PageNumber, contentWidth, WpfNoteTextMeasure.Measure)
             : DocumentNoteRegionPlanner.BuildEndnoteRegion(
-                _model, endnoteIds, box.PageNumber, contentWidth, box.IsEndnoteSyntheticPage);
+                _model, endnoteIds, box.PageNumber, contentWidth, box.IsEndnoteSyntheticPage, WpfNoteTextMeasure.Measure);
         if (plan.Rows.Count == 0)
             return;
 
