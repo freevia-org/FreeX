@@ -26,6 +26,38 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewNoteRenderTests
 {
+    [Theory]
+    [InlineData(false, VerticalAlign.Superscript)]
+    [InlineData(false, VerticalAlign.Subscript)]
+    [InlineData(true, VerticalAlign.Superscript)]
+    [InlineData(true, VerticalAlign.Subscript)]
+    public async Task NoteScriptRuns_ReserveTheirScaledWidth(bool endnote, VerticalAlign alignment)
+    {
+        double scriptWidth = 0, normalWidth = 0;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = endnote ? DocWithEndnote(1, "") : DocWithFootnote(1, "");
+            var paragraph = new Paragraph();
+            var format = RunFormatting.Default with { FontSizePt = 18 };
+            paragraph.Runs.Add(new Run("Script", format with { VerticalAlign = alignment }));
+            paragraph.Runs.Add(new Run("Script", format));
+            paragraph.Runs.Add(new Run("Tail", format));
+            var content = endnote ? doc.Endnotes[1].Content : doc.Footnotes[1].Content;
+            content.Clear();
+            content.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            var items = view.NoteRenderItems.Where(item => item.Text == "Script" || item.Text == "Tail")
+                .OrderBy(item => item.X).ToArray();
+            Assert.Equal(3, items.Length);
+            scriptWidth = items[1].X - items[0].X;
+            normalWidth = items[2].X - items[1].X;
+        });
+        Assert.True(ran, "The headless drawing backend must be available.");
+        Assert.InRange(scriptWidth / normalWidth, 0.53, 0.64);
+    }
+
     [Fact]
     public async Task NoteFontSize_PreservesExplicitStylesMatchingTheDocumentDefault()
     {

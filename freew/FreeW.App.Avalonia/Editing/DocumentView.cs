@@ -10196,10 +10196,11 @@ public sealed partial class DocumentView : Control
         var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
         var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
         var xOffset = 0.0;
+        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
         void AddItem(string text, RunFormatting formatting, double itemX, double itemY, Run? source = null)
         {
             if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source });
+                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX + xOffset, Y = itemY, SourceRun = source, LineHeight = lineH });
         }
 
         double PlaceLine(double lineY, double height)
@@ -10214,7 +10215,6 @@ public sealed partial class DocumentView : Control
         var numWidth = BuildForLayout(numText, numFmt).WidthIncludingTrailingWhitespace;
         var lineY = y;
         var first = true;
-        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
         var previousAfter = 0.0;
         foreach (var para in content)
         {
@@ -10293,7 +10293,7 @@ public sealed partial class DocumentView : Control
             double SpanWidth((string Text, RunFormatting Format, Equation? Equation, Run? Source) span) =>
                 span.Equation is { } equation
                     ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
-                    : Build(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                    : BuildForLayout(span.Text, span.Format).WidthIncludingTrailingWhitespace;
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
                 .Sum(SpanWidth);
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
@@ -16367,12 +16367,12 @@ public sealed partial class DocumentView : Control
                 var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, note.SourceRun?.RevisionAuthor);
                 var drawFmt = decision.IsRevisionStylingApplied ? note.Fmt with { ColorHex = colorHex } : note.Fmt;
                 var drawY = note.Y;
-                // Render the superscript number prefix smaller + raised, mirroring the body super/subscript draw.
-                if (note.Fmt.VerticalAlign == VerticalAlign.Superscript)
+                // Match the body run metrics and baseline placement for both script directions.
+                if (note.Fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript)
                 {
-                    var sz = (drawFmt.FontSizePt ?? NoteFontSizePt) * SuperSubScale;
-                    drawFmt = drawFmt with { FontSizePt = sz };
-                    drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
+                    drawFmt = LayoutMetricFormatting(drawFmt);
+                    drawY += note.LineHeight * (note.Fmt.VerticalAlign == VerticalAlign.Superscript
+                        ? SuperYRaiseFraction : SubYLowerFraction);
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
                 var text = Build(note.Text, drawFmt);
@@ -33091,6 +33091,7 @@ public sealed partial class DocumentView : Control
     {
         public EquationVisualPlan? EquationPlan;
         public Run? SourceRun;
+        public double LineHeight;
         /// <summary>Text to draw (note number prefix or a wrapped word/segment).</summary>
         public string Text = string.Empty;
         /// <summary>Run formatting (note body ~9pt, or superscript for the number prefix).</summary>
