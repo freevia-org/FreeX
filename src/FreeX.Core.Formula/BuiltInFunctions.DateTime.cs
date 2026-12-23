@@ -169,91 +169,84 @@ public static partial class BuiltInFunctions
         return ExcelDateSystem.TrySerialToDate(num, uses1904DateSystem, out dt);
     }
 
-    private static bool TryNonNegativeSerialToTimeParts(ScalarValue v, out int hour, out int minute, out int second)
+    private static bool TryNonNegativeSerialToTimeParts(double num, bool uses1904DateSystem, out int hour, out int minute, out int second)
     {
         hour = minute = second = 0;
-        var num = ToNumber(v);
-        if (!double.IsFinite(num) || num < 0 || num >= 2958466.0)
+        if (!double.IsFinite(num) || num < 0 || num >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
             return false;
 
         // Excel rounds the time of day to the nearest whole second before splitting it
         // (SECOND(0.999999) is 0 of the next day, MINUTE(0.0006944444) is 1).
         var fraction = num - Math.Floor(num);
-        var totalSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5 - 1e-6) % 86400;
+        var totalSeconds = (int)Math.Floor(fraction * 86400.0 + 0.5) % 86400;
         hour = totalSeconds / 3600;
         minute = totalSeconds % 3600 / 60;
         second = totalSeconds % 60;
         return true;
     }
 
-    private static ScalarValue Year(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
+    private enum DateTimePart { Year, Month, Day, Hour, Minute, Second }
+
+    private static ScalarValue Year(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Year);
+    private static ScalarValue Month(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Month);
+    private static ScalarValue Day(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Day);
+    private static ScalarValue Hour(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Hour);
+    private static ScalarValue Minute(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Minute);
+    private static ScalarValue Second(IReadOnlyList<ScalarValue> args, IEvalContext ctx) => ExtractDateTimePart(args[0], ctx.Uses1904DateSystem, DateTimePart.Second);
+
+    private static ScalarValue ExtractDateTimePart(ScalarValue value, bool uses1904DateSystem, DateTimePart part)
     {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => YearScalar(value, uses1904DateSystem));
-        return YearScalar(args[0], uses1904DateSystem);
+        if (value is RangeValue range)
+            return MapUnaryTextRange(range, cell => ExtractDateTimePart(cell, uses1904DateSystem, part));
+        if (value is ErrorValue error) return error;
+
+        string? text = value switch
+        {
+            DirectTextLiteralValue literal => literal.Value,
+            TextValue cellText => cellText.Value,
+            _ => null
+        };
+        double serial;
+        if (text is not null)
+        {
+            if (!ExcelTextNumberParser.TryParse(text, out serial, uses1904DateSystem))
+                return ErrorValue.Value;
+
+            // Text representing a date before the workbook epoch is #VALUE!, while
+            // an out-of-range numeric serial is #NUM!.
+            bool hasDate = ExcelTextNumberParser.IsUsStyle(ExcelCulture.Current)
+                ? ExcelTextDateTimeParser.TryParse(text, DateTime.Today, out var parsed) && parsed.HasDate
+                : TextHasDateComponent(text);
+            if (hasDate && serial < (uses1904DateSystem ? 0 : 1))
+                return ErrorValue.Value;
+        }
+        else
+        {
+            serial = ToNumber(value);
+        }
+
+        if (part is DateTimePart.Hour or DateTimePart.Minute or DateTimePart.Second)
+        {
+            if (!TryNonNegativeSerialToTimeParts(serial, uses1904DateSystem, out var hour, out var minute, out var second))
+                return ErrorValue.Num;
+            return new NumberValue(part == DateTimePart.Hour ? hour : part == DateTimePart.Minute ? minute : second);
+        }
+
+        if (!double.IsFinite(serial) || serial < 0 || serial >= (uses1904DateSystem ? 2957004.0 : 2958466.0))
+            return ErrorValue.Num;
+        // Excel rounds the clock to seconds before extracting the date, including
+        // a carry into the next serial day at midnight.
+        double day = Math.Floor(serial);
+        if ((serial - day) * 86400.0 + 0.5 >= 86400.0)
+            day++;
+        if (!uses1904DateSystem && day == 0)
+            return new NumberValue(part == DateTimePart.Year ? 1900 : part == DateTimePart.Month ? 1 : 0);
+        if (!uses1904DateSystem && day == 60)
+            return new NumberValue(part == DateTimePart.Year ? 1900 : part == DateTimePart.Month ? 2 : 29);
+        if (!ExcelDateSystem.TrySerialToDate(day, uses1904DateSystem, out var date))
+            return ErrorValue.Num;
+        return new NumberValue(part == DateTimePart.Year ? date.Year : part == DateTimePart.Month ? date.Month : date.Day);
     }
-
-    private static ScalarValue YearScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && (IsExcelFakeLeapDay(value) || IsExcelZeroDate(value))
-            ? new NumberValue(1900)
-            : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Year) : ErrorValue.Num;
-
-    private static ScalarValue Month(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => MonthScalar(value, uses1904DateSystem));
-        return MonthScalar(args[0], uses1904DateSystem);
-    }
-
-    private static ScalarValue MonthScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && IsExcelFakeLeapDay(value) ? new NumberValue(2)
-        : !uses1904DateSystem && IsExcelZeroDate(value) ? new NumberValue(1)
-        : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Month) : ErrorValue.Num;
-
-    private static ScalarValue Day(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, value => DayScalar(value, uses1904DateSystem));
-        return DayScalar(args[0], uses1904DateSystem);
-    }
-
-    private static ScalarValue DayScalar(ScalarValue value, bool uses1904DateSystem) =>
-        !uses1904DateSystem && IsExcelFakeLeapDay(value) ? new NumberValue(29)
-        : !uses1904DateSystem && IsExcelZeroDate(value) ? new NumberValue(0)
-        : TrySerialToDateTime(value, uses1904DateSystem, out var dt) ? new NumberValue(dt.Day) : ErrorValue.Num;
-
-    private static ScalarValue Hour(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, HourScalar);
-        return HourScalar(args[0]);
-    }
-
-    private static ScalarValue HourScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out var hour, out _, out _) ? new NumberValue(hour) : ErrorValue.Num;
-
-    private static ScalarValue Minute(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, MinuteScalar);
-        return MinuteScalar(args[0]);
-    }
-
-    private static ScalarValue MinuteScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out _, out var minute, out _) ? new NumberValue(minute) : ErrorValue.Num;
-
-    private static ScalarValue Second(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
-    {
-        if (args[0] is ErrorValue e) return e;
-        if (args[0] is RangeValue range) return MapUnaryTextRange(range, SecondScalar);
-        return SecondScalar(args[0]);
-    }
-
-    private static ScalarValue SecondScalar(ScalarValue value) =>
-        TryNonNegativeSerialToTimeParts(value, out _, out _, out var second) ? new NumberValue(second) : ErrorValue.Num;
 
     private static ScalarValue Weekday(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
