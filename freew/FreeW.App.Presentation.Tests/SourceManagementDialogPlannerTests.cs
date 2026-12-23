@@ -5,6 +5,18 @@ namespace FreeW.App.Presentation.Tests;
 public sealed class SourceManagementDialogPlannerTests
 {
     [Fact]
+    public void LocaleChoices_IncludeNamedLanguagesAndPreserveUnknownIds()
+    {
+        var choices = SourceManagementDialogPlanner.BuildLocaleChoices("999999");
+        choices[0].Id.Should().BeEmpty();
+        choices.Should().ContainSingle(choice => choice.Id == "1033" && choice.Label.Contains("English"));
+        choices.Should().ContainSingle(choice => choice.Id == "1036" && choice.Label.Contains("French"));
+        choices.Should().ContainSingle(choice => choice.Id == "999999" && choice.Label == "LCID 999999");
+        choices.Select(choice => choice.Id).Should().OnlyHaveUniqueItems();
+        SourceManagementDialogPlanner.BuildLocaleChoices(null)[0].Id.Should().BeEmpty();
+    }
+
+    [Fact]
     public void SourceLocale_IsEditableAndSurvivesTypeChangesAndCopies()
     {
         var source = new Source { Tag = "Work", Title = "Title", LocaleId = "1036" };

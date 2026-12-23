@@ -1,5 +1,6 @@
 using Free.Shared.AppServices;
 using FreeW.Core.Model;
+using System.Globalization;
 
 namespace FreeW.App.Presentation.Ribbon;
 
@@ -220,6 +221,11 @@ public sealed record SourceManagementSourceEntry(
 }
 
 public sealed record SourceManagementSourceTypeChoice(SourceType Type, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record SourceManagementLocaleChoice(string Id, string Label)
 {
     public override string ToString() => Label;
 }
@@ -703,8 +709,24 @@ public static class SourceManagementDialogPlanner
             [SourceManagementSourceField.AccessedDay] = "Day accessed:",
             [SourceManagementSourceField.AccessedMonth] = "Month accessed:",
             [SourceManagementSourceField.AccessedYear] = "Year accessed:",
-            [SourceManagementSourceField.LocaleId] = "Language ID (LCID):"
+            [SourceManagementSourceField.LocaleId] = "Language:"
         };
+
+    public static IReadOnlyList<SourceManagementLocaleChoice> BuildLocaleChoices(string? currentId)
+    {
+        var choices = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+            .Where(culture => culture.LCID > 0 && culture.LCID < 65536 && culture.LCID != 4096)
+            .GroupBy(culture => culture.LCID)
+            .Select(group => group.OrderBy(culture => culture.Name, StringComparer.Ordinal).First())
+            .OrderBy(culture => culture.EnglishName, StringComparer.Ordinal)
+            .Select(culture => new SourceManagementLocaleChoice(
+                culture.LCID.ToString(CultureInfo.InvariantCulture), culture.EnglishName))
+            .ToList();
+        choices.Insert(0, new SourceManagementLocaleChoice(string.Empty, "Default"));
+        if (!string.IsNullOrEmpty(currentId) && !choices.Any(choice => choice.Id == currentId))
+            choices.Add(new SourceManagementLocaleChoice(currentId, $"LCID {currentId}"));
+        return choices;
+    }
 
     public static IReadOnlyList<SourceManagementSourceTypeChoice> BuildSourceTypeChoices() =>
         SourceTypeChoices.ToArray();
