@@ -5333,12 +5333,27 @@ public sealed partial class WorkbookSession : IDisposable
         var range = new GridRange(address, address);
         if (AuthorizeProtectedEdit([range]) is { } protectionFailure)
             return protectionFailure;
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            CreateRangeCommand(
-                range,
-                "Clear Contents",
-                static (sheetId, sheetRange) => new ClearContentsCommand(sheetId, sheetRange)));
+        IWorkbookCommand CreateCommand(GridRange target) => CreateRangeCommand(
+            target,
+            "Clear Contents",
+            static (sheetId, sheetRange) => new ClearContentsCommand(sheetId, sheetRange));
+
+        IWorkbookCommand? initialCommand = CreateCommand(range);
+        var result = _cellEditService.ExecuteRepeatableEditCommand(Workbook, () =>
+        {
+            if (initialCommand is not null)
+            {
+                var first = initialCommand;
+                initialCommand = null;
+                return first;
+            }
+
+            var current = ActiveCell;
+            var currentRange = new GridRange(current, current);
+            return AuthorizeProtectedEdit([currentRange]) is { } failure
+                ? new FailedWorkbookCommand(failure.ErrorMessage ?? "Clear Contents was canceled.")
+                : CreateCommand(currentRange);
+        });
         if (!result.Success)
             return result;
 
