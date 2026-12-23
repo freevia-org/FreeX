@@ -65,16 +65,20 @@ public sealed class BrushUnderlineAvaloniaTests
                 reference.Effects = null;
                 var underlined = SlideCloner.CloneShape(reference);
                 underlined.TextBody!.Paragraphs[0].Runs[0].Underline = true;
+                var undecorated = SlideCloner.CloneShape(reference);
+                undecorated.TextBody!.Paragraphs[0].Runs[0].Strikethrough = false;
                 using var plainBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, reference, 960d, 540d])!;
                 using var underlineBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, underlined, 960d, 540d])!;
+                using var undecoratedBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, undecorated, 960d, 540d])!;
                 var plainPixels = Pixels(plainBitmap);
                 var underlinePixels = Pixels(underlineBitmap);
+                var undecoratedPixels = Pixels(undecoratedBitmap);
                 var before = Frame();
                 Assert.NotEmpty(operations);
                 foreach (var op in operations) targets.Resolve(op)!.Opacity = op.Playback.BrushUnderlineHideOriginal ? 0 : 1;
                 var after = Frame();
                 double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
-                int underlineCount = 0, outside = 0, mismatched = 0;
+                int underlineCount = 0, strikeCount = 0, outside = 0, mismatched = 0;
                 for (int y = 0; y < 540; y++)
                 for (int x = 0; x < 960; x++)
                 {
@@ -90,9 +94,17 @@ public sealed class BrushUnderlineAvaloniaTests
                         for (int channel = 0; channel < 4; channel++)
                             if (Math.Abs(after[i + channel] - underlinePixels[i + channel]) > 3) { mismatched++; break; }
                     }
+                    if (interior && undecoratedPixels[i + 3] == 0 && plainPixels[i + 3] >= 128 &&
+                        plainPixels.AsSpan(i, 4).SequenceEqual(underlinePixels.AsSpan(i, 4)))
+                    {
+                        strikeCount++;
+                        for (int channel = 0; channel < 4; channel++)
+                            if (Math.Abs(after[i + channel] - plainPixels[i + channel]) > 3) { mismatched++; break; }
+                    }
                     if (!before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4)) && !inText) outside++;
                 }
                 Assert.True(underlineCount > 10, $"Only {underlineCount} underline reference pixels.");
+                Assert.True(strikeCount > 10, $"Only {strikeCount} strikethrough reference pixels.");
                 Assert.Equal(0, mismatched);
                 Assert.Equal(0, outside);
             }
