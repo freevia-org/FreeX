@@ -1,6 +1,44 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FreeP.App.Media;
+using LibVLCSharp.Shared;
+
+if (args is ["--completion-position", var nativeDirectory])
+{
+    Core.Initialize(nativeDirectory);
+    var probeFactory = new LibVlcMediaPlaybackBackendFactory();
+    if (!probeFactory.TryCreate(out var probeBackend, out var probeFailure) || probeBackend is null)
+        throw new InvalidOperationException(probeFailure?.Message);
+    using (probeBackend)
+    using (var probe = probeBackend.CreateSession())
+    using (var finished = new ManualResetEventSlim())
+    {
+        probe.Ended += (_, _) => finished.Set();
+        probe.Open(MediaPlaybackSource.FromBytes(CreateWav(80000), "audio/wav", isVideo: false));
+        probe.Play();
+        if (!SpinWait.SpinUntil(() => probe.State == MediaPlaybackState.Playing, TimeSpan.FromSeconds(5)))
+            throw new TimeoutException("Native playback did not start.");
+        var native = (LibVlcMediaPlaybackSession)probe;
+        var beforeSeek = native.NativePlayer;
+        var seekAccepted = probe.Seek(TimeSpan.FromSeconds(6));
+        var seekReplacedPlayer = !ReferenceEquals(beforeSeek, native.NativePlayer);
+        if (!SpinWait.SpinUntil(() => probe.State == MediaPlaybackState.Playing && !probe.IsSeekQueued, TimeSpan.FromSeconds(5)))
+            throw new TimeoutException("Native seek did not start.");
+        var seekObserved = SpinWait.SpinUntil(() => probe.Position >= TimeSpan.FromSeconds(5.75), TimeSpan.FromSeconds(5));
+        var durationAfterSeek = probe.Duration.TotalMilliseconds;
+        var positionAfterSeek = probe.Position.TotalMilliseconds;
+        probe.Pause();
+        var beforeResume = native.NativePlayer;
+        probe.Play();
+        var resumeReplacedPlayer = !ReferenceEquals(beforeResume, native.NativePlayer);
+        var observed = new List<object>();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!finished.Wait(20) && DateTime.UtcNow < deadline)
+            observed.Add(new { positionMs = probe.Position.TotalMilliseconds, durationMs = probe.Duration.TotalMilliseconds, state = probe.State.ToString() });
+        Console.WriteLine(JsonSerializer.Serialize(new { ended = finished.IsSet, seekAccepted, seekObserved, seekReplacedPlayer, resumeReplacedPlayer, durationAfterSeek, positionAfterSeek, observed, finalPositionMs = probe.Position.TotalMilliseconds, finalDurationMs = probe.Duration.TotalMilliseconds }, new JsonSerializerOptions { WriteIndented = true }));
+        return finished.IsSet && seekAccepted && seekObserved && seekReplacedPlayer && resumeReplacedPlayer ? 0 : 2;
+    }
+}
 
 var factory = new LibVlcMediaPlaybackBackendFactory();
 var availability = factory.Probe();
@@ -90,12 +128,11 @@ return report.isAvailable
     ? 0
     : 2;
 
-static byte[] CreateWav()
+static byte[] CreateWav(int sampleCount = 1600)
 {
     const int sampleRate = 8000;
     const short channels = 1;
     const short bitsPerSample = 16;
-    const int sampleCount = 1600;
     var dataLength = sampleCount * channels * (bitsPerSample / 8);
     using var stream = new MemoryStream(44 + dataLength);
     using var writer = new BinaryWriter(stream);

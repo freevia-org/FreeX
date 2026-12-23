@@ -162,15 +162,17 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 var port = new AvaloniaMediaPlaybackPort(session);
                 if (entry.Media.IsVideo && session is LibVlcMediaPlaybackSession)
                 {
-                    view = CreateVideoView(
-                        (LibVlcMediaPlaybackSession)session,
-                        plan.Bounds);
+                    var nativeSession = (LibVlcMediaPlaybackSession)session;
+                    view = CreateVideoView(nativeSession, plan.Bounds);
+                    var nativeView = view;
+                    nativeSession.NativePlayerChanged += (_, _) => nativeView.MediaPlayer = nativeSession.NativePlayer;
                 }
                 // LibVLC raises EndReached on its own native worker thread, so this handler does not
                 // arrive on the UI thread the way the WPF player's events do. Touching the VideoView
                 // from here would be a cross-thread visual mutation, and calling back into the
                 // player (Pause/Seek) directly from a LibVLC callback is its own hazard. Marshal the
                 // whole body onto the UI thread instead.
+                // The backend verifies the originating native player before raising Ended.
                 session.Ended += (_, _) =>
                 {
                     var completed = playback;

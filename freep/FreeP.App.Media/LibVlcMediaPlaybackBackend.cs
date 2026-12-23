@@ -114,7 +114,12 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
     private readonly MediaPlaybackCapabilities _capabilities;
     private readonly TempMediaPlaybackSourceStore _sourceStore = new();
     private readonly SynchronizationContext _callbackContext = SynchronizationContext.Current ?? new SynchronizationContext();
+    private readonly MediaPlaybackNativeEventDispatcher _nativeEvents;
     private MediaPlayer? _player;
+    private PlayerEvents? _playerEvents;
+    private bool _requiresInitialPlayback;
+    private bool _playRequested;
+    private TimeSpan? _resumePosition;
     private LibVLCSharp.Shared.Media? _media;
     private Uri? _sourceUri;
     private bool _loop;
@@ -122,22 +127,33 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
     private MediaPlaybackState _state = MediaPlaybackState.Idle;
     private int _volume = 100;
     private TimeSpan? _pendingPosition;
+    private TimeSpan _lastDuration;
 
     public LibVlcMediaPlaybackSession(LibVLC libVlc, MediaPlaybackCapabilities capabilities)
     {
         _libVlc = libVlc ?? throw new ArgumentNullException(nameof(libVlc));
         _capabilities = capabilities;
+        _nativeEvents = new MediaPlaybackNativeEventDispatcher(_callbackContext, () => _disposed ? null : _player);
     }
 
     public event EventHandler? Ended;
+    public event EventHandler? NativePlayerChanged;
     public event EventHandler<MediaPlaybackFailure>? Failed;
     public event EventHandler<MediaPlaybackState>? StateChanged;
 
     public MediaPlaybackCapabilities Capabilities => _capabilities;
     public MediaPlaybackState State => _state;
     public bool IsSeekQueued => _pendingPosition is not null;
-    public TimeSpan Position => TimeSpan.FromMilliseconds(Math.Max(0, _player?.Time ?? 0));
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(Math.Max(0, _player?.Length ?? 0));
+    public TimeSpan Position => _pendingPosition ?? TimeSpan.FromMilliseconds(Math.Max(0, _player?.Time ?? 0));
+    public TimeSpan Duration
+    {
+        get
+        {
+            var length = _player?.Length ?? 0;
+            if (length > 0) _lastDuration = TimeSpan.FromMilliseconds(length);
+            return _lastDuration;
+        }
+    }
     public int Volume
     {
         get => _volume;
@@ -162,12 +178,7 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
             _sourceUri = _sourceStore.Materialize(source);
             _loop = source.Loop;
             _media = new LibVLCSharp.Shared.Media(_libVlc, _sourceUri);
-            _player = new MediaPlayer(_media) { Volume = _volume };
-            _player.EndReached += OnEndReached;
-            _player.EncounteredError += OnEncounteredError;
-            _player.Playing += OnPlaying;
-            _player.Paused += OnPaused;
-            _player.Stopped += OnStopped;
+            CreatePlayer();
             SetState(MediaPlaybackState.Opening);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UriFormatException or InvalidOperationException)
@@ -186,6 +197,14 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
 
         try
         {
+            if (!_requiresInitialPlayback && (_resumePosition is not null || _state == MediaPlaybackState.Ended))
+            {
+                var position = _resumePosition ?? TimeSpan.Zero;
+                ReplacePlayer(position);
+            }
+            _resumePosition = null;
+            _requiresInitialPlayback = false;
+            _playRequested = true;
             if (!_player.Play())
                 Fail(MediaPlaybackFailureKind.EngineError, "LibVLC could not start media playback.");
         }
@@ -197,12 +216,19 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
 
     public void Pause()
     {
-        try { _player?.Pause(); }
+        _resumePosition = Position;
+        _playRequested = false;
+        try
+        {
+            _player?.Pause();
+            SetState(MediaPlaybackState.Paused);
+        }
         catch (Exception ex) { Fail(MediaPlaybackFailureKind.EngineError, "LibVLC raised an error while pausing playback.", ex); }
     }
 
     public void Stop()
     {
+        _playRequested = false;
         try { _player?.Stop(); }
         catch (Exception ex) { Fail(MediaPlaybackFailureKind.EngineError, "LibVLC raised an error while stopping playback.", ex); }
         ReleaseNativeMedia();
@@ -217,7 +243,17 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
 
         try
         {
-            if (_state is not (MediaPlaybackState.Playing or MediaPlaybackState.Paused))
+            if (!_requiresInitialPlayback)
+            {
+                var wasPlaying = _playRequested;
+                ReplacePlayer(position);
+                if (wasPlaying)
+                    Play();
+                else
+                    SetState(MediaPlaybackState.Paused);
+                return true;
+            }
+            if (_requiresInitialPlayback || _state is not (MediaPlaybackState.Playing or MediaPlaybackState.Paused))
             {
                 _pendingPosition = position;
                 return true;
@@ -242,15 +278,21 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
         SetState(MediaPlaybackState.Stopped);
     }
 
-    private void OnEndReached(object? sender, EventArgs e)
+    private void OnEndReached(MediaPlayer player)
     {
+        _nativeEvents.Post(player, CompletePlayback);
+    }
+
+    private void CompletePlayback()
+    {
+        if (!_playRequested) return;
+        _playRequested = false;
         if (MediaPlaybackLoopPolicy.ShouldReplay(_loop, _disposed))
         {
             try
             {
-                SetState(MediaPlaybackState.Opening);
-                if (!(_player?.Play() ?? false))
-                    Fail(MediaPlaybackFailureKind.EngineError, "LibVLC could not restart looping media playback.");
+                ReplacePlayer(TimeSpan.Zero);
+                Play();
             }
             catch (Exception ex)
             {
@@ -264,21 +306,30 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
         Ended?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnEncounteredError(object? sender, EventArgs e) =>
-        Fail(MediaPlaybackFailureKind.EngineError, "LibVLC reported a media playback error.");
+    private void OnEncounteredError(MediaPlayer player) => _callbackContext.Post(_ =>
+    {
+        if (!_disposed && ReferenceEquals(player, _player))
+            Fail(MediaPlaybackFailureKind.EngineError, "LibVLC reported a media playback error.");
+    }, null);
 
-    private void OnPlaying(object? sender, EventArgs e)
+    private void OnPlaying(MediaPlayer player)
     {
         // LibVLC may ignore seeks before Playing and must not be called from its callback thread.
         _callbackContext.Post(_ =>
         {
-            if (_disposed || _player is null || !ReferenceEquals(sender, _player)) return;
+            if (_disposed || _player is null || !ReferenceEquals(player, _player)) return;
             try
             {
                 if (_pendingPosition is { } position)
                 {
                     _player.Time = Math.Max(0, (long)position.TotalMilliseconds);
                     _pendingPosition = null;
+                }
+                if (!_playRequested)
+                {
+                    _player.Pause();
+                    SetState(MediaPlaybackState.Paused);
+                    return;
                 }
                 SetState(MediaPlaybackState.Playing);
             }
@@ -289,8 +340,68 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
             }
         }, null);
     }
-    private void OnPaused(object? sender, EventArgs e) => SetState(MediaPlaybackState.Paused);
-    private void OnStopped(object? sender, EventArgs e) => SetState(MediaPlaybackState.Stopped);
+    private void OnStateChanged(MediaPlayer player, MediaPlaybackState state) => _callbackContext.Post(_ =>
+    {
+        if (!_disposed && ReferenceEquals(player, _player)) SetState(state);
+    }, null);
+
+    private void CreatePlayer()
+    {
+        var player = new MediaPlayer(_media ?? throw new InvalidOperationException("No media is open.")) { Volume = _volume };
+        _player = player;
+        _playerEvents = new PlayerEvents(this, player);
+        _requiresInitialPlayback = true;
+    }
+
+    private void ReplacePlayer(TimeSpan position)
+    {
+        _ = Duration;
+        var oldPlayer = _player;
+        var oldEvents = _playerEvents;
+        CreatePlayer();
+        _pendingPosition = position;
+        _resumePosition = null;
+        SetState(MediaPlaybackState.Opening);
+        NativePlayerChanged?.Invoke(this, EventArgs.Empty);
+        oldEvents?.Dispose();
+        oldPlayer?.Dispose();
+    }
+
+    // Each callback closes over the native player that produced it. A late callback
+    // remains attributable to that player even after a seek replaces it.
+    private sealed class PlayerEvents : IDisposable
+    {
+        private readonly MediaPlayer _player;
+        private readonly EventHandler<EventArgs> _ended;
+        private readonly EventHandler<EventArgs> _error;
+        private readonly EventHandler<EventArgs> _playing;
+        private readonly EventHandler<EventArgs> _paused;
+        private readonly EventHandler<EventArgs> _stopped;
+
+        public PlayerEvents(LibVlcMediaPlaybackSession owner, MediaPlayer player)
+        {
+            _player = player;
+            _ended = (_, _) => owner.OnEndReached(player);
+            _error = (_, _) => owner.OnEncounteredError(player);
+            _playing = (_, _) => owner.OnPlaying(player);
+            _paused = (_, _) => owner.OnStateChanged(player, MediaPlaybackState.Paused);
+            _stopped = (_, _) => owner.OnStateChanged(player, MediaPlaybackState.Stopped);
+            player.EndReached += _ended;
+            player.EncounteredError += _error;
+            player.Playing += _playing;
+            player.Paused += _paused;
+            player.Stopped += _stopped;
+        }
+
+        public void Dispose()
+        {
+            _player.EndReached -= _ended;
+            _player.EncounteredError -= _error;
+            _player.Playing -= _playing;
+            _player.Paused -= _paused;
+            _player.Stopped -= _stopped;
+        }
+    }
 
     private void Fail(MediaPlaybackFailureKind kind, string message, Exception? exception = null)
     {
@@ -309,13 +420,12 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
     {
         _loop = false;
         _pendingPosition = null;
+        _resumePosition = null;
+        _lastDuration = TimeSpan.Zero;
         if (_player is not null)
         {
-            _player.EndReached -= OnEndReached;
-            _player.EncounteredError -= OnEncounteredError;
-            _player.Playing -= OnPlaying;
-            _player.Paused -= OnPaused;
-            _player.Stopped -= OnStopped;
+            _playerEvents?.Dispose();
+            _playerEvents = null;
             _player.Dispose();
             _player = null;
         }
