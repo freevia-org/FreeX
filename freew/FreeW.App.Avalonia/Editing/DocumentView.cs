@@ -3814,6 +3814,17 @@ public sealed partial class DocumentView : Control
 
     // ---- PDF export ------------------------------------------------------------------------------
 
+    internal DocumentView CreatePrintView(TextDocument document)
+    {
+        var view = new DocumentView
+        {
+            _reviewDisplayState = _reviewDisplayState,
+            ShowMarkupBalloons = ShowMarkupBalloons
+        };
+        view.LoadDocument(document);
+        return view;
+    }
+
     /// <summary>
     /// Builds the app-agnostic shared <see cref="Free.Shared.Pdf.PdfContentDocument"/> draw-op model
     /// from the current layout (the same placed glyphs the editor renders). This is FreeW Avalonia's
@@ -3839,13 +3850,8 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView
-            {
-                ViewMode = DocumentViewMode.PrintLayout,
-                _reviewDisplayState = _reviewDisplayState,
-                ShowMarkupBalloons = ShowMarkupBalloons
-            };
-            printView.LoadDocument(_doc);
+            var printView = CreatePrintView(_doc);
+            printView.ViewMode = DocumentViewMode.PrintLayout;
             return printView.BuildPdfContent(includePageBackground);
         }
 

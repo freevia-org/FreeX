@@ -3972,10 +3972,7 @@ public sealed partial class MainWindow : Window
                 {
                     var printView = _editor;
                     if (document is not null)
-                    {
-                        printView = new DocumentView();
-                        printView.LoadDocument(document);
-                    }
+                        printView = _editor.CreatePrintView(document);
 
                     printPdfResult = _savePrintPdf(printView, stream, selection);
                     return ValueTask.CompletedTask;
