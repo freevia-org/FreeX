@@ -12,6 +12,23 @@ public sealed partial class DocumentView
         IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
     {
         using var fonts = new PdfBidiFontResolver();
+        var policy = CurrentReviewDisplayPolicy;
+        var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        RunFormatting Format(Cell cell)
+        {
+            var format = cell.Link is { HasTarget: true } ? cell.Fmt with
+            {
+                ColorHex = string.IsNullOrWhiteSpace(cell.Fmt.ColorHex) ? HyperlinkColorHex : cell.Fmt.ColorHex,
+                Underline = true
+            } : cell.Fmt;
+            var decision = policy.RevisionDecision(cell.Revision);
+            return decision.IsRevisionStylingApplied ? format with
+            {
+                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, cell.RevisionAuthor),
+                Underline = format.Underline || decision.IsInsertionDecorationApplied,
+                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
+            } : format;
+        }
         foreach (var visual in _nestedBidiVisuals)
         {
             var page = PageIndexFromPageSpaceY(visual.Y);
@@ -21,7 +38,13 @@ public sealed partial class DocumentView
             for (var first = 0; first < elements.Length;)
             {
                 var start = elements[first];
-                var format = visual.Formats[start.Start];
+                var cell = visual.Cells[start.Start];
+                if (!policy.IsRevisionTextVisible(cell.Revision))
+                {
+                    first++;
+                    continue;
+                }
+                var format = Format(cell);
                 var typeface = fonts.Resolve(format, visual.Text.Substring(start.Start, start.Length));
                 var last = first + 1;
                 while (last < elements.Length)
@@ -31,7 +54,10 @@ public sealed partial class DocumentView
                     var adjacent = start.Rtl
                         ? Math.Abs(next.X + next.Width - previous.X) < 0.75
                         : Math.Abs(previous.X + previous.Width - next.X) < 0.75;
-                    if (next.Rtl != start.Rtl || !adjacent || visual.Formats[next.Start] != format
+                    var nextCell = visual.Cells[next.Start];
+                    if (next.Start != previous.Start + previous.Length
+                        || !policy.IsRevisionTextVisible(nextCell.Revision) || nextCell.Link != cell.Link
+                        || next.Rtl != start.Rtl || !adjacent || Format(nextCell) != format
                         || !ReferenceEquals(fonts.Resolve(format, visual.Text.Substring(next.Start, next.Length)), typeface))
                         break;
                     last++;
@@ -56,7 +82,7 @@ public sealed partial class DocumentView
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
                     visual.Y + visual.Line.Layout.TextLines[0].Baseline,
                     format with { FontFamily = typeface.FamilyName }, text,
-                    glyphs.Count > 0 ? glyphs : null, null, null);
+                    glyphs.Count > 0 ? glyphs : null, null, cell.Link);
                 first = last;
             }
         }

@@ -1,12 +1,54 @@
 using Avalonia;
 using Free.Shared.Pdf;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableBidiTests
 {
+    [Fact]
+    public async Task Nested_bidi_links_and_revisions_keep_shaping_and_export_visibility()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            const string text = "\u05d0\u05d1 ABC X \u05d2\u05d3";
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Formatting = ParagraphFormatting.Default with { Rtl = true };
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 "));
+            paragraph.Runs.Add(new Run("ABC") {
+                Formatting = RunFormatting.Default with { Bold = true },
+                HyperlinkUrl = "https://example.test/", CommentId = 7
+            });
+            paragraph.Runs.Add(new Run(" X") { Revision = RevisionKind.Deleted, RevisionAuthor = "Bob" });
+            paragraph.Runs.Add(new Run(" \u05d2\u05d3"));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            view.Measure(new Size(816, 2000));
+
+            var stops = view.NestedCaretStopsForTest.Where(stop => stop.Text == text)
+                .ToDictionary(stop => stop.Offset);
+            stops[0].Point.X.Should().BeGreaterThan(stops[1].Point.X);
+            stops[3].Point.X.Should().BeLessThan(stops[4].Point.X);
+            var pages = view.BuildPdfContent().Pages;
+            var ops = pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            ops.Should().Contain(op => op.Text == "ABC" && op.Face == PdfFontFace.Bold && op.Glyphs != null);
+            string.Concat(ops.Select(op => op.Text)).Should().NotContain("X");
+            pages.SelectMany(page => page.LinkOverlays ?? [])
+                .Should().Contain(link => link.Uri == "https://example.test/");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Nested_rtl_line_uses_visual_caret_order_and_exports_logical_text()
     {
