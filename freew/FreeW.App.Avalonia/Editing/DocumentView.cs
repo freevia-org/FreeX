@@ -3783,7 +3783,12 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            var printView = new DocumentView
+            {
+                ViewMode = DocumentViewMode.PrintLayout,
+                _reviewDisplayState = _reviewDisplayState,
+                ShowMarkupBalloons = ShowMarkupBalloons
+            };
             printView.LoadDocument(_doc);
             return printView.BuildPdfContent();
         }
