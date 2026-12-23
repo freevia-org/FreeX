@@ -7,6 +7,7 @@ using FreeP.App.Avalonia;
 using FreeP.App.Compositor;
 using FreeP.App.Rendering.Avalonia;
 using FreeP.Core.Model;
+using Free.Shared.Drawing;
 
 namespace FreeP.App.Avalonia.Tests;
 
