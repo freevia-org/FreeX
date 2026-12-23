@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace FreeX.Core.Formula;
@@ -18,7 +19,7 @@ internal static class FormulaWildcardHelper
     // Matches a single Unicode text element — either a surrogate pair or a non-surrogate BMP char.
     internal const string RegexTextElement = @"(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\uD800-\uDFFF])";
 
-    private static readonly ConcurrentDictionary<(string Pattern, bool IgnoreCase, bool Anchored), Regex> Cache = new();
+    private static readonly ConcurrentDictionary<(string Pattern, bool IgnoreCase, bool Anchored, string Culture), Regex> Cache = new();
 
     /// <summary>
     /// Returns a cached <see cref="Regex"/> that matches strings according to the given Excel
@@ -32,7 +33,8 @@ internal static class FormulaWildcardHelper
     /// </param>
     internal static Regex GetOrCreateRegex(string pattern, bool ignoreCase, bool anchored = true)
     {
-        var key = (pattern, ignoreCase, anchored);
+        // Case folding is culture-sensitive when the regex is constructed.
+        var key = (pattern, ignoreCase, anchored, ignoreCase ? CultureInfo.CurrentCulture.Name : string.Empty);
         if (!Cache.ContainsKey(key) &&
             Cache.Count >= FormulaSafetyLimits.MaxRegexCacheEntries)
         {

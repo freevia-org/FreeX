@@ -323,13 +323,13 @@ public sealed partial class MainWindow
             return;
 
         var selection = SymbolPickerCatalogPlanner.CreateSelection(selectedSymbol);
-        var current = FormatEditText(_session.ActiveSheet.GetCell(_session.ActiveCell), _session.ActiveCell);
-        var result = _session.CommitCellText(current + selection.Symbol);
+        var target = _session.SelectedRange.Start;
+        var result = _session.InsertSymbol(selection.Symbol);
         RefreshShell(result.Success
             ? UiText.Format(
                 "SymbolPicker_InsertedIntoCellFormat",
                 selection.Symbol,
-                FormatCellReference(_session.ActiveCell))
+                FormatCellReference(target))
             : result.ErrorMessage ?? UiText.Get("SymbolPicker_CouldNotInsertSymbol"));
     }
 

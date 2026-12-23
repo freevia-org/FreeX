@@ -682,6 +682,9 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Whether this view paints the authored document page background.</summary>
+    public bool ShowDocumentPageBackground { get; set; } = true;
+
     /// <summary>
     /// Transient host presentation color used by Read Mode. It does not alter the document's page
     /// background and therefore is never persisted or included in save/undo state.
@@ -3774,7 +3777,7 @@ public sealed partial class DocumentView : Control
     /// shared PDF operation tree.
     /// </para>
     /// </summary>
-    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent()
+    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent(bool includePageBackground = true)
     {
         // PDF is a page-oriented artifact. Side-to-Side is a presentation projection of the live
         // editor, so export through a normal print-layout adapter and keep the horizontal strip out
@@ -3783,9 +3786,14 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            var printView = new DocumentView
+            {
+                ViewMode = DocumentViewMode.PrintLayout,
+                _reviewDisplayState = _reviewDisplayState,
+                ShowMarkupBalloons = ShowMarkupBalloons
+            };
             printView.LoadDocument(_doc);
-            return printView.BuildPdfContent();
+            return printView.BuildPdfContent(includePageBackground);
         }
 
         // Ensure a layout exists (tests/headless may export before a Render pass).
@@ -4966,7 +4974,23 @@ public sealed partial class DocumentView : Control
             if (item.EquationPlan is { } equationPlan)
                 AddEquation(item.X, item.Y, item.Fmt, equationPlan, null, new Rect(item.X, item.Y, 0, 0));
             else
-                AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+            {
+                var decision = reviewPolicy.RevisionDecision(item.SourceRun?.Revision ?? RevisionKind.None);
+                var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, item.SourceRun?.RevisionAuthor);
+                var format = decision.IsRevisionStylingApplied ? item.Fmt with { ColorHex = colorHex } : item.Fmt;
+                AddTextRegion(item.Text, format, item.X, item.Y);
+                var page = PageIndexFromPageSpaceY(item.Y);
+                if (decision.IsRevisionStylingApplied && page >= 0 && item.Text.Length > 0)
+                {
+                    var text = BuildForLayout(item.Text, format);
+                    var y = item.Y + text.Height * (decision.IsInsertionDecorationApplied ? 0.86 : 0.5);
+                    var pdfY = pageHeightPt - (y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+                    var x = PdfPageX(item.X);
+                    pagesOps[page].Add(new Free.Shared.Pdf.PdfLine(
+                        x, pdfY, x + text.WidthIncludingTrailingWhitespace / PxPerPoint, pdfY,
+                        ParseColor(colorHex), 1 / PxPerPoint));
+                }
+            }
         }
 
         foreach (var (x1, x2, y, lineHeight, leader, format) in _tabLeaderSpans)
@@ -5107,10 +5131,16 @@ public sealed partial class DocumentView : Control
             .Select((ops, pageIndex) =>
             {
                 var (width, height) = ExportPaperSizeAt(pageIndex, pageWidthPt, pageHeightPt);
+                var mappedOps = MapPdfPageHeight(ops, width, pageHeightPt, height).ToList();
+                if (includePageBackground &&
+                    DrawingMlRgbColor.TryParseHexRgb(_doc.Page.BackgroundColorHex, out _))
+                {
+                    mappedOps.Insert(0, new PdfFillRect(0, 0, width, height, ParseColor(_doc.Page.BackgroundColorHex)));
+                }
                 return new Free.Shared.Pdf.PdfContentPage(
                     width + (balloonSources.Count > 0 ? BalloonStripWidthPt : 0),
                     height,
-                    MapPdfPageHeight(ops, width, pageHeightPt, height),
+                    mappedOps,
                     pageIndex < pageLinkOverlays.Count && pageLinkOverlays[pageIndex].Count > 0
                         ? pageLinkOverlays[pageIndex]
                         : null,
@@ -10120,7 +10150,8 @@ public sealed partial class DocumentView : Control
         var spans = new List<(string, RunFormatting, Equation?, Run?)>();
         foreach (var run in paragraph.Runs)
         {
-            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run))
+            if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run)
+                || !CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible)
                 continue;
             var text = run.Equation is not null ? "\uFFFC" : DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
             if (text.Length == 0)
@@ -10549,7 +10580,8 @@ public sealed partial class DocumentView : Control
                     FontFamily = layout.FontFamily
                 }).WidthIncludingTrailingWhitespace,
                 measureFragment: fragment => LayoutNoteContentCore(
-                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false));
+                    fragment.Label ?? string.Empty, projectFragment(fragment), 0, 0, geometry.Width, emitItems: false),
+                includeRun: run => CurrentReviewDisplayPolicy.RevisionDecision(run.Revision).IsTextVisible);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -11429,7 +11461,7 @@ public sealed partial class DocumentView : Control
                 break;
             height += nextHeight;
             if (!continues || _doc.Blocks[blockIndex + 1] is not Paragraph next
-                || blockIndex + 2 >= _doc.Blocks.Count || _doc.Blocks[blockIndex + 2] is not Paragraph)
+                || blockIndex + 2 >= _doc.Blocks.Count || _doc.Blocks[blockIndex + 2] is not (Paragraph or Table))
                 break;
             height += ResolveParagraphFmt(next).SpaceAfterPt * PxPerPoint;
             blockIndex++;
@@ -11442,6 +11474,8 @@ public sealed partial class DocumentView : Control
         continues = false;
         if (blockIndex + 1 >= _doc.Blocks.Count)
             return 0.0;
+        if (_doc.Blocks[blockIndex + 1] is Table table)
+            return MeasureKeepWithNextTableHeight(blockIndex + 1, table, textWidth);
         if (_doc.Blocks[blockIndex + 1] is not Paragraph nextParagraph)
             return 0.0;
         if (nextParagraph.Runs.Any(r =>
@@ -11460,7 +11494,7 @@ public sealed partial class DocumentView : Control
                 !cell.IsPageBreak && !cell.IsColumnBreak);
 
         continues = nextPf.KeepWithNext && nextSupportsCompleteParagraphPlanning
-            && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is Paragraph;
+            && blockIndex + 2 < _doc.Blocks.Count && _doc.Blocks[blockIndex + 2] is (Paragraph or Table);
         var nextKeepsTogether = continues || DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(nextPf);
         var nextWidowControl = DocumentParagraphPaginationPlanner.IsWidowControlEffective(nextPf);
         if ((nextKeepsTogether || nextWidowControl) && nextSupportsCompleteParagraphPlanning)
@@ -13166,6 +13200,64 @@ public sealed partial class DocumentView : Control
         return merged;
     }
 
+    private double MeasureKeepWithNextTableHeight(int blockIndex, Table table, double textWidth)
+    {
+        // Floating tables do not participate in the following body-flow reservation.
+        if (table.TextWrapping || table.Rows.Count == 0)
+            return 0;
+
+        var widths = ComputeColumnWidths(table, Math.Max(1, table.ColumnCount), textWidth);
+        var plan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
+            table, page: _doc.Page,
+            firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex));
+        var bold = plan.Cells.Where(cell => cell.RowIndex == 0 && cell.EffectiveFill.EffectiveBold)
+            .Select(cell => cell.CellIndex).ToHashSet();
+        var spacing = table.CellSpacingPt is > 0 && plan.Pagination.Pages.Count == 1
+            ? 4 * table.CellSpacingPt.Value * PxPerPoint : 0;
+        return MeasureTableRowHeight(blockIndex, table, 0, widths, bold.Contains) + spacing;
+    }
+
+    private double MeasureTableRowHeight(
+        int blockIndex, Table table, int rowIndex, IReadOnlyList<double> widths, Func<int, bool> isBold)
+    {
+        var defaultMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
+        var height = Build("Ag", RunFormatting.Default).Height
+            + (defaultMargins.TopPt + defaultMargins.BottomPt) * PxPerPoint;
+        var row = table.Rows[rowIndex];
+        foreach (var projected in TableGridProjection.ProjectRow(row))
+        {
+            var column = projected.StartColumn;
+            if (column >= widths.Count)
+                break;
+            var span = TableGridProjection.SpanWithinWidth(projected, widths.Count);
+            var cellWidth = 0d;
+            for (var index = 0; index < span; index++)
+                cellWidth += widths[column + index];
+
+            var cell = projected.Cell;
+            var bold = isBold(projected.CellIndex);
+            var format = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
+                ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
+                : RunFormatting.Default;
+            if (bold)
+                format = format with { Bold = true };
+            var margins = cell.Margins ?? defaultMargins;
+            var innerWidth = Math.Max(10, cellWidth - (margins.LeftPt + margins.RightPt) * PxPerPoint);
+            var paragraphs = cell.Paragraphs.Count > 0 ? cell.Paragraphs : [new Paragraph()];
+            var cellHeight = paragraphs.Sum(paragraph =>
+            {
+                var pf = ResolveParagraphFmt(paragraph);
+                var before = pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0;
+                var after = pf.SpaceAfterIsSet ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0;
+                return WrapCellLines(blockIndex, paragraph, format, innerWidth, useRunFormatting: true,
+                    forceBold: bold).Sum(line => line.Height) + before + after;
+            }) + NestedTablesHeight(cell, blockIndex, innerWidth)
+                + (margins.TopPt + margins.BottomPt) * PxPerPoint;
+            height = Math.Max(height, cellHeight);
+        }
+        return ApplyAuthoredTableRowHeight(row, height);
+    }
+
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
         var cols = Math.Max(1, table.ColumnCount);
@@ -13286,44 +13378,9 @@ public sealed partial class DocumentView : Control
         var rowHeights = new double[table.Rows.Count];
         for (var pr = 0; pr < table.Rows.Count; pr++)
         {
-            var prRow = table.Rows[pr];
-            var prRowHeight = Build("Ag", RunFormatting.Default).Height + defaultVerticalPad;
-            foreach (var projected in TableGridProjection.ProjectRow(prRow))
-            {
-                var cell = projected.Cell;
-                var cellIndex = projected.CellIndex;
-                var prCol = projected.StartColumn;
-                if (prCol >= cols)
-                    break;
-                var prSpan = TableGridProjection.SpanWithinWidth(projected, cols);
-                double prCellWidth = 0;
-                for (var s = 0; s < prSpan; s++)
-                    prCellWidth += colWidths[prCol + s];
-
-                var prFmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
-                    : RunFormatting.Default;
-                if (EffectiveFillFor(pr, cellIndex).EffectiveBold)
-                    prFmt = prFmt with { Bold = true };
-
-                var prMargins = ResolveCellMargins(cell);
-                var prHorizontalPad = (prMargins.LeftPt + prMargins.RightPt) * PxPerPoint;
-                var prVerticalPad = (prMargins.TopPt + prMargins.BottomPt) * PxPerPoint;
-                var prInnerW = Math.Max(10, prCellWidth - prHorizontalPad);
-                var prParagraphs = cell.Paragraphs.Count > 0
-                    ? cell.Paragraphs
-                    : [new Paragraph()];
-                var prCellHeight = prParagraphs.Sum(paragraph =>
-                {
-                    var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW, useRunFormatting: true,
-                            forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
-                        + spacing.Before + spacing.After;
-                }) + NestedTablesHeight(cell, blockIndex, prInnerW) + prVerticalPad;
-                if (prCellHeight > prRowHeight)
-                    prRowHeight = prCellHeight;
-            }
-            rowHeights[pr] = ApplyAuthoredTableRowHeight(prRow, prRowHeight) + flowCellSpacingRowReservation;
+            var rowIndex = pr;
+            rowHeights[pr] = MeasureTableRowHeight(blockIndex, table, pr, colWidths,
+                cellIndex => EffectiveFillFor(rowIndex, cellIndex).EffectiveBold) + flowCellSpacingRowReservation;
         }
 
         var floatingAnchorContentY = _layoutContentY;
@@ -15751,7 +15808,7 @@ public sealed partial class DocumentView : Control
         // AV-DESIGN: the page sheet is filled with the document's Page Color (w:background) when set,
         // else white. The page border (w:pgBorders) and watermark draw on top of the sheet fill.
         var pageFill = ParseSolidBrush(_viewBackgroundColorHex)
-            ?? ParseSolidBrush(_doc.Page.BackgroundColorHex)
+            ?? (ShowDocumentPageBackground ? ParseSolidBrush(_doc.Page.BackgroundColorHex) : null)
             ?? Brushes.White;
 
         if (_viewMode == DocumentViewMode.PrintLayout)
@@ -16306,7 +16363,9 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
                 if (string.IsNullOrEmpty(note.Text)) continue;
-                var drawFmt = note.Fmt;
+                var decision = reviewPolicy.RevisionDecision(note.SourceRun?.Revision ?? RevisionKind.None);
+                var colorHex = ReviewRevisionColorPlanner.ResolveColorHex(revisionColors, note.SourceRun?.RevisionAuthor);
+                var drawFmt = decision.IsRevisionStylingApplied ? note.Fmt with { ColorHex = colorHex } : note.Fmt;
                 var drawY = note.Y;
                 // Render the superscript number prefix smaller + raised, mirroring the body super/subscript draw.
                 if (note.Fmt.VerticalAlign == VerticalAlign.Superscript)
@@ -16316,7 +16375,12 @@ public sealed partial class DocumentView : Control
                     drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-                DrawTextWithEffects(context, Build(note.Text, drawFmt), drawFmt, new Point(note.X, drawY));
+                var text = Build(note.Text, drawFmt);
+                DrawTextWithEffects(context, text, drawFmt, new Point(note.X, drawY));
+                if (decision.IsRevisionStylingApplied)
+                    DrawRevisionDecoration(context, new PlacedChar(
+                        0, 0, note.X, drawY, text.WidthIncludingTrailingWhitespace, text.Height,
+                        drawFmt, '\0', Sentinel: false), decision, colorHex);
             }
 
             // AV-HFEDIT: when the caret is inside a header/footer region, draw a subtle region
@@ -25356,7 +25420,7 @@ public sealed partial class DocumentView : Control
 
     private readonly record struct TableCellEntry(int TableBlock, int Row, int Col, TableCell Cell);
 
-    private void DeleteSelection()
+    private void DeleteSelection(bool pruneAnchors = true)
     {
         if (IsEditingLocked)
             return;
@@ -25385,7 +25449,8 @@ public sealed partial class DocumentView : Control
             // session's fast path can drop the last surviving Run.CommentId in the document (a
             // cross-paragraph comment's anchor paragraph, deleted alone) without ever reaching the local
             // ParaCells fallback below, so it must prune here too.
-            PruneOrphanedCommentAndNoteAnchorsIfAny();
+            if (pruneAnchors)
+                PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
         }
 
@@ -25437,7 +25502,8 @@ public sealed partial class DocumentView : Control
         // editing, which triggers PruneOrphanedNoteAndCommentAnchorsAfterNativeEdit afterward; this hand
         // -rolled editor has no such choke point, so it must prune here or the anchorless entry lingers
         // in TextDocument.Comments forever and keeps being written into every future save.
-        PruneOrphanedCommentAndNoteAnchorsIfAny();
+        if (pruneAnchors)
+            PruneOrphanedCommentAndNoteAnchorsIfAny();
         _selectionAnchor = _caret;
     }
 
@@ -28023,9 +28089,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (IsEditingLocked || _hfCaret is not null || _cellCaret is not null)
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
         {
-            InsertText(citationRun.Text);
+            InsertFieldRunAtActiveCaret(citationRun);
             return;
         }
 
@@ -28126,6 +28195,22 @@ public sealed partial class DocumentView : Control
     public void MarkIndexEntry(IndexMark mark)
     {
         ArgumentNullException.ThrowIfNull(mark);
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            var run = DocumentIndex.MarkRun(mark);
+            if (DocumentIndex.MarkedEntry(run) is not { MainEntry.Length: > 0 } normalized
+                || ActiveReferenceParagraph() is not { } paragraph
+                || paragraph.Runs.Any(existing =>
+                    DocumentIndex.MarksEquivalent(DocumentIndex.MarkedEntry(existing), normalized)))
+                return;
+
+            InsertFieldRunAtActiveCaret(run);
+            return;
+        }
+
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
             return;
@@ -28235,8 +28320,14 @@ public sealed partial class DocumentView : Control
     public void MarkCitation(Citation citation)
     {
         ArgumentNullException.ThrowIfNull(citation);
-        if (citation.LongCitation.Length == 0)
+        if (IsEditingLocked || citation.LongCitation.Length == 0)
             return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
+        {
+            InsertFieldRunAtActiveCaret(Run.CitationMark(citation));
+            return;
+        }
 
         var hostIndex = ResolveReferenceHostBlock();
         if (hostIndex < 0)
@@ -28251,6 +28342,21 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
         _selectionAnchor = _caret;
         Focus();
+    }
+
+    private Paragraph? ActiveReferenceParagraph()
+    {
+        if (_shapeCaret is { } shapeCaret
+            && TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath, out _, out var shape))
+            return shapeCaret.TextParagraphIndex >= 0 && shapeCaret.TextParagraphIndex < shape.TextParagraphs.Count
+                ? shape.TextParagraphs[shapeCaret.TextParagraphIndex] : null;
+        if (_nestedCaret is { } nestedCaret)
+            return ResolveNestedParagraph(nestedCaret);
+        if (_hfCaret is { } hfCaret)
+            return GetHfParagraph(hfCaret.Target);
+        if (_cellCaret is { } cellCaret)
+            return GetCellParagraph(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, cellCaret.ParaIdx);
+        return CurrentParagraph();
     }
 
     public void InsertTableOfAuthorities() => InsertTableOfAuthorities(ToaOptions.Default);
@@ -28519,6 +28625,14 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_nestedCaret is not null)
+        {
+            var source = new TextDocument();
+            source.Blocks.Add(new Paragraph { Runs = { run } });
+            PasteNestedDocument(source);
+            return;
+        }
+
         var bus = _bus;
         var ownsUndoGroup = !bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
@@ -28674,20 +28788,24 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetFieldLockAtCaret(bool isLocked)
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        if (IsEditingLocked)
+            return;
+
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null).Select(run => run.ComplexField!).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.SetComplexFieldsLocked(complex, isLocked).Applied;
+        foreach (var run in fields.Where(run => run.ComplexField is null))
         {
-            var result = ReferenceEdits.SetComplexFieldsLocked(
-                fields.Select(run => run.ComplexField!).ToArray(),
-                isLocked);
-            if (!result.Applied)
-                return;
+            if (run.FieldLocked == isLocked)
+                continue;
+            run.FieldLocked = isLocked;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        SetSimpleFieldLockAtCaret(isLocked);
     }
 
     /// <summary>
@@ -28715,7 +28833,7 @@ public sealed partial class DocumentView : Control
     /// the simple-field analogue of <see cref="ComplexFieldRunAtCaret"/>, used by
     /// <see cref="SetSimpleFieldLockAtCaret"/> and <see cref="ToggleSimpleFieldCodeAtCaret"/>.
     /// </summary>
-    private Run? SimpleFieldRunAtCaret()
+    private Run? SimpleFieldRunAtCaret(bool includeCrossReference = false)
     {
         if (_shapeCaret is { } shapeCaret
             && TryGetShapeTextTarget(
@@ -28731,16 +28849,20 @@ public sealed partial class DocumentView : Control
             if (shapeCaret.TextRunIndex >= 0 && shapeCaret.TextRunIndex < paragraph.Runs.Count)
             {
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
-                return run.FieldKind != RunFieldKind.None ? run : null;
+                return run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null) ? run : null;
             }
         }
+
+        if (_nestedCaret is { } nestedCaret)
+            return ResolveNestedParagraph(nestedCaret) is { } nestedParagraph
+                ? SimpleFieldRunAtModelOffset(nestedParagraph, nestedCaret.Offset, includeCrossReference) : null;
 
         if (_hfCaret is { } headerFooterCaret)
         {
             var paragraph = GetHfParagraph(headerFooterCaret.Target);
             return paragraph is null
                 ? null
-                : SimpleFieldRunAtModelOffset(paragraph, headerFooterCaret.Offset);
+                : SimpleFieldRunAtModelOffset(paragraph, headerFooterCaret.Offset, includeCrossReference);
         }
 
         if (_cellCaret is { } cellCaret)
@@ -28752,21 +28874,21 @@ public sealed partial class DocumentView : Control
                 cellCaret.ParaIdx);
             return paragraph is null
                 ? null
-                : SimpleFieldRunAtDisplayOffset(cellCaret.TableBlock, paragraph, cellCaret.Offset);
+                : SimpleFieldRunAtDisplayOffset(cellCaret.TableBlock, paragraph, cellCaret.Offset, includeCrossReference);
         }
 
         return CurrentParagraph() is { } bodyParagraph
-            ? SimpleFieldRunAtDisplayOffset(_caret.Block, bodyParagraph, _caret.Offset)
+            ? SimpleFieldRunAtDisplayOffset(_caret.Block, bodyParagraph, _caret.Offset, includeCrossReference)
             : null;
     }
 
-    private static Run? SimpleFieldRunAtModelOffset(Paragraph paragraph, int offset)
+    private static Run? SimpleFieldRunAtModelOffset(Paragraph paragraph, int offset, bool includeCrossReference = false)
     {
         var modelOffset = 0;
         foreach (var run in paragraph.Runs)
         {
             var modelLength = run.Text.Length;
-            if (run.FieldKind != RunFieldKind.None
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
                 && offset >= modelOffset
                 && offset <= modelOffset + modelLength)
                 return run;
@@ -28783,7 +28905,8 @@ public sealed partial class DocumentView : Control
     /// identical reasoning), and a simple field's resolved display text can differ in length from its
     /// cached <see cref="Run.Text"/> once it is live-resolved (see <c>DisplayCells</c>).
     /// </summary>
-    private Run? SimpleFieldRunAtDisplayOffset(int blockIndex, Paragraph paragraph, int offset)
+    private Run? SimpleFieldRunAtDisplayOffset(
+        int blockIndex, Paragraph paragraph, int offset, bool includeCrossReference = false)
     {
         var displayOffset = 0;
         foreach (var run in paragraph.Runs)
@@ -28796,7 +28919,7 @@ public sealed partial class DocumentView : Control
                 : run.FieldKind != RunFieldKind.None
                     ? ResolveSimpleFieldDisplayText(run).Length
                     : run.Text.Length;
-            if (run.FieldKind != RunFieldKind.None
+            if ((run.FieldKind != RunFieldKind.None || (includeCrossReference && run.CrossReference is not null))
                 && offset >= displayOffset
                 && offset <= displayOffset + displayLength)
                 return run;
@@ -28814,23 +28937,57 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UpdateFieldAtCaret()
     {
-        var selectedFields = SelectedComplexFields();
-        if (selectedFields.Count > 0)
-        {
-            UpdateComplexFields(selectedFields);
+        var selectedFields = SelectedComplexFields(includeSimple: true);
+        if (selectedFields.Count == 0 && HasActiveFieldSelection())
             return;
+
+        if (selectedFields.Count == 0)
+        {
+            if (TryRefreshGeneratedReferenceAtCaret())
+                return;
+
+            var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
+            if (current is null)
+                return;
+            selectedFields = [current];
         }
 
-        var fieldRun = ComplexFieldRunAtCaret();
-        if (fieldRun?.ComplexField is not { } field)
+        if (ReferenceEdits.UpdateSelectedFieldRuns(selectedFields, BuildReferenceBlockPageResolution))
         {
-            UpdateFields();
-            return;
+            InvalidateLayoutAndVisual();
+            Focus();
         }
-        UpdateComplexFields([fieldRun]);
     }
 
-    private IReadOnlyList<Run> SelectedBodyComplexFields()
+    private bool TryRefreshGeneratedReferenceAtCaret()
+    {
+        if (_shapeCaret is not null || _hfCaret is not null || _cellCaret is not null || _nestedCaret is not null
+            || _caret.Block < 0 || _caret.Block >= _doc.Blocks.Count)
+            return false;
+
+        var block = _doc.Blocks[_caret.Block];
+        if (!DocumentReferenceEditingCoordinator.IsGeneratedReferenceBlock(block))
+            return false;
+
+        if (!IsEditingLocked && ReferenceEdits.RefreshGeneratedReferences(
+                BuildReferenceBlockPageResolution, BuildTableOfFiguresPageTextResolver,
+                BuildTableOfAuthoritiesPageResolver) > 0)
+        {
+            InvalidateLayoutAndVisual();
+            Focus();
+        }
+        return true;
+    }
+
+    private bool HasActiveFieldSelection() =>
+        _shapeCaret is not null ? CurrentShapeTextSelection is not null :
+        _hfCaret is not null ? NormalizedHfSelection() is not null :
+        _nestedCaret is not null ? HasNestedSelection() || _nestedBlockAnchor is not null :
+        _cellCaret is not null ? SelectedCellRange is not null ||
+            (_cellAnchor is { } anchor && _cellCaret is { } caret && CompareCellEndpoints(anchor, caret) != 0) :
+        NormalizedSelection() is not null;
+
+    private IReadOnlyList<Run> SelectedBodyComplexFields(bool includeSimple = false)
     {
         if (_cellCaret is not null || _hfCaret is not null || NormalizedSelection() is not { } selection)
             return [];
@@ -28845,13 +29002,13 @@ public sealed partial class DocumentView : Control
 
             var rangeStart = blockIndex == selection.Start.Block ? selection.Start.Offset : 0;
             var rangeEnd = blockIndex == selection.End.Block ? selection.End.Offset : int.MaxValue;
-            AddComplexFieldsInDisplayRange(blockIndex, paragraph, rangeStart, rangeEnd, selected);
+            AddComplexFieldsInDisplayRange(blockIndex, paragraph, rangeStart, rangeEnd, selected, includeSimple);
         }
 
         return selected;
     }
 
-    private IReadOnlyList<Run> SelectedCellComplexFields()
+    private IReadOnlyList<Run> SelectedCellComplexFields(bool includeSimple = false)
     {
         var selected = new List<Run>();
         if (SelectedCellRange is { } blockSelection
@@ -28870,7 +29027,7 @@ public sealed partial class DocumentView : Control
                         && projected.EndColumnExclusive - 1 >= blockSelection.MinCol
                         && projected.Cell.VerticalMerge != VerticalMergeState.Continue;
                     if (overlaps && visited.Add(projected.Cell))
-                        AddAllCellComplexFields(blockSelection.TableBlock, projected.Cell, selected);
+                        AddAllCellComplexFields(blockSelection.TableBlock, projected.Cell, selected, includeSimple);
                 }
             }
 
@@ -28912,7 +29069,8 @@ public sealed partial class DocumentView : Control
                     cell.Paragraphs[paragraphIndex],
                     rangeStart,
                     rangeEnd,
-                    selected);
+                    selected,
+                    includeSimple);
             }
 
             return selected;
@@ -28926,20 +29084,71 @@ public sealed partial class DocumentView : Control
             return selected;
 
         for (var index = firstIndex; index <= lastSelectedIndex; index++)
-            AddAllCellComplexFields(start.TableBlock, entries[index].Cell, selected);
+            AddAllCellComplexFields(start.TableBlock, entries[index].Cell, selected, includeSimple);
         return selected;
     }
 
-    private IReadOnlyList<Run> SelectedComplexFields()
+    private IReadOnlyList<Run> SelectedComplexFields(bool includeSimple = false)
     {
         if (_shapeCaret is not null)
-            return SelectedShapeComplexFields();
+            return SelectedShapeComplexFields(includeSimple);
 
-        var selected = SelectedCellComplexFields();
-        return selected.Count > 0 ? selected : SelectedBodyComplexFields();
+        if (_hfCaret is not null)
+            return SelectedHeaderFooterComplexFields(includeSimple);
+
+        if (_nestedCaret is not null)
+        {
+            if (!HasNestedSelection())
+                return [];
+            var nested = new List<Run>();
+            foreach (var range in NestedSelectionRanges())
+                AddComplexFieldsInModelRange(range.Paragraph, range.Start, range.End, nested, includeSimple);
+            return nested;
+        }
+
+        return _cellCaret is not null || SelectedCellRange is not null
+            ? SelectedCellComplexFields(includeSimple)
+            : SelectedBodyComplexFields(includeSimple);
     }
 
-    private IReadOnlyList<Run> SelectedShapeComplexFields()
+    private IReadOnlyList<Run> SelectedHeaderFooterComplexFields(bool includeSimple)
+    {
+        if (_hfCaret is not { } caret
+            || NormalizedHfSelection() is not { } selection
+            || ResolveHfStore(caret.Target) is not { } store
+            || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
+            return [];
+
+        var selected = new List<Run>();
+        for (var index = selection.Start.ParagraphIndex; index <= selection.End.ParagraphIndex; index++)
+        {
+            var paragraph = story.Paragraphs[index];
+            var start = index == selection.Start.ParagraphIndex ? selection.Start.Offset : 0;
+            var end = index == selection.End.ParagraphIndex ? selection.End.Offset : paragraph.PlainText.Length;
+            AddComplexFieldsInModelRange(paragraph, start, end, selected, includeSimple);
+        }
+        return selected;
+    }
+
+    private static bool IsTargetField(Run run, bool includeSimple) =>
+        run.ComplexField is not null ||
+        (includeSimple && (run.FieldKind != RunFieldKind.None || run.CrossReference is not null));
+
+    private static void AddComplexFieldsInModelRange(
+        Paragraph paragraph, int start, int end, List<Run> selected, bool includeSimple)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var length = run.Text.Length;
+            if (IsTargetField(run, includeSimple)
+                && (length == 0 ? offset >= start && offset < end : offset < end && offset + length > start))
+                selected.Add(run);
+            offset += length;
+        }
+    }
+
+    private IReadOnlyList<Run> SelectedShapeComplexFields(bool includeSimple)
     {
         if (CurrentShapeTextSelection is not { } selection
             || !TryGetShapeTextTarget(
@@ -28975,7 +29184,7 @@ public sealed partial class DocumentView : Control
                     && runIndex == selection.End.TextRunIndex
                         ? selection.End.Offset
                         : run.Text.Length;
-                if (run.ComplexField is not null && runStart < run.Text.Length && runEnd > 0)
+                if (IsTargetField(run, includeSimple) && runStart < run.Text.Length && runEnd > 0)
                     selected.Add(run);
             }
         }
@@ -28983,10 +29192,10 @@ public sealed partial class DocumentView : Control
         return selected;
     }
 
-    private void AddAllCellComplexFields(int blockIndex, TableCell cell, List<Run> selected)
+    private void AddAllCellComplexFields(int blockIndex, TableCell cell, List<Run> selected, bool includeSimple)
     {
         foreach (var paragraph in cell.Paragraphs)
-            AddComplexFieldsInDisplayRange(blockIndex, paragraph, 0, int.MaxValue, selected);
+            AddComplexFieldsInDisplayRange(blockIndex, paragraph, 0, int.MaxValue, selected, includeSimple);
     }
 
     private void AddComplexFieldsInDisplayRange(
@@ -28994,7 +29203,8 @@ public sealed partial class DocumentView : Control
         Paragraph paragraph,
         int rangeStart,
         int rangeEnd,
-        List<Run> selected)
+        List<Run> selected,
+        bool includeSimple)
     {
         var displayOffset = 0;
         foreach (var run in paragraph.Runs)
@@ -29002,10 +29212,10 @@ public sealed partial class DocumentView : Control
             if (IsFloatingDrawingRun(run))
                 continue;
 
-            var displayLength = run.ComplexField is null
-                ? run.Text.Length
-                : BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length;
-            if (run.ComplexField is not null
+            var displayLength = run.ComplexField is not null
+                ? BuildBodyComplexFieldDisplayPlan(blockIndex, run).Text.Length
+                : run.FieldKind != RunFieldKind.None ? ResolveSimpleFieldDisplayText(run).Length : run.Text.Length;
+            if (IsTargetField(run, includeSimple)
                 && displayOffset < rangeEnd
                 && displayOffset + displayLength > rangeStart)
                 selected.Add(run);
@@ -29023,6 +29233,15 @@ public sealed partial class DocumentView : Control
         return ComplexFieldRunAtCaret() is { ComplexField: not null } current
             ? [current]
             : [];
+    }
+
+    private IReadOnlyList<Run> SelectedOrCurrentFieldRuns()
+    {
+        if (HasActiveFieldSelection())
+            return SelectedComplexFields(includeSimple: true);
+
+        var current = ComplexFieldRunAtCaret() ?? SimpleFieldRunAtCaret(includeCrossReference: true);
+        return current is null ? [] : [current];
     }
 
     private void UpdateComplexFields(IReadOnlyCollection<Run> fields)
@@ -29049,21 +29268,36 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void UnlinkFieldAtCaret()
     {
-        var fields = SelectedOrCurrentComplexFields();
-        if (fields.Count > 0)
+        if (IsEditingLocked)
+            return;
+
+        var fields = SelectedOrCurrentFieldRuns();
+        var complex = fields.Where(run => run.ComplexField is not null)
+            .Select(run => new DocumentComplexFieldTarget(run.ComplexField!)).ToArray();
+        var other = fields.Where(run => run.ComplexField is null).ToArray();
+        var changed = complex.Length > 0 && ReferenceEdits.UnlinkComplexFields(complex).Applied;
+        foreach (var run in other)
         {
-            var result = ReferenceEdits.UnlinkComplexFields(
-                fields
-                    .Select(run => new DocumentComplexFieldTarget(run.ComplexField!))
-                    .ToArray());
-            if (!result.Applied)
-                return;
+            if (run.FieldKind != RunFieldKind.None)
+            {
+                if (!run.FieldLocked)
+                    run.Text = ResolveSimpleField(run);
+                run.FieldKind = RunFieldKind.None;
+            }
+            else if (run.CrossReference is not null)
+            {
+                ReferenceEdits.UpdateSelectedFieldRuns([run], BuildReferenceBlockPageResolution);
+                run.CrossReference = null;
+            }
+            run.FieldLocked = false;
+            run.FieldCodeVisible = false;
+            changed = true;
+        }
+        if (changed)
+        {
             InvalidateLayoutAndVisual();
             Focus();
-            return;
         }
-
-        UnlinkSimpleFieldAtCaret();
     }
 
     /// <summary>
@@ -29109,6 +29343,12 @@ public sealed partial class DocumentView : Control
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
                 return run.ComplexField is not null ? run : null;
             }
+        }
+
+        if (_nestedCaret is { } nestedCaret)
+        {
+            var paragraph = ResolveNestedParagraph(nestedCaret);
+            return paragraph is null ? null : ComplexFieldRunAtModelOffset(paragraph, nestedCaret.Offset);
         }
 
         if (_hfCaret is { } headerFooterCaret)
@@ -30309,39 +30549,52 @@ public sealed partial class DocumentView : Control
         // undo unit. DeleteSelection enforces the content-control locks, so a selection it refuses to
         // remove leaves the paste refused too.
         var ownsUndoGroup = NormalizedSelection() is not null && !_bus.IsUndoGroupOpen;
+        var replacingSelection = NormalizedSelection() is not null;
+        var originalCaret = _caret;
+        var originalAnchor = _selectionAnchor;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
-        if (NormalizedSelection() is not null)
+        var completed = false;
+        try
         {
-            DeleteSelection();
             if (NormalizedSelection() is not null)
             {
-                if (ownsUndoGroup)
-                    _bus.AbortUndoGroup();
+                DeleteSelection(pruneAnchors: false);
+                if (NormalizedSelection() is not null)
+                    return false;
+            }
+
+            if (!_editingSession.TryInsertDocumentAtBodyCaret(
+                    new DocumentTextPosition(_caret.Block, _caret.Offset),
+                    source,
+                    out var insertion,
+                    TrackChangesEnabled))
                 return false;
+
+            if (replacingSelection && (_doc.Footnotes.Count != 0 || _doc.Endnotes.Count != 0 || _doc.Comments.Count != 0))
+                _bus.Execute(new PruneOrphanedNoteAndCommentAnchorsCommand());
+            completed = true;
+            _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
+            _selectionAnchor = _caret;
+            _pendingRunFmt = null;
+        }
+        finally
+        {
+            if (ownsUndoGroup)
+            {
+                if (completed)
+                    _bus.CommitUndoGroup("Paste");
+                else
+                {
+                    // Aborting only discards history; the deletion must also be reverted.
+                    _bus.RollbackUndoGroup();
+                    _caret = originalCaret;
+                    _selectionAnchor = originalAnchor;
+                    InvalidateLayoutAndVisual();
+                }
             }
         }
 
-        // The paste lands AT the caret, splicing the clipboard's first and last paragraphs into this
-        // one — it used to require an empty destination paragraph, which meant a rich paste anywhere in
-        // real text silently degraded to plain text.
-        if (!_editingSession.TryInsertDocumentAtBodyCaret(
-                new DocumentTextPosition(_caret.Block, _caret.Offset),
-                source,
-                out var insertion,
-                TrackChangesEnabled))
-        {
-            if (ownsUndoGroup)
-                _bus.AbortUndoGroup();
-            return false;
-        }
-
-        if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Paste");
-
-        _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
-        _selectionAnchor = _caret;
-        _pendingRunFmt = null;
         InvalidateLayoutAndVisual();
         CaretMoved?.Invoke();
         Focus();

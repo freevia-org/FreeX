@@ -18,6 +18,74 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.In)]
+    [InlineData(TransitionDirection.Out)]
+    public async Task ZoomScalesIncomingAroundCenter(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Zoom, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96, centerStripe: true);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            Assert.Equal(direction == TransitionDirection.In ? new byte[] { 0, 0, 255, 255 } : new byte[] { 255, 0, 0, 255 }, Pixel(middle, 2, 48));
+            Assert.Equal(direction == TransitionDirection.In ? new byte[] { 255, 0, 0, 255 } : new byte[] { 0, 255, 0, 255 }, Pixel(middle, 31, 48));
+            Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(middle, 48, 48));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(TransitionDirection.Horizontal)]
+    [InlineData(TransitionDirection.Vertical)]
+    public async Task RandomBarRevealsShuffledBandsOnAuthoredAxis(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.RandomBar, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.25 });
+            bool horizontal = direction == TransitionDirection.Horizontal;
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, Pixel(middle, horizontal ? 40 : 18, horizontal ? 18 : 40));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, Pixel(middle, horizontal ? 40 : 54, horizontal ? 54 : 40));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(TransitionKind.Wheel, 1)]
+    [InlineData(TransitionKind.Wheel, 4)]
+    [InlineData(TransitionKind.WheelReverse, 1)]
+    [InlineData(TransitionKind.WheelReverse, 4)]
+    public async Task WheelRevealsInAuthoredDirectionAndSpokes(TransitionKind kind, int spokes)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = kind, WheelSpokeCount = spokes };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            bool reverse = kind == TransitionKind.WheelReverse;
+            var blue = new byte[] { 255, 0, 0, 255 };
+            var red = new byte[] { 0, 0, 255, 255 };
+            Assert.Equal(blue, Pixel(middle, reverse ? 36 : 60, 18));
+            Assert.Equal(red, Pixel(middle, reverse ? 60 : 36, 18));
+            Assert.Equal(spokes == 1 ? blue : red, Pixel(middle, reverse ? 18 : 78, 36));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]
     public async Task BlindsRevealAlongAuthoredAxis(TransitionDirection direction)
@@ -396,11 +464,15 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
-    private static byte[] Solid(Color color, int width = 8, int height = 8)
+    private static byte[] Solid(Color color, int width = 8, int height = 8, bool centerStripe = false)
     {
         using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
         using (var context = bitmap.CreateDrawingContext())
+        {
             context.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, width, height));
+            if (centerStripe)
+                context.DrawRectangle(Brushes.Lime, null, new Rect(width / 3, 0, width / 3, height));
+        }
         using var stream = new MemoryStream();
         bitmap.Save(stream);
         return stream.ToArray();

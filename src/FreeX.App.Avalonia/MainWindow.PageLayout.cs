@@ -2286,7 +2286,8 @@ public sealed partial class MainWindow
         {
             using var stream = new MemoryStream(imageBytes);
             using var bitmap = new Bitmap(stream);
-            return ResolveHeaderFooterPictureSize(bitmap.PixelSize.Width, bitmap.PixelSize.Height, bitmap.Dpi.X, bitmap.Dpi.Y);
+            var (dpiX, dpiY) = ImageDpi.GetDpi(imageBytes, bitmap.Dpi.X, bitmap.Dpi.Y);
+            return ResolveHeaderFooterPictureSize(bitmap.PixelSize.Width, bitmap.PixelSize.Height, dpiX, dpiY);
         }
         catch (Exception)
         {

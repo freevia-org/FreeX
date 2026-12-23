@@ -11,6 +11,9 @@ public sealed record PresentationVideoTransitionFrame(
     TransitionKind Kind, double Progress, SlideShowTransitionPlaybackPlan Playback)
 {
     public bool FadeThroughBlack { get; init; }
+    public SlideShowZoomVideoTransitionPlan? ZoomPlan { get; init; }
+    public SlideShowRandomBarVideoTransitionPlan? RandomBarPlan { get; init; }
+    public SlideShowWheelVideoTransitionPlan? WheelPlan { get; init; }
     public SlideShowBlindsVideoTransitionPlan? BlindsPlan { get; init; }
     public SlideShowCombTransitionPlan? CombPlan { get; init; }
     public SlideShowStripsTransitionPlan? StripsPlan { get; init; }
@@ -22,6 +25,11 @@ public sealed record PresentationVideoTransitionFrame(
         new(transition.Kind, 0, playback)
         {
             FadeThroughBlack = transition.FadeThroughBlack,
+            ZoomPlan = transition.Kind == TransitionKind.Zoom ? SlideShowZoomVideoTransitionPlan.FromPlayback(playback) : null,
+            RandomBarPlan = transition.Kind == TransitionKind.RandomBar
+                ? SlideShowRandomBarVideoTransitionPlan.FromPlayback(playback) : null,
+            WheelPlan = transition.Kind is TransitionKind.Wheel or TransitionKind.WheelReverse
+                ? SlideShowWheelVideoTransitionPlan.FromPlayback(playback) : null,
             BlindsPlan = transition.Kind == TransitionKind.Blinds ? SlideShowBlindsVideoTransitionPlan.FromPlayback(playback) : null,
             CombPlan = transition.Kind == TransitionKind.Comb ? SlideShowCombTransitionPlan.FromPlayback(playback) : null,
             StripsPlan = transition.Kind == TransitionKind.Strips ? SlideShowStripsTransitionPlan.FromPlayback(playback) : null,
@@ -107,7 +115,8 @@ public static class PresentationVideoFrameTimeline
     public static bool Supports(TransitionKind? kind) =>
         kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
             or TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
-            or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds
+            or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds or TransitionKind.RandomBar
+            or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom
             or TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble;
 
     /// <summary>Distributes samples round-robin so early slides cannot consume the entire budget.</summary>

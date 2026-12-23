@@ -7,6 +7,19 @@ namespace FreeW.App.Presentation.Tests.Options;
 public sealed class OptionsDialogSessionTests
 {
     [Fact]
+    public void PrintBackgroundPreferenceIsCapturedAndPreservedWhenNotEdited()
+    {
+        var session = new OptionsDialogSession(
+            new FreeWOptions { PrintBackgroundColorsAndImages = true }, CultureInfo.InvariantCulture);
+        var input = OptionsDialogInput.Capture(
+            "8", FreeWOptions.DocxDefaultFormat, "", _ => false, []);
+
+        session.PlanAcceptance(input).Result!.PrintBackgroundColorsAndImages.Should().BeTrue();
+        session.PlanAcceptance(input with { PrintBackgroundColorsAndImages = false })
+            .Result!.PrintBackgroundColorsAndImages.Should().BeFalse();
+    }
+
+    [Fact]
     public void Input_capture_enumerates_typed_toggle_choices_and_snapshots_replacements()
     {
         var replacements = new List<OptionsDialogReplacementInput>

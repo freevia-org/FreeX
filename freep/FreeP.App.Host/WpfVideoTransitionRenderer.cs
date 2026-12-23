@@ -150,6 +150,12 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(to, bounds);
                     context.Pop();
                     break;
+                case TransitionKind.Zoom:
+                    var zoom = (frame.ZoomPlan ?? throw new InvalidDataException("Missing Zoom plan."))
+                        .Sample(frame.Progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    context.DrawImage(to, new Rect(zoom.X, zoom.Y, zoom.Width, zoom.Height));
+                    break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:
                     var state = SlideShowPushFrameStatePlanner.Build(frame.Playback, frame.Progress, bounds.Width, bounds.Height);
@@ -182,9 +188,38 @@ internal sealed class WpfVideoTransitionRenderer : IPresentationVideoTransitionR
                     context.DrawImage(directional.ClipOutgoing ? from : to, bounds);
                     context.Pop();
                     break;
-                case TransitionKind.Blinds:
-                    var blinds = (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
+                case TransitionKind.Wheel:
+                case TransitionKind.WheelReverse:
+                    var wheel = (frame.WheelPlan ?? throw new InvalidDataException("Missing Wheel plan."))
                         .Sample(frame.Progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    if (wheel.IsFullyOpen)
+                        context.DrawImage(to, bounds);
+                    else if (!wheel.IsCollapsed)
+                    {
+                        var wheelMask = new GeometryGroup { FillRule = FillRule.Nonzero };
+                        foreach (var arc in wheel.Arcs)
+                        {
+                            var figure = new PathFigure { StartPoint = new Point(arc.Center.X, arc.Center.Y), IsClosed = true, IsFilled = true };
+                            figure.Segments.Add(new LineSegment(new Point(arc.Start.X, arc.Start.Y), true));
+                            figure.Segments.Add(new ArcSegment(new Point(arc.End.X, arc.End.Y), new Size(arc.Radius, arc.Radius),
+                                0, arc.IsLargeArc, arc.IsClockwise ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true));
+                            var path = new PathGeometry();
+                            path.Figures.Add(figure);
+                            wheelMask.Children.Add(path);
+                        }
+                        context.PushClip(wheelMask);
+                        context.DrawImage(to, bounds);
+                        context.Pop();
+                    }
+                    break;
+                case TransitionKind.Blinds:
+                case TransitionKind.RandomBar:
+                    var blinds = frame.Kind == TransitionKind.RandomBar
+                        ? (frame.RandomBarPlan ?? throw new InvalidDataException("Missing RandomBar plan."))
+                            .Sample(frame.Progress, bounds.Width, bounds.Height)
+                        : (frame.BlindsPlan ?? throw new InvalidDataException("Missing Blinds plan."))
+                            .Sample(frame.Progress, bounds.Width, bounds.Height);
                     var blindMask = new GeometryGroup { FillRule = FillRule.Nonzero };
                     foreach (var rect in blinds)
                         if (rect.Width > 0 && rect.Height > 0)

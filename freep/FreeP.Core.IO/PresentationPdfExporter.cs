@@ -1508,7 +1508,11 @@ public static class PresentationPdfExporter
             var delta = a1 - a0;
             if (sweep > 0 && delta < 0) delta += 2 * Math.PI;
             if (sweep < 0 && delta > 0) delta -= 2 * Math.PI;
-            var pieces = Math.Max(1, (int)Math.Ceiling(Math.Abs(delta) / (Math.PI / 2)));
+            // Cardinal endpoints can differ by a few ulps from an exact quadrant.
+            // Do not split those into an extra cubic, but still subdivide larger
+            // ellipse-parameter arcs (polar angles are not parameter angles).
+            var quadrants = Math.Abs(delta) / (Math.PI / 2);
+            var pieces = Math.Max(1, (int)Math.Ceiling(quadrants - 1e-12));
             for (var piece = 0; piece < pieces; piece++)
             {
                 var t0 = a0 + delta * piece / pieces;

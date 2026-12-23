@@ -21,6 +21,32 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Theory]
+    [InlineData(DocumentViewMode.PrintLayout)]
+    [InlineData(DocumentViewMode.WebLayout)]
+    public Task PageBackground_IsFirstOnEachExportedPage_AndCanBeExcludedForPrinting(
+        DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Page.BackgroundColorHex = "#123456";
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+
+        var exported = view.BuildPdfContent();
+        exported.Pages.Should().NotBeEmpty();
+        foreach (var page in exported.Pages)
+        {
+            var background = page.Ops[0].Should().BeOfType<PdfFillRect>().Subject;
+            background.Color.Should().Be(new PdfColor(0x12, 0x34, 0x56));
+            background.Width.Should().Be(page.WidthPoints);
+            background.Height.Should().Be(page.HeightPoints);
+        }
+
+        view.BuildPdfContent(includePageBackground: false).Pages
+            .SelectMany(page => page.Ops).OfType<PdfFillRect>()
+            .Should().NotContain(rect => rect.Color == new PdfColor(0x12, 0x34, 0x56));
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(true, true, false, true)]
     [InlineData(true, false, false, false)]
     [InlineData(false, true, false, false)]
@@ -95,6 +121,35 @@ public sealed class DocumentViewPdfExportTests
         var body = text.Single(item => item.Text == "X");
         (body.X - marker.X).Should().BeApproximately(54, 0.5);
         body.X.Should().BeApproximately(doc.Page.MarginLeftPt + 72, 0.5);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(DocumentViewMode.WebLayout)]
+    [InlineData(DocumentViewMode.Draft)]
+    public Task BuildPdfContent_PreservesReviewPolicyWhenReprojecting(DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Blocks.Clear();
+        doc.Blocks.Add(new Paragraph
+        {
+            Runs =
+            {
+                new Run("Visible "),
+                new Run("SECRET") { Revision = RevisionKind.Deleted },
+                new Run("INSERTED") { Revision = RevisionKind.Inserted }
+            }
+        });
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+        string Text() => string.Concat(FlattenPdfOps(view.BuildPdfContent().Pages.SelectMany(page => page.Ops))
+            .OfType<PdfText>().Select(text => text.Text));
+
+        view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+        Text().Should().Contain("INSERTED").And.NotContain("SECRET");
+        view.ApplyDisplayForReview(ReviewDisplayMode.Original);
+        Text().Should().Contain("SECRET").And.NotContain("INSERTED");
+        view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+        Text().Should().Contain("SECRET").And.Contain("INSERTED");
     }, CancellationToken.None);
 
     [Fact]

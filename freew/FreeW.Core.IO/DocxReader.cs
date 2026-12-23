@@ -3618,7 +3618,9 @@ public static partial class DocxReader
         // and the cached resolved text (the wrapped run's text).
         if (CrossReferenceFor(instruction) is { } crossReference)
         {
-            paragraph.Runs.Add(Run.CrossReferenceFieldRun(crossReference, text, formatting));
+            var run = Run.CrossReferenceFieldRun(crossReference, text, formatting);
+            run.FieldLocked = ReadOnOffValue(fldSimple.Attribute(W + "fldLock")?.Value);
+            paragraph.Runs.Add(run);
             return;
         }
 

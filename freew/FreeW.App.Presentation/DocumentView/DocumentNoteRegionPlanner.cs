@@ -492,13 +492,14 @@ public static class DocumentNoteRegionPlanner
         double continuationAvailableHeightDip,
         bool atomicEquations = false,
         Func<NoteRowLayout, string, double>? measureText = null,
-        Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null)
+        Func<DocumentFootnoteContinuationFragment, double>? measureFragment = null,
+        Func<Run, bool>? includeRun = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
 
         var metrics = ResolveFootnoteTextMetrics(document, footnoteIds);
-        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations, measureText);
+        var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip, metrics, atomicEquations, measureText, includeRun);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
 
@@ -958,7 +959,8 @@ public static class DocumentNoteRegionPlanner
         double contentWidthDip,
         NoteTextMetrics? metrics = null,
         bool atomicEquations = false,
-        Func<NoteRowLayout, string, double>? measureText = null)
+        Func<NoteRowLayout, string, double>? measureText = null,
+        Func<Run, bool>? includeRun = null)
     {
         var textMetrics = metrics ?? NoteTextMetrics.Default;
         var rows = new List<DocumentNoteRegionRow>();
@@ -984,9 +986,9 @@ public static class DocumentNoteRegionPlanner
 
             var text = atomicEquations && isFootnote && document.Footnotes.TryGetValue(id, out var note)
                 ? string.Join(Environment.NewLine, note.Content.Select(paragraph => string.Concat(paragraph.Runs
-                    .Where(run => !IsRunHidden(document, paragraph, run))
+                    .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
                     .Select(run => run.Equation is not null ? "\uFFFC" : ResolveRunDisplayText(run)))))
-                : ResolvePlainText(document, id, isFootnote);
+                : ResolvePlainText(document, id, isFootnote, includeRun);
             var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
@@ -1017,19 +1019,19 @@ public static class DocumentNoteRegionPlanner
             ? document.Footnotes.TryGetValue(id, out var footnote) && footnote.HasAutomaticReferenceMark
             : document.Endnotes.TryGetValue(id, out var endnote) && endnote.HasAutomaticReferenceMark;
 
-    private static string ResolvePlainText(TextDocument document, int id, bool isFootnote)
+    private static string ResolvePlainText(TextDocument document, int id, bool isFootnote, Func<Run, bool>? includeRun)
     {
         if (isFootnote)
             return document.Footnotes.TryGetValue(id, out var footnote)
-                ? ResolveVisiblePlainText(document, footnote.Content)
+                ? ResolveVisiblePlainText(document, footnote.Content, includeRun)
                 : string.Empty;
 
         return document.Endnotes.TryGetValue(id, out var endnote)
-            ? ResolveVisiblePlainText(document, endnote.Content)
+            ? ResolveVisiblePlainText(document, endnote.Content, includeRun)
             : string.Empty;
     }
 
-    public static string ResolveVisiblePlainText(TextDocument document, IReadOnlyList<Paragraph> content)
+    public static string ResolveVisiblePlainText(TextDocument document, IReadOnlyList<Paragraph> content, Func<Run, bool>? includeRun = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(content);
@@ -1037,7 +1039,7 @@ public static class DocumentNoteRegionPlanner
         return string.Join(
             Environment.NewLine,
             content.Select(paragraph => string.Concat(paragraph.Runs
-                .Where(run => !IsRunHidden(document, paragraph, run))
+                .Where(run => !IsRunHidden(document, paragraph, run) && (includeRun?.Invoke(run) ?? true))
                 .Select(ResolveRunDisplayText))));
     }
 

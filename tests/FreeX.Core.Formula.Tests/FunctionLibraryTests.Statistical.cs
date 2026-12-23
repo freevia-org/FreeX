@@ -22,7 +22,7 @@ public partial class FunctionLibraryTests
     {
         _eval.Evaluate("=LARGE(5,1)", MakeSheet()).Should().Be(new NumberValue(5));
         _eval.Evaluate("=SMALL(5,1)", MakeSheet()).Should().Be(new NumberValue(5));
-        _eval.Evaluate("=RANK(5,5)", MakeSheet()).Should().Be(new NumberValue(1));
+        _eval.Evaluate("=RANK(5,5)", MakeSheet()).Should().Be(ErrorValue.Value);
     }
 
     [Fact]

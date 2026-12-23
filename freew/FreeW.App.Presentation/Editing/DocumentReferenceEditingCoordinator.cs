@@ -269,6 +269,33 @@ public sealed class DocumentReferenceEditingCoordinator
             updatedFieldCount);
     }
 
+    public bool UpdateSelectedFieldRuns(
+        IReadOnlyCollection<Run> fields,
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var selected = new HashSet<Run>(fields, ReferenceEqualityComparer.Instance);
+        if (selected.Count == 0)
+            return false;
+
+        var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
+        return UpdateFieldRuns(stories, selected.Contains, blockPageResolutionFactory,
+            fileName: null, evaluatedAt: null, evaluationDocument: null) > 0;
+    }
+
+    public int RefreshGeneratedReferences(
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory,
+        Func<Func<int, TableParagraphAddress?, string?>?>? figurePageTextResolverFactory,
+        Func<ToaCitationPageAddressResolver?>? authorityPageAddressResolverFactory) =>
+        RefreshGeneratedReferenceRegions(blockPageResolutionFactory, null,
+            figurePageTextResolverFactory, authorityPageAddressResolverFactory);
+
+    public static bool IsGeneratedReferenceBlock(Block block) =>
+        TableOfContents.IsTocParagraph(block) || Citations.IsBibliographyParagraph(block)
+        || DocumentIndex.IsIndexParagraph(block) || TableOfFigures.IsTableOfFiguresParagraph(block)
+        || TableOfAuthorities.IsTableOfAuthoritiesParagraph(block)
+        || block is Paragraph { SpanningFieldOwner.Keyword: "BIBLIOGRAPHY" };
+
     public DocumentFieldUpdateResult UpdateFields(
         Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null,
         Func<ToaCitationPageResolver?>? authorityPageResolverFactory = null,
@@ -1223,6 +1250,8 @@ public sealed class DocumentReferenceEditingCoordinator
                 var allowEmptyResult = false;
                 if (run.CrossReference is { } crossReference)
                 {
+                    if (run.FieldLocked)
+                        continue;
                     resolved = CrossReferences.ResolveField(
                         document,
                         crossReference,

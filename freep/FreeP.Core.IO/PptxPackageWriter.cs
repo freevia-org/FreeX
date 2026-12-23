@@ -3085,12 +3085,20 @@ public static class PptxPackageWriter
                 new XAttribute("id", nodeId++),
                 new XAttribute("fill", "hold"),
                 new XElement(P + "stCondLst",
-                    new XElement(P + "cond",
+                    group[0].Trigger == AnimationTrigger.OnClick ? new XElement(P + "cond",
                         new XAttribute("evt", "onClick"),
                         new XAttribute("delay", "0"),
-                        new XElement(P + "tn", new XAttribute("val", "0")))),
+                        new XElement(P + "tn", new XAttribute("val", "0")))
+                        : new XElement(P + "cond", new XAttribute("delay", "0"))),
                 new XElement(P + "childTnLst", buildItems)));
     }
+
+    private static string EffectNodeType(AnimationTrigger trigger) => trigger switch
+    {
+        AnimationTrigger.OnClick => "clickEffect",
+        AnimationTrigger.AfterPrevious => "afterEffect",
+        _ => "withEffect"
+    };
 
     private static XElement BuildBuildItemEl(ShapeAnimation anim, AnimationTrigger triggerOverride, ref uint nodeId)
     {
@@ -3115,9 +3123,7 @@ public static class PptxPackageWriter
                         : AnimationDirectionSemantics.ResolveSplitDirection(anim))
                     : PptxAnimationMap.AnimationDirectionToSubtype(anim.Direction));
 
-        string delayStr = triggerOverride == AnimationTrigger.OnClick
-            ? "indefinite"
-            : anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string delayStr = anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var cTnAttrs = new List<object>
         {
@@ -3128,7 +3134,7 @@ public static class PptxPackageWriter
             new XAttribute("dur", anim.DurationMs),
             new XAttribute("fill", "hold"),
             new XAttribute("grpId", "0"),
-            new XAttribute("nodeType", "withEffect"),
+            new XAttribute("nodeType", EffectNodeType(triggerOverride)),
         };
         AddRepeatAttributes(cTnAttrs, anim);
 
@@ -3446,9 +3452,7 @@ public static class PptxPackageWriter
     /// </summary>
     private static XElement BuildMotionBuildItemEl(ShapeAnimation anim, AnimationTrigger triggerOverride, ref uint nodeId)
     {
-        string delayStr = triggerOverride == AnimationTrigger.OnClick
-            ? "indefinite"
-            : anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string delayStr = anim.DelayMs.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var pathStr = BuildMotionPathString(anim.Motion!);
 
@@ -3476,7 +3480,7 @@ public static class PptxPackageWriter
                 new XAttribute("presetSubtype", "0"),
                 new XAttribute("fill", "hold"),
                 new XAttribute("grpId", "0"),
-                new XAttribute("nodeType", "withEffect"),
+                new XAttribute("nodeType", EffectNodeType(triggerOverride)),
                 RepeatAttributes(anim),
                 AutoReverseAttribute(anim),
                 AccelerationAttribute(anim),
