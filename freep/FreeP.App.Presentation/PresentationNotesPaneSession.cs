@@ -45,7 +45,10 @@ public sealed class PresentationNotesPaneSession
         var editor = _getEditor();
         var normalized = text ?? string.Empty;
         var previous = FormatText(editor.CurrentSlideNotes);
-        var changed = !string.Equals(normalized, previous, StringComparison.Ordinal);
+        var changed = !string.Equals(
+            SpeakerNotesTextEditPlanner.Normalize(normalized),
+            SpeakerNotesTextEditPlanner.Normalize(previous),
+            StringComparison.Ordinal);
         if (changed)
         {
             var change = nativeChange is { } edit

@@ -263,6 +263,21 @@ public sealed class SpeakerNotesRichTextTests
             .Hyperlink!.Url.Should().Be("https://example.com/");
     }
 
+    [Theory]
+    [InlineData("first\nsecond", "first\r\nsecond")]
+    [InlineData("first\r\nsecond", "first\nsecond")]
+    public void EquivalentNewlinesDoNotCreateUndoEntries(string stored, string displayed)
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = stored, Hyperlink = new Hyperlink { Url = "https://example.com/" } });
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplyText(displayed).Changed.Should().BeFalse();
+        session.Bus.CanUndo.Should().BeFalse();
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single().Text.Should().Be(stored);
+    }
+
     private static string SpeakerNotesTextEditPlannerTestText(TextBody notes) =>
         string.Join("\n", notes.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))))
             .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
