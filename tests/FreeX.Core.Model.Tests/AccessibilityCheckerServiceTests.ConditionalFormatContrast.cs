@@ -4984,7 +4984,8 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),1)>0");
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),\"Q\")>0");
         AssertFormulaDateFunctionContrastLocations("DATEDIF(A0,DATE(2024,4,20),\"D\")>0");
-        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,1),\"YD\")>0", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,1),\"YD\")>0");
+        AssertFormulaDateFunctionContrastLocations("DATEDIF(DATE(2020,2,29),DATE(2021,3,29),\"YD\")>0", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1)>0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1,DATE(2023,3,15),0,1)>0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(\"2023-03-15\",DATE(2023,3,15))>0");
