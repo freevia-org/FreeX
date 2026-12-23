@@ -670,6 +670,48 @@ public sealed class DocumentViewSectionStoryGeometryTests
         ran.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(612, 1)]
+    [InlineData(612, 2)]
+    [InlineData(700, 1)]
+    [InlineData(700, 2)]
+    public async Task Mirrored_section_margins_follow_owning_paper_and_columns(int width, int columns)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Page.MirrorMargins = true;
+            doc.Page.MarginLeftPt = 80;
+            doc.Page.MarginRightPt = 60;
+            var firstPage = new PageSettings
+            {
+                WidthPt = width,
+                MarginLeftPt = 110,
+                MarginRightPt = 45,
+                GutterPt = 10,
+                ColumnCount = columns
+            };
+            doc.Blocks.Add(new Paragraph("First"));
+            doc.Blocks.Add(new Paragraph("Facing")
+            {
+                Formatting = ParagraphFormatting.Default with { PageBreakBefore = true },
+                SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+            });
+            doc.Blocks.Add(new Paragraph("Final"));
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(1000, 5000));
+            var pages = view.BuildPdfContent().Pages;
+            pages.Should().HaveCount(3);
+            double X(int page, string text) => pages[page].Ops.OfType<PdfText>().Single(t => t.Text == text).X;
+            X(0, "First").Should().BeApproximately(120, 0.1);
+            X(1, "Facing").Should().BeApproximately(45, 0.1);
+            X(2, "Final").Should().BeApproximately(80, 0.1);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Mirrored_margins_use_the_owning_section_on_facing_pages()
     {
