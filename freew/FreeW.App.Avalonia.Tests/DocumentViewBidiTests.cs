@@ -7,6 +7,50 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class DocumentViewBidiTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Bidi_pdf_respects_format_revision_display_in_body_and_tables(int depth)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { Rtl = true } };
+            paragraph.Runs.Add(new Run("\u05d0\u05d1 "));
+            paragraph.Runs.Add(new Run("ABC") {
+                Formatting = RunFormatting.Default with { Bold = true },
+                FormatRevision = new FormatRevision(RunFormatting.Default, "Ann", "2024-01-01T00:00:00Z")
+            });
+            paragraph.Runs.Add(new Run(" \u05d2\u05d3"));
+            Block block = paragraph;
+            for (var index = 0; index < depth; index++)
+            {
+                var table = Table.Create(1, 1);
+                var cell = table.Rows[0].Cells[0];
+                cell.Paragraphs.Clear();
+                if (block is Paragraph p) cell.Paragraphs.Add(p);
+                else cell.NestedTables.Add((Table)block);
+                block = table;
+            }
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(block);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            object? Color()
+            {
+                view.Measure(new Size(800, 2000));
+                return view.BuildPdfContent().Pages.SelectMany(page => page.Ops)
+                    .OfType<Free.Shared.Pdf.PdfText>().Single(op => op.Text == "ABC").Color;
+            }
+            view.ApplyDisplayForReview(ReviewDisplayMode.AllMarkup);
+            var marked = Color();
+            view.ApplyDisplayForReview(ReviewDisplayMode.NoMarkup);
+            Color().Should().NotBe(marked);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Table_cell_bidi_preserves_run_formatting_links_and_review_visibility()
     {

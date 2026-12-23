@@ -8,27 +8,38 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private RunFormatting ResolvePdfBidiFormat(RunFormatting format, bool hyperlink, RevisionKind revision,
+        string? revisionAuthor, bool hasFormatRevision, string? formatAuthor,
+        IReadOnlyDictionary<string, string> colors)
+    {
+        if (hyperlink)
+            format = format with
+            {
+                ColorHex = string.IsNullOrWhiteSpace(format.ColorHex) ? HyperlinkColorHex : format.ColorHex,
+                Underline = true
+            };
+        var policy = CurrentReviewDisplayPolicy;
+        var decision = policy.RevisionDecision(revision);
+        if (decision.IsRevisionStylingApplied)
+            return format with
+            {
+                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, revisionAuthor),
+                Underline = format.Underline || decision.IsInsertionDecorationApplied,
+                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
+            };
+        if (hasFormatRevision && policy.ShouldHighlightFormattingChanges && string.IsNullOrWhiteSpace(format.ColorHex))
+            return format with { ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, formatAuthor) };
+        return format;
+    }
+
     private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
         IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
     {
         using var fonts = new PdfBidiFontResolver();
         var policy = CurrentReviewDisplayPolicy;
         var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
-        RunFormatting Format(Cell cell)
-        {
-            var format = cell.Link is { HasTarget: true } ? cell.Fmt with
-            {
-                ColorHex = string.IsNullOrWhiteSpace(cell.Fmt.ColorHex) ? HyperlinkColorHex : cell.Fmt.ColorHex,
-                Underline = true
-            } : cell.Fmt;
-            var decision = policy.RevisionDecision(cell.Revision);
-            return decision.IsRevisionStylingApplied ? format with
-            {
-                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, cell.RevisionAuthor),
-                Underline = format.Underline || decision.IsInsertionDecorationApplied,
-                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
-            } : format;
-        }
+        RunFormatting Format(Cell cell) => ResolvePdfBidiFormat(cell.Fmt, cell.Link is { HasTarget: true },
+            cell.Revision, cell.RevisionAuthor, cell.FormatRevision is not null, cell.FormatRevision?.Author, colors);
         foreach (var visual in _nestedBidiVisuals)
         {
             var page = PageIndexFromPageSpaceY(visual.Y);
@@ -100,21 +111,8 @@ public sealed partial class DocumentView
             for (var i = 0; i < chars.Length; i++) chars[i] = _placed[index + element.Start + i].Ch;
             return new string(chars);
         }
-        RunFormatting PdfFormat(PlacedChar glyph)
-        {
-            var format = glyph.IsHyperlink ? glyph.Fmt with
-            {
-                ColorHex = string.IsNullOrWhiteSpace(glyph.Fmt.ColorHex) ? HyperlinkColorHex : glyph.Fmt.ColorHex,
-                Underline = true
-            } : glyph.Fmt;
-            var decision = policy.RevisionDecision(glyph.Revision);
-            return decision.IsRevisionStylingApplied ? format with
-            {
-                ColorHex = ReviewRevisionColorPlanner.ResolveColorHex(colors, glyph.RevisionAuthor),
-                Underline = format.Underline || decision.IsInsertionDecorationApplied,
-                Strikethrough = format.Strikethrough || decision.IsDeletionDecorationApplied
-            } : format;
-        }
+        RunFormatting PdfFormat(PlacedChar glyph) => ResolvePdfBidiFormat(glyph.Fmt, glyph.IsHyperlink,
+            glyph.Revision, glyph.RevisionAuthor, glyph.HasFormatRevision, glyph.FormatRevisionAuthor, colors);
         for (var index = 0; index < _placed.Count; index++)
         {
             var anchor = _placed[index];
