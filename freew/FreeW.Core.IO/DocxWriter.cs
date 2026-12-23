@@ -8457,9 +8457,8 @@ public static partial class DocxWriter
             XElement Level(IEnumerable<KeyValuePair<int, string>> points) => new(C + "lvl",
                 points.Select(point => new XElement(C + "pt", new XAttribute("idx", point.Key),
                     new XElement(C + "v", point.Value))));
-            var multi = new XElement(C + "multiLvlStrCache",
-                new XElement(C + "ptCount", new XAttribute("val", categories.Count)),
-                Level(categories.Select((value, index) => new KeyValuePair<int, string>(index, value))));
+            var multi = DrawingMlChartCache.CreateStringData(C, "multiLvlStrCache", categories.Count, []);
+            multi.Add(Level(categories.Select((value, index) => new KeyValuePair<int, string>(index, value))));
             foreach (var level in chart.CategoryParentLevels)
                 multi.Add(Level(level.Select((value, index) => (value, index))
                     .Where(point => point.value is not null && point.index < categories.Count)
