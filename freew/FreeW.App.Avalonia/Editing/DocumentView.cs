@@ -11519,7 +11519,7 @@ public sealed partial class DocumentView : Control
             for (var c = 0; c < nextCells.Count; c++)
             {
                 var decision = reviewPolicy.RevisionDecision(nextCells[c].Revision);
-                if (!decision.IsTextVisible || nextCells[c].Ch == '\t') continue;
+                if (!decision.IsTextVisible || nextCells[c].Ch is '\t' or '\r' or '\n') continue;
                 if (nextCells[c].EquationElement is { } equation)
                 {
                     var size = MeasureEquationVisualElement(equation, nextCells[c].Fmt);
@@ -11566,6 +11566,7 @@ public sealed partial class DocumentView : Control
         {
             if (IsTextHiddenInCurrentView(cell.Fmt)) continue;
             if (!CurrentReviewDisplayPolicy.RevisionDecision(cell.Revision).IsTextVisible) continue;
+            if (cell.Ch is '\r' or '\n') continue;
             sawVisibleText = true;
             var h = cell.EquationElement is { } equation
                 ? MeasureEquationVisualElement(equation, cell.Fmt).Height
@@ -11992,6 +11993,7 @@ public sealed partial class DocumentView : Control
                 : run.Text;
             foreach (var ch in measuredText)
             {
+                if (ch is '\r' or '\n') continue;
                 var h = BuildForLayout(ch.ToString(), effectiveFormatting).Height;
                 if (h > firstLineNaturalH) firstLineNaturalH = h;
                 // VV1: do NOT break — scan all chars across ALL text runs (max over all cells).
