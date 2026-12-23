@@ -82,6 +82,7 @@ if not beta.queryComponent().grabFocus():
     raise RuntimeError("Could not focus the second nested paragraph through AT-SPI")
 subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "30",
                 "FreeWAccessibilityProbe"], check=True)
-wait_for(lambda node: "FreeWAccessibilityProbe" in (node.name or ""),
-         "edited paragraph in the accessibility tree")
+wait_for(lambda node: (node.name or "").startswith("Paragraph 1:")
+         and "FreeWAccessibilityProbe" in node.name and "NestedBeta" in node.name,
+         "edited second nested paragraph in the accessibility tree")
 print("freew_native_atspi_smoke=passed")
