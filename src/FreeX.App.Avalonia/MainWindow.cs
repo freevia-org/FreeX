@@ -32550,6 +32550,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
                 try
                 {
+                    // Keep the selected destination's security-scoped access alive through the
+                    // atomic write. The picker may return a path whose extension is normalized
+                    // separately, so retain the identity of the actual selected storage item.
+                    var exportAccessIdentity = await _workbookFileAccessService.CreateIdentityAsync(path, storageFile.StorageFile);
+                    using var exportAccess = await _workbookFileAccessService.BeginAccessAsync(StorageProvider, exportAccessIdentity);
                     string? adapterFailureMessage = null;
                     var workflowResult = await WorkbookExportWorkflow.ExecuteBooleanAsync(
                         requestPlan.Request,
