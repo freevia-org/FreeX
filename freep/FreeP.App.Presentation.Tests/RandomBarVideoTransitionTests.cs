@@ -42,7 +42,7 @@ public sealed class RandomBarVideoTransitionTests
         var fade = new SlideTransition { Kind = TransitionKind.Fade };
         Assert.Throws<ArgumentException>(() => SlideShowRandomBarVideoTransitionPlan.FromPlayback(
             SlideShowPlaybackPlanner.PlanTransition(fade)));
-        var unsupported = new SlideTransition { Kind = TransitionKind.Dissolve, DurationMs = 500 };
+        var unsupported = new SlideTransition { Kind = TransitionKind.Cube, DurationMs = 500 };
         Assert.False(PresentationVideoFrameTimeline.Supports(unsupported.Kind));
         Assert.Null(Assert.Single(PresentationVideoFrameTimeline.Plan(unsupported, TimeSpan.FromSeconds(2), 8)).TransitionProgress);
     }

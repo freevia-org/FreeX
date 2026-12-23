@@ -187,6 +187,29 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task DissolveCompositesDeterministicTiles()
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Dissolve };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 48);
+            var incoming = Solid(Colors.Blue, 96, 48, centerStripe: true);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            var all = frame.DissolvePlan!.Sample(1, 96, 48);
+            foreach (var index in new[] { 0, all.Count - 1 })
+            {
+                var tile = all[index];
+                int x = (int)(tile.X + tile.Width / 2), y = (int)(tile.Y + tile.Height / 2);
+                Assert.Equal(Pixel(index == 0 ? incoming : outgoing, x, y), Pixel(middle, x, y));
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]

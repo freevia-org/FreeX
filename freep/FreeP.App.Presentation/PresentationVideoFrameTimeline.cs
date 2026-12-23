@@ -11,6 +11,7 @@ public sealed record PresentationVideoTransitionFrame(
     TransitionKind Kind, double Progress, SlideShowTransitionPlaybackPlan Playback)
 {
     public bool FadeThroughBlack { get; init; }
+    public SlideShowDissolveVideoTransitionPlan? DissolvePlan { get; init; }
     public SlideShowZoomVideoTransitionPlan? ZoomPlan { get; init; }
     public SlideShowPanVideoTransitionPlan? PanPlan { get; init; }
     public SlideShowGalleryVideoTransitionPlan? GalleryPlan { get; init; }
@@ -27,6 +28,7 @@ public sealed record PresentationVideoTransitionFrame(
         new(transition.Kind, 0, playback)
         {
             FadeThroughBlack = transition.FadeThroughBlack,
+            DissolvePlan = transition.Kind == TransitionKind.Dissolve ? SlideShowDissolveVideoTransitionPlan.FromPlayback(playback) : null,
             ZoomPlan = transition.Kind == TransitionKind.Zoom ? SlideShowZoomVideoTransitionPlan.FromPlayback(playback) : null,
             PanPlan = transition.Kind == TransitionKind.Pan ? SlideShowPanVideoTransitionPlan.FromPlayback(playback) : null,
             GalleryPlan = transition.Kind == TransitionKind.Gallery ? SlideShowGalleryVideoTransitionPlan.FromPlayback(playback) : null,
@@ -106,8 +108,10 @@ public static class PresentationVideoFrameTimeline
         {
             var start = sampledTicks / count * i + sampledTicks % count * i / count;
             var end = sampledTicks / count * (i + 1) + sampledTicks % count * (i + 1) / count;
-            var progress = transition!.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
-                ? i / (double)(count - 1) : (i + 0.5) / count;
+            var progress = transition!.Kind == TransitionKind.Dissolve
+                ? count == 1 ? 0.5 : start / (double)transitionTicks
+                : transition.Kind is TransitionKind.PageCurlSingle or TransitionKind.PageCurlDouble && count > 2
+                    ? i / (double)(count - 1) : (i + 0.5) / count;
             samples.Add(new(TimeSpan.FromTicks(start), TimeSpan.FromTicks(end - start), progress));
         }
 
@@ -117,7 +121,7 @@ public static class PresentationVideoFrameTimeline
     }
 
     public static bool Supports(TransitionKind? kind) =>
-        kind is TransitionKind.Fade or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
+        kind is TransitionKind.Fade or TransitionKind.Dissolve or TransitionKind.Wipe or TransitionKind.Push or TransitionKind.Fly
             or TransitionKind.Cover or TransitionKind.Uncover or TransitionKind.Split
             or TransitionKind.Comb or TransitionKind.Strips or TransitionKind.Blinds or TransitionKind.RandomBar
             or TransitionKind.Wheel or TransitionKind.WheelReverse or TransitionKind.Zoom or TransitionKind.Pan or TransitionKind.Gallery
