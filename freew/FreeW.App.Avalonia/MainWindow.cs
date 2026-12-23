@@ -234,6 +234,7 @@ public sealed partial class MainWindow : Window
             ((owner, discovery, cancellationToken) =>
                 CupsPrintDialog.ShowAsync(owner, discovery, cancellationToken: cancellationToken));
         _restorePrintOwnerFocus = restorePrintOwnerFocus ?? RestorePrintOwnerFocus;
+        _options = options ?? _optionsStore.Load();
         _savePrintPdf = saveSelectedPrintPdf is not null
             ? (view, stream, selection) =>
             {
@@ -251,7 +252,6 @@ public sealed partial class MainWindow : Window
         _pickExportPath = pickExportPath ?? PickExportPathAsync;
         _pickPdfImportPathAsync = pickPdfImportPathAsync ?? PromptPdfImportPathAsync;
         _askHeaderFooterText = askHeaderFooterText;
-        _options = options ?? _optionsStore.Load();
         _optionsRuntime = new FreeWOptionsRuntimeSession(_options);
         ApplyEditorTypingOptions(_optionsRuntime.EditorTypingOptions);
 
