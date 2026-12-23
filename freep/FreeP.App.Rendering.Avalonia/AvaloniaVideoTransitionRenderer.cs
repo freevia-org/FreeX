@@ -33,7 +33,8 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellation.ThrowIfCancellationRequested();
         var progress = double.IsNaN(frame.Progress) ? 0 : Math.Clamp(frame.Progress, 0, 1);
-        if (progress <= 0) return outgoing;
+        // Pan's slideshow starts with a scaled incoming surface already overlapping the viewport.
+        if (progress <= 0 && frame.Kind != TransitionKind.Pan) return outgoing;
         if (progress >= 1) return incoming;
         EnsureImages(outgoing, incoming);
         var from = _outgoingImage!;
@@ -69,6 +70,12 @@ public sealed class AvaloniaVideoTransitionRenderer(CancellationToken cancellati
                         .Sample(progress, bounds.Width, bounds.Height);
                     context.DrawImage(from, bounds);
                     context.DrawImage(to, new Rect(zoom.X, zoom.Y, zoom.Width, zoom.Height));
+                    break;
+                case TransitionKind.Pan:
+                    var pan = (frame.PanPlan ?? throw new InvalidDataException("Missing Pan plan."))
+                        .Sample(progress, bounds.Width, bounds.Height);
+                    context.DrawImage(from, bounds);
+                    context.DrawImage(to, new Rect(pan.X, pan.Y, pan.Width, pan.Height));
                     break;
                 case TransitionKind.Push:
                 case TransitionKind.Fly:

@@ -666,7 +666,7 @@ public sealed partial class MainWindow
         var now = DateTime.Now;
         var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
         {
-            var target = _session.ActiveCell;
+            var target = _session.SelectedRange.Start;
             var cell = insertTime
                 ? Cell.FromValue(DateTimeEntryService.CurrentTime(now))
                 : DateTimeEntryService.CreateCurrentDateShortcutCell(_session.Workbook, target, now);
