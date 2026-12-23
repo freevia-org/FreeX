@@ -19,7 +19,8 @@ gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
   --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
 gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
   --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>' >/dev/null
-"$app" >"$FREEW_ATSPI_STATE/app.log" 2>&1 &
+/usr/bin/python3 "$(dirname "$0")/linux-accessibility-smoke.py" --fixture "$FREEW_ATSPI_STATE/nested.docx"
+"$app" "$FREEW_ATSPI_STATE/nested.docx" >"$FREEW_ATSPI_STATE/app.log" 2>&1 &
 app_pid=$!
 cleanup() {
   status=$?
