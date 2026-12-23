@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Free.Shared.AppServices;
 using Free.Shared.Drawing;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
@@ -526,9 +527,11 @@ public sealed class KeyboardContextParityTests
     [Fact]
     public async Task FreePHomeRibbon_ReclaimsParagraphCommandsAtDesktopWidths()
     {
-        await Session.Dispatch(() =>
+        await Session.Dispatch(async () =>
         {
-            var window = new MainWindow([])
+            var window = new MainWindow([], loadRecentFilesStore: null,
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true)
             {
                 MinWidth = 0,
                 Width = 1280,
@@ -549,8 +552,9 @@ public sealed class KeyboardContextParityTests
             }
             finally
             {
-                window.Close();
+                await HeadlessUiThread.CloseWindowAsync(window);
             }
+            return true;
         }, CancellationToken.None);
     }
 
