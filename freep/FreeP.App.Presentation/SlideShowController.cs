@@ -37,6 +37,7 @@ public sealed class SlideShowController
     /// <summary>Precomputed click-steps for the current slide.</summary>
     private IReadOnlyList<AnimationStep> _currentSteps = Array.Empty<AnimationStep>();
     private IReadOnlyList<AnimationStep>? _authoredWordFadeSteps;
+    private IReadOnlySet<ShapeAnimation> _materializedWordFades = new HashSet<ShapeAnimation>();
 
     /// <summary>
     /// Per-trigger step cursors for interactive sequences on the current slide.
@@ -114,8 +115,13 @@ public sealed class SlideShowController
     public void ReconcileWordFadeTiming(SlideShowAnimationPlaybackTargetAvailability targets)
     {
         ArgumentNullException.ThrowIfNull(targets);
+        _materializedWordFades = targets.WordFadeTimings.Keys.ToHashSet();
+        ReconcileWordFadeTimingCore();
+    }
+
+    private void ReconcileWordFadeTimingCore()
+    {
         if (CurrentSlide is not { } slide) return;
-        var available = targets.WordFadeTimings.Keys.ToHashSet();
         _authoredWordFadeSteps ??= _currentSteps;
         _currentSteps = _authoredWordFadeSteps.Select(step =>
         {
@@ -124,7 +130,7 @@ public sealed class SlideShowController
             var first = step.Entries[0];
             entries.Add(first);
             int authoredEnd = ResolveChainEndMs(first.StartDelayMs, first.Animation, slide);
-            int actualEnd = ResolveChainEndMs(first.StartDelayMs, first.Animation, slide, available);
+            int actualEnd = ResolveChainEndMs(first.StartDelayMs, first.Animation, slide, _materializedWordFades);
             foreach (var entry in step.Entries.Skip(1))
             {
                 if (entry.Animation.Trigger == AnimationTrigger.WithPrevious)
@@ -137,7 +143,7 @@ public sealed class SlideShowController
                         : Math.Max(0, entry.StartDelayMs - shift);
                     entries.Add(entry with { StartDelayMs = start });
                     authoredEnd = ResolveChainEndMs(entry.StartDelayMs, entry.Animation, slide);
-                    actualEnd = ResolveChainEndMs(start, entry.Animation, slide, available);
+                    actualEnd = ResolveChainEndMs(start, entry.Animation, slide, _materializedWordFades);
                 }
             }
             return new AnimationStep(entries, step.RequiresClick);
@@ -339,8 +345,7 @@ public sealed class SlideShowController
                     TrimPreviewStep(step, entryIndex, slide)
                 };
                 trimmedSteps.AddRange(triggerSteps.Skip(stepIndex + 1));
-                _currentSteps = trimmedSteps;
-                _authoredWordFadeSteps = null;
+                SetPreviewSteps(trimmedSteps);
                 PendingStepIndex = 0;
                 _triggerStepCursors.Clear();
                 return true;
@@ -349,9 +354,10 @@ public sealed class SlideShowController
             return false;
         }
 
-        for (var stepIndex = 0; stepIndex < _currentSteps.Count; stepIndex++)
+        var authoredSteps = _authoredWordFadeSteps ?? _currentSteps;
+        for (var stepIndex = 0; stepIndex < authoredSteps.Count; stepIndex++)
         {
-            var step = _currentSteps[stepIndex];
+            var step = authoredSteps[stepIndex];
             var entryIndex = -1;
             for (var i = 0; i < step.Entries.Count; i++)
             {
@@ -365,13 +371,12 @@ public sealed class SlideShowController
             if (entryIndex < 0)
                 continue;
 
-            var trimmedSteps = new List<AnimationStep>(_currentSteps.Count - stepIndex)
+            var trimmedSteps = new List<AnimationStep>(authoredSteps.Count - stepIndex)
             {
                 TrimPreviewStep(step, entryIndex, slide)
             };
-            trimmedSteps.AddRange(_currentSteps.Skip(stepIndex + 1));
-            _currentSteps = trimmedSteps;
-            _authoredWordFadeSteps = null;
+            trimmedSteps.AddRange(authoredSteps.Skip(stepIndex + 1));
+            SetPreviewSteps(trimmedSteps);
             PendingStepIndex = 0;
             _triggerStepCursors.Clear();
             return true;
@@ -669,15 +674,25 @@ public sealed class SlideShowController
 
     // ── Private ───────────────────────────────────────────────────────────────────
 
+    private void SetPreviewSteps(IReadOnlyList<AnimationStep> steps)
+    {
+        _currentSteps = steps;
+        _authoredWordFadeSteps = null;
+        ReconcileWordFadeTimingCore();
+    }
+
     private void RebuildSteps()
     {
         _authoredWordFadeSteps = null;
+        _materializedWordFades = new HashSet<ShapeAnimation>();
         PendingStepIndex = 0;
         _triggerStepCursors.Clear();
         _pointerVisibility.Clear();
         _currentSteps = !_showWithAnimation || CurrentSlide is null
             ? Array.Empty<AnimationStep>()
             : BuildSteps(CurrentSlide);
+        // Until a host has built the word clips, playback uses a whole-shape fade.
+        ReconcileWordFadeTimingCore();
     }
 }
 

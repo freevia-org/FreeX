@@ -148,12 +148,15 @@ public sealed class WordFadeAnimationTests
         Assert.False(fallback.FallbackVisibility.SuppressAtCompletion);
     }
 
-    [Fact]
-    public void AfterPreviousUsesActualWordOverlayAvailabilityAcrossRedraws()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterPreviousUsesActualWordOverlayAvailabilityAcrossRedraws(bool autoPlay)
     {
         var deck = Deck();
         var slide = deck.Slides[0];
         var fade = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Trigger = autoPlay ? AnimationTrigger.WithPrevious : AnimationTrigger.OnClick,
             Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
         slide.Animations.Add(fade);
         slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
@@ -178,12 +181,44 @@ public sealed class WordFadeAnimationTests
             Assert.Equal(third, entries[2].StartDelayMs);
         }
 
-        Check(800, 900);
+        // A controller has no measured targets until the display host prepares them.
+        Check(400, 500);
         controller.ReconcileWordFadeTiming(Materialize(false));
         Check(400, 500);
         controller.ReconcileWordFadeTiming(Materialize(true));
         Check(800, 900);
         controller.ReconcileWordFadeTiming(Materialize(false));
         Check(400, 500);
+        var played = autoPlay ? controller.ConsumeEntryAutoPlayStep()
+            : Assert.IsType<AdvanceResult.PlayStep>(controller.Advance()).Step;
+        Assert.NotNull(played);
+        Assert.Equal(400, played.Entries[1].StartDelayMs);
+        Assert.Equal(500, played.Entries[2].StartDelayMs);
+        Assert.Equal(1, controller.PendingStepIndex);
+        controller.ReconcileWordFadeTiming(Materialize(true));
+        Assert.Equal(1, controller.PendingStepIndex);
+        Check(800, 900);
+    }
+
+    [Fact]
+    public void PreviewAfterFallbackRetainsAuthoredTimingForLaterMaterialization()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var fade = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        slide.Animations.Add(fade);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
+        var controller = new SlideShowController(deck.Slides, 0);
+        Assert.True(controller.StartAtAnimationIndex(0));
+        Assert.Equal(400, Assert.Single(controller.CurrentSteps).Entries[1].StartDelayMs);
+        var targets = new SlideShowAnimationTargetRegistry<object>();
+        SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+            SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(), (_, _) => new object(),
+            _ => { }, targets, new HashSet<uint>(),
+            measureCharacters: (_, start, end) => [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)]);
+        controller.ReconcileWordFadeTiming(targets.BuildAvailability());
+        var step = Assert.IsType<AdvanceResult.PlayStep>(controller.Advance()).Step;
+        Assert.Equal(800, step.Entries[1].StartDelayMs);
     }
 }

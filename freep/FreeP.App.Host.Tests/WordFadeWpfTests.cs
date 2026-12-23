@@ -13,6 +13,40 @@ namespace FreeP.App.Host.Tests;
 public sealed class WordFadeWpfTests
 {
     [StaFact]
+    public void PreparedOverlayControlsAfterPreviousTiming()
+    {
+        foreach (bool measurable in new[] { false, true })
+        {
+            var deck = Presentation.CreateEmpty();
+            var slide = deck.Slides[0];
+            slide.Shapes.Add(new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
+                OffsetYEmu = 40 * 9525, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
+                TextBody = new TextBody { Paragraphs = { new Paragraph {
+                    BulletKind = measurable ? BulletKind.None : BulletKind.Char, BulletChar = "*",
+                    Runs = { new Run { Text = "First two words", FontSizePt = 24, FontFamily = "Arial" } } } } } });
+            slide.Shapes.Add(new SlideShape { Id = 8, Kind = SlideShapeKind.AutoShape,
+                ExtentCxEmu = 100 * 9525, ExtentCyEmu = 50 * 9525 });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
+                Kind = AnimationKind.Entrance, Trigger = AnimationTrigger.WithPrevious, DurationMs = 400,
+                PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
+            slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
+            var window = new SlideShowWindow(deck, startIndex: 0);
+            try
+            {
+                var runtime = (SlideShowRuntimeApplication)typeof(SlideShowWindow)
+                    .GetField("_runtime", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+                Assert.Equal(400, Assert.Single(runtime.Controller.CurrentSteps).Entries[1].StartDelayMs);
+                typeof(SlideShowWindow).GetMethod("PrepareAnimationOverlay", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [slide]);
+                var played = runtime.Controller.ConsumeEntryAutoPlayStep();
+                Assert.NotNull(played);
+                Assert.Equal(measurable ? 800 : 400, played.Entries[1].StartDelayMs);
+            }
+            finally { window.Close(); }
+        }
+    }
+
+    [StaFact]
     public void FirstWordClipRevealsWithoutRevealingTheNextWord()
     {
         var deck = Presentation.CreateEmpty();
