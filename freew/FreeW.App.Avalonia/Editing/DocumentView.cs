@@ -22796,6 +22796,13 @@ public sealed partial class DocumentView : Control
             return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (e.Key == Key.Enter && ctrl)
+        {
+            if (shift) InsertColumnBreak();
+            else InsertPageBreak();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Enter && shift && !ctrl)
         {
             InsertText("\n");
@@ -27283,16 +27290,15 @@ public sealed partial class DocumentView : Control
     // ── AV-INSERT: Insert-tab inserts (page break / picture / shape / text box / symbol) ──────────
 
     /// <summary>
-    /// Insert a page break at the caret: an empty paragraph that forces a page break before it,
-    /// placed after the caret's block. Routed through the undo/redo bus, so a single undo removes it.
-    /// Mirrors the WPF host's <c>DocumentView.InsertPageBreak</c>.
+    /// Insert an inline page break at the body caret, replacing the selection as one undoable edit.
     /// </summary>
     public void InsertPageBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreatePageBreak());
+        InsertRunAtActiveCaret(Run.PageBreak(), "Insert Page Break");
     }
 
     /// <summary>
@@ -27321,14 +27327,15 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Insert a column break after the caret block using the shared model command path.
+    /// Insert an inline column break at the body caret.
     /// </summary>
     public void InsertColumnBreak()
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || _hfCaret is not null || _shapeCaret is not null
+            || _cellCaret is not null || _nestedCaret is not null)
             return;
 
-        _editingSession.InsertBlockAfter(_caret.Block, DocumentOps.CreateColumnBreak());
+        InsertRunAtActiveCaret(Run.ColumnBreak(), "Insert Column Break");
     }
 
     /// <summary>
@@ -28752,7 +28759,9 @@ public sealed partial class DocumentView : Control
         InsertFieldRunAtActiveCaret(run);
     }
 
-    private void InsertFieldRunAtActiveCaret(Run run)
+    private void InsertFieldRunAtActiveCaret(Run run) => InsertRunAtActiveCaret(run, "Insert Field");
+
+    private void InsertRunAtActiveCaret(Run run, string label)
     {
         if (IsEditingLocked)
             return;
@@ -28852,7 +28861,7 @@ public sealed partial class DocumentView : Control
             }
 
             if (ownsUndoGroup)
-                bus.CommitUndoGroup("Insert Field");
+                bus.CommitUndoGroup(label);
             InvalidateVisual();
             Focus();
         }

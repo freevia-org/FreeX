@@ -53,20 +53,22 @@ public sealed class InsertTabDepthTests
     // ── Page Break ────────────────────────────────────────────────────────────
 
     [Fact]
-    public void InsertPageBreak_adds_pagebreak_paragraph_and_undo_reverts()
+    public void InsertPageBreak_adds_inline_break_and_undo_reverts()
     {
         var view = ViewWith();
         var before = view.Document.Blocks.Count;
 
         view.InsertPageBreak();
 
-        view.Document.Blocks.Count.Should().Be(before + 1);
+        view.Document.Blocks.Count.Should().Be(before);
         view.Document.Blocks.OfType<Paragraph>()
-            .Any(p => p.Formatting.PageBreakBefore)
-            .Should().BeTrue("a page-break paragraph must be inserted");
+            .SelectMany(p => p.Runs).Any(run => run.IsPageBreak)
+            .Should().BeTrue("an inline page break must be inserted");
 
         view.Undo();
         view.Document.Blocks.Count.Should().Be(before, "undo removes the page break");
+        view.Document.Blocks.OfType<Paragraph>()
+            .SelectMany(p => p.Runs).Any(run => run.IsPageBreak).Should().BeFalse();
     }
 
     [Fact]
