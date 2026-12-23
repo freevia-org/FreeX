@@ -18,6 +18,27 @@ public sealed class VideoDirectionalTransitionRasterTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(SlideHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(TransitionDirection.In)]
+    [InlineData(TransitionDirection.Out)]
+    public async Task ZoomScalesIncomingAroundCenter(TransitionDirection direction)
+    {
+        await Session.Dispatch(() =>
+        {
+            var transition = new SlideTransition { Kind = TransitionKind.Zoom, Direction = direction };
+            var frame = PresentationVideoTransitionFrame.Create(transition, SlideShowPlaybackPlanner.PlanTransition(transition));
+            var outgoing = Solid(Colors.Red, 96, 96);
+            var incoming = Solid(Colors.Blue, 96, 96, centerStripe: true);
+            using var renderer = new AvaloniaVideoTransitionRenderer(CancellationToken.None);
+            Assert.Equal(outgoing, renderer.Render(outgoing, incoming, frame));
+            Assert.Equal(incoming, renderer.Render(outgoing, incoming, frame with { Progress = 1 }));
+            var middle = renderer.Render(outgoing, incoming, frame with { Progress = 0.5 });
+            Assert.Equal(direction == TransitionDirection.In ? new byte[] { 0, 0, 255, 255 } : new byte[] { 255, 0, 0, 255 }, Pixel(middle, 2, 48));
+            Assert.Equal(direction == TransitionDirection.In ? new byte[] { 255, 0, 0, 255 } : new byte[] { 0, 255, 0, 255 }, Pixel(middle, 31, 48));
+            Assert.Equal(new byte[] { 0, 255, 0, 255 }, Pixel(middle, 48, 48));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(TransitionDirection.Horizontal)]
     [InlineData(TransitionDirection.Vertical)]
     public async Task RandomBarRevealsShuffledBandsOnAuthoredAxis(TransitionDirection direction)
@@ -443,11 +464,15 @@ public sealed class VideoDirectionalTransitionRasterTests
         }, CancellationToken.None);
     }
 
-    private static byte[] Solid(Color color, int width = 8, int height = 8)
+    private static byte[] Solid(Color color, int width = 8, int height = 8, bool centerStripe = false)
     {
         using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
         using (var context = bitmap.CreateDrawingContext())
+        {
             context.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, width, height));
+            if (centerStripe)
+                context.DrawRectangle(Brushes.Lime, null, new Rect(width / 3, 0, width / 3, height));
+        }
         using var stream = new MemoryStream();
         bitmap.Save(stream);
         return stream.ToArray();

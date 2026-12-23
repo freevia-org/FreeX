@@ -772,9 +772,91 @@ public class PresentationPdfExporterTests
             ExtentCxEmu = 914400, ExtentCyEmu = 914400, Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
         shape.CustomGeometry.Add(path);
         slide.Shapes.Add(shape);
-        var pdf = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>().Single();
+        var document = PresentationPdfExporter.BuildDocument(deck);
+        var pdf = document.Pages[0].Ops.OfType<PdfPath>().Single();
         pdf.EvenOddFill.Should().BeFalse();
-        pdf.Contours.Single().Segments.Should().HaveCount(Math.Abs(sweep) == 540 ? 6 : 8);
+        var contour = pdf.Contours.Single();
+        contour.Closed.Should().BeTrue();
+        contour.Segments.Should().HaveCount(Math.Abs(sweep) == 540 ? 6 : 8);
+
+        // Measure signed travel in ellipse space, retaining complete revolutions.
+        var centerX = contour.Start.X - 30 * 0.72;
+        var centerY = contour.Start.Y;
+        double previousX = 1, previousY = 0, travel = 0;
+        foreach (var segment in contour.Segments)
+        {
+            segment.Kind.Should().Be(PdfPathSegmentKind.CubicBezier);
+            var nextX = (segment.End.X - centerX) / (30 * 0.72);
+            var nextY = (centerY - segment.End.Y) / (20 * 0.72);
+            travel += Math.Atan2(previousX * nextY - previousY * nextX,
+                previousX * nextX + previousY * nextY);
+            previousX = nextX;
+            previousY = nextY;
+        }
+        travel.Should().BeApproximately(sweep * Math.PI / 180, 1e-8);
+        var output = Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document)).Replace("\r\n", "\n");
+        (output.Contains("\nf\n") || output.Contains("\nB\n")).Should().BeTrue();
+        output.Should().NotContain("\nf*\n").And.NotContain("\nB*\n");
+    }
+
+    [Theory]
+    [InlineData(-45, 90, 2)]
+    [InlineData(-45, -90, 1)]
+    [InlineData(45, -90, 2)]
+    public void BuildDocument_NoncardinalArcSubdividesInEllipseParameterSpace(
+        double startAngle, double sweep, int expectedSegments)
+    {
+        var deck = Presentation.CreateEmpty();
+        var slide = deck.Slides[0];
+        slide.Shapes.Clear();
+        var path = new CustomGeometryPath { PathW = 100, PathH = 100 };
+        path.Segments.Add(new(CustomSegmentKind.MoveTo, X: 80, Y: 50));
+        path.Segments.Add(new(CustomSegmentKind.ArcTo, WR: 40, HR: 20, StAng: startAngle, SwAng: sweep));
+        var shape = new SlideShape { Kind = SlideShapeKind.AutoShape, AutoShapeKind = DrawingShapeKind.Rectangle,
+            ExtentCxEmu = 914400, ExtentCyEmu = 914400, Fill = new ShapeFill.Solid(SrgbColor.FromRgb(0x70AD47)) };
+        shape.CustomGeometry.Add(path);
+        slide.Shapes.Add(shape);
+
+        var contour = PresentationPdfExporter.BuildDocument(deck).Pages[0].Ops.OfType<PdfPath>()
+            .Single().Contours.Single();
+        contour.Segments.Should().HaveCount(expectedSegments);
+        double Parameter(double degrees)
+        {
+            var radians = degrees * Math.PI / 180;
+            return Math.Atan2(40 * Math.Sin(radians), 20 * Math.Cos(radians));
+        }
+
+        var startParameter = Parameter(startAngle);
+        var endParameter = Parameter(startAngle + sweep);
+        var centerX = contour.Start.X - 40 * 0.72 * Math.Cos(startParameter);
+        var centerY = contour.Start.Y + 20 * 0.72 * Math.Sin(startParameter);
+        (double X, double Y) Normalize(PdfPathPoint p) =>
+            ((p.X - centerX) / (40 * 0.72), (centerY - p.Y) / (20 * 0.72));
+        var previous = Normalize(contour.Start);
+        double travel = 0;
+        foreach (var segment in contour.Segments)
+        {
+            segment.Kind.Should().Be(PdfPathSegmentKind.CubicBezier);
+            var c1 = Normalize(segment.Control1);
+            var c2 = Normalize(segment.Control2);
+            var end = Normalize(segment.End);
+            var startTangent = (X: c1.X - previous.X, Y: c1.Y - previous.Y);
+            var endTangent = (X: end.X - c2.X, Y: end.Y - c2.Y);
+            (previous.X * startTangent.X + previous.Y * startTangent.Y).Should().BeApproximately(0, 1e-8);
+            (end.X * endTangent.X + end.Y * endTangent.Y).Should().BeApproximately(0, 1e-8);
+            Math.Sign(previous.X * startTangent.Y - previous.Y * startTangent.X).Should().Be(Math.Sign(sweep));
+            Math.Sign(end.X * endTangent.Y - end.Y * endTangent.X).Should().Be(Math.Sign(sweep));
+            var delta = Math.Atan2(previous.X * end.Y - previous.Y * end.X, previous.X * end.X + previous.Y * end.Y);
+            Math.Abs(delta).Should().BeLessThanOrEqualTo(Math.PI / 2 + 1e-10);
+            travel += delta;
+            previous = end;
+        }
+        previous.X.Should().BeApproximately(Math.Cos(endParameter), 1e-8);
+        previous.Y.Should().BeApproximately(Math.Sin(endParameter), 1e-8);
+        var expectedTravel = endParameter - startParameter;
+        if (sweep > 0 && expectedTravel < 0) expectedTravel += 2 * Math.PI;
+        if (sweep < 0 && expectedTravel > 0) expectedTravel -= 2 * Math.PI;
+        travel.Should().BeApproximately(expectedTravel, 1e-8);
     }
 
     [Fact]

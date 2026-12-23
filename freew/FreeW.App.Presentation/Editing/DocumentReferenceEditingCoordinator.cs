@@ -1250,6 +1250,8 @@ public sealed class DocumentReferenceEditingCoordinator
                 var allowEmptyResult = false;
                 if (run.CrossReference is { } crossReference)
                 {
+                    if (run.FieldLocked)
+                        continue;
                     resolved = CrossReferences.ResolveField(
                         document,
                         crossReference,
