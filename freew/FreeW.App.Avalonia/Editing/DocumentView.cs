@@ -28089,9 +28089,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (IsEditingLocked || _hfCaret is not null || _cellCaret is not null)
+        if (IsEditingLocked)
+            return;
+
+        if (_shapeCaret is not null || _nestedCaret is not null || _hfCaret is not null || _cellCaret is not null)
         {
-            InsertText(citationRun.Text);
+            InsertFieldRunAtActiveCaret(citationRun);
             return;
         }
 
@@ -28584,6 +28587,14 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+
+        if (_nestedCaret is not null)
+        {
+            var source = new TextDocument();
+            source.Blocks.Add(new Paragraph { Runs = { run } });
+            PasteNestedDocument(source);
+            return;
+        }
 
         var bus = _bus;
         var ownsUndoGroup = !bus.IsUndoGroupOpen;
@@ -29175,6 +29186,12 @@ public sealed partial class DocumentView : Control
                 var run = paragraph.Runs[shapeCaret.TextRunIndex];
                 return run.ComplexField is not null ? run : null;
             }
+        }
+
+        if (_nestedCaret is { } nestedCaret)
+        {
+            var paragraph = ResolveNestedParagraph(nestedCaret);
+            return paragraph is null ? null : ComplexFieldRunAtModelOffset(paragraph, nestedCaret.Offset);
         }
 
         if (_hfCaret is { } headerFooterCaret)
