@@ -1277,6 +1277,16 @@ public sealed class DocumentEditingSession
         DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
     {
         ArgumentNullException.ThrowIfNull(section);
+        return TryInsertBodyBreak(range, section, out result);
+    }
+
+    /// <summary>Replace a body selection with a blank page, preserving the surrounding paragraphs.</summary>
+    public bool TryInsertBodyBlankPage(DocumentTextRange range, out DocumentParagraphEditResult result) =>
+        TryInsertBodyBreak(range.Normalize(), null, out result);
+
+    private bool TryInsertBodyBreak(
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
+    {
         result = default;
         if (range.Start.BlockIndex == range.End.BlockIndex &&
             range.Start.BlockIndex >= 0 && range.Start.BlockIndex < Document.Blocks.Count &&
@@ -1324,8 +1334,7 @@ public sealed class DocumentEditingSession
             }
             head.SectionBreak = section;
             tail.SectionBreak = source.SectionBreak;
-            _commands.Execute(new ReplaceBlocksCommand(span.Start.BlockIndex, 1, [head, tail]));
-            result = new DocumentParagraphEditResult(new DocumentTextPosition(span.Start.BlockIndex + 1, 0), 1);
+            result = CompleteBodyBreakSplit(span.Start.BlockIndex, 1, head, tail, section);
             return true;
         }
 
@@ -1341,13 +1350,36 @@ public sealed class DocumentEditingSession
         AppendClonedRuns(second, remaining, offset, remaining.PlainText.Length);
         second.SectionBreak = remaining.SectionBreak;
         var count = span.End.BlockIndex - span.Start.BlockIndex + 1;
-        _commands.Execute(new ReplaceBlocksCommand(span.Start.BlockIndex, count, [first, second]));
-        result = new DocumentParagraphEditResult(new DocumentTextPosition(span.Start.BlockIndex + 1, 0), count);
+        result = CompleteBodyBreakSplit(span.Start.BlockIndex, count, first, second, section);
         return true;
     }
 
+    private DocumentParagraphEditResult CompleteBodyBreakSplit(
+        int index, int count, Paragraph first, Paragraph second, Section? section)
+    {
+        if (section is not null)
+        {
+            _commands.Execute(new ReplaceBlocksCommand(index, count, [first, second]));
+            return new DocumentParagraphEditResult(new DocumentTextPosition(index + 1, 0), count);
+        }
+
+        second.Formatting = second.Formatting with { PageBreakBefore = true };
+        // At the document start the leading empty paragraph is already the blank page.
+        if (index == 0 && first.PlainText.Length == 0 && first.Runs.Count == 0)
+        {
+            first.Formatting = ParagraphFormatting.Default;
+            first.StyleId = null;
+            _commands.Execute(new ReplaceBlocksCommand(index, count, [first, second]));
+            return new DocumentParagraphEditResult(new DocumentTextPosition(index, 0), count);
+        }
+
+        var blank = DocumentOps.CreatePageBreak();
+        _commands.Execute(new ReplaceBlocksCommand(index, count, [first, blank, second]));
+        return new DocumentParagraphEditResult(new DocumentTextPosition(index + 1, 0), count);
+    }
+
     private bool TryInsertMultiParagraphSectionBreak(
-        DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
     {
         result = default;
         var start = range.Start;
@@ -1453,14 +1485,18 @@ public sealed class DocumentEditingSession
         first.SectionBreak = section;
         second.SectionBreak = lastSource.SectionBreak;
         second.MarkFormatting = lastSource.MarkFormatting;
+        if (section is null)
+        {
+            second.Formatting = lastSource.Formatting;
+            second.StyleId = lastSource.StyleId;
+        }
         var count = end.BlockIndex - start.BlockIndex + 1;
-        _commands.Execute(new ReplaceBlocksCommand(start.BlockIndex, count, [first, second]));
-        result = new DocumentParagraphEditResult(new DocumentTextPosition(start.BlockIndex + 1, 0), count);
+        result = CompleteBodyBreakSplit(start.BlockIndex, count, first, second, section);
         return true;
     }
 
     private bool TryInsertRichBodySectionBreak(
-        DocumentTextRange range, Section section, out DocumentParagraphEditResult result)
+        DocumentTextRange range, Section? section, out DocumentParagraphEditResult result)
     {
         if (range.Start.BlockIndex != range.End.BlockIndex)
             return TryInsertMultiParagraphSectionBreak(range, section, out result);
@@ -1565,8 +1601,7 @@ public sealed class DocumentEditingSession
         first.SectionBreak = section;
         second.SectionBreak = source.SectionBreak;
         second.MarkFormatting = source.MarkFormatting;
-        _commands.Execute(new ReplaceBlocksCommand(range.Start.BlockIndex, 1, [first, second]));
-        result = new DocumentParagraphEditResult(new DocumentTextPosition(range.Start.BlockIndex + 1, 0), 1);
+        result = CompleteBodyBreakSplit(range.Start.BlockIndex, 1, first, second, section);
         return true;
     }
 
