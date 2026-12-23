@@ -246,7 +246,8 @@ public sealed partial class MainWindow : Window
                     savePrintPdf(view, stream);
                     return NoImageDiagnosticsPrintResult;
                 }
-                : (view, stream, selection) => FreeWAvaloniaPdfExport.Save(view, stream, selection);
+                : (view, stream, selection) => FreeWAvaloniaPdfExport.Save(
+                    view, stream, selection, _options.PrintBackgroundColorsAndImages);
         _pickExportPath = pickExportPath ?? PickExportPathAsync;
         _pickPdfImportPathAsync = pickPdfImportPathAsync ?? PromptPdfImportPathAsync;
         _askHeaderFooterText = askHeaderFooterText;
@@ -1489,7 +1490,8 @@ public sealed partial class MainWindow : Window
                 DirectPrintCapability,
                 PrintAsync,
                 _editor.CurrentReviewDisplayState,
-                _editor.ShowMarkupBalloons).ShowDialog(this);
+                _editor.ShowMarkupBalloons,
+                _options.PrintBackgroundColorsAndImages).ShowDialog(this);
         }
         catch (Exception ex)
         {

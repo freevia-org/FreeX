@@ -682,6 +682,9 @@ public sealed partial class DocumentView : Control
         }
     }
 
+    /// <summary>Whether this view paints the authored document page background.</summary>
+    public bool ShowDocumentPageBackground { get; set; } = true;
+
     /// <summary>
     /// Transient host presentation color used by Read Mode. It does not alter the document's page
     /// background and therefore is never persisted or included in save/undo state.
@@ -15762,7 +15765,7 @@ public sealed partial class DocumentView : Control
         // AV-DESIGN: the page sheet is filled with the document's Page Color (w:background) when set,
         // else white. The page border (w:pgBorders) and watermark draw on top of the sheet fill.
         var pageFill = ParseSolidBrush(_viewBackgroundColorHex)
-            ?? ParseSolidBrush(_doc.Page.BackgroundColorHex)
+            ?? (ShowDocumentPageBackground ? ParseSolidBrush(_doc.Page.BackgroundColorHex) : null)
             ?? Brushes.White;
 
         if (_viewMode == DocumentViewMode.PrintLayout)
