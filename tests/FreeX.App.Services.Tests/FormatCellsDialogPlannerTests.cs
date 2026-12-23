@@ -254,6 +254,29 @@ public sealed class FormatCellsDialogPlannerTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CompactFontColor_OnlyAutomaticOrNormalClearsTheThemeLink(bool automatic, bool normal)
+    {
+        var current = CellStyle.Default.Clone();
+        current.FontColor = CellColor.Black;
+        current.FontThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1);
+        var input = ValidCompactInput() with
+        {
+            CurrentStyle = current,
+            FontColor = null,
+            ClearFontColor = automatic,
+            UseNormalFont = normal
+        };
+
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out var plan, out _).Should().BeTrue();
+        var result = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(current);
+        result.FontThemeColor.Should().Be(automatic || normal ? null : current.FontThemeColor);
+        result.FontColor.Should().Be(CellColor.Black);
+    }
+
+    [Theory]
     [InlineData("Single Accounting", true, false)]
     [InlineData("Double Accounting", true, true)]
     [InlineData("Double", false, true)]
