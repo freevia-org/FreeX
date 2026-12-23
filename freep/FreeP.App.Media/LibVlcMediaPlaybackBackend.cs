@@ -197,10 +197,14 @@ public sealed class LibVlcMediaPlaybackSession : IMediaPlaybackSession
 
         try
         {
-            // Managed state may still be Playing while a native EndReached is queued.
-            // Every subsequent Play therefore gets a new native identity.
+            // Managed state may still be Playing while native EndReached is queued.
+            // Query the native player before deciding whether this is a redundant request.
             if (!_requiresInitialPlayback)
             {
+                if (_playRequested && _resumePosition is null &&
+                    _player.State is VLCState.NothingSpecial or VLCState.Opening or VLCState.Buffering or VLCState.Playing)
+                    return;
+
                 var position = _resumePosition ?? TimeSpan.Zero;
                 ReplacePlayer(position);
             }

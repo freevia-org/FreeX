@@ -21,23 +21,30 @@ if (args is ["--direct-play-order", var directNativeDirectory])
             using var nativeEnded = new ManualResetEventSlim();
             var completions = 0;
             session.Ended += (_, _) => completions++;
-            session.Open(MediaPlaybackSource.FromBytes(CreateWav(16000), "audio/wav", isVideo: false));
+            session.Open(MediaPlaybackSource.FromBytes(CreateWav(32000), "audio/wav", isVideo: false));
             var original = session.NativePlayer;
             original.EndReached += (_, _) => nativeEnded.Set();
             session.Play();
             if (!context.PumpUntil(() => session.State == MediaPlaybackState.Playing, TimeSpan.FromSeconds(5)))
                 throw new TimeoutException("Initial playback did not start.");
+            if (!context.PumpUntil(() => session.Position >= TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("Initial playback did not advance.");
+            var positionBeforePlay = session.Position;
+            session.Play();
+            var redundantPlayPreservedPlayer = ReferenceEquals(original, session.NativePlayer);
+            var redundantPlayPreservedPosition = session.Position >= positionBeforePlay;
             // Hold the managed queue while the native player ends.
             if (!nativeEnded.Wait(TimeSpan.FromSeconds(8)))
                 throw new TimeoutException("Native completion did not arrive.");
             var stateBeforeRestart = session.State;
+            var nativeStateBeforeRestart = original.State;
             session.Play();
             var replaced = !ReferenceEquals(original, session.NativePlayer);
             context.Drain();
             var staleRejected = completions == 0 && session.State != MediaPlaybackState.Ended;
             var newCompleted = context.PumpUntil(() => completions > 0, TimeSpan.FromSeconds(8));
-            Console.WriteLine(JsonSerializer.Serialize(new { stateBeforeRestart = stateBeforeRestart.ToString(), replaced, staleRejected, newCompleted, completions }));
-            return stateBeforeRestart == MediaPlaybackState.Playing && replaced && staleRejected && newCompleted && completions == 1 ? 0 : 2;
+            Console.WriteLine(JsonSerializer.Serialize(new { redundantPlayPreservedPlayer, redundantPlayPreservedPosition, stateBeforeRestart = stateBeforeRestart.ToString(), nativeStateBeforeRestart = nativeStateBeforeRestart.ToString(), replaced, staleRejected, newCompleted, completions }));
+            return redundantPlayPreservedPlayer && redundantPlayPreservedPosition && stateBeforeRestart == MediaPlaybackState.Playing && nativeStateBeforeRestart == VLCState.Ended && replaced && staleRejected && newCompleted && completions == 1 ? 0 : 2;
         }
         finally
         {
