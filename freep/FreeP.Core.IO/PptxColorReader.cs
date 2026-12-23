@@ -249,8 +249,8 @@ internal static class PptxColorReader
         // a:prstDash
         var dashVal = lnElement.Element(A + "prstDash")?.Attribute("val")?.Value;
         var dash = MapDash(dashVal);
-        var beginLineEnd = TryReadLineEnd(lnElement.Element(A + "tailEnd"));
-        var endLineEnd = TryReadLineEnd(lnElement.Element(A + "headEnd"));
+        var beginLineEnd = TryReadLineEnd(lnElement.Element(A + "headEnd"));
+        var endLineEnd = TryReadLineEnd(lnElement.Element(A + "tailEnd"));
 
         // Wave 22B: a:gradFill → gradient outline
         var gradFill = lnElement.Element(A + "gradFill");

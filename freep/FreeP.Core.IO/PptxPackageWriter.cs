@@ -5313,10 +5313,10 @@ public static class PptxPackageWriter
         if (!includeLineEnds)
             return;
 
-        if (endLineEnd is not null)
-            children.Add(BuildLineEndEl("headEnd", endLineEnd));
         if (beginLineEnd is not null)
-            children.Add(BuildLineEndEl("tailEnd", beginLineEnd));
+            children.Add(BuildLineEndEl("headEnd", beginLineEnd));
+        if (endLineEnd is not null)
+            children.Add(BuildLineEndEl("tailEnd", endLineEnd));
     }
 
     private static XElement BuildLineEndEl(string localName, ShapeLineEnd lineEnd) =>

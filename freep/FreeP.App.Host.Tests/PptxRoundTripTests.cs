@@ -1030,17 +1030,19 @@ public sealed class PptxRoundTripTests : IDisposable
             ExtentCyEmu = 914400,
             Outline = new ShapeOutline.Visible(ThemeAwareColor.Black,
                 beginLineEnd: new ShapeLineEnd(ShapeLineEndKind.Triangle),
-                endLineEnd: new ShapeLineEnd(ShapeLineEndKind.Triangle))
+                endLineEnd: new ShapeLineEnd(ShapeLineEndKind.Diamond))
         });
         var seed = WriteToPptx(pres);
         XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
         using var external = RewriteSlideXml(seed, doc =>
         {
             var head = doc.Descendants(a + "headEnd").Single();
+            head.Attribute("type")!.Value.Should().Be("triangle");
             head.SetAttributeValue("type", token);
             head.SetAttributeValue("w", "lg");
             head.SetAttributeValue("len", "sm");
             var tail = doc.Descendants(a + "tailEnd").Single();
+            tail.Attribute("type")!.Value.Should().Be("diamond");
             tail.SetAttributeValue("type", "diamond");
             tail.SetAttributeValue("w", "sm");
             tail.SetAttributeValue("len", "med");
@@ -1049,8 +1051,8 @@ public sealed class PptxRoundTripTests : IDisposable
         var loaded = PptxPackageReader.Read(external);
         var outline = loaded.Slides[0].Shapes.Single(s => s.Name == "Sized connector")
             .Outline.Should().BeOfType<ShapeOutline.Visible>().Subject;
-        outline.EndLineEnd.Should().Be(new ShapeLineEnd(kind, ShapeLineEndSize.Large, ShapeLineEndSize.Small));
-        outline.BeginLineEnd.Should().Be(new ShapeLineEnd(ShapeLineEndKind.Diamond, ShapeLineEndSize.Small, ShapeLineEndSize.Medium));
+        outline.BeginLineEnd.Should().Be(new ShapeLineEnd(kind, ShapeLineEndSize.Large, ShapeLineEndSize.Small));
+        outline.EndLineEnd.Should().Be(new ShapeLineEnd(ShapeLineEndKind.Diamond, ShapeLineEndSize.Small, ShapeLineEndSize.Medium));
 
         var saved = WriteToPptx(loaded);
         using var archive = ZipFile.OpenRead(saved);

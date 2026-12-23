@@ -927,6 +927,15 @@ public sealed partial class SlideCanvas : FrameworkElement
             DrawPaintedPaths(brush, pen);
         }
 
+        public readonly void DrawLineEnd(ShapeLineEndMarker marker)
+        {
+            var pen = MakePen(shape.Outline);
+            if (pen is null) return;
+            var geometry = ContourListToGeometry(marker.Geometry);
+            dc.DrawGeometry(marker.Filled ? pen.Brush : null,
+                marker.Filled ? null : new Pen(pen.Brush, pen.Thickness), geometry);
+        }
+
         private readonly void DrawPaintedPaths(Brush? brush, Pen? pen)
         {
             if (shape.PathPaints is not { } paths)

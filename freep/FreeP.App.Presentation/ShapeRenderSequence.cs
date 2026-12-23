@@ -64,6 +64,8 @@ public interface IShapeRenderSink
     /// <summary>Fill with the shape fill and, when <paramref name="strokeOutline"/>, stroke with the shape outline.</summary>
     void DrawGeometry(bool strokeOutline);
 
+    void DrawLineEnd(ShapeLineEndMarker marker);
+
     void PaintMaterial(ShapeMaterialRenderPlan material);
 
     /// <summary>Fill the wedges clipped to the geometry.</summary>
@@ -122,6 +124,10 @@ public static class ShapeRenderSequence
             if (material.Kind == ImportedShapeMaterialKind.Circle)
                 sink.PaintMaterial(material);
         }
+
+        if (strokeOutline)
+            foreach (var marker in ShapeLineEndRenderPlanner.Plan(shape.Geometry, shape.ElbowRouteDip, shape.Outline))
+                sink.DrawLineEnd(marker);
 
         if (fx is not null && hasContours)
             DispatchBevelAndContour(shape, fx, ref sink);

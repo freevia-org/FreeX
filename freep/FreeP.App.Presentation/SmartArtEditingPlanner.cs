@@ -2334,10 +2334,10 @@ public static class SmartArtEditingPlanner
                     new XElement(A + "srgbClr",
                         new XAttribute("val", ToHex(outline.Color.Resolved)))),
                 shape.Kind == SlideShapeKind.Connector || shape.AutoShapeKind == DrawingShapeKind.Line
-                    ? BuildLineEndElement(A + "headEnd", outline.EndLineEnd)
+                    ? BuildLineEndElement(A + "headEnd", outline.BeginLineEnd)
                     : null,
                 shape.Kind == SlideShapeKind.Connector || shape.AutoShapeKind == DrawingShapeKind.Line
-                    ? BuildLineEndElement(A + "tailEnd", outline.BeginLineEnd)
+                    ? BuildLineEndElement(A + "tailEnd", outline.EndLineEnd)
                     : null));
         }
         else if (shape.Outline is ShapeOutline.None)
