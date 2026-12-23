@@ -22626,6 +22626,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return true;
     }
 
+    private bool TryCommitPendingCellEditForCommand()
+    {
+        // Reference selection must remain active until the user finishes the formula.
+        if (GetFormulaRangeEntryEditor() is not null)
+            return false;
+
+        if (_inlineCellEditAddress is not null)
+        {
+            _formulaBox.Text = _inlineCellEditor?.Text ?? _inlineCellEditText ?? "";
+            return CommitFormulaBox();
+        }
+
+        return TryCommitPendingFormulaEdit();
+    }
+
     private bool TryCommitPendingFormulaEdit()
     {
         if (_session.FormulaEditAddress is null)
