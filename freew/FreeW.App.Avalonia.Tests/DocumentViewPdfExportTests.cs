@@ -21,6 +21,32 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewPdfExportTests
 {
     [Theory]
+    [InlineData(DocumentViewMode.PrintLayout)]
+    [InlineData(DocumentViewMode.WebLayout)]
+    public Task PageBackground_IsFirstOnEachExportedPage_AndCanBeExcludedForPrinting(
+        DocumentViewMode mode) => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.Page.BackgroundColorHex = "#123456";
+        var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(doc);
+
+        var exported = view.BuildPdfContent();
+        exported.Pages.Should().NotBeEmpty();
+        foreach (var page in exported.Pages)
+        {
+            var background = page.Ops[0].Should().BeOfType<PdfFillRect>().Subject;
+            background.Color.Should().Be(new PdfColor(0x12, 0x34, 0x56));
+            background.Width.Should().Be(page.WidthPoints);
+            background.Height.Should().Be(page.HeightPoints);
+        }
+
+        view.BuildPdfContent(includePageBackground: false).Pages
+            .SelectMany(page => page.Ops).OfType<PdfFillRect>()
+            .Should().NotContain(rect => rect.Color == new PdfColor(0x12, 0x34, 0x56));
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(true, true, false, true)]
     [InlineData(true, false, false, false)]
     [InlineData(false, true, false, false)]
