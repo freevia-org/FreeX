@@ -26,8 +26,7 @@ public sealed partial class DocumentView
             hasRtl |= cell.Ch is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff'
                 or >= '\ufe70' and <= '\ufeff';
             if (cell.Fmt.Hidden || cell.Fmt.VerticalAlign != VerticalAlign.Baseline
-                || cell.Revision != RevisionKind.None || cell.CommentId is not null
-                || cell.Link is not null || cell.Control is not null || cell.EquationElement is not null
+                || cell.Revision != RevisionKind.None || cell.Control is not null || cell.EquationElement is not null
                 || cell.IsPageBreak || cell.IsColumnBreak || char.IsControl(cell.Ch)) return false;
         }
         return hasRtl;
@@ -36,7 +35,19 @@ public sealed partial class DocumentView
     private BidiLine ShapeBidiLine(IReadOnlyList<Cell> cells, int start, int end, bool rtl, double justifyWidth = 0)
     {
         var text = new string(Enumerable.Range(start, end - start).Select(i => cells[i].Ch).ToArray());
-        var fmt = LayoutMetricFormatting(cells[start].Fmt);
+        RunFormatting FormatAt(int index)
+        {
+            var cell = cells[index];
+            var formatting = LayoutMetricFormatting(cell.Fmt);
+            return cell.Link is { HasTarget: true }
+                ? formatting with
+                {
+                    ColorHex = string.IsNullOrWhiteSpace(formatting.ColorHex) ? HyperlinkColorHex : formatting.ColorHex,
+                    Underline = true
+                }
+                : formatting;
+        }
+        var fmt = FormatAt(start);
         static Typeface Face(RunFormatting f) => new(
             f.FontFamily is { Length: > 0 } family ? new FontFamily(family) : FontFamily.Default,
             f.Italic ? FontStyle.Italic : FontStyle.Normal, f.Bold ? FontWeight.Bold : FontWeight.Normal);
@@ -53,9 +64,9 @@ public sealed partial class DocumentView
         var spans = new List<ValueSpan<TextRunProperties>>();
         for (var index = start; index < end;)
         {
-            var runFmt = cells[index].Fmt;
+            var runFmt = FormatAt(index);
             var next = index + 1;
-            while (next < end && cells[next].Fmt == runFmt) next++;
+            while (next < end && FormatAt(next) == runFmt) next++;
             if (runFmt != fmt)
                 spans.Add(new ValueSpan<TextRunProperties>(index - start, next - index,
                     new GenericTextRunProperties(Face(runFmt), FontSizePx(runFmt), foregroundBrush: SpanBrush(runFmt))));
