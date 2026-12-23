@@ -225,6 +225,37 @@ public sealed class DocumentViewPdfExportTests
         }, CancellationToken.None);
 
     [Fact]
+    public Task BuildPdfContent_ExactRowClipsUseOwningSectionWidth() =>
+        Session.Dispatch(() =>
+        {
+            foreach (var (firstWidth, finalWidth) in new[] { (800d, 400d), (400d, 800d) })
+            {
+                var doc = TextDocument.CreateEmpty();
+                doc.Blocks.Clear();
+                doc.Page.WidthPt = finalWidth;
+                var firstPage = new PageSettings { WidthPt = firstWidth, HeightPt = 600 };
+                var table = Table.Create(1, 1);
+                table.Rows[0].HeightPt = 8;
+                table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+                table.Rows[0].Cells[0] = new TableCell("first\nsecond");
+                doc.Blocks.Add(table);
+                doc.Blocks.Add(new Paragraph("Section end")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                doc.Blocks.Add(new Paragraph("Final section"));
+                var view = new DocumentView();
+                view.LoadDocument(doc);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Count.Should().BeGreaterThanOrEqualTo(2);
+                var clips = pages[0].Ops.OfType<PdfClipGroup>()
+                    .Where(clip => clip.Ops.OfType<PdfText>().Any()).ToArray();
+                clips.Should().NotBeEmpty();
+                clips.Should().OnlyContain(clip => Math.Abs(clip.Width - firstWidth) < 0.001);
+            }
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_ClipsExactRowTextButNotAtLeastText() =>
         Session.Dispatch(() =>
         {
@@ -2354,6 +2385,37 @@ public sealed class DocumentViewPdfExportTests
 
             using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(pdf, dpi: 96).First());
             CountNonWhitePixels(bitmap).Should().BeGreaterThan(100);
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_UsesOwningSectionWatermark()
+        => Session.Dispatch(() =>
+        {
+            foreach (var (first, last) in new (string?, string?)[]
+                { ("FIRST", "LAST"), ("FIRST", null), (null, "LAST") })
+            {
+                var document = TextDocument.CreateEmpty();
+                document.Blocks.Clear();
+                document.Page.WatermarkOptions = last is null ? null : new WatermarkOptions(last);
+                var firstPage = new PageSettings
+                {
+                    WatermarkOptions = first is null ? null : new WatermarkOptions(first)
+                };
+                document.Blocks.Add(new Paragraph("First body")
+                {
+                    SectionBreak = new Section(firstPage, SectionBreakKind.NextPage)
+                });
+                document.Blocks.Add(new Paragraph("Last body"));
+                var view = new DocumentView();
+                view.LoadDocument(document);
+                var pages = view.BuildPdfContent().Pages;
+                pages.Should().HaveCount(2);
+                string[] Watermarks(int page) => FlattenPdfOps(pages[page].Ops)
+                    .OfType<PdfText>().Select(text => text.Text)
+                    .Where(text => text is "FIRST" or "LAST").ToArray();
+                Watermarks(0).Should().Equal(first is null ? [] : new[] { first });
+                Watermarks(1).Should().Equal(last is null ? [] : new[] { last });
+            }
         }, CancellationToken.None);
 
     [Fact]

@@ -17,6 +17,30 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class SectionAwarePaginationTests
 {
+    [StaFact]
+    public void PrintedText_UsesSectionVerticalAlignmentWithoutRasterizing()
+    {
+        double TextTop(PageVerticalAlignment alignment)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("Alignment marker"));
+            doc.Page.VerticalAlignment = alignment;
+            var editor = new DocumentView();
+            editor.LoadModel(doc);
+            var paginator = SectionAwareDocumentPaginator.Build(editor);
+            var bounds = FindTextBounds(paginator.GetPage(0).Visual, "Alignment marker");
+            Assert.NotNull(bounds);
+            return bounds.Value.Top;
+        }
+
+        var top = TextTop(PageVerticalAlignment.Top);
+        var center = TextTop(PageVerticalAlignment.Center);
+        var bottom = TextTop(PageVerticalAlignment.Bottom);
+        Assert.True(center > top + 50);
+        Assert.InRange((bottom - top) / (center - top), 1.9, 2.1);
+    }
+
     /// <summary>
     /// A section that references no footnote must not reserve footnote space. It used to fall through
     /// to the whole-document fallback and reserve every footnote in the document on each of its pages,
