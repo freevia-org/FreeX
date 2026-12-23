@@ -4821,7 +4821,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,3,15),$A1,4)>0.09", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,2,28),DATE(2023,3,31))=0.08611111111111111", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,2,28),DATE(1900,3,31))=0.08611111111111111", "B1", "B2", "B3", "B4");
-        AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,1,30),DATE(1900,2,28))=0.07777777777777778", "B1", "B2", "B3", "B4");
+        AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(1900,1,30),DATE(1900,2,28))=7/90", "B1", "B2", "B3", "B4");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC($A1,DATE(2023,3,15),2)<0");
         AssertFormulaDateFunctionContrastLocations("YEARFRAC(DATE(2023,3,15),$A1,1.9)>1", "B3");
         AssertFormulaDateFunctionContrastLocations("DATEDIF($A1,DATE(2024,4,20),\"D\")>365", "B1", "B2", "B4");
