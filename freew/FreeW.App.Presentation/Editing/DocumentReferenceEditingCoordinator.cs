@@ -271,7 +271,8 @@ public sealed class DocumentReferenceEditingCoordinator
 
     public bool UpdateSelectedFieldRuns(
         IReadOnlyCollection<Run> fields,
-        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null)
+        Func<DocumentReferenceBlockPageResolution>? blockPageResolutionFactory = null,
+        string? fileName = null)
     {
         ArgumentNullException.ThrowIfNull(fields);
         var selected = new HashSet<Run>(fields, ReferenceEqualityComparer.Instance);
@@ -280,7 +281,7 @@ public sealed class DocumentReferenceEditingCoordinator
 
         var stories = DocumentFieldStories.Enumerate(_session.Document).ToArray();
         return UpdateFieldRuns(stories, selected.Contains, blockPageResolutionFactory,
-            fileName: null, evaluatedAt: null, evaluationDocument: null) > 0;
+            fileName, evaluatedAt: null, evaluationDocument: null) > 0;
     }
 
     public int RefreshGeneratedReferences(

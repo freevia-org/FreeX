@@ -32,7 +32,7 @@ public sealed class BlindsVideoTransitionTests
     [Fact]
     public void UnsupportedTransitionsStayStaticAndWrongPlaybackIsRejected()
     {
-        var transition = new SlideTransition { Kind = TransitionKind.Dissolve, DurationMs = 500 };
+        var transition = new SlideTransition { Kind = TransitionKind.Cube, DurationMs = 500 };
         Assert.False(PresentationVideoFrameTimeline.Supports(transition.Kind));
         var samples = PresentationVideoFrameTimeline.Plan(transition, TimeSpan.FromSeconds(2), 8);
         Assert.Single(samples);
