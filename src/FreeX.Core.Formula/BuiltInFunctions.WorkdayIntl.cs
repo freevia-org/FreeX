@@ -13,6 +13,7 @@ public static partial class BuiltInFunctions
     private static (bool[]? Mask, ErrorValue? Error) ParseWeekendMask(ScalarValue value)
     {
         var mask = new bool[7];
+        if (value is ErrorValue error) return (null, error);
         if (value is BlankValue)
         {
             mask[5] = true; // Sat
@@ -56,25 +57,22 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue NetworkdaysIntl(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        if (args.Count > 3 && args[3] is ErrorValue e3) return e3;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance);
         if (maskErr is not null) return maskErr;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
+        TryCollectWorkdayHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, true, out var holidays, out var holidayError);
 
-        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) => NetworkdaysIntlScalar(startDate, endDate, mask!, holidays, uses1904DateSystem));
+        return MapBinaryMathArgs(args[0], args[1], (startDate, endDate) => NetworkdaysIntlScalar(startDate, endDate, mask!, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue NetworkdaysIntlScalar(ScalarValue startDate, ScalarValue endDate, bool[] mask, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue NetworkdaysIntlScalar(ScalarValue startDate, ScalarValue endDate, bool[] mask, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        startDate = DateSerialArgument(startDate, uses1904DateSystem);
-        endDate = DateSerialArgument(endDate, uses1904DateSystem);
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
-        if (!TrySerialToDateTime(endDate, uses1904DateSystem, out _)) return ErrorValue.Num;
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
+        endDate = WorkdayDateArgument(endDate, uses1904DateSystem);
+        if (endDate is ErrorValue) return endDate;
+        if (holidayError is not null) return holidayError;
         // Walk in Excel-serial space rather than via DateTime.AddDays: DateTime collapses the
         // 1900 phantom leap day (serial 60, "1900-02-29") onto the same real date as serial 59
         // ("1900-02-28"), so a day-by-day DateTime walk across that boundary would silently
@@ -88,7 +86,7 @@ public static partial class BuiltInFunctions
         int count = 0;
         for (double serial = lo; serial <= hi; serial++)
         {
-            if (mask[ExcelDowToMonIndex(serial, uses1904DateSystem)]) continue;
+            if (mask[ExcelDowToMonIndex(serial, false)]) continue;
             if (holidays.Contains(serial)) continue;
             count++;
         }
@@ -97,23 +95,19 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue WorkdayIntl(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
-        if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        if (args.Count > 3 && args[3] is ErrorValue e3) return e3;
+        if (!WorkdayRangesCompatible(args[0], args[1])) return ErrorValue.Value;
         var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance);
         if (maskErr is not null) return maskErr;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
-        if (!TryCollectHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, out var holidays, out var holidayError))
-            return holidayError!;
+        TryCollectWorkdayHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, false, out var holidays, out var holidayError);
 
-        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayIntlScalar(startDate, daysValue, mask!, holidays, uses1904DateSystem));
+        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayIntlScalar(startDate, daysValue, mask!, holidays, holidayError, uses1904DateSystem));
     }
 
-    private static ScalarValue WorkdayIntlScalar(ScalarValue startDate, ScalarValue daysValue, bool[] mask, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayIntlScalar(ScalarValue startDate, ScalarValue daysValue, bool[] mask, HashSet<double> holidays, ErrorValue? holidayError, bool uses1904DateSystem)
     {
-        startDate = DateSerialArgument(startDate, uses1904DateSystem);
-        if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
+        startDate = WorkdayDateArgument(startDate, uses1904DateSystem);
+        if (startDate is ErrorValue) return startDate;
         // WORKDAY.INTL always returns a whole-day serial — Excel discards any time-of-day
         // fraction carried by the start date before walking forward/back.
         //
@@ -122,17 +116,15 @@ public static partial class BuiltInFunctions
         // ("1900-02-28"), so stepping across that boundary via DateTime would silently skip
         // serial 60 entirely (a single AddDays(1) from serial 59 lands on serial 61).
         double serial = Math.Floor(ToNumber(startDate));
-        double rawDays = ToNumber(daysValue);
-        if (!double.IsFinite(rawDays)) return ErrorValue.Num;
-        if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        // Excel truncates fractional offsets toward zero for WORKDAY.INTL too.
-        int days = (int)Math.Truncate(rawDays);
+        if (!TryWorkdayOffset(daysValue, uses1904DateSystem, out int days, out var offsetError)) return offsetError!;
+        if (days == 0) return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
+        if (holidayError is not null) return holidayError;
         // Every day a weekend ("1111111"): NETWORKDAYS.INTL is 0 and WORKDAY.INTL with 0 days is the start date, but
         // a non-zero day count can never be satisfied (#VALUE!).
         if (days != 0 && mask.All(m => m)) return ErrorValue.Value;
 
         int sign = days < 0 ? -1 : 1;
-        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, uses1904DateSystem);
+        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, false);
         // A workday cannot consume fewer than one calendar day. Check this lower
         // bound first so extreme offsets do not walk billions of invalid dates.
         if (Math.Abs((long)days) > (sign < 0 ? serial : maxSerial - serial))
@@ -150,15 +142,15 @@ public static partial class BuiltInFunctions
         {
             serial += sign;
             if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
-            if (mask[ExcelDowToMonIndex(serial, uses1904DateSystem)]) continue;
+            if (mask[ExcelDowToMonIndex(serial, false)]) continue;
             if (holidays.Contains(serial)) continue;
             remaining--;
         }
         // Excel returns #NUM! when the resulting workday falls outside the valid serial-date range.
         // The pre-refactor loop got this implicitly by calling SerialToDate() on every candidate day;
         // the serial-keyed holiday lookup no longer does, so validate the out-of-range result here.
-        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _))
+        if (serial < (uses1904DateSystem ? 1462 : 0) || serial > maxSerial)
             return ErrorValue.Num;
-        return new NumberValue(serial);
+        return new NumberValue(serial - (uses1904DateSystem ? 1462 : 0));
     }
 }
