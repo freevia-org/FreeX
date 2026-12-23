@@ -36,6 +36,7 @@ public sealed class SlideShowController
 
     /// <summary>Precomputed click-steps for the current slide.</summary>
     private IReadOnlyList<AnimationStep> _currentSteps = Array.Empty<AnimationStep>();
+    private IReadOnlyList<AnimationStep>? _authoredWordFadeSteps;
 
     /// <summary>
     /// Per-trigger step cursors for interactive sequences on the current slide.
@@ -105,6 +106,43 @@ public sealed class SlideShowController
 
     /// <summary>The ordered click-steps for the current slide (read-only).</summary>
     public IReadOnlyList<AnimationStep> CurrentSteps => _currentSteps;
+
+    /// <summary>
+    /// Reconcile the precomputed chain with the word overlays actually available
+    /// on this display. Preserve cursors and preview trimming across redraws.
+    /// </summary>
+    public void ReconcileWordFadeTiming(SlideShowAnimationPlaybackTargetAvailability targets)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (CurrentSlide is not { } slide) return;
+        var available = targets.WordFadeTimings.Keys.ToHashSet();
+        _authoredWordFadeSteps ??= _currentSteps;
+        _currentSteps = _authoredWordFadeSteps.Select(step =>
+        {
+            if (!step.Entries.Any(e => SlideShowWordFadePlanner.IsWordFade(e.Animation))) return step;
+            var entries = new List<AnimationEntry>(step.Entries.Count);
+            var first = step.Entries[0];
+            entries.Add(first);
+            int authoredEnd = ResolveChainEndMs(first.StartDelayMs, first.Animation, slide);
+            int actualEnd = ResolveChainEndMs(first.StartDelayMs, first.Animation, slide, available);
+            foreach (var entry in step.Entries.Skip(1))
+            {
+                if (entry.Animation.Trigger == AnimationTrigger.WithPrevious)
+                    entries.Add(entry);
+                else
+                {
+                    // Retain time contributed by omitted text targets in the original chain.
+                    int shift = authoredEnd == NeverAutoStartsMs ? 0 : Math.Max(0, authoredEnd - actualEnd);
+                    int start = entry.StartDelayMs == NeverAutoStartsMs ? NeverAutoStartsMs
+                        : Math.Max(0, entry.StartDelayMs - shift);
+                    entries.Add(entry with { StartDelayMs = start });
+                    authoredEnd = ResolveChainEndMs(entry.StartDelayMs, entry.Animation, slide);
+                    actualEnd = ResolveChainEndMs(start, entry.Animation, slide, available);
+                }
+            }
+            return new AnimationStep(entries, step.RequiresClick);
+        }).ToArray();
+    }
 
     /// <summary>Whether advancing can return from the current Zoom target to its parent.</summary>
     public bool HasZoomReturnPath => _zoomReturnStack.Count > 0;
@@ -302,6 +340,7 @@ public sealed class SlideShowController
                 };
                 trimmedSteps.AddRange(triggerSteps.Skip(stepIndex + 1));
                 _currentSteps = trimmedSteps;
+                _authoredWordFadeSteps = null;
                 PendingStepIndex = 0;
                 _triggerStepCursors.Clear();
                 return true;
@@ -332,6 +371,7 @@ public sealed class SlideShowController
             };
             trimmedSteps.AddRange(_currentSteps.Skip(stepIndex + 1));
             _currentSteps = trimmedSteps;
+            _authoredWordFadeSteps = null;
             PendingStepIndex = 0;
             _triggerStepCursors.Clear();
             return true;
@@ -503,21 +543,22 @@ public sealed class SlideShowController
     /// times before the effect is done); <see cref="ShapeAnimation.RepeatIndefinitely"/> — or
     /// an already-frozen incoming chain — freezes the chain via <see cref="NeverAutoStartsMs"/>.
     /// </summary>
-    private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim, Slide? slide = null)
+    private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim, Slide? slide = null,
+        IReadOnlySet<ShapeAnimation>? materializedWordFades = null)
     {
         if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
         int duration = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs);
-        // The chain follows authored iterator timing even when a host cannot measure the
-        // text and uses the style fallback. Geometry must not change click sequencing.
+        // Word timing is used only when the host can materialize the word clips.
         if (slide is not null && anim.PreservedIterationXml is not null &&
             slide.Animations.Count(a => a.ShapeId == anim.ShapeId) == 1 &&
             slide.Shapes.FirstOrDefault(s => s.Id == anim.ShapeId) is { } shape)
         {
             if (SlideShowBrushUnderlinePlanner.TryPlanTiming(shape, anim, out var brush) && brush is not null)
                 duration = Math.Max(duration, brush.DurationMs);
-            if (SlideShowWordFadePlanner.Plan(shape, anim) is { } words)
+            if ((materializedWordFades is null || materializedWordFades.Contains(anim)) &&
+                SlideShowWordFadePlanner.Plan(shape, anim) is { } words)
                 duration = Math.Max(duration, words.DurationMs);
         }
         long endMs = (long)startDelayMs + SlideShowRepeatTiming.DurationMs(duration, anim.RepeatCount);
@@ -630,6 +671,7 @@ public sealed class SlideShowController
 
     private void RebuildSteps()
     {
+        _authoredWordFadeSteps = null;
         PendingStepIndex = 0;
         _triggerStepCursors.Clear();
         _pointerVisibility.Clear();

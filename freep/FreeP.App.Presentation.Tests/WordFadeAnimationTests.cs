@@ -147,4 +147,43 @@ public sealed class WordFadeAnimationTests
         Assert.True(fallback.FallbackVisibility!.SuppressAtStart);
         Assert.False(fallback.FallbackVisibility.SuppressAtCompletion);
     }
+
+    [Fact]
+    public void AfterPreviousUsesActualWordOverlayAvailabilityAcrossRedraws()
+    {
+        var deck = Deck();
+        var slide = deck.Slides[0];
+        var fade = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        slide.Animations.Add(fade);
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 8, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
+        slide.Animations.Add(new ShapeAnimation { ShapeId = 9, Trigger = AnimationTrigger.AfterPrevious, DurationMs = 100 });
+        var controller = new SlideShowController(deck.Slides, 0);
+
+        SlideShowAnimationPlaybackTargetAvailability Materialize(bool measurable)
+        {
+            var targets = new SlideShowAnimationTargetRegistry<object>();
+            SlideShowAnimationOverlayMaterializer.Materialize<object, object>(
+                SlideShowAnimationOverlayPlanner.Build(deck, slide), _ => new object(), (_, _) => new object(),
+                _ => { }, targets, new HashSet<uint>(),
+                measureCharacters: (_, start, end) => measurable
+                    ? [new LayoutRect(start * 10, 0, (end - start + 1) * 10, 20)] : null);
+            return targets.BuildAvailability();
+        }
+
+        void Check(int second, int third)
+        {
+            var entries = Assert.Single(controller.CurrentSteps).Entries;
+            Assert.Equal(second, entries[1].StartDelayMs);
+            Assert.Equal(third, entries[2].StartDelayMs);
+        }
+
+        Check(800, 900);
+        controller.ReconcileWordFadeTiming(Materialize(false));
+        Check(400, 500);
+        controller.ReconcileWordFadeTiming(Materialize(true));
+        Check(800, 900);
+        controller.ReconcileWordFadeTiming(Materialize(false));
+        Check(400, 500);
+    }
 }
