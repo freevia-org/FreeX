@@ -2330,7 +2330,8 @@ public static class SlideCompositor
                 SpaceBeforePercent = cellSpaceBefore.Percent,
                 SpaceAfterPercent  = cellSpaceAfter.Percent,
                 LineSpacingPercent = cellLineSpacing.Percent,
-                LineSpacingPointsExact = cellLineSpacing.PointsExact
+                LineSpacingPointsExact = cellLineSpacing.PointsExact,
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? cellStyle?.DefaultTabSizeEmu ?? 914400) / EmuPerDip
             });
         }
 
@@ -2575,6 +2576,7 @@ public static class SlideCompositor
             RightToLeft   = shape?.RightToLeft    ?? layout?.RightToLeft    ?? master?.RightToLeft,
             MarginLeftEmu = shape?.MarginLeftEmu  ?? layout?.MarginLeftEmu  ?? master?.MarginLeftEmu,
             IndentEmu     = shape?.IndentEmu      ?? layout?.IndentEmu      ?? master?.IndentEmu,
+            DefaultTabSizeEmu = shape?.DefaultTabSizeEmu ?? layout?.DefaultTabSizeEmu ?? master?.DefaultTabSizeEmu,
             SpaceBeforePt          = spcBefLayer?.SpaceBeforePt,
             SpaceBeforePercent     = spcBefLayer?.SpaceBeforePercent,
             SpaceAfterPt           = spcAftLayer?.SpaceAfterPt,
@@ -3107,6 +3109,7 @@ public static class SlideCompositor
                 LineSpacingPercent = lineSpacing.Percent,
                 LineSpacingPointsExact = lineSpacing.PointsExact,
                 TabStops = resolvedTabStops,  // Wave 18B
+                DefaultTabSizeDip = (para.DefaultTabSizeEmu ?? inheritedStyle?.DefaultTabSizeEmu ?? 914400) / EmuPerDip,
                 // Wave 19A:
                 BulletText       = marker.Text,
                 BulletColor      = bulletColor,

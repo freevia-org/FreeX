@@ -19,6 +19,9 @@ public sealed class TextStyleLevel
     /// <summary>Indent (negative for hanging) in EMU, or null if not set.</summary>
     public long? IndentEmu { get; set; }
 
+    /// <summary>Default tab interval in EMU, or null to inherit.</summary>
+    public long? DefaultTabSizeEmu { get; set; }
+
     // ── Paragraph spacing (a:spcBef / a:spcAft / a:lnSpc) ──────────────────────
     // PowerPoint's stock body placeholder carries spcBef at this level, so a deck that
     // authors spacing only in its master/layout depends entirely on these being inherited.

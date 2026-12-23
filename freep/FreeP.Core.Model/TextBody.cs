@@ -769,6 +769,9 @@ public sealed class Paragraph
     /// </summary>
     public double? LineSpacingPointsExact { get; set; }
 
+    /// <summary>Default tab interval in EMU, or null to inherit.</summary>
+    public long? DefaultTabSizeEmu { get; set; }
+
     /// <summary>
     /// Explicit tab stops for this paragraph, in position order.
     /// Corresponds to <c>a:pPr/a:tabLst/a:tab</c>.

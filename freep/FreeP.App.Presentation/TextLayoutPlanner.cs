@@ -656,6 +656,7 @@ public static class TextLayoutPlanner
             LineSpacingPercent = paragraph.LineSpacingPercent,
             LineSpacingPointsExact = paragraph.LineSpacingPointsExact,
             TabStops = paragraph.TabStops,
+            DefaultTabSizeDip = paragraph.DefaultTabSizeDip,
             BulletText = paragraph.BulletText,
             BulletColor = paragraph.BulletColor,
             BulletAlpha = paragraph.BulletAlpha,
@@ -777,6 +778,7 @@ public static class TextLayoutPlanner
             SpaceBeforePercent = paragraph.SpaceBeforePercent,
             SpaceAfterPercent = paragraph.SpaceAfterPercent,
             TabStops = paragraph.TabStops,
+            DefaultTabSizeDip = paragraph.DefaultTabSizeDip,
             BulletText = paragraph.BulletText,
             BulletColor = paragraph.BulletColor,
             BulletAlpha = paragraph.BulletAlpha,
@@ -1812,8 +1814,10 @@ public static class TextLayoutPlanner
     {
         double relativeX = currentX - startX;
         var matchedStop = FindNextTabStop(tabStops, relativeX);
+        double interval = double.IsFinite(paragraph.DefaultTabSizeDip) && paragraph.DefaultTabSizeDip > 0
+            ? paragraph.DefaultTabSizeDip : DefaultTabStopDip;
         double stopDip = matchedStop?.PositionDip
-            ?? Math.Floor(relativeX / DefaultTabStopDip + 1.0) * DefaultTabStopDip;
+            ?? Math.Floor(relativeX / interval + 1.0) * interval;
 
         double alignOffset = GetTabAlignmentOffset(
             paragraph,

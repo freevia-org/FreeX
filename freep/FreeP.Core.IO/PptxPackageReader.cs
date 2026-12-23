@@ -1416,6 +1416,8 @@ public static class PptxPackageReader
 
         if (ParseLongNullable(lvlEl.Attribute("marL")?.Value) is { } ml)  level.MarginLeftEmu = ml;
         if (ParseLongNullable(lvlEl.Attribute("indent")?.Value) is { } ind) level.IndentEmu    = ind;
+        if (ParseLongNullable(lvlEl.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+            level.DefaultTabSizeEmu = tabSize;
 
         // Bullet
         if (lvlEl.Element(A + "buNone") is not null)
@@ -6620,6 +6622,8 @@ public static class PptxPackageReader
             // Wave 19A: marL/indent/buClr/buSzPct/buFont
             if (ParseLongNullable(pPr.Attribute("marL")?.Value) is { } paraMarL) para.MarginLeftEmu = paraMarL;
             if (ParseLongNullable(pPr.Attribute("indent")?.Value) is { } paraInd) para.IndentEmu = paraInd;
+            if (ParseLongNullable(pPr.Attribute("defTabSz")?.Value) is > 0 and { } tabSize)
+                para.DefaultTabSizeEmu = tabSize;
             if (pPr.Element(A + "buClrTx") is not null)
             {
                 para.BulletColorFollowsText = true;

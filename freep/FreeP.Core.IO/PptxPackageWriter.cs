@@ -3713,6 +3713,7 @@ public static class PptxPackageWriter
             el.Add(new XAttribute("rtl", rightToLeft.Value ? "1" : "0"));
         if (level.MarginLeftEmu.HasValue) el.Add(new XAttribute("marL", level.MarginLeftEmu.Value));
         if (level.IndentEmu.HasValue)     el.Add(new XAttribute("indent", level.IndentEmu.Value));
+        if (level.DefaultTabSizeEmu is > 0) el.Add(new XAttribute("defTabSz", level.DefaultTabSizeEmu.Value));
 
         // CT_TextParagraphProperties child order: lnSpc -> spcBef -> spcAft -> bullet group
         // -> tabLst -> defRPr. These must be added before the bullet elements below or
@@ -5670,6 +5671,7 @@ public static class PptxPackageWriter
         // Wave 19A: write marL/indent when set
         if (para.MarginLeftEmu.HasValue) { pPr.Add(new XAttribute("marL", para.MarginLeftEmu.Value)); hasPPr = true; }
         if (para.IndentEmu.HasValue)     { pPr.Add(new XAttribute("indent", para.IndentEmu.Value)); hasPPr = true; }
+        if (para.DefaultTabSizeEmu is > 0) { pPr.Add(new XAttribute("defTabSz", para.DefaultTabSizeEmu.Value)); hasPPr = true; }
 
         // BU2: CT_TextParagraphProperties child ORDER per ECMA-376:
         //   lnSpc → spcBef → spcAft → bullet group (buClr/buSz/buFont/buNone/buAutoNum/buChar)
