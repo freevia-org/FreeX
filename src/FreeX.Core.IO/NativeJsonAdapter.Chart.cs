@@ -13,6 +13,7 @@ public sealed partial class NativeJsonAdapter
         {
             var chart = new ChartModel
             {
+                Id = chartDto.Id is { } id && id != Guid.Empty ? id : Guid.NewGuid(),
                 Name = chartDto.Name,
                 Locked = chartDto.Locked,
         PrintObject = chartDto.PrintObject,

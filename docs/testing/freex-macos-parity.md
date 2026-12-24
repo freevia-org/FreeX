@@ -889,3 +889,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-20: Print-preview and PDF raster comparisons now include a column chart with a data table. Both outputs retain the series labels. The macOS print-preview pixel suite passed 104/104. Native Windows visual comparison remains open. No WPF tests ran.
 
 - 2026-12-24: Native workbook saves retain cached chart series, source-column mappings, plot order, combo scatter settings, and associated chart metadata. Reloaded charts preserve their series labels and values in Avalonia rendering. Focused native IO and Avalonia checks passed. Native Windows comparison remains open. No WPF tests ran.
+
+- 2026-12-24: Native workbook saves retain chart identities and restore drawing order after charts load. Mixed chart and shape stacking survives reopening. Focused native IO tests passed on macOS. No WPF tests ran.

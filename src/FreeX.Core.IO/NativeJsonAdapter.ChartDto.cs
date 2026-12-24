@@ -6,6 +6,7 @@ public sealed partial class NativeJsonAdapter
 {
     private class ChartDto
     {
+        public Guid? Id { get; set; }
         public string? Name { get; set; }
         public bool Locked { get; set; } = true;
         public bool PrintObject { get; set; } = true;
