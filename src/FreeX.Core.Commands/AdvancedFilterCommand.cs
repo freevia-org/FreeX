@@ -285,7 +285,7 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
                 var sourceRow = r == 0 ? _listRange.Start.Row : rows[(int)r - 1];
                 var sourceCol = plan.OutputColumns is null ? _listRange.Start.Col + c : plan.OutputColumns[(int)c];
                 var source = new CellAddress(sheet.Id, sourceRow, sourceCol);
-                overlappingSource[(r, c)] = sheet.GetCell(source)?.Clone() ?? Cell.FromValue(sheet.GetValue(source.Row, source.Col));
+                overlappingSource[(r, c)] = CreateExtractedCell(sheet, source);
             }
         }
         _copySnapshot = plan.DestinationOverlapsSource
@@ -313,21 +313,10 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
                 var sourceRow = r == 0 ? _listRange.Start.Row : rows[(int)r - 1];
                 var sourceCol = plan.OutputColumns is null ? _listRange.Start.Col + c : plan.OutputColumns[(int)c];
                 var source = new CellAddress(sheet.Id, sourceRow, sourceCol);
-                var sourceCell = overlappingSource is null ? sheet.GetCell(source) : overlappingSource[(r, c)];
+                var cellToCopy = overlappingSource is null ? CreateExtractedCell(sheet, source) : overlappingSource[(r, c)];
                 if (!plan.DestinationOverlapsSource &&
-                    sourceCell is not null &&
                     destinationSheet.GetCell(target) is { } existingTarget &&
-                    CellsHaveSameContent(existingTarget, sourceCell))
-                {
-                    continue;
-                }
-
-                var cellToCopy = sourceCell?.Clone()
-                    ?? Cell.FromValue(sheet.GetValue(source.Row, source.Col));
-                if (!plan.DestinationOverlapsSource &&
-                    sourceCell is null &&
-                    destinationSheet.GetCell(target) is { } existingBlankTarget &&
-                    CellsHaveSameContent(existingBlankTarget, cellToCopy))
+                    CellsHaveSameContent(existingTarget, cellToCopy))
                 {
                     continue;
                 }
@@ -338,6 +327,21 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
                 destinationSheet.SetCell(target, cellToCopy);
             }
         }
+    }
+
+    private static Cell CreateExtractedCell(Sheet sheet, CellAddress source)
+    {
+        var cell = sheet.GetCell(source)?.Clone() ?? Cell.FromValue(sheet.GetValue(source));
+        if (cell.HasFormula)
+        {
+            // Advanced Filter's copied results are a snapshot of the calculated
+            // values. Retain the source's direct cell formatting.
+            cell.Value = sheet.GetValue(source);
+            cell.FormulaText = null;
+            cell.IgnoreFormulaError = false;
+        }
+
+        return cell;
     }
 
     private void SnapshotCopyTarget(Sheet sheet, CellAddress target)
