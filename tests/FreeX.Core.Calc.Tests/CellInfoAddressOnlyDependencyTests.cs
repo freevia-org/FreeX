@@ -18,8 +18,8 @@ public sealed class CellInfoAddressOnlyDependencyTests
         var a2 = new CellAddress(sheet.Id, 2, 1);
         var b2 = new CellAddress(sheet.Id, 2, 2);
         var c2 = new CellAddress(sheet.Id, 2, 3);
-        sheet.SetFormula(a2, "CELL(\"width\",A:A)");
-        sheet.SetFormula(b2, "CELL(\"width\",B:B)");
+        sheet.SetFormula(a2, "INDEX(CELL(\"width\",A:A),1,1)");
+        sheet.SetFormula(b2, "INDEX(CELL(\"width\",B:B),1,1)");
         sheet.SetFormula(c2, "CELL(\"col\",C1:C9)");
 
         new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
