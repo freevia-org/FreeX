@@ -242,7 +242,7 @@ public sealed class SlideShowPlaybackPlannerTests
         SlideShowPlaybackFramePlanner.PlanFrame(plan, 6, 960, 540).IsBeforeStart.Should().BeTrue();
         var end = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration * 2, 960, 540);
         end.IsComplete.Should().BeTrue();
-        end.Progress.Should().Be(0);
+        end.Progress.Should().Be(duration == 0 ? 1 : 0);
         if (duration > 0)
         {
             var boundary = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration, 960, 540);

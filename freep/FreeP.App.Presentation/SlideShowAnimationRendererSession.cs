@@ -864,8 +864,8 @@ public sealed class SlideShowAnimationRendererSession
             $"{plan.EffectKind} does not use portable scalar effect tracks.",
             nameof(plan));
 
-    // Zero-length passes share one timestamp. Collapse them to the last endpoint
-    // rather than scheduling an unbounded sequence of zero-delay callbacks.
+    // Zero-length passes have no repeat interval. Render one pass without
+    // scheduling zero-delay repeat callbacks.
     public SlideShowShapeAnimationPlaybackPlan ResolveInstantPlayback(
         SlideShowShapeAnimationPlaybackPlan plan,
         IReadOnlyDictionary<string, string>? effectiveColorMap = null)
@@ -873,12 +873,8 @@ public sealed class SlideShowAnimationRendererSession
         if (plan.DurationMs != 0)
             return plan;
 
-        var count = plan.RepeatIndefinitely ? 1 : SlideShowRepeatTiming.PassCount(plan.RepeatCount);
-        var whole = Math.Floor(count);
-        var fraction = count - whole;
-        var lastPass = fraction == 0 ? whole - 1 : whole;
-        var parity = lastPass % 2 == 1 ? 1 : 0;
-        var pass = PlanRepeatPass(plan, parity, effectiveColorMap, fraction == 0 ? 1 : fraction);
+        // A zero simple duration has no repeat interval; render one instantaneous pass.
+        var pass = PlanRepeatPass(plan, 0, effectiveColorMap);
         return pass with { DelayMs = plan.DelayMs };
     }
 

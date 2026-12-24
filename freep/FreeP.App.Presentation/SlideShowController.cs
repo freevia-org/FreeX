@@ -558,7 +558,7 @@ public sealed class SlideShowController
     private static int ResolveChainEndMs(int startDelayMs, ShapeAnimation anim, Slide? slide = null,
         IReadOnlySet<ShapeAnimation>? materializedWordFades = null)
     {
-        if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
+        if ((anim.RepeatIndefinitely && anim.DurationMs > 0) || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
         int duration = Math.Max(0, anim.DurationMs);

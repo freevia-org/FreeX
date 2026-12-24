@@ -6,9 +6,10 @@ public sealed class SlideShowAnimationRendererSessionTests
 {
     [Theory]
     [InlineData(1, false)]
-    [InlineData(2, true)]
+    [InlineData(0.5, false)]
+    [InlineData(2, false)]
     [InlineData(3, false)]
-    public void InstantPlaybackCollapsesRepeatsToFinalPass(int count, bool reversed)
+    public void InstantPlaybackIgnoresRepeatCount(double count, bool reversed)
     {
         var presentation = new Presentation();
         var session = new SlideShowAnimationRendererSession(presentation);

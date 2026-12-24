@@ -230,7 +230,7 @@ public static class SlideShowPlaybackFramePlanner
         var localElapsedMs = safeElapsedMs - Math.Max(0, plan.DelayMs);
         var isBeforeStart = localElapsedMs < 0;
         var playbackDurationMs = ResolvePlaybackDuration(plan);
-        var isComplete = !plan.RepeatIndefinitely && localElapsedMs >= playbackDurationMs;
+        var isComplete = (durationMs == 0 || !plan.RepeatIndefinitely) && localElapsedMs >= playbackDurationMs;
         var progress = ResolvePlaybackProgress(plan, localElapsedMs, durationMs, isComplete);
         progress = SlideShowPlaybackPlanner.ApplyTimingEasing(
             progress,
@@ -314,7 +314,7 @@ public static class SlideShowPlaybackFramePlanner
 
         if (durationMs == 0)
         {
-            return SlideShowRepeatTiming.EndProgress(plan.RepeatIndefinitely ? 1 : plan.RepeatCount, plan.AutoReverse);
+            return 1;
         }
 
         if (isComplete)
