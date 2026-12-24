@@ -1189,6 +1189,9 @@ public static class SmartArtLayoutEngine
         long padX = Math.Max((long)(fcx * 0.045), 1L);
         long padY = Math.Max((long)(fcy * 0.07), 1L);
         long gapY = Math.Max((long)(fcy * 0.018), 1L);
+        // Reserve at least half the usable height for stages in dense processes.
+        if (nodes.Count > 1)
+            gapY = Math.Min(gapY, Math.Max(0L, fcy - 2 * padY) / 2 / (nodes.Count - 1));
         long innerW = Math.Max(fcx - 2 * padX, 1L);
         long innerH = Math.Max(fcy - 2 * padY - (nodes.Count - 1) * gapY, 1L);
         long segmentH = Math.Max(innerH / nodes.Count, 1L);

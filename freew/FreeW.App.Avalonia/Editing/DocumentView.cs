@@ -16904,7 +16904,7 @@ public sealed partial class DocumentView : Control
         else if (_selectedInlineObject is { } inline)
         {
             var (angle, flipH, flipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
-            if (inline.Kind == "Image")
+            if (inline.Kind is "Image" or "Shape" or "Chart" or "SmartArt")
                 DrawFloatingSelection(context, inline.Rect, angle, flipH, flipV);
             else
                 DrawObjectSelectionOutline(context, inline.Rect, angle, flipH, flipV);
@@ -18526,7 +18526,7 @@ public sealed partial class DocumentView : Control
             return resolved;
         }
 
-        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" } inline)
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
         {
             var (inlineAngle, inlineFlipH, inlineFlipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
             var handle = FromPlannerHandle(DocumentViewLayoutPlanner.HitTestFloatingHandle(
@@ -18626,7 +18626,7 @@ public sealed partial class DocumentView : Control
 
         var (angle, flipH, flipV) = _selectedFloating is { } selected
             ? GetFloatRotation(selected.BlockIndex, selected.RunIndex, selected.Kind)
-            : _selectedInlineObject is { Kind: "Image" } inline
+            : _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline
                 ? GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind)
                 : default;
         _floatingDrag.Begin(
@@ -18645,7 +18645,7 @@ public sealed partial class DocumentView : Control
             return false;
         if (_selectedFloating is not { } sel)
         {
-            if (_selectedInlineObject is not { Kind: "Image" } inline) return false;
+            if (_selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline) return false;
             _selectedInlineObject = inline with { Rect = ToAvaloniaRect(baseRect) };
             InvalidateVisual();
             return true;
@@ -18672,7 +18672,7 @@ public sealed partial class DocumentView : Control
         var newRect = ToAvaloniaRect(update.Rect);
         if (_selectedFloating is not { } sel)
         {
-            if (_selectedInlineObject is { Kind: "Image" } inline)
+            if (_selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
                 _selectedInlineObject = inline with { Rect = newRect };
             InvalidateVisual();
             return;
@@ -18698,12 +18698,19 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void CommitFloatDrag(Point releasePoint, bool shift)
     {
-        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" } inline)
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inline)
         {
             var inlineCommit = _floatingDrag.Complete(ToPlannerPoint(releasePoint), shift,
                 MinFloatSizePt * PxPerPoint, minimumMoveDip: PxPerPoint, minimumResizeChangeDip: 1);
             if (inlineCommit is { HasModelChange: true, IsMove: false })
-                SetSelectedImageSize(inlineCommit.Rect.WidthDip / PxPerPoint, inlineCommit.Rect.HeightDip / PxPerPoint);
+            {
+                var width = inlineCommit.Rect.WidthDip / PxPerPoint;
+                var height = inlineCommit.Rect.HeightDip / PxPerPoint;
+                if (inline.Kind == "Image")
+                    SetSelectedImageSize(width, height);
+                else
+                    InvalidateObjectEdit(ObjectEdits.SetSize(ObjectTarget(inline.BlockIndex, inline.RunIndex), width, height), inline.Kind);
+            }
             RefreshSelectedInlineObjectRect(inline.BlockIndex, inline.RunIndex, inline.Kind);
             return;
         }
@@ -18915,6 +18922,16 @@ public sealed partial class DocumentView : Control
             if (!ContainsTransformedPoint(point, candidate.Rect, model?.RotationAngle ?? 0, model?.FlipH ?? false, model?.FlipV ?? false))
                 continue;
             hit = (candidate.BlockIndex, candidate.RunIndex, "Chart", candidate.Rect);
+            return true;
+        }
+
+        for (var index = _inlineShapes.Count - 1; index >= 0; index--)
+        {
+            var candidate = _inlineShapes[index];
+            var model = candidate.Model;
+            if (!ContainsTransformedPoint(point, candidate.Rect, model?.RotationAngle ?? 0, model?.FlipH ?? false, model?.FlipV ?? false))
+                continue;
+            hit = (candidate.BlockIndex, candidate.RunIndex, "Shape", candidate.Rect);
             return true;
         }
 
@@ -19297,6 +19314,8 @@ public sealed partial class DocumentView : Control
                 && IsSelectableInlineImage(blockIndex, runIndex, candidate.Model))
                 .Select(candidate => (Rect?)candidate.Rect).FirstOrDefault(),
             "Chart" => _inlineCharts.FirstOrDefault(candidate =>
+                candidate.BlockIndex == blockIndex && candidate.RunIndex == runIndex)?.Rect,
+            "Shape" => _inlineShapes.FirstOrDefault(candidate =>
                 candidate.BlockIndex == blockIndex && candidate.RunIndex == runIndex)?.Rect,
             "WordArt" => _inlineWordArts.FirstOrDefault(candidate =>
                 candidate.BlockIndex == blockIndex && candidate.RunIndex == runIndex)?.Rect,
@@ -20331,7 +20350,7 @@ public sealed partial class DocumentView : Control
 
     private (int BlockIndex, int RunIndex, Shape Shape, string Kind)? SelectedFloatingShapeLocation()
     {
-        if (_selectedFloating is not { Kind: "Shape" } sel) return null;
+        if (SelectedDrawingObjectInfo is not { Kind: "Shape" } sel) return null;
         if (_doc.Blocks[sel.BlockIndex] is not Paragraph para) return null;
         if (sel.RunIndex < 0 || sel.RunIndex >= para.Runs.Count) return null;
         if (para.Runs[sel.RunIndex].Shape is not { } shape) return null;
@@ -22729,7 +22748,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (!extendFloatingSelection && _selectedInlineObject is { Kind: "Image" } inlineSelection)
+        if (!extendFloatingSelection && _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" } inlineSelection)
         {
             var handle = HitTestHandle(point);
             if (handle is not FloatHandle.None and not FloatHandle.Body)
@@ -22960,7 +22979,7 @@ public sealed partial class DocumentView : Control
 
             // AV-HANDLES: with the button up, update the hover cursor over the selection so handles
             // advertise their resize direction (and the body shows a move cursor).
-            if ((_selectedFloating is not null || _selectedInlineObject is { Kind: "Image" }) && !_floatingDrag.IsActive)
+            if ((_selectedFloating is not null || _selectedInlineObject is { Kind: "Image" or "Shape" or "Chart" or "SmartArt" }) && !_floatingDrag.IsActive)
             {
                 var hover = HitTestHandle(point);
                 if (_shapeEditPointsTarget is not null && HitTestShapeEditPoint(point) >= 0)
@@ -23167,7 +23186,7 @@ public sealed partial class DocumentView : Control
         {
             var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             CommitFloatDrag(e.GetPosition(this), shift);
-            Cursor = _selectedFloating is null && _selectedInlineObject is not { Kind: "Image" }
+            Cursor = _selectedFloating is null && _selectedInlineObject is not { Kind: "Image" or "Shape" or "Chart" or "SmartArt" }
                 ? Cursor.Default
                 : CursorForHandle(HitTestHandle(e.GetPosition(this)));
         }
