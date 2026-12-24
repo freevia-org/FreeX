@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-24: Native FreeX saves preserve independently formatted primary and secondary chart axis titles, secondary scale and tick settings, and display-unit captions. Round-trip checks cover built-in and custom units; an Avalonia rendering check verifies the reloaded secondary title, rotation and caption. No WPF tests ran.
+
 - 2026-12-24: Rich shape text in Print Preview uses the painted shape's 11 pt default when positioning the transparent search and selection layer. A focused Avalonia check covers mixed-direction text and selection. Native Windows comparison remains open. No WPF tests ran.
 
 - 2026-12-24: Avalonia print-preview and PDF raster checks confirm chart data-table series labels render for all 31 supported non-stock chart types. On macOS, the rendered series labels use FreeX's Mac UI font chain. A native Print view smoke shows the column chart's series rows, value cells, legend keys, and table grid in the page preview. The dedicated volume-stock case covers its separate OHLC/volume table. Native Windows comparison remains open. No WPF tests ran.
