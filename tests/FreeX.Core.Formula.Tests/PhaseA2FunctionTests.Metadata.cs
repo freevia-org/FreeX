@@ -185,7 +185,7 @@ public partial class PhaseA2FunctionTests
         var (wb, sheet) = MakeWb();
         sheet.ColumnWidths[1] = width;
 
-        _eval.Evaluate("=CELL(\"width\",A1)", sheet, wb).Should().Be(new NumberValue(expected));
+        _eval.Evaluate("=INDEX(CELL(\"width\",A1),1,1)", sheet, wb).Should().Be(new NumberValue(expected));
     }
 
     [Theory]
@@ -315,7 +315,7 @@ public partial class PhaseA2FunctionTests
         });
         data.GetCell(1, 1)!.StyleId = styleId;
 
-        _eval.Evaluate("=CELL(\"width\",Data!A1)", host, wb).Should().Be(new NumberValue(15));
+        _eval.Evaluate("=INDEX(CELL(\"width\",Data!A1),1,1)", host, wb).Should().Be(new NumberValue(15));
         _eval.Evaluate("=CELL(\"format\",Data!A1)", host, wb).Should().Be(new TextValue("F2"));
         // R61-formula-cell-info-6-3: Data!A1 holds a NUMBER (12.34), and the label prefix only
         // ever applies to TEXT in Excel -- Center alignment on a number reports "", not "^" (this
