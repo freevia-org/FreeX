@@ -36,13 +36,15 @@ namespace FreeP.App.Rendering.Avalonia;
 /// </summary>
 public sealed partial class SlideCanvas : Control
 {
+    // Avalonia's TextDecorations.Underline/Strikethrough are static AvaloniaObjects owned by the
+    // dispatcher thread that first touched them; rendering on another UI thread (headless test
+    // sessions, offscreen rasters) then throws. Build the decorations for the calling thread.
     private static TextDecorationCollection? RunDecorations(ResolvedRun run)
     {
-        if (!run.Underline) return run.Strikethrough ? TextDecorations.Strikethrough : null;
-        if (!run.Strikethrough) return TextDecorations.Underline;
+        if (!run.Underline && !run.Strikethrough) return null;
         var decorations = new TextDecorationCollection();
-        foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
-        foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
+        if (run.Underline) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+        if (run.Strikethrough) decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
         return decorations;
     }
 

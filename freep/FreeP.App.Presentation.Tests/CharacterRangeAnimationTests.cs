@@ -39,9 +39,10 @@ public sealed class CharacterRangeAnimationTests
         using (var reader = new StreamReader(zip.GetEntry("ppt/slides/slide1.xml")!.Open()))
         {
             var xml = XDocument.Parse(reader.ReadToEnd());
-            var range = xml.Descendants(P + "charRg").Single();
-            range.Attribute("st")!.Value.Should().Be("2");
-            range.Attribute("end")!.Value.Should().Be("8");
+            // Native Fade writes a visibility set and an animEffect, each targeting the range.
+            var ranges = xml.Descendants(P + "charRg").ToArray();
+            ranges.Should().NotBeEmpty();
+            ranges.Should().OnlyContain(range => range.Attribute("st")!.Value == "2" && range.Attribute("end")!.Value == "8");
         }
         var loaded = PptxPackageReader.Read(new MemoryStream(stream.ToArray()));
         var animation = loaded.Slides[0].Animations.Single();
