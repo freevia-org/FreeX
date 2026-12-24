@@ -160,8 +160,13 @@ public static partial class BuiltInFunctions
         double rate = ToNumber(rateValue);
         // Measured against Excel: XNPV(0, ...) and any negative rate are #NUM!.
         if (!double.IsFinite(rate) || rate <= 0) return ErrorValue.Num;
-        // Unlike XIRR, XNPV requires numeric entries at every position.
-        if (RangeHasNonNumericSlot(valRange) || RangeHasNonNumericSlot(dateRange)) return ErrorValue.Num;
+        // Validate positionally: the anchor date is read first, followed by
+        // the anchor value. Later pairs propagate cell errors before rejecting
+        // a nonnumeric slot in that pair.
+        if (RangeHasNonNumericSlot(valRange) || RangeHasNonNumericSlot(dateRange))
+        {
+            if (ValidateXnpvSlots(valRange, dateRange) is { } slotError) return slotError;
+        }
 
         var (valueCount, valueError) = CountRangeNumbers(valRange);
         if (valueError is not null) return valueError;
@@ -269,7 +274,29 @@ public static partial class BuiltInFunctions
     }
 
     private static bool RangeHasNonNumericSlot(RangeValue range) =>
-        range.Flatten().Any(cell => cell is not (NumberValue or DateTimeValue or ErrorValue));
+        range.Flatten().Any(cell => cell is not (NumberValue or DateTimeValue));
+
+    private static ErrorValue? ValidateXnpvSlots(RangeValue values, RangeValue dates)
+    {
+        var valueCells = values.Flatten().ToArray();
+        var dateCells = dates.Flatten().ToArray();
+        if (valueCells.Length == 0 || dateCells.Length == 0) return ErrorValue.Num;
+
+        static bool Numeric(ScalarValue cell) => cell is NumberValue or DateTimeValue;
+        if (dateCells[0] is ErrorValue firstDateError) return firstDateError;
+        if (!Numeric(dateCells[0])) return ErrorValue.Value;
+        if (valueCells[0] is ErrorValue firstValueError) return firstValueError;
+        if (!Numeric(valueCells[0])) return ErrorValue.Value;
+
+        for (var i = 1; i < Math.Min(valueCells.Length, dateCells.Length); i++)
+        {
+            if (valueCells[i] is ErrorValue valueError) return valueError;
+            if (dateCells[i] is ErrorValue dateError) return dateError;
+            if (!Numeric(valueCells[i]) || !Numeric(dateCells[i])) return ErrorValue.Num;
+        }
+
+        return null;
+    }
 
     /// <summary>True when the range holds a text or boolean cell.</summary>
     private static bool RangeHasTextOrBoolean(RangeValue range)

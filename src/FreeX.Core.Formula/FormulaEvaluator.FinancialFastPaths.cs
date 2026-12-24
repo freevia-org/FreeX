@@ -134,20 +134,10 @@ public sealed partial class FormulaEvaluator
             !TryCreateDirectRangeCursor(dateRange, context, out var dates, out result))
             return true;
 
-        if (TryFindDirectRangeError(values, context, out var rangeError) ||
-            TryFindDirectRangeError(dates, context, out rangeError))
-        {
-            result = rangeError;
-            return true;
-        }
-
-        // XNPV requires a numeric value at every position; the general-purpose
-        // numeric cursor otherwise skips blanks and text independently.
+        // Let the general path preserve Excel's positional error precedence
+        // whenever a slot is not numeric (including an error cell).
         if (HasNonNumericDirectRangeSlot(values, context) || HasNonNumericDirectRangeSlot(dates, context))
-        {
-            result = ErrorValue.Num;
-            return true;
-        }
+            return false;
 
         try
         {
@@ -416,30 +406,6 @@ public sealed partial class FormulaEvaluator
 
         return FormulaSafetyLimits.GetRangeCellCount(startRow, startCol, endRow, endCol) >
             FormulaSafetyLimits.MaxMaterializedRangeCells;
-    }
-
-    private static bool TryFindDirectRangeError(
-        DirectRangeCursor cursor,
-        IEvalContext context,
-        out ErrorValue error)
-    {
-        for (var row = cursor.StartRow; row <= cursor.EndRow; row++)
-        {
-            for (var col = cursor.StartCol; col <= cursor.EndCol; col++)
-            {
-                var value = cursor.SheetName is null
-                    ? context.GetCellValue(row, col)
-                    : context.GetCellValue(cursor.SheetName, row, col);
-                if (value is ErrorValue cellError)
-                {
-                    error = cellError;
-                    return true;
-                }
-            }
-        }
-
-        error = ErrorValue.Value;
-        return false;
     }
 
     private static bool HasNonNumericDirectRangeSlot(DirectRangeCursor cursor, IEvalContext context)
