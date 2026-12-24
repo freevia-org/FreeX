@@ -12,6 +12,9 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 3) return ErrorValue.DivByZero;
+        // A rounded mean can differ from a repeated decimal even when the
+        // actual variance is zero (for example 0.1, 0.1, 0.1).
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / (n - 1);
         if (s2 == 0) return ErrorValue.DivByZero;
@@ -26,6 +29,7 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 3) return ErrorValue.DivByZero; // measured: SKEW.P(1,2) is #DIV/0!
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / n;
         if (s2 == 0) return ErrorValue.DivByZero;
@@ -40,6 +44,7 @@ public static partial class BuiltInFunctions
         if (err is not null) return err;
         int n = nums!.Count;
         if (n < 4) return ErrorValue.DivByZero;
+        if (nums.All(x => x == nums[0])) return ErrorValue.DivByZero;
         double mean = nums.Average();
         double s2 = nums.Sum(x => (x - mean) * (x - mean)) / (n - 1);
         if (s2 == 0) return ErrorValue.DivByZero;
