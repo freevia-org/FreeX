@@ -29,6 +29,7 @@ public sealed record SlideShowAnimationOverlayShapePlan(
     public bool IsParagraphRangeBuild => ParagraphRangeShapes.Count > 0;
     public bool GroupWholeShape { get; init; }
     public IReadOnlyList<ShapeAnimation> CharacterRanges { get; init; } = [];
+    public IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? MixedTextRanges { get; init; }
     public ShapeAnimation? BrushUnderline { get; init; }
     public ShapeAnimation? WordFade { get; init; }
 }
@@ -438,7 +439,8 @@ public static class SlideShowAnimationOverlayMaterializer
     {
         if (plan.GroupWholeShape && (createGroup is null || addGroupChild is null)) return false;
         // Differently overlapping ranges cannot be composited independently without double painting.
-        var groups = plan.CharacterRanges.GroupBy(a => (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
+        var groups = plan.CharacterRanges.GroupBy(a => plan.MixedTextRanges is { } mixed
+                ? mixed[a] : (Start: a.CharacterRangeStart!.Value, End: a.CharacterRangeEnd!.Value))
             .OrderBy(g => g.Key.Start).ToArray();
         for (int i = 1; i < groups.Length; i++)
             if (groups[i].Key.Start <= groups[i - 1].Key.End) return false;
@@ -1038,9 +1040,14 @@ public static class SlideShowAnimationOverlayPlanner
                 .Where(animation => animation.ParagraphRangeStart.HasValue)
                 .ToArray();
             var wholeAnimations = shapeAnimations.Where(animation => !animation.ParagraphRangeStart.HasValue && !animation.HasCharacterRange).ToArray();
-            // Paragraph and character overlays cannot independently paint the same text.
+            IReadOnlyDictionary<ShapeAnimation, (uint Start, uint End)>? mixedRanges = null;
             if (characterRanges.Length > 0 && rangedAnimations.Length > 0)
-                continue;
+            {
+                mixedRanges = SlideShowMixedTextFadePlanner.Plan(shape, characterRanges, rangedAnimations);
+                if (mixedRanges is null) continue;
+                characterRanges = characterRanges.Concat(rangedAnimations).ToArray();
+                rangedAnimations = [];
+            }
             var auxiliary = BuildAuxiliaryLayers(presentation, slide.ColorMapOverride, shape, wholeAnimations);
             if (characterRanges.Length > 0 && auxiliary.Count > 0)
                 continue;
@@ -1095,6 +1102,7 @@ public static class SlideShowAnimationOverlayPlanner
             {
                 GroupWholeShape = groupWholeShape,
                 CharacterRanges = characterRanges,
+                MixedTextRanges = mixedRanges,
                 BrushUnderline = hasBrush && shapeAnimations.Count == 1
                     ? shapeAnimations[0] : null,
                 WordFade = shapeAnimations.Count == 1 && SlideShowWordFadePlanner.Plan(shape, shapeAnimations[0]) is not null
