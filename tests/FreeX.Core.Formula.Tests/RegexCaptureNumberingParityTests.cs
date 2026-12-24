@@ -41,6 +41,17 @@ public sealed class RegexCaptureNumberingParityTests
     }
 
     [Fact]
+    public void Extract_UserGroupNamesDoNotCollideWithGeneratedNames()
+    {
+        var result = Assert.IsType<RangeValue>(_evaluator.Evaluate(
+            "=REGEXEXTRACT(\"ab12\",\"(?<freexPcreCapture1>[a-z]+)([0-9]+)\",2)", _sheet));
+
+        Assert.Equal(2, result.ColCount);
+        Assert.Equal(new TextValue("ab"), result.At(1, 1));
+        Assert.Equal(new TextValue("12"), result.At(1, 2));
+    }
+
+    [Fact]
     public void Extract_ExplicitCaptureOptionDoesNotCreateAnUnnamedGroup()
     {
         var result = Assert.IsType<RangeValue>(_evaluator.Evaluate(

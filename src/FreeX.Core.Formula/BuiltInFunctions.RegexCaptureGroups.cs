@@ -1,4 +1,5 @@
 using System.Text;
+using System.Globalization;
 
 namespace FreeX.Core.Formula;
 
@@ -9,9 +10,17 @@ public static partial class BuiltInFunctions
     // assigns all captures in that order, including for pattern backreferences.
     private static string TranslatePcreCaptureGroups(string pattern)
     {
-        var prefix = "freexPcreCapture";
-        while (pattern.Contains(prefix, StringComparison.Ordinal))
-            prefix += "X";
+        const string prefix = "freexPcreCapture";
+        var reservedNames = new HashSet<string>(StringComparer.Ordinal);
+        for (var start = pattern.IndexOf(prefix, StringComparison.Ordinal); start >= 0;)
+        {
+            var end = start + prefix.Length;
+            while (end < pattern.Length && char.IsAsciiDigit(pattern[end]))
+                end++;
+            if (end > start + prefix.Length)
+                reservedNames.Add(pattern[start..end]);
+            start = pattern.IndexOf(prefix, end, StringComparison.Ordinal);
+        }
 
         var result = new StringBuilder(pattern.Length);
         var scopes = new Stack<(bool ExplicitCapture, bool IgnoreWhitespace)>();
@@ -19,7 +28,7 @@ public static partial class BuiltInFunctions
         var ignoreWhitespace = false;
         var inClass = false;
         var classStart = 0;
-        var capture = 0;
+        var nextCaptureName = 0;
         var hasNamedCapture = false;
 
         for (var i = 0; i < pattern.Length; i++)
@@ -105,18 +114,24 @@ public static partial class BuiltInFunctions
             scopes.Push((explicitCapture, ignoreWhitespace));
             if (i + 1 >= pattern.Length || pattern[i + 1] != '?')
             {
-                capture++;
                 if (explicitCapture)
                     result.Append('(');
                 else
-                    result.Append("(?<").Append(prefix).Append(capture).Append('>');
+                {
+                    string name;
+                    do
+                    {
+                        name = prefix + (++nextCaptureName).ToString(CultureInfo.InvariantCulture);
+                    }
+                    while (!reservedNames.Add(name));
+                    result.Append("(?<").Append(name).Append('>');
+                }
                 continue;
             }
 
             if (pattern.AsSpan(i).StartsWith("(?P<", StringComparison.Ordinal))
             {
                 hasNamedCapture = true;
-                capture++;
                 result.Append("(?<");
                 i += 3;
                 continue;
@@ -127,7 +142,6 @@ public static partial class BuiltInFunctions
                  pattern[i + 2] == '\''))
             {
                 hasNamedCapture = true;
-                capture++;
             }
 
             // A conditional's group name or number is a test, not a capture.
