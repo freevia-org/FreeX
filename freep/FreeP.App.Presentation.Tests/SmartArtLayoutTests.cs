@@ -1668,6 +1668,31 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void SegmentedProcess_DenseStagesAndRelationshipsStayInsideTheFrame()
+    {
+        var data = MakeData(SmartArtFamily.Process,
+            Enumerable.Range(1, 80).Select(index => $"Stage {index}").ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/segmentedProcess";
+
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        var segments = shapes!.Where(shape => shape.Name.StartsWith("SmartArt_SegmentedProcess_Segment_", StringComparison.Ordinal)).ToList();
+        var relationships = shapes.Where(shape => shape.Name.StartsWith("SmartArt_SegmentedProcess_Relationship_", StringComparison.Ordinal)).ToList();
+        segments.Should().HaveCount(80);
+        relationships.Should().HaveCount(79);
+        segments.Select(shape => shape.PlainText).Should().Equal(Enumerable.Range(1, 80).Select(index => $"Stage {index}"));
+        shapes.Should().OnlyContain(shape =>
+            shape.OffsetYEmu >= FrameY && shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        for (var index = 0; index < relationships.Count; index++)
+        {
+            relationships[index].OffsetYEmu.Should().Be(segments[index].OffsetYEmu + segments[index].ExtentCyEmu);
+            (relationships[index].OffsetYEmu + relationships[index].ExtentCyEmu)
+                .Should().Be(segments[index + 1].OffsetYEmu);
+        }
+    }
+
+    [Fact]
     public void SegmentedProcess_UsesVerticalRectangularSegmentsAndOrderedArrowRelationships()
     {
         var data = MakeData(SmartArtFamily.Process, "Plan", "Build", "Ship", "Learn");
