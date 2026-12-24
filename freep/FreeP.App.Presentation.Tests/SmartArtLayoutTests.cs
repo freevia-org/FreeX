@@ -2352,6 +2352,26 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void LinearVenn_ProducesOverlappingEditableCirclesAndHonorsCachedFallback()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "A", "B", "C");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/linearVenn";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(3);
+        shapes.Select(shape => shape.PlainText).Should().Equal("A", "B", "C");
+        shapes.Should().OnlyContain(shape => shape.AutoShapeKind == DrawingShapeKind.Ellipse);
+        shapes[1].OffsetXEmu.Should().BeGreaterThan(shapes[0].OffsetXEmu);
+        shapes[1].OffsetXEmu.Should().BeLessThan(shapes[0].OffsetXEmu + shapes[0].ExtentCxEmu);
+        shapes.Select(shape => shape.OffsetYEmu).Distinct().Should().ContainSingle();
+
+        data.IsLiveLayoutSupported = false;
+        SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme())
+            .Should().BeNull("an unproven import must retain the cached drawing");
+    }
+
+    [Fact]
     public void MatrixFallback_ManyNodesStayInsideFrameInReadingOrder()
     {
         var data = MakeData(SmartArtFamily.Matrix, Enumerable.Range(0, 80).Select(i => $"Node {i}").ToArray());

@@ -245,7 +245,7 @@ public static class SmartArtLayoutEngine
             SmartArtFamily.Cycle     => LayoutCycle     (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
             SmartArtFamily.Hierarchy => LayoutHierarchy (data,  frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan, IsOrgChartLayout(data.LayoutUniqueId)),
             SmartArtFamily.Matrix    => LayoutMatrix    (nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan),
-            SmartArtFamily.Relationship => IsBasicVennLayout(data.LayoutUniqueId)
+            SmartArtFamily.Relationship => IsLinearVennLayout(data.LayoutUniqueId) || IsBasicVennLayout(data.LayoutUniqueId)
                 ? LayoutBasicVenn(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
                 : IsBasicRelationshipLayout(data.LayoutUniqueId)
                     ? LayoutBasicRelationship(nodes, frameXEmu, frameYEmu, frameCxEmu, frameCyEmu, stylePlan)
@@ -2966,6 +2966,9 @@ public static class SmartArtLayoutEngine
 
         return shapes;
     }
+
+    private static bool IsLinearVennLayout(string uniqueId) =>
+        uniqueId.Replace('\\', '/').Trim().Split('/').Last().Equals("linearVenn", StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<SlideShape>? LayoutBasicVenn(
         List<SmartArtNode> nodes,
