@@ -17789,7 +17789,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return await ShowHyperlinkInputDialogWithPrefillAsync(prefill);
     }
 
-    private async Task<HyperlinkDialogPlan?> ShowHyperlinkInputDialogWithPrefillAsync(HyperlinkDialogPrefill prefill)
+    private async Task<HyperlinkDialogPlan?> ShowHyperlinkInputDialogWithPrefillAsync(HyperlinkDialogPrefill prefill, bool drawingObject = false)
     {
         HyperlinkDialogPlan? result = null;
         var linkTypeChoices = CreateHyperlinkTypeChoices();
@@ -17864,6 +17864,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var displayBox = new TextBox
         {
             Text = prefill.DisplayText,
+            IsEnabled = !drawingObject,
         };
         AutomationProperties.SetName(displayBox, UiText.Get("Hyperlink_TextToDisplay"));
         AutomationProperties.SetAutomationId(displayBox, "HyperlinkDisplayTextBox");
