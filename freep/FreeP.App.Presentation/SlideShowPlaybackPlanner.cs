@@ -660,7 +660,7 @@ public static class SlideShowPlaybackPlanner
         return new SlideShowShapeAnimationPlaybackPlan(
             animation,
             effectKind,
-            Math.Max(MinShapeAnimationDurationMs, animation.DurationMs),
+            Math.Max(0, animation.DurationMs),
             Math.Max(0, startDelayMs),
             ResolveRevealTiming(animation, effectKind),
             fromOpacity,

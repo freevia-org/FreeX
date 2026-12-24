@@ -864,6 +864,20 @@ public sealed class SlideShowAnimationRendererSession
             $"{plan.EffectKind} does not use portable scalar effect tracks.",
             nameof(plan));
 
+    // Zero-length passes have no repeat interval. Render one pass without
+    // scheduling zero-delay repeat callbacks.
+    public SlideShowShapeAnimationPlaybackPlan ResolveInstantPlayback(
+        SlideShowShapeAnimationPlaybackPlan plan,
+        IReadOnlyDictionary<string, string>? effectiveColorMap = null)
+    {
+        if (plan.DurationMs != 0)
+            return plan;
+
+        // A zero simple duration has no repeat interval; render one instantaneous pass.
+        var pass = PlanRepeatPass(plan, 0, effectiveColorMap);
+        return pass with { DelayMs = plan.DelayMs };
+    }
+
     public SlideShowShapeAnimationPlaybackPlan PlanRepeatPass(
         SlideShowShapeAnimationPlaybackPlan plan,
         int passIndex,
