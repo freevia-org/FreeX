@@ -653,7 +653,7 @@ public static partial class BuiltInFunctions
     /// Argument-aware refinement of <see cref="IsVolatile(string)"/>: CELL and INFO are only
     /// SOMETIMES volatile in Excel. CELL("width", ...) reports static layout metadata (not live
     /// state), and INFO(...) is non-volatile for a fixed set of constant info-types (directory/
-    /// numfile/origin/osversion/recalc/release/system). Every other volatile name -- and CELL/INFO
+    /// origin/osversion/recalc/release/system). Every other volatile name -- and CELL/INFO
     /// calls whose first argument isn't a compile-time constant string -- stay unconditionally
     /// volatile, matching <see cref="IsVolatile(string)"/>.
     /// </summary>
