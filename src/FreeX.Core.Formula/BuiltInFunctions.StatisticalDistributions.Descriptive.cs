@@ -72,17 +72,18 @@ public static partial class BuiltInFunctions
         }
         else if (TryCellNumber(args[0], out double dva)) dataList.Add(dva);
 
-        // Collect bins (sorted)
+        // Excel ignores errors and other nonnumeric cells in a bins array.
+        // If no numeric bins remain, it uses a zero boundary.
         var binsList = new List<double>();
         if (args[1] is RangeValue rvb)
         {
             foreach (var v in rvb.Flatten())
             {
-                if (v is ErrorValue bve) return bve;
                 if (TryCellNumber(v, out double bv)) binsList.Add(bv);
             }
         }
         else if (TryCellNumber(args[1], out double bva)) binsList.Add(bva);
+        if (binsList.Count == 0) binsList.Add(0);
 
         // Excel processes bins_array positionally, in the order the user supplied it — it does
         // NOT sort bins_array before binning. Supplying an unsorted bins_array yields different
