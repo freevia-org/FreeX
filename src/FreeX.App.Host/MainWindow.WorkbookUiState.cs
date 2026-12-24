@@ -36,7 +36,10 @@ public partial class MainWindow
             activeSheet?.ViewLeftCol ?? 1,
             _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle)
         {
-            OpenWorkbookSheetCount = FreeX.App.Services.OpenWorkbookSheetRegistry.SheetCountIncluding(workbook)
+            OpenWorkbookSheetCount = FreeX.App.Services.OpenWorkbookSheetRegistry.SheetCountIncluding(workbook),
+            SelectedCell = ReferenceEquals(workbook, _workbook) ? SheetGrid.ActiveCell :
+                activeSheet is null ? null : new CellAddress(activeSheet.Id,
+                    Math.Max(1, activeSheet.ActiveRow ?? 1), Math.Max(1, activeSheet.ActiveCol ?? 1))
         };
     }
 

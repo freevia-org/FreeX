@@ -51,7 +51,19 @@ public static partial class BuiltInFunctions
         }
         else
         {
-            cellValue = ctx.GetCellValue(row, col);
+            // CELL without a reference uses the selected cell at calculation time.
+            // The selection belongs to the calling view, which may be on another sheet.
+            var selected = ctx.EvaluationOptions?.SelectedCell;
+            var selectedSheet = selected is { } address ? ctx.CurrentWorkbook?.GetSheet(address.Sheet) : null;
+            if (selected is { } cell && selectedSheet is not null)
+            {
+                row = cell.Row;
+                col = cell.Col;
+                sheet = selectedSheet;
+                cellValue = ctx.GetCellValue(sheet.Name, row, col);
+            }
+            else
+                cellValue = ctx.GetCellValue(row, col);
         }
 
         var underlying = sheet?.GetCell(row, col);
