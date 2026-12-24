@@ -278,6 +278,49 @@ public sealed class SpeakerNotesRichTextTests
         session.CurrentSlideNotes!.Paragraphs.Single().Runs.Single().Text.Should().Be(stored);
     }
 
+    [Fact]
+    public void InsertedEmptyParagraphUsesFollowingParagraphFormatting()
+    {
+        var session = CreateSession();
+        var notes = new TextBody();
+        notes.Paragraphs.Add(new Paragraph
+        {
+            Align = TextAlign.Left,
+            Runs = { new Run { Text = "A" } }
+        });
+        notes.Paragraphs.Add(new Paragraph
+        {
+            Align = TextAlign.Right,
+            Runs = { new Run { Text = "B" } }
+        });
+        session.SetCurrentSlideNotes(notes);
+
+        var pane = new PresentationNotesPaneSession(() => session);
+        pane.ApplySelectionText("A\n\nB", "A\nB", selectionStart: 1, selectionEnd: 1);
+
+        session.CurrentSlideNotes!.Paragraphs.Should().HaveCount(3);
+        session.CurrentSlideNotes!.Paragraphs[1].Align.Should().Be(TextAlign.Right);
+        session.CurrentSlideNotes!.Paragraphs[2].Align.Should().Be(TextAlign.Right);
+    }
+
+    [Fact]
+    public void SelectionChangeKeepsDistinctDuplicateLinkIdentity()
+    {
+        var session = CreateSession();
+        var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
+        runs.Clear();
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://first.example/" } });
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://middle.example/" } });
+        runs.Add(new Run { Text = "word", Hyperlink = new Hyperlink { Url = "https://last.example/" } });
+
+        new PresentationNotesPaneSession(() => session)
+            .ApplySelectionText("wordnewword", "wordwordword", selectionStart: 4, selectionEnd: 8);
+
+        var links = session.CurrentSlideNotes!.Paragraphs.Single().Runs
+            .Where(run => run.Hyperlink is not null).Select(run => run.Hyperlink!.Url);
+        links.Should().Equal("https://first.example/", "https://last.example/");
+    }
+
     private static string SpeakerNotesTextEditPlannerTestText(TextBody notes) =>
         string.Join("\n", notes.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))))
             .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');

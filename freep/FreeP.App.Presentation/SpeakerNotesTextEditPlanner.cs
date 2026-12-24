@@ -49,6 +49,22 @@ internal static class SpeakerNotesTextEditPlanner
         return new Change(prefix.Length, removedText.Length, insertedText.Length);
     }
 
+    internal static Change? DescribeSelectionChange(string before, string after, int start, int end)
+    {
+        if (start < 0 || end < start || end > before.Length
+            || SplitsCrLf(before, start) || SplitsCrLf(before, end))
+            return null;
+        var prefix = Normalize(before[..start]);
+        var suffix = Normalize(before[end..]);
+        after = Normalize(after);
+        if (!after.StartsWith(prefix, StringComparison.Ordinal)
+            || !after.EndsWith(suffix, StringComparison.Ordinal)
+            || after.Length < prefix.Length + suffix.Length)
+            return null;
+        return new Change(prefix.Length, Normalize(before.Substring(start, end - start)).Length,
+            after.Length - prefix.Length - suffix.Length);
+    }
+
     private static bool SplitsCrLf(string text, int offset) =>
         offset > 0 && offset < text.Length && text[offset - 1] == '\r' && text[offset] == '\n';
 
@@ -194,6 +210,13 @@ internal static class SpeakerNotesTextEditPlanner
             var oldAnchor = -1;
             for (var i = lineStart; i < lineEnd && oldAnchor < 0; i++)
                 oldAnchor = matches[i];
+            if (oldAnchor < 0)
+                for (var i = lineEnd + 1; i < updated.Length; i++)
+                    if (matches[i] >= 0 && sourceAt[matches[i]] is not null)
+                    {
+                        oldAnchor = matches[i];
+                        break;
+                    }
             if (oldAnchor < 0 && lineStart > 0 && matches[lineStart - 1] >= 0)
                 oldAnchor = matches[lineStart - 1] + 1;
             var paragraphIndex = Math.Min(lineIndex, paragraphs.Length - 1);

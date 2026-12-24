@@ -370,6 +370,7 @@ public sealed partial class MainWindow : Window,
     private readonly SlideShowCustomShowDragTracker _slideSorterDrag = new();
 
     private bool _notesRefreshing;
+    private (string Text, int Start, int End)? _notesSelectionBeforeEdit;
     private bool _slidePaneRefreshing;
     private bool _restoreSlidePaneFocusAfterRefresh;
     private sealed record SlidePaneSectionHeaderTag(string SectionId, int SectionIndex);
@@ -578,7 +579,10 @@ public sealed partial class MainWindow : Window,
             BorderBrush     = FreePBrushes.PaneBorder,
         };
         _notesBox.TextChanged += OnNotesTextChanged;
+        _notesBox.TextChanging += OnNotesTextChanging;
         _notesBox.KeyDown += OnNotesKeyDown;
+        _notesBox.PastingFromClipboard += (_, _) => CaptureNotesSelectionBeforeEdit();
+        _notesBox.CuttingToClipboard += (_, _) => CaptureNotesSelectionBeforeEdit();
 
         _statusText = SisterAppStatusBarChrome.CreateInfoText(
             foreground: AvaloniaThemeResourceResolver.ResolveOr<IBrush>(ThemeResources.WhiteBrush, Brushes.White),
@@ -7189,6 +7193,7 @@ public sealed partial class MainWindow : Window,
 
     private void RefreshNotesPane()
     {
+        _notesSelectionBeforeEdit = null;
         _notesRefreshing = true;
         try
         {
@@ -7204,38 +7209,65 @@ public sealed partial class MainWindow : Window,
     }
 
     private void OnNotesTextChanged(object? sender, TextChangedEventArgs e)
+        => ApplyNotesTextEdit();
+
+    private void OnNotesTextChanging(object? sender, TextChangingEventArgs e)
+        => ApplyNotesTextEdit();
+
+    private void ApplyNotesTextEdit()
     {
         if (_notesRefreshing)
             return;
+        if (NormalizeNotesText(PresentationNotesPaneSession.FormatText(Editor.CurrentSlideNotes))
+            == NormalizeNotesText(_notesBox.Text))
+        {
+            _notesSelectionBeforeEdit = null;
+            return;
+        }
         RecordStartupObservation("notes-text-changed");
-        var result = _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex);
+        var selection = _notesSelectionBeforeEdit;
+        _notesSelectionBeforeEdit = null;
+        var result = selection is { } edit
+            ? _notesPaneSession.ApplySelectionText(_notesBox.Text, edit.Text, edit.Start, edit.End)
+            : _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex);
         LastNotesPagePreviewPlan = result.Plan.Preview;
         if (!result.Changed)
             return;
         RefreshPaneAccessibilityMetadata();
     }
 
+    private static string NormalizeNotesText(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
     // ── Event handlers ─────────────────────────────────────────────────────────
 
     private void OnNotesKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_notesRefreshing ||
-            (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0)
+        if (_notesRefreshing)
+            return;
+
+        var kind = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+            ? e.Key switch
+            {
+                Key.B => TableCellTextFormatKind.Bold,
+                Key.I => TableCellTextFormatKind.Italic,
+                Key.U => TableCellTextFormatKind.Underline,
+                Key.D5 => TableCellTextFormatKind.Strikethrough,
+                _ => (TableCellTextFormatKind?)null,
+            }
+            : null;
+        if (kind is { } formatKind && TryApplyCurrentSlideNotesTextFormat(formatKind))
         {
+            _notesSelectionBeforeEdit = null;
+            e.Handled = true;
             return;
         }
 
-        var kind = e.Key switch
-        {
-            Key.B => TableCellTextFormatKind.Bold,
-            Key.I => TableCellTextFormatKind.Italic,
-            Key.U => TableCellTextFormatKind.Underline,
-            Key.D5 => TableCellTextFormatKind.Strikethrough,
-            _ => (TableCellTextFormatKind?)null,
-        };
-        if (kind is { } formatKind && TryApplyCurrentSlideNotesTextFormat(formatKind))
-            e.Handled = true;
+        CaptureNotesSelectionBeforeEdit();
     }
+
+    private void CaptureNotesSelectionBeforeEdit() =>
+        _notesSelectionBeforeEdit = (_notesBox.Text, _notesBox.SelectionStart, _notesBox.SelectionEnd);
 
     private bool TryApplyCurrentSlideNotesTextFormat(TableCellTextFormatKind kind)
     {
