@@ -30575,7 +30575,7 @@ public sealed partial class DocumentView : Control
                 var paragraphs = block switch
                 {
                     Paragraph paragraph => new[] { paragraph },
-                    Table table => TableContentProjection.Paragraphs(table),
+                    Table selectedTable => TableContentProjection.Paragraphs(selectedTable),
                     _ => Enumerable.Empty<Paragraph>()
                 };
                 foreach (var paragraph in paragraphs)
@@ -30772,7 +30772,7 @@ public sealed partial class DocumentView : Control
                 return string.Join("\n", _doc.Blocks.Select(block => block switch
                 {
                     Paragraph paragraph => paragraph.PlainText,
-                    Table table => TableContentProjection.PlainText(table),
+                    Table selectedTable => TableContentProjection.PlainText(selectedTable),
                     _ => string.Empty
                 }));
             if (SelectedCellRange is { } selection && selection.TableBlock >= 0
