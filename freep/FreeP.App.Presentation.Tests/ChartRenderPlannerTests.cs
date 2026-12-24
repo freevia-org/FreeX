@@ -4993,6 +4993,27 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildPieSlicePrimitives_ExtremeFiniteValuesKeepAnglesAndPercentLabels()
+    {
+        var series = new ChartSeries { Name = "Share" };
+        series.Values.AddRange(new double?[] { double.MaxValue, double.MaxValue, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.Pie,
+            DataLabels = new ChartDataLabels { ShowPercent = true }
+        };
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+
+        var slices = ChartRenderPlanner.BuildPieSlicePrimitives(chart, plot);
+        slices.Should().HaveCount(2);
+        slices.Select(slice => slice.EndAngle - slice.StartAngle)
+            .Should().OnlyContain(angle => Math.Abs(angle - Math.PI) < 0.0001);
+        ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Select(label => label.Text)
+            .Should().Equal("50%", "50%");
+    }
+
+    [Fact]
     public void BuildPieSlicePrimitives_ComputesClockwiseWedgesFromTop()
     {
         var series = new ChartSeries { Name = "Share" };

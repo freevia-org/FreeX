@@ -8816,14 +8816,15 @@ public static partial class ChartRenderPlanner
         double total,
         string? categoryName,
         string? seriesName,
-        double? bubbleSize = null)
+        double? bubbleSize = null,
+        double? percentFraction = null)
     {
         string formattedValue = string.IsNullOrEmpty(labels.NumberFormat)
             ? FormatAxisValue(value)
             : FormatWithCode(value, labels.NumberFormat!);
 
-        string percent = total > 0
-            ? $"{value / total * 100:0}%"
+        string percent = percentFraction.HasValue || total > 0
+            ? $"{(percentFraction ?? value / total) * 100:0}%"
             : "0%";
 
         var parts = new List<string>();
@@ -9407,8 +9408,8 @@ public static partial class ChartRenderPlanner
         if (values.Length == 0)
             return Array.Empty<ChartPieSlicePrimitive>();
 
-        double total = values.Sum(value => value.Value);
-        if (total <= 0)
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
+        if (scaledTotal <= 0)
             return Array.Empty<ChartPieSlicePrimitive>();
 
         var center = new ChartPlanPoint(
@@ -9418,7 +9419,7 @@ public static partial class ChartRenderPlanner
         var primitives = new List<ChartPieSlicePrimitive>(values.Length);
         foreach (var visibleValue in values)
         {
-            double sweepAngle = visibleValue.Value / total * 2 * Math.PI;
+            double sweepAngle = (visibleValue.Value / weightScale) / scaledTotal * 2 * Math.PI;
             double endAngle = startAngle + sweepAngle;
             var fill = ResolvePointFill(
                 series,
@@ -9481,11 +9482,22 @@ public static partial class ChartRenderPlanner
         for (int pointIndex = 0; pointIndex < series.Values.Count; pointIndex++)
         {
             var value = series.Values[pointIndex];
-            if (value.HasValue && value.Value > 0)
+            if (value.HasValue && double.IsFinite(value.Value) && value.Value > 0)
                 values.Add((pointIndex, value.Value));
         }
 
         return values;
+    }
+
+    private static (double Scale, double Total) ResolvePieWeights(
+        IReadOnlyList<(int PointIndex, double Value)> values)
+    {
+        if (values.Count == 0)
+            return (1, 0);
+
+        // Scaling before summation keeps finite authored values from overflowing the total.
+        double scale = values.Max(value => value.Value);
+        return (scale, values.Sum(value => value.Value / scale));
     }
 
     private static double ResolvePieStartAngle(ChartShape chart) =>
@@ -10755,8 +10767,8 @@ public static partial class ChartRenderPlanner
         if (values.Count == 0)
             return Array.Empty<ChartDataLabelPlan>();
 
-        double total = values.Sum(value => value.Value);
-        if (total <= 0)
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
+        if (scaledTotal <= 0)
             return Array.Empty<ChartDataLabelPlan>();
 
         double centerX = plot.X + plot.Width / 2;
@@ -10767,7 +10779,8 @@ public static partial class ChartRenderPlanner
 
         foreach (var visibleValue in values)
         {
-            double sweepAngle = visibleValue.Value / total * 2 * Math.PI;
+            double fraction = (visibleValue.Value / weightScale) / scaledTotal;
+            double sweepAngle = fraction * 2 * Math.PI;
             double midAngle = startAngle + sweepAngle / 2;
             var labels = ResolvePointLabel(chart, firstSeries, visibleValue.PointIndex, defaults);
             if (labels is null)
@@ -10781,7 +10794,8 @@ public static partial class ChartRenderPlanner
             string categoryName = visibleValue.PointIndex < chart.Categories.Count
                 ? chart.Categories[visibleValue.PointIndex]
                 : string.Empty;
-            string text = FormatDataLabel(labels, visibleValue.Value, total, categoryName, firstSeries.Name);
+            string text = FormatDataLabel(labels, visibleValue.Value, 0, categoryName, firstSeries.Name,
+                percentFraction: fraction);
             if (!string.IsNullOrEmpty(text) || labels.ShowLegendKey)
             {
                 var labelCenter = OffsetExplodedSliceCenter(
