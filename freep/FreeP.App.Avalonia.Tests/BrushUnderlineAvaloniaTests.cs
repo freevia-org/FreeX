@@ -67,9 +67,30 @@ public sealed class BrushUnderlineAvaloniaTests
                 underlined.TextBody!.Paragraphs[0].Runs[0].Underline = true;
                 var undecorated = SlideCloner.CloneShape(reference);
                 undecorated.TextBody!.Paragraphs[0].Runs[0].Strikethrough = false;
-                using var plainBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, reference, 960d, 540d])!;
-                using var underlineBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, underlined, 960d, 540d])!;
-                using var undecoratedBitmap = (RenderTargetBitmap)render.Invoke(window, [slide, undecorated, 960d, 540d])!;
+                // RenderShapeToOverlayBitmap swallows render exceptions; repeat a failed render without
+                // the catch so the test reports the cause instead of a NullReferenceException.
+                RenderTargetBitmap RenderReference(SlideShape s)
+                {
+                    if (render.Invoke(window, [slide, s, 960d, 540d]) is RenderTargetBitmap bitmap)
+                        return bitmap;
+                    var tempCanvas = new SlideCanvas
+                    {
+                        Presentation = deck,
+                        Slide = MorphTextGeometry.CreateRasterSlide(slide, s),
+                        RenderSlideBackground = false,
+                        RenderSlideShapesOnly = true,
+                        Width = 960,
+                        Height = 540,
+                    };
+                    tempCanvas.Measure(new Size(960, 540));
+                    tempCanvas.Arrange(new Rect(0, 0, 960, 540));
+                    var retry = new RenderTargetBitmap(new PixelSize(960, 540));
+                    retry.Render(tempCanvas);
+                    return retry;
+                }
+                using var plainBitmap = RenderReference(reference);
+                using var underlineBitmap = RenderReference(underlined);
+                using var undecoratedBitmap = RenderReference(undecorated);
                 var plainPixels = Pixels(plainBitmap);
                 var underlinePixels = Pixels(underlineBitmap);
                 var undecoratedPixels = Pixels(undecoratedBitmap);
