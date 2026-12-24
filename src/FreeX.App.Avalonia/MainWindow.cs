@@ -20438,6 +20438,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             // Enter accepts without moving focus, so a typed font colour is committed here too.
             CommitFontColorText();
+            if (!fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl))
+            {
+                ShowFormatCellsError(fillMessage, fillInvalidControl, FormatCellsDialogPlannerTab.Fill);
+                return;
+            }
             var normalFont = normalFontBox.IsChecked == true;
             var clearFill = fillEditor.ClearFill;
             var borderChoice = borderPresetBox.SelectedItem as FormatCellsNullableChoice<CellBorderPreset>;
@@ -20492,10 +20497,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
                 ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true,
                 SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
-                FillColorText: fillEditor.FillColorTextBox.Text,
+                FillColorText: fillEditor.FillColorEdited ? fillEditor.FillColorTextBox.Text : null,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
-                FillPatternColorText: fillEditor.PatternColorTextBox.Text,
+                FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null,
                 Locked: lockedBox.IsChecked == true,
                 Hidden: hiddenBox.IsChecked == true,
                 BorderPreset: borderPreset,
@@ -20506,7 +20511,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderBottom: borderBottomSide,
                 BorderLeft: borderLeftSide,
                 UnderlineLabel: underlineStyleBox.SelectedItem as string,
-                UnderlineLabels: fontLabels);
+                UnderlineLabels: fontLabels,
+                SelectedFillThemeColor: fillEditor.SelectedFillThemeColor,
+                SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor);
             if (!FormatCellsDialogPlanner.TryCreateCompactPlan(plannerInput, out var plan, out var validation))
             {
                 Control? target = validation!.Target switch
