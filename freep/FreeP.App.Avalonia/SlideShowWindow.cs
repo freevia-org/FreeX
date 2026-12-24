@@ -2904,18 +2904,16 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         }
 
         const int frameMs = 16;
-        var steps = Math.Max(1, plan.DurationMs / frameMs);
-        var frame = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(Math.Min(frameMs, plan.DurationMs))
         });
         timer.Tick += (_, _) =>
         {
-            frame++;
-            var progress = Math.Min(1, frame / (double)steps);
+            var progress = SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, plan.DurationMs);
             element.Opacity = AvaloniaSlideShowAnimationTiming.SampleFlash(timeline, progress);
-            if (frame < steps)
+            if (progress < 1)
                 return;
 
             timer.Stop();
@@ -3042,22 +3040,21 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         }
 
         const int frameMs = 16;
-        var steps = Math.Max(1, durationMs / frameMs);
-        var frame = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(Math.Min(frameMs, durationMs))
         });
         timer.Tick += (_, _) =>
         {
-            frame++;
-            var progress = Math.Min(1.0, (double)frame / steps) * playback.PassProgressLimit;
+            var elapsed = SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, durationMs);
+            var progress = elapsed * playback.PassProgressLimit;
             var point = AvaloniaSlideShowAnimationTiming.SampleTrajectory(
                 timeline,
                 progress);
             translate.X = point.NormalizedX * width;
             translate.Y = point.NormalizedY * height;
-            if (frame >= steps)
+            if (elapsed >= 1)
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
@@ -3221,13 +3218,15 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         const int frameMs = 16;
         var elapsedMs = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(animationPlan is null ? frameMs : Math.Min(frameMs, durationMs))
         });
         timer.Tick += (_, _) =>
         {
-            elapsedMs = Math.Min(durationMs, elapsedMs + frameMs);
+            elapsedMs = animationPlan is null ? Math.Min(durationMs, elapsedMs + frameMs)
+                : (int)(SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, durationMs) * durationMs);
             foreach (var (geometry, from, to, delayMs, barDurationMs) in bars)
             {
                 var localElapsed = Math.Max(0, elapsedMs - delayMs);
@@ -3337,13 +3336,15 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
         const int frameMs = 16;
         int elapsedMs = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(animationPlan is null ? frameMs : Math.Min(frameMs, durationMs))
         });
         timer.Tick += (_, _) =>
         {
-            elapsedMs = Math.Min(durationMs, elapsedMs + frameMs);
+            elapsedMs = animationPlan is null ? Math.Min(durationMs, elapsedMs + frameMs)
+                : (int)(SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, durationMs) * durationMs);
             foreach (var (geometry, from, to, delayMs, cellDurationMs) in cells)
             {
                 var localElapsed = Math.Max(0, elapsedMs - delayMs);
@@ -3385,14 +3386,16 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         const int frameMs = 16;
         int steps = Math.Max(1, durationMs / frameMs);
         int frame = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(animationPlan is null ? frameMs : Math.Min(frameMs, durationMs))
         });
         timer.Tick += (_, _) =>
         {
             frame++;
-            double t = Math.Min(1.0, (double)frame / steps);
+            double t = animationPlan is null ? Math.Min(1.0, (double)frame / steps)
+                : SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, durationMs);
             double e = ResolveAnimationProgress(t, animationPlan);
             foreach (var (geometry, from, to) in bands)
             {
@@ -3403,7 +3406,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                     from.Height + (to.Height - from.Height) * e);
             }
 
-            if (frame >= steps)
+            if (t >= 1)
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);
@@ -3519,18 +3522,20 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         const int frameMs = 16;
         int steps = Math.Max(1, durationMs / frameMs);
         int frame = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = TrackTimer(new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(frameMs)
+            Interval = TimeSpan.FromMilliseconds(animationPlan is null ? frameMs : Math.Min(frameMs, durationMs))
         });
         timer.Tick += (_, _) =>
         {
             frame++;
-            double t = Math.Min(1.0, (double)frame / steps);
+            double t = animationPlan is null ? Math.Min(1.0, (double)frame / steps)
+                : SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, durationMs);
             double eased = ResolveAnimationProgress(t, animationPlan);
             double progress = fromProgress + (toProgress - fromProgress) * eased;
             target.Clip = BuildGeometricMaskGeometry(maskKind, width, height, progress, spokeCount, stripCount, stripsSlopeDown);
-            if (frame >= steps)
+            if (t >= 1)
             {
                 timer.Stop();
                 _activeTimers.Remove(timer);

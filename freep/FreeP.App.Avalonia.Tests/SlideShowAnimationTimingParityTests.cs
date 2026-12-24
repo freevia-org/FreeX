@@ -20,6 +20,23 @@ public sealed class SlideShowAnimationTimingParityTests
     }
 
     private const int Acceleration = 25000;
+
+    [Fact]
+    public void ShapeAdaptersUseElapsedTiming()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var source = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "SlideShowWindow.cs"));
+        foreach (var name in new[] { "AnimateTrajectory", "AnimateFlashOpacity" })
+        {
+            var start = source.IndexOf("private void " + name + "(", StringComparison.Ordinal);
+            start.Should().BeGreaterThanOrEqualTo(0);
+            var end = source.IndexOf("\n    private ", start + 1, StringComparison.Ordinal);
+            var method = source[start..end];
+            method.Should().Contain("SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds");
+            method.Should().Contain("Stopwatch.StartNew()");
+            method.Should().NotContain("frame / (double)steps");
+        }
+    }
     private const int Deceleration = 35000;
 
     [Fact]
