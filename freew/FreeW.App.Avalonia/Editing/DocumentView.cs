@@ -14311,6 +14311,8 @@ public sealed partial class DocumentView : Control
                     for (var lineIndex = 0; lineIndex < paraLines.Count; lineIndex++)
                     {
                         var line = paraLines[lineIndex];
+                        if (line.Items.Count > 0 && line.Items[0].SourceStart >= 0)
+                            paraCharOffset = Math.Max(paraCharOffset, line.Items[0].SourceStart);
                         var position = PaintPosition(itemIndex++, ty);
                         var paintY = position.Y + (cellItems is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
                         lastPaintY = paintY;
@@ -32037,7 +32039,9 @@ public sealed partial class DocumentView : Control
                 && (cell is { } activeCell
                     ? g.CellRow == activeCell.Row && g.CellCol == activeCell.Col && g.CellParaIdx == activeCell.ParaIdx
                     : !g.IsCell)
-                && Math.Abs(g.Y - caretRect.Y) < 0.5
+                && (g.CellTextRotationCenter is not null
+                    ? Math.Abs(g.Y + g.LineHeight / 2 - UnrotateCellTextPoint(caretRect.Center, g).Y) < 0.5
+                    : Math.Abs(g.Y - caretRect.Y) < 0.5)
                 && !g.IsTextElementContinuation && (g.Sentinel || g.W > 0)).ToArray();
             if (line.Length > 0)
             {
@@ -32052,7 +32056,7 @@ public sealed partial class DocumentView : Control
                     : CurrentLength();
                 target = Math.Clamp(target, 0, limit);
                 var x = toStart || glyph.Sentinel ? glyph.CaretX : glyph.IsRightToLeft ? glyph.X : glyph.X + glyph.W;
-                edgeRect = new Rect(x, glyph.Y, 1.5, glyph.LineHeight);
+                edgeRect = RotateCellTextRect(new Rect(x, glyph.Y, 1.5, glyph.LineHeight), glyph);
             }
         }
         if (extend)
