@@ -71,7 +71,7 @@ public sealed partial class XlsxFileAdapter
         // Keep ordinary filter materialization at its original layout boundary. Structured-table
         // filters are loaded later by XlsxFileAdapter and depend on raw row visibility still being
         // available to their own ownership pass.
-        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet);
+        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet, workbook);
         var worksheetFilterHadPersistedVisibility = false;
         if (layout.AutoFilter is { Reference: { Length: > 0 } autoFilterReference })
         {

@@ -448,7 +448,7 @@ public sealed partial class XlsxFileAdapter
             foreach (var ownedRows in sheet.ColumnFilterOwnedRows.Values)
                 serializedFilterHiddenRows.ExceptWith(ownedRows);
 
-            var nativeFilterHiddenRows = XlsxWorksheetAutoFilterMaterializer.FindNativeFilterHiddenRows(sheet);
+            var nativeFilterHiddenRows = XlsxWorksheetAutoFilterMaterializer.FindNativeFilterHiddenRows(sheet, workbook);
             foreach (var table in sheet.StructuredTables)
                 nativeFilterHiddenRows.UnionWith(XlsxStructuredTableModelMapper.FindNativeFilterHiddenRows(sheet, table));
             serializedFilterHiddenRows.UnionWith(nativeFilterHiddenRows);
