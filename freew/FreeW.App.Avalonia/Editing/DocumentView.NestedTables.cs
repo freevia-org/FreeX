@@ -1512,6 +1512,13 @@ public sealed partial class DocumentView
             e.Handled = true;
             return true;
         }
+        if (e.Key == Key.Tab && ctrl)
+        {
+            _nestedPreferredX = null;
+            EditNestedText("\t");
+            e.Handled = true;
+            return true;
+        }
         if (e.Key is Key.Up or Key.Down && !ctrl)
         {
             MoveNestedVertically(caret, e.Key == Key.Up ? -1 : 1, shift);
