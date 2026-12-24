@@ -1009,14 +1009,24 @@ public static class PptxPackageWriter
             {
                 var notesPath = $"ppt/notesSlides/notesSlide{si + 1}.xml";
                 var notesRelId = $"rIdNotes{si + 1}";
+                var notesHlinkIds = new Dictionary<string, string>(StringComparer.Ordinal);
+                var notesHlinkEntries = new List<(string relId, string relType, string target, bool external)>();
+                int notesHlinkCounter = 1;
+                if (slide.Notes is not null)
+                    foreach (var run in slide.Notes.Paragraphs.SelectMany(p => p.Runs))
+                        if (run.Hyperlink is not null)
+                            EnsureHlinkRel(run.Hyperlink, presentation.Slides, si + 1,
+                                notesHlinkIds, notesHlinkEntries, ref notesHlinkCounter);
                 WriteEntry(archive, notesPath, BuildNotesSlideXml(
                     slide.Notes, slidePath, slide.NotesBodyGeometryOverride, slide.NotesSlideImageGeometryOverride,
-                    slide.NotesExtraShapesXml));
+                    slide.NotesExtraShapesXml, notesHlinkIds, presentation.Slides));
 
                 // notesSlide rels: -> slide + notesMaster
                 var notesRels = new OpcRelationshipDocument();
                 notesRels.Add("rId1", SlideRelType,       $"../slides/slide{si + 1}.xml");
                 notesRels.Add("rId2", NotesMasterRelType, "../notesMasters/notesMaster1.xml");
+                foreach (var (id, type, target, external) in notesHlinkEntries)
+                    notesRels.Add(id, type, target, external);
                 WriteRels(archive, notesPath, notesRels, packageSnapshot);
 
                 slideRels.Add(notesRelId, NotesSlideRelType, $"../notesSlides/notesSlide{si + 1}.xml");
@@ -1738,7 +1748,9 @@ public static class PptxPackageWriter
         string _slidePath,
         NotesPlaceholderGeometryOverride? bodyOverride = null,
         NotesPlaceholderGeometryOverride? slideImageOverride = null,
-        string? extraShapesXml = null)
+        string? extraShapesXml = null,
+        Dictionary<string, string>? hlinkRelIds = null,
+        List<Slide>? allSlides = null)
     {
         // Slide-image placeholder (required by the notes slide schema)
         var slideImgSp = new XElement(P + "sp",
@@ -1749,7 +1761,7 @@ public static class PptxPackageWriter
             BuildNotesPlaceholderSpPrEl(slideImageOverride));
 
         // Body placeholder (carries the notes text)
-        var notesTxBody = BuildNotesTxBodyEl(notes ?? new TextBody());
+        var notesTxBody = BuildNotesTxBodyEl(notes ?? new TextBody(), hlinkRelIds, allSlides);
         var notesBodySp = new XElement(P + "sp",
             new XElement(P + "nvSpPr",
                 new XElement(P + "cNvPr", new XAttribute("id", "3"), new XAttribute("name", "Content Placeholder 2")),
@@ -1889,7 +1901,8 @@ public static class PptxPackageWriter
     /// Converts a <see cref="TextBody"/> into the p:txBody element suitable for a notes placeholder.
     /// Re-uses the existing <see cref="BuildTxBodyEl"/> but wraps it in a P: element (not A:).
     /// </summary>
-    private static XElement BuildNotesTxBodyEl(TextBody notes)
+    private static XElement BuildNotesTxBodyEl(
+        TextBody notes, Dictionary<string, string>? hlinkRelIds, List<Slide>? allSlides)
     {
         var bodyPr = new XElement(A + "bodyPr");
 
@@ -1900,7 +1913,7 @@ public static class PptxPackageWriter
         // carries no paragraph reaches it, and leaving one of three identical sites unfixed is how
         // r334 came to need r337.
         var paragraphs = notes.Paragraphs.Count > 0
-            ? notes.Paragraphs.Select(p => BuildParaEl(p))
+            ? notes.Paragraphs.Select(p => BuildParaEl(p, hlinkRelIds, allSlides))
             : [new XElement(A + "p")];
 
         return new XElement(P + "txBody",

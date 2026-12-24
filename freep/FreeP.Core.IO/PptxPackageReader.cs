@@ -1659,7 +1659,7 @@ public static class PptxPackageReader
         if (notesTarget is not null)
         {
             var notesPath = ResolveRelationshipTargetZipPath(archive, GetDirectoryName(slidePath), notesTarget);
-            ReadNotesSlide(slide, archive, notesPath, scheme);
+            ReadNotesSlide(slide, archive, notesPath, scheme, allSlides, slidePartPathToId);
         }
 
         // p:hf — header/footer visibility flags
@@ -1699,7 +1699,9 @@ public static class PptxPackageReader
     /// Leaves all four untouched when the part is missing or contains no shapes.
     /// Tolerates slides with no notes without throwing.
     /// </summary>
-    private static void ReadNotesSlide(Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme)
+    private static void ReadNotesSlide(
+        Slide slide, ZipArchive archive, string notesPath, PresentationColorScheme scheme,
+        List<Slide>? allSlides, IReadOnlyDictionary<string, string>? slidePartPathToId)
     {
         var xml = TryLoadXmlPart(archive, notesPath);
         if (xml?.Root is null) return;
@@ -1764,7 +1766,9 @@ public static class PptxPackageReader
                     var txBody = spEl.Element(P + "txBody");
                     if (txBody is not null)
                     {
-                        var body = ReadTxBody(txBody, scheme);
+                        var notesRels = OpcRelationships.LoadTargets(archive, GetRelationshipPartPath(notesPath));
+                        var body = ReadTxBody(txBody, scheme, notesRels, allSlides,
+                            GetDirectoryName(notesPath), slidePartPathToId, archive, notesPath);
                         // Only treat as notes if there is actual text (ignore fully empty bodies).
                         if (body.Paragraphs.Count > 0 &&
                             body.Paragraphs.Any(para => para.Runs.Count > 0 && para.Runs.Any(r => !string.IsNullOrEmpty(r.Text))))
