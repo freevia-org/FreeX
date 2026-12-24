@@ -12,6 +12,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 ## Executed checks
 
 - 2026-12-24: Native Avalonia Quick Analysis smoke passed on macOS at 1120×720 and 520×380 window sizes. The popup opened over the worksheet, focused Data Bars, and rendered its preview; Escape closed the popup and cleared the preview. At the compact size, the gallery remained inside the worksheet viewport and exposed vertical scrolling. Four-corner placement/scrolling and Windows comparison remain open. No WPF tests ran.
+- 2026-12-24: Native Avalonia Print Preview rendered the line chart from `testchartsheet.xlsx` on a portrait page at fit zoom, including its value axis and legend. Worksheet-chart output, cropped pictures, text search, and Windows comparison remain open. No WPF tests ran.
 
 - 2026-12-21: Paste Names inserts at the inline editor’s caret and retains focus. Focused Avalonia checks cover commit, cancellation, undo and XLSX persistence. No WPF tests ran.
 
