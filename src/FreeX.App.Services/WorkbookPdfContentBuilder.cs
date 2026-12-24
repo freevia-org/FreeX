@@ -4577,10 +4577,11 @@ public static partial class WorkbookPdfContentBuilder
             }
             else
             {
-                // High-low-close: a left open tick and a right close tick on the vertical line.
-                AddSeriesLine(
-                    ops, chartBounds, new LayoutPoint(element.X - tickLength, element.OpenY), new LayoutPoint(element.X, element.OpenY),
-                    strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
+                // Only OHLC points have an open tick; HLC points have a close tick alone.
+                if (element.HasOpen)
+                    AddSeriesLine(
+                        ops, chartBounds, new LayoutPoint(element.X - tickLength, element.OpenY), new LayoutPoint(element.X, element.OpenY),
+                        strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
                 AddSeriesLine(
                     ops, chartBounds, new LayoutPoint(element.X, element.CloseY), new LayoutPoint(element.X + tickLength, element.CloseY),
                     strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);

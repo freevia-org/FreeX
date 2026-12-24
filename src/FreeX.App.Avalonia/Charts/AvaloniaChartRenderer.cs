@@ -1311,14 +1311,17 @@ public sealed class AvaloniaChartRenderer
             }
             else
             {
-                // High-low-close: a left open tick and a right close tick on the vertical line.
-                canvas.Children.Add(new Line
+                // Only OHLC points have an open tick; HLC points have a close tick alone.
+                if (element.HasOpen)
                 {
-                    StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
-                    EndPoint = new AvaloniaPoint(element.X, element.OpenY),
-                    Stroke = stroke,
-                    StrokeThickness = 1,
-                });
+                    canvas.Children.Add(new Line
+                    {
+                        StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
+                        EndPoint = new AvaloniaPoint(element.X, element.OpenY),
+                        Stroke = stroke,
+                        StrokeThickness = 1,
+                    });
+                }
                 canvas.Children.Add(new Line
                 {
                     StartPoint = new AvaloniaPoint(element.X, element.CloseY),

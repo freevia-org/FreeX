@@ -2156,7 +2156,6 @@ public static class ChartLayoutEngine
             var highs = series.HighValues;
             var lows = series.LowValues;
             var opens = series.OpenValues;
-            var hasOpen = opens is not null;
             if (highs is null || lows is null)
             {
                 seriesLayouts.Add(new SeriesLayout
@@ -2177,7 +2176,8 @@ public static class ChartLayoutEngine
                     || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
                     continue;
 
-                var open = hasOpen && i < opens!.Count && opens[i] is { } o ? o : close;
+                var openValue = opens is not null && i < opens.Count ? opens[i] : null;
+                var open = openValue ?? close;
                 var xValue = hasDateAxis ? datePositions[i] : i;
                 var x = categoryScale.Transform(xValue);
                 var priceScale = secondaryValueScale ?? valueScale;
@@ -2185,7 +2185,7 @@ public static class ChartLayoutEngine
                     i, x,
                     priceScale.Transform(high), priceScale.Transform(low),
                     priceScale.Transform(open), priceScale.Transform(close),
-                    open, high, low, close, hasOpen));
+                    open, high, low, close, openValue.HasValue));
             }
 
             seriesLayouts.Add(new SeriesLayout
