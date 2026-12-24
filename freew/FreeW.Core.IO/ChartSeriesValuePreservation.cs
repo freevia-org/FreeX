@@ -118,6 +118,9 @@ internal static class ChartSeriesValuePreservation
                         ? !UpdateNumbers(series[i].Element(C + "xVal"), xValues, mapped, edits, valueFormulas)
                         : !UpdateStrings(series[i].Element(C + "cat"), chart.Categories, mapped, edits, valueFormulas))
                         return false;
+                    if (chart.Kind == ChartKind.Bubble
+                        && !UpdateNumbers(series[i].Element(C + "bubbleSize"), chart.Series[i].BubbleSizes, mapped, edits, valueFormulas))
+                        return false;
                     var title = series[i].Element(C + "tx");
                     if (chart.Series[i].Name is not { } name)
                     {

@@ -969,7 +969,8 @@ public static class PageContentRenderModelBuilder
             var liveSeries = LiveChartSeriesValueResolver.Create(workbook, chart);
             var liveNames = LiveChartSeriesNameResolver.Create(workbook, chart);
             var overlayChart = chart;
-            if (chart.SeriesRangeDataLabels.Count > 0)
+            if (chart.SeriesRangeDataLabels.Count > 0 || chart.PointDataLabelFormats.Any(
+                    format => format.CustomTextXml?.Contains("strRef", StringComparison.Ordinal) == true))
             {
                 var read = ViewportService.CreateChartDataCellReader(workbook, chart, includeHiddenCells: true);
                 var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 1, 1),

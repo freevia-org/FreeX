@@ -44,6 +44,8 @@ internal static class ChartSourceFingerprint
         {
             series.Name = null;
             series.Values.Clear();
+            if (copy.Kind == ChartKind.Bubble)
+                series.BubbleSizes.Clear();
         }
         return Compute(copy);
     }

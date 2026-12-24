@@ -12,6 +12,42 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaChartAxisLabelPlacementTests
 {
+    [Fact]
+    public async Task IndividualLinkedLabelRendersCurrentCellText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Linked label");
+            var sheet = workbook.AddSheet("Data");
+            var address = new CellAddress(sheet.Id, 1, 4);
+            sheet.SetCell(address, new TextValue("Current"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+                PointDataLabelFormats = [new(0, 0, CustomTextXml:
+                    "<c:tx xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:strRef><c:f>$D$1</c:f><c:strCache><c:pt idx=\"0\"><c:v>Stale</c:v></c:pt></c:strCache></c:strRef></c:tx>")]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["A"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            string[] Labels()
+            {
+                var projected = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+                var canvas = new AvaloniaChartRenderer(projected.Chart, WorkbookTheme.Office)
+                    .Render(ChartLayoutEngine.Layout(projected), 340, 250);
+                return canvas.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<TextBlock>())
+                    .Select(label => label.Text ?? "").ToArray();
+            }
+            Assert.Contains("Current", Labels());
+            sheet.SetCell(address, new TextValue("Edited"));
+            Assert.Contains("Edited", Labels());
+            Assert.DoesNotContain("Stale", Labels());
+        }, CancellationToken.None);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 

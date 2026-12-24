@@ -2,12 +2,116 @@ using Free.Shared.Pdf;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Commands;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
 
 public sealed class ChartRangeDataLabelResolverTests
 {
+    private const string LinkedLabel = """
+        <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:strRef><c:f>'Label Sheet'!$D$1</c:f>
+            <c:strCache><c:pt idx="0"><c:v>Stale label</c:v></c:pt></c:strCache>
+          </c:strRef>
+        </c:tx>
+        """;
+
+    [Fact]
+    public void IndividualLinkedLabelsFollowEditsAndKeepTheOriginalFormula()
+    {
+        var workbook = new Workbook("Linked labels");
+        var data = workbook.AddSheet("Data");
+        var labels = workbook.AddSheet("Label Sheet");
+        labels.SetCell(new CellAddress(labels.Id, 1, 4), new TextValue("Current label"));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", data.Id),
+            ShowLegend = false, PointDataLabelFormats = [new(0, 0, CustomTextXml: LinkedLabel)]
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = ["A"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10] }],
+            PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+
+        string Text() => Assert.Single(ChartLayoutEngine.Layout(
+            ChartRangeDataLabelResolver.Apply(workbook, request, data.Id)).DataLabels).Text;
+
+        Assert.Equal("Current label", Text());
+        labels.SetCell(new CellAddress(labels.Id, 1, 4), new TextValue("Edited & updated"));
+        Assert.Equal("Edited & updated", Text());
+        Assert.Equal(LinkedLabel, chart.PointDataLabelFormats[0].CustomTextXml);
+    }
+
+    [Fact]
+    public void IndividualLabelReferenceRemainsLiveAfterXlsxRoundTrip()
+    {
+        var workbook = new Workbook("Linked labels");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(10));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 4), new TextValue("Before"));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = false,
+            PointDataLabelFormats = [new(0, 0, CustomTextXml:
+                LinkedLabel.Replace("'Label Sheet'!$D$1", "$D$1"))]
+        });
+        var adapter = new XlsxFileAdapter();
+        using var stream = new MemoryStream();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var loaded = adapter.Load(stream);
+        var loadedSheet = loaded.GetSheet("Data")!;
+        var chart = loadedSheet.Charts.Single();
+        var original = chart.PointDataLabelFormats.Single().CustomTextXml;
+        loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 1, 4), new TextValue("After"));
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = ["A"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10] }],
+            PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+        var projected = ChartRangeDataLabelResolver.Apply(loaded, request, loadedSheet.Id);
+        Assert.Equal("After", Assert.Single(ChartLayoutEngine.Layout(projected).DataLabels).Text);
+        Assert.Contains("$D$1", original);
+        Assert.Equal(original, chart.PointDataLabelFormats.Single().CustomTextXml);
+    }
+
+    [Fact]
+    public void IndividualLinkedLabelsUseHostForUnqualifiedReferencesAndRetainUnresolvedCaches()
+    {
+        var workbook = new Workbook("Linked labels");
+        var data = workbook.AddSheet("Data");
+        var host = workbook.AddSheet("Host");
+        host.SetCell(new CellAddress(host.Id, 1, 4), new TextValue("Host label"));
+        var chart = new ChartModel
+        {
+            DataRange = GridRange.Parse("A1:A2", data.Id),
+            PointDataLabelFormats =
+            [
+                new(0, 0, CustomTextXml: LinkedLabel.Replace("'Label Sheet'!$D$1", "$D$1")),
+                new(0, 1, CustomTextXml: LinkedLabel.Replace("'Label Sheet'!$D$1", "Missing!$D$1"))
+            ]
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
+            PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+        var projected = ChartRangeDataLabelResolver.Apply(workbook, request, host.Id);
+        Assert.Equal("Host label", ChartDataLabelTextPlanner.FormatDataLabel(chart, "", "", 1,
+            pointFormat: projected.Chart.PointDataLabelFormats[0]));
+        Assert.Equal(chart.PointDataLabelFormats[1], projected.Chart.PointDataLabelFormats[1]);
+        host.SetCell(new CellAddress(host.Id, 1, 4), new TextValue(""));
+        projected = ChartRangeDataLabelResolver.Apply(workbook, request, host.Id);
+        Assert.Equal("", ChartDataLabelTextPlanner.FormatDataLabel(chart, "", "", 1,
+            pointFormat: projected.Chart.PointDataLabelFormats[0]));
+    }
+
     [Fact]
     public void LiveReferencesFollowEditsAndVisibleSourceIndexesWithoutChangingTheWorkbookChart()
     {
@@ -65,8 +169,10 @@ public sealed class ChartRangeDataLabelResolverTests
         Assert.Equal("Host label", Assert.Single(ChartLayoutEngine.Layout(resolved).DataLabels).Text);
     }
 
-    [Fact]
-    public void PdfUsesCurrentCellText()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PdfUsesCurrentCellText(bool individualLabel)
     {
         var workbook = new Workbook("PDF labels");
         var sheet = workbook.AddSheet("Data");
@@ -77,8 +183,10 @@ public sealed class ChartRangeDataLabelResolverTests
         {
             Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
             FirstRowIsHeader = false, FirstColIsCategories = false, Width = 300, Height = 150,
-            RangeDataLabels = [new(0, 0, "Stale label")],
-            SeriesRangeDataLabels = [new(0, "$D$1", 1, [new(0, "Stale label")])]
+            RangeDataLabels = individualLabel ? [] : [new(0, 0, "Stale label")],
+            SeriesRangeDataLabels = individualLabel ? [] : [new(0, "$D$1", 1, [new(0, "Stale label")])],
+            PointDataLabelFormats = individualLabel ? [new(0, 0, CustomTextXml:
+                LinkedLabel.Replace("'Label Sheet'!$D$1", "$D$1"))] : []
         });
 
         string[] Text()
