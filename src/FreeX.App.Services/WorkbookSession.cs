@@ -8788,6 +8788,7 @@ public sealed partial class WorkbookSession : IDisposable
         var destinationRange = expandPasteToSelectedRange
             ? GetSinglePasteDestinationRange(destination)
             : new GridRange(destination, destination);
+        destinationRange = PastePlacementPolicy.NormalizePasteSelection(clipboard.SourceRange, destinationRange, options.Transpose);
         var pasteDimensions = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
         if (AuthorizePaste([destinationRange], pasteDimensions.RowCount, pasteDimensions.ColCount) is { } protectionFailure)
             return protectionFailure;
