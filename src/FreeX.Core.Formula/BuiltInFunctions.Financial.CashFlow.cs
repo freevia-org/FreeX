@@ -73,14 +73,18 @@ public static partial class BuiltInFunctions
         // 1 + guess must be > 0 for the Newton iteration to make sense (mirrors IRR's guard).
         if (!double.IsFinite(guess) || guess <= -1) return ErrorValue.Num;
         if (RangeHasTextOrBoolean(valRange) || RangeHasTextOrBoolean(dateRange)) return ErrorValue.Value;
-        var (vals, ve) = CollectRangeNumbers(valRange);
-        var (datesRaw, de) = CollectRangeNumbers(dateRange);
+        // Preserve positional pairs. Excel treats blank cash flows as zero; dropping
+        // blanks independently shifts subsequent dates onto the wrong cash flows.
+        var (vals, ve) = CollectDatedCashFlowSlots(valRange);
+        var (datesRaw, de) = CollectDatedCashFlowSlots(dateRange);
         if (ve is not null) return ve;
         if (de is not null) return de;
         var cf = vals!;
         var ds = datesRaw!;
         if (cf.Count < 2) return ErrorValue.NA;
         if (cf.Count != ds.Count) return ErrorValue.Num;
+        for (int i = 0; i < cf.Count; i++)
+            if (cf[i] != 0 && ds[i] == 0) return ErrorValue.Num;
         // Excel requires at least one positive and one negative cash flow.
         bool xirrHasPositive = false, xirrHasNegative = false;
         for (int i = 0; i < cf.Count; i++)
@@ -156,7 +160,8 @@ public static partial class BuiltInFunctions
         double rate = ToNumber(rateValue);
         // Measured against Excel: XNPV(0, ...) and any negative rate are #NUM!.
         if (!double.IsFinite(rate) || rate <= 0) return ErrorValue.Num;
-        if (RangeHasTextOrBoolean(valRange) || RangeHasTextOrBoolean(dateRange)) return ErrorValue.Value;
+        // Unlike XIRR, XNPV requires numeric entries at every position.
+        if (RangeHasNonNumericSlot(valRange) || RangeHasNonNumericSlot(dateRange)) return ErrorValue.Num;
 
         var (valueCount, valueError) = CountRangeNumbers(valRange);
         if (valueError is not null) return valueError;
@@ -245,7 +250,28 @@ public static partial class BuiltInFunctions
         return true;
     }
 
-    /// <summary>True when the range holds a text or boolean cell (Excel answers #VALUE! for these in XIRR/XNPV/FVSCHEDULE).</summary>
+    // Keep blanks in place so dates remain paired with their corresponding cash flows.
+    private static (List<double>?, ErrorValue?) CollectDatedCashFlowSlots(RangeValue range)
+    {
+        var values = new List<double>();
+        foreach (var cell in range.Flatten())
+        {
+            switch (cell)
+            {
+                case ErrorValue error: return (null, error);
+                case NumberValue number: values.Add(number.Value); break;
+                case DateTimeValue date: values.Add(date.Value); break;
+                case BlankValue: values.Add(0); break;
+                default: return (null, ErrorValue.Value);
+            }
+        }
+        return (values, null);
+    }
+
+    private static bool RangeHasNonNumericSlot(RangeValue range) =>
+        range.Flatten().Any(cell => cell is not (NumberValue or DateTimeValue or ErrorValue));
+
+    /// <summary>True when the range holds a text or boolean cell.</summary>
     private static bool RangeHasTextOrBoolean(RangeValue range)
     {
         for (int r = 0; r < range.RowCount; r++)

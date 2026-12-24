@@ -141,6 +141,14 @@ public sealed partial class FormulaEvaluator
             return true;
         }
 
+        // XNPV requires a numeric value at every position; the general-purpose
+        // numeric cursor otherwise skips blanks and text independently.
+        if (HasNonNumericDirectRangeSlot(values, context) || HasNonNumericDirectRangeSlot(dates, context))
+        {
+            result = ErrorValue.Num;
+            return true;
+        }
+
         try
         {
             result = EvaluateXnpvDirectRanges(rate, values, dates, context);
@@ -431,6 +439,19 @@ public sealed partial class FormulaEvaluator
         }
 
         error = ErrorValue.Value;
+        return false;
+    }
+
+    private static bool HasNonNumericDirectRangeSlot(DirectRangeCursor cursor, IEvalContext context)
+    {
+        for (var row = cursor.StartRow; row <= cursor.EndRow; row++)
+            for (var col = cursor.StartCol; col <= cursor.EndCol; col++)
+            {
+                var value = cursor.SheetName is null
+                    ? context.GetCellValue(row, col)
+                    : context.GetCellValue(cursor.SheetName, row, col);
+                if (value is not (NumberValue or DateTimeValue)) return true;
+            }
         return false;
     }
 
