@@ -93,44 +93,30 @@ internal static class ChartSeriesValuePreservation
             var updateLabels = chart.Source!.SeriesValuesIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSeriesValues(chart);
             for (var i = 0; i < series.Count; i++)
             {
-                var reference = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"))
-                    ?.Element(C + "numRef");
-                if (reference?.Element(C + "f") is not { } formula)
+                if (!UpdateNumbers(series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val")),
+                    chart.Series[i].Values, mapped, edits, valueFormulas))
                     return false;
-                valueFormulas.Add(formula);
-                var cache = reference?.Element(C + "numCache");
-                var points = cache?.Elements(C + "pt").ToArray() ?? [];
-                var values = chart.Series[i].Values;
-                if (points.Length != values.Count || !TryRange((string?)reference?.Element(C + "f"), out var cells)
-                    || cells.Count != values.Count)
-                    return false;
-                var seen = new HashSet<int>();
-                foreach (var point in points)
-                {
-                    if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                        || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
-                        || point.Element(C + "v") is not { } value)
-                        return false;
-                    var key = cells[index];
-                    var desired = new CellValue(values[index], null);
-                    if (mapped.TryGetValue(key, out var existing) && existing != desired)
-                        return false;
-                    mapped[key] = desired;
-                    var text = values[index].ToString("R", CultureInfo.InvariantCulture);
-                    if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old)
-                        && old == values[index])
-                        continue;
-                    edits[key] = desired;
-                    value.Value = text;
-                }
             }
             if (updateLabels)
             {
-                if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble || chart.CategoryParentLevels.Count > 0)
+                if (chart.CategoryParentLevels.Count > 0)
                     return false;
+                var numericX = chart.Kind is ChartKind.Scatter or ChartKind.Bubble;
+                var xValues = new List<double>();
+                if (numericX)
+                {
+                    foreach (var category in chart.Categories)
+                    {
+                        if (!double.TryParse(category, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) || !double.IsFinite(x))
+                            return false;
+                        xValues.Add(x);
+                    }
+                }
                 for (var i = 0; i < series.Count; i++)
                 {
-                    if (!UpdateStrings(series[i].Element(C + "cat"), chart.Categories, mapped, edits, valueFormulas))
+                    if (numericX
+                        ? !UpdateNumbers(series[i].Element(C + "xVal"), xValues, mapped, edits, valueFormulas)
+                        : !UpdateStrings(series[i].Element(C + "cat"), chart.Categories, mapped, edits, valueFormulas))
                         return false;
                     var title = series[i].Element(C + "tx");
                     if (chart.Series[i].Name is not { } name)
@@ -157,6 +143,37 @@ internal static class ChartSeriesValuePreservation
         {
             return false;
         }
+    }
+
+    private static bool UpdateNumbers(XElement? source, IReadOnlyList<double> values,
+        Dictionary<(string Sheet, string Cell), CellValue> mapped, Dictionary<(string Sheet, string Cell), CellValue> edits,
+        HashSet<XElement> formulas)
+    {
+        var reference = source?.Element(C + "numRef");
+        var formula = reference?.Element(C + "f");
+        var points = reference?.Element(C + "numCache")?.Elements(C + "pt").ToArray() ?? [];
+        if (formula is null || points.Length != values.Count || !TryRange(formula.Value, out var cells)
+            || cells.Count != values.Count)
+            return false;
+        formulas.Add(formula);
+        var seen = new HashSet<int>();
+        foreach (var point in points)
+        {
+            if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
+                || point.Element(C + "v") is not { } value)
+                return false;
+            var key = cells[index];
+            var desired = new CellValue(values[index], null);
+            if (mapped.TryGetValue(key, out var existing) && existing != desired)
+                return false;
+            mapped[key] = desired;
+            if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == values[index])
+                continue;
+            edits[key] = desired;
+            value.Value = values[index].ToString("R", CultureInfo.InvariantCulture);
+        }
+        return true;
     }
 
     private static bool UpdateStrings(XElement? source, IReadOnlyList<string> values,
