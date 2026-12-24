@@ -5088,6 +5088,41 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildScenePlan_OfPiePercentSplitIncludesExactThreshold()
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1, 1, 2 });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = OfPieType.Pie,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 25
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(OfPieType.Pie)]
+    [InlineData(OfPieType.Bar)]
+    public void BuildScenePlan_OfPiePercentSplitNormalizesExtremeFiniteWeights(OfPieType secondaryType)
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1e308, 1e308, 1e307, null, 0, -1, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = secondaryType,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 10
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        if (secondaryType == OfPieType.Pie)
+            scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(2);
+        else
+            scene.Rectangles.Select(bar => bar.CategoryIndex).Should().Equal(2);
+    }
+
+    [Fact]
     public void BuildScenePlan_OfPieSeriesLines_StaysEmptyWhenFlagIsOmitted_AndSupportsBarSecondary()
     {
         var series = new ChartSeries { Name = "Share" };

@@ -8318,14 +8318,14 @@ public static partial class ChartRenderPlanner
         ChartShape chart,
         IReadOnlyList<(int PointIndex, double Value)> values)
     {
-        double total = values.Sum(value => value.Value);
+        var (weightScale, scaledTotal) = ResolvePieWeights(values);
         var selected = chart.OfPieSplitType switch
         {
             OfPieSplitType.Position => values
                 .TakeLast(Math.Clamp((int)Math.Round(chart.OfPieSplitPosition ?? 2), 1, values.Count - 1))
                 .Select(value => value.PointIndex),
             OfPieSplitType.Percent => values
-                .Where(value => value.Value / total * 100.0 <= Math.Clamp(chart.OfPieSplitPosition ?? 10, 0, 100))
+                .Where(value => (value.Value / weightScale) / scaledTotal * 100.0 <= Math.Clamp(chart.OfPieSplitPosition ?? 10, 0, 100))
                 .Select(value => value.PointIndex),
             OfPieSplitType.Value => values
                 .Where(value => value.Value <= Math.Max(0, chart.OfPieSplitPosition ?? 0))
