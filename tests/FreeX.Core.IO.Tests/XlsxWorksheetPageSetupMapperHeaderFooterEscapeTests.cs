@@ -56,4 +56,14 @@ public sealed class XlsxWorksheetPageSetupMapperHeaderFooterEscapeTests
 
         result.Should().Be("Page &P of &N");
     }
+
+    [Fact]
+    public void HeaderFooterText_PreservesQuotedFontNamesWhileTranslatingFields()
+    {
+        const string raw = "&\"AT&T,Regular\"Page &P";
+        const string friendly = "&\"AT&T,Regular\"Page &[Page]";
+
+        XlsxWorksheetPageSetupMapper.FromHeaderFooterText(raw).Should().Be(friendly);
+        XlsxWorksheetPageSetupMapper.ToHeaderFooterText(friendly).Should().Be(raw);
+    }
 }
