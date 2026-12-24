@@ -7219,7 +7219,7 @@ public sealed partial class MainWindow : Window,
         if (_notesRefreshing)
             return;
         if (NormalizeNotesText(PresentationNotesPaneSession.FormatText(Editor.CurrentSlideNotes))
-            == NormalizeNotesText(_notesBox.Text))
+            == NormalizeNotesText(_notesBox.Text ?? string.Empty))
         {
             if (!preserveSelectionOnNoChange)
                 _notesSelectionBeforeEdit = null;
@@ -7288,7 +7288,7 @@ public sealed partial class MainWindow : Window,
     }
 
     private void CaptureNotesSelectionBeforeEdit() =>
-        _notesSelectionBeforeEdit = (Editor.CurrentSlide, _notesBox.Text, _notesBox.SelectionStart, _notesBox.SelectionEnd);
+        _notesSelectionBeforeEdit = (Editor.CurrentSlide, _notesBox.Text ?? string.Empty, _notesBox.SelectionStart, _notesBox.SelectionEnd);
 
     private bool TryApplyCurrentSlideNotesTextFormat(TableCellTextFormatKind kind)
     {

@@ -39,7 +39,14 @@ internal static class SpeakerNotesTextEditPlanner
             return null;
         if (SplitsCrLf(before, offset) || SplitsCrLf(before, offset + removed)
             || SplitsCrLf(after, offset) || SplitsCrLf(after, offset + added))
-            return null;
+        {
+            // Native controls may report offsets in their LF-normalized projection.
+            var normalizedBefore = Normalize(before);
+            var normalizedAfter = Normalize(after);
+            if (normalizedBefore == before && normalizedAfter == after)
+                return null;
+            return DescribeNativeChange(normalizedBefore, normalizedAfter, offset, removed, added);
+        }
         var prefix = Normalize(before[..offset]);
         var removedText = Normalize(before.Substring(offset, removed));
         var insertedText = Normalize(after.Substring(offset, added));
@@ -124,8 +131,25 @@ internal static class SpeakerNotesTextEditPlanner
         var sourceEnd = right == previous.Length ? original.Length : previous[right];
         if (sourceEnd < sourceStart || edit.Inserted == 0)
             return result;
+        var richSpans = RichSpans(originalBody);
         var recovered = MatchRich(original.Substring(sourceStart, sourceEnd - sourceStart),
-            after.Substring(edit.Start, edit.Inserted), RichSpans(originalBody), sourceStart);
+            after.Substring(edit.Start, edit.Inserted), richSpans, sourceStart);
+        // A replacement may coincidentally share letters with a deleted link. Only
+        // recover a rich run when its entire text survived contiguously.
+        foreach (var span in richSpans)
+        {
+            var start = span.Start - sourceStart;
+            if (start < 0 || start > sourceEnd - sourceStart - span.Length)
+                continue;
+            var target = Array.IndexOf(recovered, start);
+            var whole = target >= 0 && target <= recovered.Length - span.Length;
+            for (var i = 0; whole && i < span.Length; i++)
+                whole = recovered[target + i] == start + i;
+            if (!whole)
+                for (var i = 0; i < recovered.Length; i++)
+                    if (recovered[i] >= start && recovered[i] < start + span.Length)
+                        recovered[i] = -1;
+        }
         for (var i = 0; i < recovered.Length; i++)
             if (recovered[i] >= 0)
                 result[edit.Start + i] = sourceStart + recovered[i];

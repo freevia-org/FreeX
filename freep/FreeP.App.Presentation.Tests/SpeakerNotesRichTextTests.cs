@@ -36,9 +36,9 @@ public sealed class SpeakerNotesRichTextTests
         var session = CreateSession();
         session.SetCurrentSlideNotesText("Changed link 7 x+1 afterward");
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
-        runs.Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://example.com/");
-        runs.Single(r => r.Field is not null).Field!.FieldType.Should().Be("slidenum");
-        runs.Single(r => r.Math is not null).Text.Should().Be("x+1");
+        runs.Single(r => r.Hyperlink != null).Hyperlink!.Url.Should().Be("https://example.com/");
+        runs.Single(r => r.Field != null).Field!.FieldType.Should().Be("slidenum");
+        runs.Single(r => r.Math != null).Text.Should().Be("x+1");
 
         session.Undo();
         session.CurrentSlideNotes!.Paragraphs.Single().Runs[0].Text.Should().Be("Before ");
@@ -47,9 +47,9 @@ public sealed class SpeakerNotesRichTextTests
         PptxPackageWriter.Write(session.Presentation, stream);
         stream.Position = 0;
         var reopened = PptxPackageReader.Read(stream).Slides[0].Notes!.Paragraphs.Single().Runs;
-        reopened.Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://example.com/");
-        reopened.Single(r => r.Field is not null).Field!.FieldType.Should().Be("slidenum");
-        reopened.Single(r => r.Math is not null).Text.Should().Be("x+1");
+        reopened.Single(r => r.Hyperlink != null).Hyperlink!.Url.Should().Be("https://example.com/");
+        reopened.Single(r => r.Field != null).Field!.FieldType.Should().Be("slidenum");
+        reopened.Single(r => r.Math != null).Text.Should().Be("x+1");
     }
 
     [Fact]
@@ -61,12 +61,12 @@ public sealed class SpeakerNotesRichTextTests
         session.SetCurrentSlideNotesText("New Before \uFFFCLink".Replace("Link", "link", StringComparison.Ordinal) + " 7 x+1 after");
         session.SetCurrentSlideNotesText("New Before \uFFFClink 7 x+1 after!");
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
-        runs.Count(r => r.InlineTable is not null).Should().Be(1);
-        runs.Single(r => r.InlineTable is not null).Text.Should().Be("\uFFFC");
+        runs.Count(r => r.InlineTable != null).Should().Be(1);
+        runs.Single(r => r.InlineTable != null).Text.Should().Be("\uFFFC");
         PptxSaveWarnings.Describe(session.Presentation).Should()
             .Contain(message => message.Contains("Inline objects in speaker notes"));
         session.Undo();
-        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Count(r => r.InlineTable is not null).Should().Be(1);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Count(r => r.InlineTable != null).Should().Be(1);
     }
 
     [Fact]
@@ -75,9 +75,9 @@ public sealed class SpeakerNotesRichTextTests
         var session = CreateSession();
         session.SetCurrentSlideNotesText("Before link 88 x+1 after");
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
-        runs.Should().NotContain(r => r.Field is not null);
-        runs.Should().ContainSingle(r => r.Hyperlink is not null);
-        runs.Should().ContainSingle(r => r.Math is not null);
+        runs.Should().NotContain(r => r.Field != null);
+        runs.Should().ContainSingle(r => r.Hyperlink != null);
+        runs.Should().ContainSingle(r => r.Math != null);
     }
 
     [Fact]
@@ -87,10 +87,10 @@ public sealed class SpeakerNotesRichTextTests
         session.SetCurrentSlideNotesText("New paragraph.\r\nBefore link 7 x+1 after");
         var paragraphs = session.CurrentSlideNotes!.Paragraphs;
         paragraphs.Should().HaveCount(2);
-        paragraphs[0].Runs.Should().NotContain(r => r.Hyperlink is not null);
-        paragraphs[1].Runs.Should().ContainSingle(r => r.Hyperlink is not null);
-        paragraphs[1].Runs.Should().ContainSingle(r => r.Field is not null);
-        paragraphs[1].Runs.Should().ContainSingle(r => r.Math is not null);
+        paragraphs[0].Runs.Should().NotContain(r => r.Hyperlink != null);
+        paragraphs[1].Runs.Should().ContainSingle(r => r.Hyperlink != null);
+        paragraphs[1].Runs.Should().ContainSingle(r => r.Field != null);
+        paragraphs[1].Runs.Should().ContainSingle(r => r.Math != null);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class SpeakerNotesRichTextTests
         session.SetCurrentSlideNotesText("Before liXnk 7 x+1 after");
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
         runs.Single(r => r.Text == "X").Hyperlink.Should().BeNull();
-        runs.Should().ContainSingle(r => r.Field is not null);
+        runs.Should().ContainSingle(r => r.Field != null);
         string.Concat(runs.Select(r => r.Text)).Should().Be("Before liXnk 7 x+1 after");
     }
 
@@ -143,7 +143,7 @@ public sealed class SpeakerNotesRichTextTests
         PptxPackageWriter.Write(session.Presentation, stream);
         stream.Position = 0;
         var runs = PptxPackageReader.Read(stream).Slides[0].Notes!.Paragraphs.Single().Runs;
-        runs.Single(r => r.Hyperlink is not null).Hyperlink!.Url.Should().Be("https://second.example/");
+        runs.Single(r => r.Hyperlink != null).Hyperlink!.Url.Should().Be("https://second.example/");
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public sealed class SpeakerNotesRichTextTests
         var pane = new PresentationNotesPaneSession(() => session);
         pane.ApplyText("New Before first\nsecond after", 4);
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
-        runs.Single(r => r.Field is not null).Text.Should().Be("first\nsecond");
+        runs.Single(r => r.Field != null).Text.Should().Be("first\nsecond");
     }
 
     [Theory]
@@ -354,16 +354,16 @@ public sealed class SpeakerNotesRichTextTests
         pane.ApplyText(original.Insert(at, "X"), at + 1);
         pane.ApplyText(original, at);
         var runs = session.CurrentSlideNotes!.Paragraphs.Single().Runs;
-        runs.Should().ContainSingle(r => r.Field is not null);
-        runs.Should().ContainSingle(r => r.Math is not null);
+        runs.Should().ContainSingle(r => r.Field != null);
+        runs.Should().ContainSingle(r => r.Math != null);
         session.Undo();
-        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Should().ContainSingle(r => r.Field is not null);
+        session.CurrentSlideNotes!.Paragraphs.Single().Runs.Should().ContainSingle(r => r.Field != null);
         session.Redo();
         using var stream = new MemoryStream();
         PptxPackageWriter.Write(session.Presentation, stream);
         stream.Position = 0;
         var reopened = PptxPackageReader.Read(stream).Slides[0].Notes!.Paragraphs.Single().Runs;
-        reopened.Single(r => r.Field is not null).Text.Should().Be("123");
-        reopened.Single(r => r.Math is not null).Text.Should().Be("x+1");
+        reopened.Single(r => r.Field != null).Text.Should().Be("123");
+        reopened.Single(r => r.Math != null).Text.Should().Be("x+1");
     }
 }

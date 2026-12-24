@@ -8228,7 +8228,7 @@ public sealed class MainWindowHeadlessTests : IDisposable
             box.Text = "Stale edit from first slide";
             typeof(MainWindow).GetMethod("ApplyNotesTextEdit",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .Invoke(window, null);
+                .Invoke(window, new object[] { false });
 
             PresentationNotesPaneSession.FormatText(window.Editor.CurrentSlideNotes)
                 .Should().Be("Second slide notes");
