@@ -10,6 +10,7 @@ public sealed class WindowsRecordingCaptureBackend : ISlideShowRecordingCaptureB
 
     private readonly WindowsRecordingHostMetadata _metadata;
     private readonly IWindowsRecordingCaptureEngine _captureEngine;
+    private readonly Dictionary<(SlideShowRecordingMediaArtifactKind Kind, int SlideIndex), string> _startFailures = new();
 
     public WindowsRecordingCaptureBackend(
         WindowsRecordingHostMetadata metadata,
@@ -50,15 +51,28 @@ public sealed class WindowsRecordingCaptureBackend : ISlideShowRecordingCaptureB
         var device = AdapterReadiness.Devices.First(device =>
             device.Kind == artifact.DeviceKind &&
             device.IsAvailable);
-        _captureEngine.BeginCapture(new WindowsRecordingCaptureStartRequest(
-            device,
-            request.SlideIndex,
-            request.StartedAtUtc,
-            SlideShowRecordingMediaArtifactPolicy.NormalizePackagePath(
-                request.Kind,
-                _metadata.PackageRoot,
-                request.SuggestedFileName,
-                "ppt/media/freep-recordings/windows")));
+        var key = (request.Kind, request.SlideIndex);
+        _startFailures.Remove(key);
+        try
+        {
+            _captureEngine.BeginCapture(new WindowsRecordingCaptureStartRequest(
+                device,
+                request.SlideIndex,
+                request.StartedAtUtc,
+                SlideShowRecordingMediaArtifactPolicy.NormalizePackagePath(
+                    request.Kind,
+                    _metadata.PackageRoot,
+                    request.SuggestedFileName,
+                    "ppt/media/freep-recordings/windows")));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _startFailures[key] = WindowsRecordingCaptureStatus.InitializationFailure(
+                _metadata.AdapterName,
+                artifact.DeviceKind == SlideShowRecordingCaptureDeviceKind.Camera ? "camera" : "microphone",
+                device.DisplayName,
+                ex);
+        }
     }
 
     public SlideShowRecordingCaptureResult CompleteCapture(SlideShowRecordingCaptureRequest request)
@@ -69,6 +83,9 @@ public sealed class WindowsRecordingCaptureBackend : ISlideShowRecordingCaptureB
             return SlideShowRecordingCaptureResult.Deferred($"{_metadata.AdapterName}: {AdapterReadiness.UnavailableReason}");
         if (!SlideShowRecordingMediaArtifactPolicy.CanCapture(artifact, AdapterReadiness))
             return SlideShowRecordingCaptureResult.Deferred($"{_metadata.AdapterName}: {AdapterReadiness.UnavailableReason}");
+
+        if (_startFailures.Remove((request.Kind, request.SlideIndex), out var failure))
+            return SlideShowRecordingCaptureResult.Deferred(failure);
 
         var device = AdapterReadiness.Devices.First(device =>
             device.Kind == artifact.DeviceKind &&
