@@ -2698,7 +2698,10 @@ public sealed partial class MainWindow
                 DrawingShapeTextHAlign.Right => TextAlignment.Right,
                 _ => TextAlignment.Left
             };
-            text.TextWrapping = TextWrapping.Wrap;
+            // A transparent selection layer must avoid Avalonia's wrapping loop for explicit line
+            // breaks in mixed-direction shape text. The shape visual remains responsible for wrapping.
+            text.TextWrapping = instruction.SearchOnly && instruction.Text.Contains('\n')
+                ? TextWrapping.NoWrap : TextWrapping.Wrap;
             text.Width = Math.Max(0, instruction.Width);
             foreach (var inline in paragraph.Inlines)
             {
