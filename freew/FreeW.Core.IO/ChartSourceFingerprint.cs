@@ -24,6 +24,16 @@ internal static class ChartSourceFingerprint
         return Compute(copy);
     }
 
+    public static string ComputeWithoutSeriesValues(Chart chart)
+    {
+        var copy = chart.Clone();
+        copy.Source = null;
+        copy.WidthPt = copy.HeightPt = 0;
+        foreach (var series in copy.Series)
+            series.Values.Clear();
+        return Compute(copy);
+    }
+
     public static PreservedDrawing? OriginalDrawing(Chart? chart)
     {
         if (chart?.Source is not { } source)
@@ -31,7 +41,9 @@ internal static class ChartSourceFingerprint
         if (source.Fingerprint == Compute(chart))
             return source.Drawing;
         if (source.SizeIndependentFingerprint != ComputeWithoutSize(chart)
-            || !double.IsFinite(chart.WidthPt) || !double.IsFinite(chart.HeightPt)
+            && source.SeriesValuesIndependentFingerprint != ComputeWithoutSeriesValues(chart)
+            || !double.IsFinite(chart.WidthPt)
+            || !double.IsFinite(chart.HeightPt)
             || chart.WidthPt <= 0 || chart.HeightPt <= 0
             || chart.WidthPt > long.MaxValue / 12700.0 || chart.HeightPt > long.MaxValue / 12700.0)
             return null;
@@ -49,7 +61,9 @@ internal static class ChartSourceFingerprint
         return source.Drawing with { Xml = drawing.ToString(SaveOptions.DisableFormatting) };
     }
 
-    public static bool CanPreserve(Chart chart, IReadOnlyList<PreservedPart> parts) =>
+    public static bool CanPreserve(Chart chart, IReadOnlyList<PreservedPart> parts, IReadOnlyList<PreservedPart> originalParts) =>
         OriginalDrawing(chart) is { } drawing && drawing.References.All(reference =>
-            parts.Any(part => part.PartName == reference.PreservedPartName && part.RelationshipType is not null));
+            parts.Any(part => part.PartName == reference.PreservedPartName && part.RelationshipType is not null))
+        && (chart.Source!.SizeIndependentFingerprint == ComputeWithoutSize(chart)
+            || ChartSeriesValuePreservation.WasUpdated(chart, parts, originalParts));
 }
