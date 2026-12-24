@@ -370,7 +370,7 @@ public sealed partial class MainWindow : Window,
     private readonly SlideShowCustomShowDragTracker _slideSorterDrag = new();
 
     private bool _notesRefreshing;
-    private (string Text, int Start, int End)? _notesSelectionBeforeEdit;
+    private (Slide? Slide, string Text, int Start, int End)? _notesSelectionBeforeEdit;
     private bool _slidePaneRefreshing;
     private bool _restoreSlidePaneFocusAfterRefresh;
     private sealed record SlidePaneSectionHeaderTag(string SectionId, int SectionIndex);
@@ -7227,7 +7227,7 @@ public sealed partial class MainWindow : Window,
         RecordStartupObservation("notes-text-changed");
         var selection = _notesSelectionBeforeEdit;
         _notesSelectionBeforeEdit = null;
-        var result = selection is { } edit
+        var result = selection is { } edit && ReferenceEquals(edit.Slide, Editor.CurrentSlide)
             ? _notesPaneSession.ApplySelectionText(_notesBox.Text, edit.Text, edit.Start, edit.End)
             : _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex);
         LastNotesPagePreviewPlan = result.Plan.Preview;
@@ -7281,7 +7281,7 @@ public sealed partial class MainWindow : Window,
     }
 
     private void CaptureNotesSelectionBeforeEdit() =>
-        _notesSelectionBeforeEdit = (_notesBox.Text, _notesBox.SelectionStart, _notesBox.SelectionEnd);
+        _notesSelectionBeforeEdit = (Editor.CurrentSlide, _notesBox.Text, _notesBox.SelectionStart, _notesBox.SelectionEnd);
 
     private bool TryApplyCurrentSlideNotesTextFormat(TableCellTextFormatKind kind)
     {
