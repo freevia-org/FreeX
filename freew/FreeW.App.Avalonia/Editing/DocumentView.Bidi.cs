@@ -251,15 +251,18 @@ public sealed partial class DocumentView
         if (delta is not (-1 or 1)) return false;
         if (!TryGetCaretRect(out var caretRect)) return false;
         var cell = _cellCaret;
+        var rotated = TryGetRotatedCellPlacement(out var placement);
+        var caretX = rotated ? placement.CaretX : caretRect.X;
+        var lineY = rotated ? placement.Y : caretRect.Y;
         bool OnLine(PlacedChar p) => p.Block == _caret.Block && !p.IsTextElementContinuation
-            && Math.Abs(p.Y - caretRect.Y) < 0.5
+            && Math.Abs(p.Y - lineY) < 0.5
             && (cell is { } cc
                 ? p.IsCell && p.CellRow == cc.Row && p.CellCol == cc.Col && p.CellParaIdx == cc.ParaIdx
                 : !p.IsCell);
         var line = _placed.Where(OnLine).ToArray();
         if (!line.Any(p => p.IsBidiGlyph)) return false;
-        var candidates = line.Where(p => delta < 0 ? p.CaretX < caretRect.X - 0.1 : p.CaretX > caretRect.X + 0.1)
-            .OrderBy(p => Math.Abs(p.CaretX - caretRect.X)).ToArray();
+        var candidates = line.Where(p => delta < 0 ? p.CaretX < caretX - 0.1 : p.CaretX > caretX + 0.1)
+            .OrderBy(p => Math.Abs(p.CaretX - caretX)).ToArray();
         if (candidates.Length == 0)
         {
             var paragraph = cell is { } cc ? GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)
