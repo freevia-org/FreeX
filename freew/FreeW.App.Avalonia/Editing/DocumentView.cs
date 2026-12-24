@@ -3772,8 +3772,8 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// Word's Go To "Document start" / "Document end": collapses the selection onto the first (or last)
-    /// paragraph's edge, as the WPF host does by setting the caret to ContentStart / ContentEnd, and
-    /// scrolls the caret into view. Returns false when the document has no paragraph block.
+    /// editable paragraph's edge, as the WPF host does by setting the caret to ContentStart / ContentEnd.
+    /// Scrolls the caret into view. Returns false when there is no editable paragraph.
     /// </summary>
     internal bool MoveCaretToDocumentEdge(bool toEnd, bool extendSelection = false)
     {
@@ -3782,10 +3782,35 @@ public sealed partial class DocumentView : Control
         for (var step = 0; step < count; step++)
         {
             var block = toEnd ? count - 1 - step : step;
-            if (_doc.Blocks[block] is not Paragraph)
-                continue;
-
-            MoveCaretToBlock(block, toEnd ? BlockLength(block) : 0);
+            if (_doc.Blocks[block] is Table table && !extendSelection)
+            {
+                var edge = DocumentTableEdge(table, toEnd);
+                if (edge is not { } target) continue;
+                var offset = toEnd ? ParaCells(target.Paragraph).Count : 0;
+                if (target.Nested)
+                {
+                    if (FindNestedParagraph(target.Paragraph, offset) is not { } nested) continue;
+                    MoveCaretToBlock(block, 0);
+                    ClearCellBlockSelection();
+                    _nestedCaret = nested;
+                    _nestedAnchor = offset;
+                    _nestedAnchorParagraph = null;
+                    _nestedBlockAnchor = null;
+                    _nestedPendingFormat = null;
+                    _nestedPreferredX = null;
+                }
+                else
+                    PlaceCaretInCell(block, target.Row, target.Column, target.ParagraphIndex, offset);
+            }
+            else if (_doc.Blocks[block] is Paragraph)
+            {
+                _nestedCaret = null;
+                _nestedBlockAnchor = null;
+                _nestedAnchorParagraph = null;
+                ClearCellBlockSelection();
+                MoveCaretToBlock(block, toEnd ? BlockLength(block) : 0);
+            }
+            else continue;
             if (anchor is { } start)
                 _selectionAnchor = start;
             Focus();
@@ -3796,6 +3821,46 @@ public sealed partial class DocumentView : Control
         }
 
         return false;
+    }
+
+    private static (Paragraph Paragraph, int Row, int Column, int ParagraphIndex, bool Nested)?
+        DocumentTableEdge(Table table, bool toEnd)
+    {
+        for (var r = 0; r < table.Rows.Count; r++)
+        {
+            var row = toEnd ? table.Rows.Count - 1 - r : r;
+            var cells = TableGridProjection.ProjectRow(table.Rows[row]).ToArray();
+            for (var c = 0; c < cells.Length; c++)
+            {
+                var cell = cells[toEnd ? cells.Length - 1 - c : c];
+                if (cell.Cell.VerticalMerge == VerticalMergeState.Continue) continue;
+                var paragraphs = CellParagraphsInOrder(cell.Cell, false, 0).ToArray();
+                if (paragraphs.Length == 0) continue;
+                var edge = paragraphs[toEnd ? paragraphs.Length - 1 : 0];
+                return (edge.Paragraph, row, cell.StartColumn, edge.Index, edge.Nested);
+            }
+        }
+        return null;
+    }
+
+    private static IEnumerable<(Paragraph Paragraph, int Index, bool Nested)> CellParagraphsInOrder(
+        TableCell cell, bool nested, int depth)
+    {
+        if (depth >= 32) yield break;
+        var tables = OrderedCellTables(cell);
+        for (var index = 0; index <= cell.Paragraphs.Count; index++)
+        {
+            foreach (var item in tables.Where(item => item.Offset == index))
+            foreach (var row in item.Table.Rows)
+            foreach (var projected in TableGridProjection.ProjectRow(row))
+            {
+                if (projected.Cell.VerticalMerge == VerticalMergeState.Continue) continue;
+                foreach (var paragraph in CellParagraphsInOrder(projected.Cell, true, depth + 1))
+                    yield return paragraph;
+            }
+            if (index < cell.Paragraphs.Count)
+                yield return (cell.Paragraphs[index], index, nested);
+        }
     }
 
     private ((int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) Start,
@@ -22885,10 +22950,17 @@ public sealed partial class DocumentView : Control
         { BeginNewEquation(); e.Handled = true; return; }
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && SelectedEquation() is not null)
         { BeginEditEquation(); e.Handled = true; return; }
-        if (HandleNestedKey(e))
-            return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (ctrl && !shift && e.Key is Key.Home or Key.End
+            && _hfCaret is null && _shapeCaret is null)
+        {
+            MoveCaretToDocumentEdge(e.Key == Key.End);
+            e.Handled = true;
+            return;
+        }
+        if (HandleNestedKey(e))
+            return;
         if (ctrl && e.Key is Key.Home or Key.End
             && _hfCaret is null && _shapeCaret is null && _cellCaret is null && _nestedCaret is null)
         {
