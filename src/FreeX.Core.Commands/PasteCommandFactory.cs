@@ -2087,7 +2087,10 @@ internal sealed class ExternalTextPasteSpecialCommand : IWorkbookCommand, IAffec
                 continue;
 
             existing.Value = result;
-            existing.FormulaText = null;
+            // Arithmetic paste keeps a destination formula live even when the clipboard is plain text.
+            existing.FormulaText = PasteSpecialCellsCommand.BuildCombinedFormula(
+                sheet.GetCell(address)?.FormulaText, sheet.GetCell(address)?.Value,
+                Cell.FromValue(sourceValue), _operation, useSourceFormula: false);
             sheet.SetCell(address, existing);
         }
 

@@ -86,10 +86,8 @@ public sealed class R34_ExternalTextPasteSpecialArraySplitGuardTests
         var outcome = command.Apply(ctx);
 
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
-        // The anchor's formula is gone -- replaced by the arithmetic-combine result (its prior raw
-        // value was Blank/0 in this synthetic setup, matching ExternalTextPasteWithOperation_OnEntireSpillRange_IsAllowed's
-        // documented "starts from Blank" behavior for this command).
-        sheet.GetCell(anchor)!.FormulaText.Should().BeNull();
+        // The arithmetic operation keeps the destination formula live even when its cache is blank.
+        sheet.GetCell(anchor)!.FormulaText.Should().Be("(SEQUENCE(3,1))+5");
         sheet.GetValue(anchor).Should().Be(new NumberValue(5));
         // The old spill must have been vacated by the anchor's own SetCell, not left dangling.
         sheet.GetValue(member).Should().Be(BlankValue.Instance);

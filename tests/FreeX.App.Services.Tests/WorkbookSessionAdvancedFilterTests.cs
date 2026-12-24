@@ -8,6 +8,40 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionAdvancedFilterTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExecuteAdvancedFilterPlan_OmittedCriteriaExtractsUniqueRecords(bool copy)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Data");
+        Set(sheet, 1, 1, "Name");
+        Set(sheet, 2, 1, "Apple");
+        Set(sheet, 3, 1, "Apple");
+        Set(sheet, 4, 1, "Pear");
+        var plan = AdvancedFilterPlanner.CreatePlan(
+            sheet.Id, "A1:A4", "", "H1",
+            copy ? AdvancedFilterOutputMode.CopyToAnotherLocation : AdvancedFilterOutputMode.FilterInPlace,
+            uniqueRecordsOnly: true).Plan!;
+        var session = CreateSession(workbook);
+
+        Assert.True(session.ExecuteAdvancedFilterPlan(plan).Success);
+        if (copy)
+        {
+            Assert.Equal(new TextValue("Name"), sheet.GetValue(1, 8));
+            Assert.Equal(new TextValue("Apple"), sheet.GetValue(2, 8));
+            Assert.Equal(new TextValue("Pear"), sheet.GetValue(3, 8));
+            Assert.Empty(sheet.FilterHiddenRows);
+        }
+        else
+            Assert.Equal(new uint[] { 3 }, sheet.FilterHiddenRows.OrderBy(row => row));
+
+        Assert.True(session.UndoLastEdit().Success);
+        Assert.Empty(sheet.FilterHiddenRows);
+        if (copy)
+            Assert.Null(sheet.GetCell(1, 8));
+    }
+
+    [Theory]
     [InlineData(null, false)]
     [InlineData("wrong", false)]
     [InlineData("secret", true)]
