@@ -1360,6 +1360,28 @@ public sealed class SmartArtEditingPlannerTests
     }
 
     [Fact]
+    public void ApplyTextPaneOutline_InsertingBeforeIdentifiedNodesPreservesTheirPictures()
+    {
+        var picture = new ImagePart { Bytes = [1, 2, 3], ContentType = "image/png" };
+        var data = MakeFlatData(SmartArtFamily.List, ("a", "Alpha"), ("b", "Beta"));
+        data.Nodes[0].Picture = picture;
+
+        var result = SmartArtEditingPlanner.ApplyTextPaneOutline(data,
+        [
+            new("Inserted", 0),
+            new("Alpha", 0, ModelId: "a"),
+            new("Beta", 0, ModelId: "b")
+        ]);
+
+        result.Applied.Should().BeTrue();
+        data.Nodes.Select(node => node.Text).Should().Equal("Inserted", "Alpha", "Beta");
+        data.Nodes.Select(node => node.ModelId).Distinct(StringComparer.OrdinalIgnoreCase).Should().HaveCount(3);
+        data.Nodes[0].Picture.Should().BeNull();
+        data.Nodes[1].ModelId.Should().Be("a");
+        data.Nodes[1].Picture.Should().BeSameAs(picture);
+    }
+
+    [Fact]
     public void ApplyTextPaneOutline_PreservesPicturePayloadsByStableNodeId()
     {
         var picture = new ImagePart { Bytes = [0x89, 0x50, 0x4E, 0x47], ContentType = "image/png" };
