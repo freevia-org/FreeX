@@ -16879,7 +16879,8 @@ public sealed partial class DocumentView : Control
         }
         else if (_selectedInlineObject is { } inline)
         {
-            context.DrawRectangle(null, FloatSelectionPen, inline.Rect);
+            var (angle, flipH, flipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
+            DrawObjectSelectionOutline(context, inline.Rect, angle, flipH, flipV);
         }
 
         // AV-HFEDIT: the header/footer caret renders independently of the body caret.
@@ -18059,14 +18060,20 @@ public sealed partial class DocumentView : Control
     internal static void DrawFloatingSelection(
         DrawingContext context, Rect rect, double angle, bool flipH, bool flipV)
     {
-        using (PushDrawingObjectTransform(context, rect, angle, flipH, flipV))
-            context.DrawRectangle(null, FloatSelectionPen, rect);
+        DrawObjectSelectionOutline(context, rect, angle, flipH, flipV);
 
         foreach (var (_, hRect) in HandleRects(rect, angle, flipH, flipV))
         {
             context.FillRectangle(FloatHandleFill, hRect);
             context.DrawRectangle(null, FloatHandlePen, hRect);
         }
+    }
+
+    private static void DrawObjectSelectionOutline(
+        DrawingContext context, Rect rect, double angle, bool flipH, bool flipV)
+    {
+        using (PushDrawingObjectTransform(context, rect, angle, flipH, flipV))
+            context.DrawRectangle(null, FloatSelectionPen, rect);
     }
 
     private static readonly ImmutableSolidColorBrush ShapeEditPointFill =
