@@ -131,7 +131,8 @@ public sealed partial class DocumentView
     }
 
     private sealed class TextEffectGlyphRun(RunTextEffectVisualPlan plan, IBrush fallback,
-        RunFormatting formatting, Run? source, double y, (double Top, double Bottom)? clip)
+        RunFormatting formatting, Run? source, double y, (double Top, double Bottom)? clip,
+        CellTextDirection direction = CellTextDirection.Horizontal, Point? rotationCenter = null, Rect? cellClip = null)
     {
         public RunTextEffectVisualPlan Plan { get; } = plan;
         public IBrush Fallback { get; } = fallback;
@@ -139,6 +140,9 @@ public sealed partial class DocumentView
         public Run? Source { get; } = source;
         public double Y { get; } = y;
         public (double Top, double Bottom)? Clip { get; } = clip;
+        public CellTextDirection Direction { get; } = direction;
+        public Point? RotationCenter { get; } = rotationCenter;
+        public Rect? CellClip { get; } = cellClip;
         public double Right { get; set; }
         public List<(FormattedText Text, Point Origin)> Glyphs { get; } = [];
     }
@@ -152,6 +156,8 @@ public sealed partial class DocumentView
         if (geometry.Children.Count == 0)
             return;
 
+        using var clip = run.CellClip is { } bounds ? context.PushClip(bounds) : (IDisposable?)null;
+        using var transform = PushCellTextTransform(context, run.Direction, run.RotationCenter);
         PaintTextEffectGeometry(context, run, geometry);
     }
 
