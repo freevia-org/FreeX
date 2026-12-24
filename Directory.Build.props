@@ -1,5 +1,6 @@
 <Project>
   <PropertyGroup>
+    <FluentAssertionsSkill>false</FluentAssertionsSkill>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
