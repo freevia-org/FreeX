@@ -357,12 +357,18 @@ public static class SlideShowHostPlanner
 
     public static SlideShowHostCommand PlanAdvance(
         SlideShowController controller,
-        bool stopAutoAdvance = false)
+        bool stopAutoAdvance = false) => PlanAdvanceCore(controller, stopAutoAdvance, timed: false);
+
+    public static SlideShowHostCommand PlanTimedAdvance(SlideShowController controller) =>
+        PlanAdvanceCore(controller, stopAutoAdvance: true, timed: true);
+
+    private static SlideShowHostCommand PlanAdvanceCore(
+        SlideShowController controller, bool stopAutoAdvance, bool timed)
     {
         ArgumentNullException.ThrowIfNull(controller);
 
         var hasZoomReturnPath = controller.HasZoomReturnPath;
-        var result = controller.Advance();
+        var result = timed ? controller.AdvanceSlide() : controller.Advance();
         return result switch
         {
             AdvanceResult.PlayStep play => SlideShowHostCommand.PlayStep(

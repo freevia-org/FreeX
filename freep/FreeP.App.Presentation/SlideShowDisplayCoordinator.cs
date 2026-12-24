@@ -84,6 +84,7 @@ public sealed class SlideShowDisplayCoordinator
     private long _displayVersion;
     private long? _autoAdvanceDisplayVersion;
     private TimeSpan? _autoAdvanceInterval;
+    private bool _transitionPending;
     private bool _autoAdvancePausedForBlank;
     private TimeSpan? _kioskRestartInterval;
     private bool _sessionStarted;
@@ -104,6 +105,7 @@ public sealed class SlideShowDisplayCoordinator
         var displayVersion = ++_displayVersion;
         _autoAdvanceDisplayVersion = null;
         _autoAdvanceInterval = null;
+        _transitionPending = false;
         // A fresh slide display always supersedes any timer that was paused for a
         // blanked screen -- there is nothing left to resume once the slide changes.
         _autoAdvancePausedForBlank = false;
@@ -131,10 +133,12 @@ public sealed class SlideShowDisplayCoordinator
                 var interval = TimeSpan.FromMilliseconds(Math.Max(1, advanceAfterMs));
                 _autoAdvanceDisplayVersion = displayVersion;
                 _autoAdvanceInterval = interval;
-                operations.Add(new(
-                    SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer,
-                    interval,
-                    displayVersion));
+                _transitionPending = display.Transition is not null;
+                if (!_transitionPending)
+                    operations.Add(new(
+                        SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer,
+                        interval,
+                        displayVersion));
             }
         }
 
@@ -190,7 +194,7 @@ public sealed class SlideShowDisplayCoordinator
         // the host is asked to stop the timer on blank, but a race between that request
         // and an already-queued dispatcher Tick must not be allowed to advance the slide
         // behind the blank overlay.
-        if (_closed || _autoAdvancePausedForBlank || _autoAdvanceDisplayVersion != displayVersion)
+        if (_closed || _autoAdvancePausedForBlank || _transitionPending || _autoAdvanceDisplayVersion != displayVersion)
         {
             return SlideShowDisplayRendererPlan.Empty(_displayVersion);
         }
@@ -205,6 +209,29 @@ public sealed class SlideShowDisplayCoordinator
                 new(SlideShowDisplayRendererOperationKind.StopAutoAdvanceTimer),
                 new(SlideShowDisplayRendererOperationKind.RequestAutoAdvance)
             });
+    }
+
+    public SlideShowDisplayRendererPlan PlanTransitionCompleted(long displayVersion)
+    {
+        if (_closed || !_transitionPending || _autoAdvanceDisplayVersion != displayVersion || _autoAdvanceInterval is not { } interval)
+            return SlideShowDisplayRendererPlan.Empty(_displayVersion);
+
+        _transitionPending = false;
+        if (_autoAdvancePausedForBlank)
+            return SlideShowDisplayRendererPlan.Empty(_displayVersion);
+
+        return new SlideShowDisplayRendererPlan(_displayVersion, null,
+            new SlideShowDisplayRendererOperation[]
+            {
+                new(SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer, interval, displayVersion)
+            });
+    }
+
+    public SlideShowDisplayRendererPlan HandleTransitionCompleted(long displayVersion, ISlideShowDisplayRenderer renderer)
+    {
+        var plan = PlanTransitionCompleted(displayVersion);
+        Execute(plan, renderer);
+        return plan;
     }
 
     public SlideShowDisplayRendererPlan HandleAutoAdvanceElapsed(
@@ -258,6 +285,8 @@ public sealed class SlideShowDisplayCoordinator
         }
 
         _autoAdvancePausedForBlank = false;
+        if (_transitionPending)
+            return SlideShowDisplayRendererPlan.Empty(_displayVersion);
         return new SlideShowDisplayRendererPlan(
             _displayVersion,
             null,

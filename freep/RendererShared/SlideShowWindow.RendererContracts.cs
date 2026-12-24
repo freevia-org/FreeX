@@ -36,7 +36,7 @@ public sealed partial class SlideShowWindow
     }
 
     void ISlideShowDisplayRenderer.RequestAutoAdvance() =>
-        _runtime.ExecuteAdvance(stopAutoAdvance: true);
+        _runtime.ExecuteTimedAdvance();
 
     void ISlideShowDisplayRenderer.RequestKioskRestart() => _runtime.RestartKioskShow();
 
@@ -54,7 +54,16 @@ public sealed partial class SlideShowWindow
 
     private void PlayTransition(Slide slide, SlideTransition t)
     {
-        SlideShowTransitionPlaybackCoordinator.Play(_presentation, slide, t, this);
+        var completed = CaptureTransitionCompletion();
+        var plan = SlideShowTransitionPlaybackCoordinator.Play(_presentation, slide, t, this);
+        if (plan.ActionKind == SlideShowTransitionPlaybackActionKind.ShowInstant)
+            completed();
+    }
+
+    private Action CaptureTransitionCompletion()
+    {
+        var version = _runtime.DisplayVersion;
+        return () => _runtime.HandleTransitionCompleted(version);
     }
 
     void ISlideShowTransitionPlaybackRenderer.ShowInstant(Slide slide, SlideShowTransitionPlaybackPlan plan) => ShowSlideInstant(slide);

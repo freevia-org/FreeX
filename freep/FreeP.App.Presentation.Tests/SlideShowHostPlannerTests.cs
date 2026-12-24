@@ -151,6 +151,29 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Fact]
+    public void TimedAdvance_NavigatesWithoutPlayingClickGatedAnimations()
+    {
+        var pres = MakePresentation(2);
+        pres.Slides[0].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1,
+            Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Appear,
+            Trigger = AnimationTrigger.OnClick,
+        });
+
+        var clicked = new SlideShowController(pres.Slides, startIndex: 0);
+        SlideShowHostPlanner.PlanAdvance(clicked).AdvanceResult.Should().BeOfType<AdvanceResult.PlayStep>();
+
+        var timed = new SlideShowController(pres.Slides, startIndex: 0);
+        timed.HasPendingSteps.Should().BeTrue();
+        var command = SlideShowHostPlanner.PlanTimedAdvance(timed);
+        command.AdvanceResult.Should().BeOfType<AdvanceResult.NavigateToSlide>()
+            .Which.SlideIndex.Should().Be(1);
+        timed.CurrentSlideIndex.Should().Be(1);
+    }
+
+    [Fact]
     public void ZeroAdvanceTimingSurvivesPptxAndRemainsDistinctFromManualAdvance()
     {
         var pres = MakePresentation(1);

@@ -49,8 +49,45 @@ public sealed class SlideShowDisplayCoordinatorTests
             "prepare-overlay",
             "enter-media",
             "play-transition:Fade",
-            "start-auto:00:00:02.5000000:1",
             "refresh-presenter");
+
+        renderer.Events.Clear();
+        coordinator.HandleTransitionCompleted(plan.DisplayVersion, renderer);
+        renderer.Events.Should().Equal("start-auto:00:00:02.5000000:1");
+        coordinator.HandleTransitionCompleted(plan.DisplayVersion, renderer);
+        renderer.Events.Should().Equal("start-auto:00:00:02.5000000:1");
+    }
+
+    [Fact]
+    public void TransitionCompletion_ArmsOnlyCurrentVisibleSlide()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var renderer = new RecordingRenderer();
+        var first = coordinator.Display(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 0), renderer);
+        renderer.Events.Should().NotContain(e => e.StartsWith("start-auto", StringComparison.Ordinal));
+        coordinator.PlanAutoAdvanceElapsed(first.DisplayVersion).Operations.Should().BeEmpty();
+
+        var second = coordinator.Display(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 0), renderer);
+        coordinator.PlanTransitionCompleted(first.DisplayVersion).Operations.Should().BeEmpty();
+        coordinator.PlanScreenModeChanged(isBlank: true);
+        coordinator.PlanTransitionCompleted(second.DisplayVersion).Operations.Should().BeEmpty();
+        var resumed = coordinator.PlanScreenModeChanged(isBlank: false);
+        resumed.Operations.Single().Should().Be(new SlideShowDisplayRendererOperation(
+            SlideShowDisplayRendererOperationKind.StartAutoAdvanceTimer, TimeSpan.FromMilliseconds(1), second.DisplayVersion));
+    }
+
+    [Fact]
+    public void UnblankBeforeTransitionCompletion_DoesNotStartTimerEarly()
+    {
+        var coordinator = new SlideShowDisplayCoordinator();
+        var display = coordinator.PlanDisplay(MakeDisplay(
+            transition: new SlideTransition { Kind = TransitionKind.Fade }, autoAdvanceAfterMs: 100));
+        coordinator.PlanScreenModeChanged(isBlank: true);
+        coordinator.PlanScreenModeChanged(isBlank: false).Operations.Should().BeEmpty();
+        coordinator.PlanTransitionCompleted(display.DisplayVersion).Operations.Single().Interval
+            .Should().Be(TimeSpan.FromMilliseconds(100));
     }
 
     [Fact]
