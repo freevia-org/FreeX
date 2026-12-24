@@ -14311,6 +14311,8 @@ public sealed partial class DocumentView : Control
                     for (var lineIndex = 0; lineIndex < paraLines.Count; lineIndex++)
                     {
                         var line = paraLines[lineIndex];
+                        if (line.Items.Count > 0 && line.Items[0].SourceStart >= 0)
+                            paraCharOffset = Math.Max(paraCharOffset, line.Items[0].SourceStart);
                         var position = PaintPosition(itemIndex++, ty);
                         var paintY = position.Y + (cellItems is not null && lineIndex == 0 ? paragraphSpacing.Before : 0);
                         lastPaintY = paintY;
@@ -21548,6 +21550,11 @@ public sealed partial class DocumentView : Control
         // block+glyph-offset. This is robust after model edits (which invalidate glyph offsets).
         if (_cellCaret is { } cc)
         {
+            if (TryGetRotatedCellPlacement(out var rotated))
+            {
+                rect = RotateCellTextRect(new Rect(rotated.CaretX, rotated.Y, 1.5, rotated.LineHeight), rotated);
+                return true;
+            }
             foreach (var pc in _placed)
             {
                 if (pc.Block == cc.TableBlock && pc.CellRow == cc.Row && pc.CellCol == cc.Col
@@ -31896,6 +31903,84 @@ public sealed partial class DocumentView : Control
 
     internal void MoveCaret(int delta, bool extend)
     {
+        if (delta is -1 or 1 && TryGetRotatedCellPlacement(out var placement))
+        {
+            ClearEquationSelection();
+            _pendingRunFmt = null;
+            MoveRotatedCellLine(delta * (placement.CellTextDirection == CellTextDirection.Rotate90 ? 1 : -1),
+                delta > 0, placement, extend);
+            return;
+        }
+        MoveCaretAlongText(delta, extend);
+    }
+
+    private bool TryGetRotatedCellPlacement(out PlacedChar placement)
+    {
+        if (_cellCaret is { } cell)
+        {
+            PlacedChar? trailing = null;
+            foreach (var glyph in _placed)
+            {
+                if (glyph.Block == cell.TableBlock && glyph.CellRow == cell.Row && glyph.CellCol == cell.Col
+                    && glyph.CellParaIdx == cell.ParaIdx && glyph.CellTextRotationCenter is not null
+                    && !glyph.IsTextElementContinuation)
+                {
+                    if (glyph.CellParaOffset == cell.Offset)
+                    {
+                        placement = glyph;
+                        return true;
+                    }
+                    if (!glyph.Sentinel && glyph.CellParaOffset + (glyph.TextElement?.Length ?? 1) == cell.Offset)
+                        trailing = glyph;
+                }
+            }
+            if (trailing is { } last)
+            {
+                placement = last with
+                {
+                    X = last.IsRightToLeft ? last.X : last.X + last.W,
+                    W = 0, IsRightToLeft = false, CellParaOffset = cell.Offset
+                };
+                return true;
+            }
+        }
+        placement = default;
+        return false;
+    }
+
+    private void MoveRotatedCellLine(int lineDirection, bool nextCell, PlacedChar current, bool extend)
+    {
+        var candidates = _placed.Where(p => p.Block == current.Block && p.CellRow == current.CellRow
+            && p.CellCol == current.CellCol && !p.IsTextElementContinuation
+            && (lineDirection > 0 ? p.Y > current.Y + 0.5 : p.Y < current.Y - 0.5)).ToArray();
+        if (candidates.Length == 0)
+        {
+            if (_cellCaret is { } cell)
+            {
+                var navigation = _editingSession.Interaction.NavigateTableTab(ToPortableCaret(cell), nextCell);
+                if (navigation.Handled && !navigation.AppendTableRow && navigation.TableCaret is not null)
+                    ApplyCaretNavigation(navigation, extend);
+            }
+            return;
+        }
+
+        var targetY = lineDirection > 0 ? candidates.Min(p => p.Y) : candidates.Max(p => p.Y);
+        var line = candidates.Where(p => Math.Abs(p.Y - targetY) < 0.5);
+        var stops = line.SelectMany(p => p.Sentinel
+            ? new[] { (X: p.CaretX, Offset: p.CellParaOffset, Para: p.CellParaIdx) }
+            : new[]
+            {
+                (X: p.CaretX, Offset: p.CellParaOffset, Para: p.CellParaIdx),
+                (X: p.IsRightToLeft ? p.X : p.X + p.W,
+                    Offset: p.CellParaOffset + (p.TextElement?.Length ?? 1), Para: p.CellParaIdx)
+            });
+        var target = stops.OrderBy(stop => Math.Abs(stop.X - current.CaretX)).First();
+        ApplyCaretNavigation(new DocumentCaretNavigationResult(default,
+            new DocumentTableCaretPosition(current.Block, current.CellRow, current.CellCol, target.Para, target.Offset)), extend);
+    }
+
+    private void MoveCaretAlongText(int delta, bool extend)
+    {
         ClearEquationSelection();
         if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
         {
@@ -32037,7 +32122,9 @@ public sealed partial class DocumentView : Control
                 && (cell is { } activeCell
                     ? g.CellRow == activeCell.Row && g.CellCol == activeCell.Col && g.CellParaIdx == activeCell.ParaIdx
                     : !g.IsCell)
-                && Math.Abs(g.Y - caretRect.Y) < 0.5
+                && (g.CellTextRotationCenter is not null
+                    ? Math.Abs(g.Y + g.LineHeight / 2 - UnrotateCellTextPoint(caretRect.Center, g).Y) < 0.5
+                    : Math.Abs(g.Y - caretRect.Y) < 0.5)
                 && !g.IsTextElementContinuation && (g.Sentinel || g.W > 0)).ToArray();
             if (line.Length > 0)
             {
@@ -32052,7 +32139,7 @@ public sealed partial class DocumentView : Control
                     : CurrentLength();
                 target = Math.Clamp(target, 0, limit);
                 var x = toStart || glyph.Sentinel ? glyph.CaretX : glyph.IsRightToLeft ? glyph.X : glyph.X + glyph.W;
-                edgeRect = new Rect(x, glyph.Y, 1.5, glyph.LineHeight);
+                edgeRect = RotateCellTextRect(new Rect(x, glyph.Y, 1.5, glyph.LineHeight), glyph);
             }
         }
         if (extend)
@@ -32080,6 +32167,11 @@ public sealed partial class DocumentView : Control
     private void MoveCaretVertical(int direction, bool extend)
     {
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
+        if (TryGetRotatedCellPlacement(out var placement))
+        {
+            MoveCaretAlongText(direction * (placement.CellTextDirection == CellTextDirection.Rotate90 ? -1 : 1), extend);
+            return;
+        }
         if (!TryGetCaretRect(out var rect))
             return;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);
