@@ -25805,7 +25805,7 @@ public sealed partial class DocumentView : Control
                 .OfType<Table>().Any(table => !CanDeleteWholeBodyTableSelection(table))) return;
             if (TrackChangesEnabled)
             {
-                if (!_editingSession.Body.TryDeleteTableBoundarySelectionAsRevision(
+                if (!_editingSession.TryDeleteTableBoundarySelectionAsRevision(
                         CurrentBodyTextRange(), out var tracked)) return;
                 MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
                 if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
