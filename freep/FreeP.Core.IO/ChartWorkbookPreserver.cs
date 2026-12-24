@@ -47,7 +47,7 @@ internal static class ChartWorkbookPreserver
 
             foreach (var series in chartDoc.Descendants(C + "ser"))
             {
-                if (!int.TryParse((string?)series.Element(C + "idx")?.Attribute("val"), out int index) ||
+                if (!int.TryParse((string?)series.Element(C + "idx")?.Attribute("val"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) ||
                     index < 0 || index >= chart.Series.Count)
                     return false;
                 var modelSeries = chart.Series[index];
@@ -144,7 +144,7 @@ internal static class ChartWorkbookPreserver
                     var rows = new Dictionary<int, XElement>();
                     foreach (var row in data.Elements(S + "row"))
                     {
-                        if (!int.TryParse((string?)row.Attribute("r"), out int n) || !rows.TryAdd(n, row))
+                        if (!int.TryParse((string?)row.Attribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || !rows.TryAdd(n, row))
                             return false;
                     }
                     var existing = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
@@ -205,6 +205,7 @@ internal static class ChartWorkbookPreserver
                 {
                     zip.GetEntry(path)!.Delete();
                     using var stream = zip.CreateEntry(path, CompressionLevel.Optimal).Open();
+                    Free.Shared.IO.XmlTextSanitizer.SanitizeInPlace(sheet);
                     sheet.Save(stream, SaveOptions.DisableFormatting);
                 }
                 if (cells.Values.Any(c => c.Before != c.After))
@@ -221,6 +222,7 @@ internal static class ChartWorkbookPreserver
                     calc.SetAttributeValue("forceFullCalc", "1");
                     zip.GetEntry("xl/workbook.xml")!.Delete();
                     using var stream = zip.CreateEntry("xl/workbook.xml", CompressionLevel.Optimal).Open();
+                    Free.Shared.IO.XmlTextSanitizer.SanitizeInPlace(workbook);
                     workbook.Save(stream, SaveOptions.DisableFormatting);
                 }
             }
@@ -304,7 +306,7 @@ internal static class ChartWorkbookPreserver
         bool numeric = cache.Name == C + "numCache";
         foreach (var point in cache.Elements(C + "pt"))
         {
-            if (!int.TryParse((string?)point.Attribute("idx"), out int index) || index < 0 || index >= count ||
+            if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index < 0 || index >= count ||
                 (string?)point.Element(C + "v") is not { } value)
                 return false;
             if (numeric)
@@ -329,7 +331,7 @@ internal static class ChartWorkbookPreserver
             string? existing = type switch
             {
                 "inlineStr" when cell.Element(S + "is") is { } inline => ReadString(inline),
-                "s" when int.TryParse(value, out int index) && index >= 0 && index < sharedStrings.Count => sharedStrings[index],
+                "s" when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) && index >= 0 && index < sharedStrings.Count => sharedStrings[index],
                 "str" => value,
                 _ => null
             };
@@ -346,7 +348,7 @@ internal static class ChartWorkbookPreserver
         var entry = zip.GetEntry(path);
         if (entry is null || entry.Length > 32 * 1024 * 1024) return null;
         using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+        using var reader = XmlReader.Create(stream, Free.Shared.Opc.SecureXmlReaderSettings.Create());
         return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
     }
 
@@ -380,7 +382,7 @@ internal static class ChartWorkbookPreserver
         column = row = 0;
         if (address is null) return false;
         var match = CellPattern.Match(address);
-        if (!match.Success || !int.TryParse(match.Groups["row"].Value, out row) || row > 1048576) return false;
+        if (!match.Success || !int.TryParse(match.Groups["row"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out row) || row > 1048576) return false;
         foreach (char ch in match.Groups["col"].Value) column = column * 26 + ch - 'A' + 1;
         return column <= 16384;
     }
