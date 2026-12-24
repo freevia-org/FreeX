@@ -8,6 +8,71 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class InlinePictureSelectionTests
 {
+    [Theory]
+    [InlineData("Shape")]
+    [InlineData("Chart")]
+    [InlineData("SmartArt")]
+    public async Task Inline_drawing_handles_resize_without_floating_and_undo(string kind)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var shape = new Shape(ShapeKind.Rectangle, 160, 40);
+            var chart = Chart.Create(ChartKind.Column, ["A"], [1]);
+            chart.WidthPt = 160;
+            chart.HeightPt = 40;
+            var smartArt = SmartArt.Create(SmartArtKind.List, ["A"]);
+            smartArt.WidthPt = 160;
+            smartArt.HeightPt = 40;
+            var run = kind switch
+            {
+                "Shape" => Run.FromShape(shape),
+                "Chart" => Run.FromChart(chart),
+                _ => Run.FromSmartArt(smartArt)
+            };
+            (double, double) Size() => kind switch
+            {
+                "Shape" => (shape.WidthPt, shape.HeightPt),
+                "Chart" => (chart.WidthPt, chart.HeightPt),
+                _ => (smartArt.WidthPt, smartArt.HeightPt)
+            };
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph { Runs = { run } });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var node = view.AutomationSemanticTree().ById.Values.Single(item => item.Kind.ToString() == kind);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object?[] hit = [view.AutomationNodeBounds(node).Center, null];
+            ((bool)typeof(DocumentView).GetMethod("TryHitTestInlineDrawingObject", flags)!.Invoke(view, hit)!).Should().BeTrue();
+            typeof(DocumentView).GetMethod("SelectInlineDrawingObjectCore", flags)!.Invoke(view, [hit[1]]);
+            var rect = view.SelectedDrawingObjectInfo!.Value.Rect;
+            var corner = rect.BottomRight;
+            var handle = (FloatHandle)typeof(DocumentView).GetMethod("HitTestHandle", flags)!.Invoke(view, [corner])!;
+            handle.Should().Be(FloatHandle.BottomRight);
+            typeof(DocumentView).GetMethod("BeginFloatingDrag", flags)!.Invoke(view, [corner, rect, handle]);
+            var end = corner + new Vector(40, 20);
+            typeof(DocumentView).GetMethod("UpdateFloatDrag", flags)!.Invoke(view, [end, false]);
+            typeof(DocumentView).GetMethod("CommitFloatDrag", flags)!.Invoke(view, [end, false]);
+            Size().Item1.Should().BeApproximately(190, 0.01);
+            Size().Item2.Should().BeApproximately(55, 0.01);
+            view.SelectedFloatingInfo.Should().BeNull();
+            view.SelectedDrawingObjectInfo!.Value.Kind.Should().Be(kind);
+            view.Undo();
+            Size().Should().Be((160, 40));
+            if (kind == "Shape")
+            {
+                view.SelectedFloatingShape().Should().BeSameAs(shape);
+                view.SetSelectedShapeSize(180, 50);
+                Size().Should().Be((180, 50));
+                view.Undo();
+                Size().Should().Be((160, 40));
+            }
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Inline_picture_handle_resize_is_anchored_and_undoable()
     {
