@@ -8,7 +8,7 @@ namespace FreeX.Core.Calc.Tests;
 /// <summary>
 /// R71-calc-volatile-recalc-4-2: CELL and INFO are only SOMETIMES volatile in Excel.
 /// CELL("width", ...) reports static column-width metadata (not live application state), and
-/// INFO(...) is non-volatile for a fixed set of constant info-types (directory/numfile/origin/
+/// INFO(...) is non-volatile for a fixed set of constant info-types (directory/origin/
 /// osversion/recalc/release/system). Before this fix, RecalcEngine's dependency registration
 /// treated the bare function NAMES "CELL" and "INFO" as unconditionally volatile, so every such
 /// formula was force-included in every recalc pass (via RecalcEngine's _volatileCells set)
@@ -74,7 +74,7 @@ public sealed class R71_VolatileCellInfoArgumentAwareTests
     }
 
     [Fact]
-    public void Info_NumFile_IsNotVolatile_DoesNotRecalcOnUnrelatedEdit()
+    public void Info_NumFile_IsVolatile_RecalculatesOnUnrelatedEdit()
     {
         var (workbook, sheet, engine) = SetUp();
 
@@ -89,8 +89,8 @@ public sealed class R71_VolatileCellInfoArgumentAwareTests
         sheet.SetCell(z1, new NumberValue(2));
         var report = engine.Recalculate(workbook, [z1]);
 
-        report.RecalculatedCells.Should().NotContain(a3,
-            "INFO(\"numfile\") is a fixed constant info-type and must not be treated as volatile");
+        report.RecalculatedCells.Should().Contain(a3,
+            "INFO(\"numfile\") depends on the open workbooks and must be treated as volatile");
     }
 
     [Fact]

@@ -795,7 +795,8 @@ public partial class MainWindow
             // must apply the same on-open selective volatile-cell refresh (NOW/OFFSET/etc.) that
             // Create() applies for the Avalonia host -- otherwise Automatic-mode volatile cells
             // stay stale (showing their on-disk cached values) until the next edit or F9.
-            WorkbookSessionFactory.ApplyOnOpenVolatileRecalc(_recalcEngine, _workbook, _fileAdapters);
+            WorkbookSessionFactory.ApplyOnOpenVolatileRecalc(
+                _recalcEngine, _workbook, _fileAdapters, CreateFormulaEvaluationOptions(_workbook));
             // R126-app-watch-window-stale-after-open: this host's other workbook-swap choke points
             // (CreateNewWorkbook via RecalculateWorkbook, and CloseFindReplaceDialogIfOpen above for
             // Find/Replace) already make sure no modeless dialog survives with a reference into the

@@ -171,12 +171,17 @@ public sealed class WorkbookSessionFactory
     public static void ApplyOnOpenVolatileRecalc(
         RecalcEngine recalcEngine,
         Workbook workbook,
-        IEnumerable<IFileAdapter> adapterCatalog)
+        IEnumerable<IFileAdapter> adapterCatalog,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         if (workbook.CalculationMode == WorkbookCalculationMode.Manual)
             return;
 
-        var report = recalcEngine.Recalculate(workbook, []);
+        var report = recalcEngine.Recalculate(workbook, [],
+            evaluationOptions: (evaluationOptions ?? new FormulaEvaluationOptions(null, null, false)) with
+            {
+                OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCountIncluding(workbook)
+            });
         if (report.RecalculatedCells.Count == 0)
             return;
 

@@ -34,7 +34,10 @@ public partial class MainWindow
         return new FormulaEvaluationOptions(
             activeSheet?.ViewTopRow ?? 1,
             activeSheet?.ViewLeftCol ?? 1,
-            _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+            _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle)
+        {
+            OpenWorkbookSheetCount = FreeX.App.Services.OpenWorkbookSheetRegistry.SheetCountIncluding(workbook)
+        };
     }
 
     private void ApplyOptionsToView()

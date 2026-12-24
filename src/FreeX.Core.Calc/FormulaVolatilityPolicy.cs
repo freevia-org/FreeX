@@ -6,7 +6,7 @@ namespace FreeX.Core.Calc;
 public static class FormulaVolatilityPolicy
 {
     private static readonly HashSet<string> NonVolatileInfoTypes =
-        ["directory", "numfile", "origin", "osversion", "recalc", "release", "system"];
+        ["directory", "origin", "osversion", "recalc", "release", "system"];
 
     public static bool IsVolatileFunctionName(string name) =>
         name is "NOW" or "TODAY" or "RAND" or "RANDBETWEEN" or "RANDARRAY" or "INDIRECT" or "OFFSET" or "CELL" or "INFO";
