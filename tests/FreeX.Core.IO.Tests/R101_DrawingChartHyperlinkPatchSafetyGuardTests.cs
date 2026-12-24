@@ -180,6 +180,9 @@ public sealed class R101_DrawingChartHyperlinkPatchSafetyGuardTests
         // fingerprints both include its target, mode and tooltip, forcing a rebuild when changed.
         // R98_ChartHyperlinkModelFieldTests verifies this alongside a cell edit.
         ("SetChartHyperlinkCommand.cs", new Regex(@"^(hyperlink|_previous)$", RegexOptions.Compiled)),
+        // All three drawing object fingerprints include their hyperlink. Editing one forces
+        // a rebuild, including when a cell is also changed in the same save.
+        ("SetDrawingObjectHyperlinkCommand.cs", new Regex(@"^(value|_previous)$", RegexOptions.Compiled)),
         // R106-drawing-object-hyperlink-duplicate-rebase (see audit note above): DuplicateSheetDrawingCloner
         // is the only file that legitimately computes a rebased same-sheet hyperlink target this way.
         ("DuplicateSheetDrawingCloner.cs", AllowedRewriteSameSheetHyperlinkTargetRhs),

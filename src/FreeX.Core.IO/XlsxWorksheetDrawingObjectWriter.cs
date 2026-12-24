@@ -412,12 +412,9 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
         // DuplicateSheetDrawingCloner, PasteShapesCommand/PasteTextBoxesCommand/PastePicturesCommand)
         // and falling back to the R95 mechanism -- re-reading the pre-rebuild hyperlink from the TRUE
         // source .xlsx package by the object's stable cNvPr@name (oldObjectHyperlinksByName) -- only
-        // when the model itself carries none. The fallback keeps a plain source-loaded object (whose
-        // model was never populated by an older snapshot / a caller that skips the model field)
-        // round-tripping exactly as it did before the model field existed; the model is preferred so a
-        // CLONE (which has no source-package entry under its own sheet's name at all) still gets its
-        // hyperlink. Returns null when the object has no hyperlink from either source.
-        XElement? BuildObjectHyperlinkElement(DrawingObjectHyperlink? modelHyperlink, string? name)
+        // when a source-loaded object has no model link. Edited objects must not use that fallback,
+        // because a null model link can represent an intentional removal. Clones use their model link.
+        XElement? BuildObjectHyperlinkElement(DrawingObjectHyperlink? modelHyperlink, string? name, bool sourceLoaded = false)
         {
             string target;
             string? targetMode;
@@ -428,7 +425,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 targetMode = modelHyperlink.TargetMode;
                 tooltip = modelHyperlink.Tooltip;
             }
-            else if (!string.IsNullOrEmpty(name) && oldObjectHyperlinksByName.TryGetValue(name, out var oldHyperlink))
+            else if (sourceLoaded && !string.IsNullOrEmpty(name) && oldObjectHyperlinksByName.TryGetValue(name, out var oldHyperlink))
             {
                 target = oldHyperlink.Target;
                 targetMode = oldHyperlink.TargetMode;
@@ -542,7 +539,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                     spreadsheetDrawingNs,
                     drawingNs,
                     relNs,
-                    BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name)));
+                    BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name, picture.IsSourceLoaded)));
                 return;
             }
 
@@ -637,7 +634,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 drawingNs,
                 relNs,
                 svgRelId,
-                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name),
+                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name, picture.IsSourceLoaded),
                 embeddedFileRelId));
         }
 
@@ -650,7 +647,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
                 drawingNs,
                 relNs,
                 link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
-                BuildObjectHyperlinkElement(textBox.Hyperlink, textBox.Name)));
+                BuildObjectHyperlinkElement(textBox.Hyperlink, textBox.Name, textBox.IsSourceLoaded)));
         }
 
         void AddShapeAnchor(DrawingShapeModel shape)
@@ -666,7 +663,7 @@ internal static partial class XlsxWorksheetDrawingObjectWriter
             anchors.Add(ToOneCellDrawingShapeAnchor(
                 shape,
                 shapeIndex++,
-                BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name),
+                BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name, shape.IsSourceLoaded),
                 link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
                 spreadsheetDrawingNs,
                 drawingNs,
