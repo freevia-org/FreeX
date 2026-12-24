@@ -52,6 +52,13 @@ public sealed class RegexCaptureNumberingParityTests
     }
 
     [Fact]
+    public void Replace_GeneratedNamesAreNotVisibleToTheReplacement()
+    {
+        Assert.Equal(new TextValue("ab:12:"), _evaluator.Evaluate(
+            "=REGEXREPLACE(\"ab12\",\"(?<letters>[a-z]+)([0-9]+)\",\"$1:$2:$freexPcreCapture1\")", _sheet));
+    }
+
+    [Fact]
     public void Extract_ExplicitCaptureOptionDoesNotCreateAnUnnamedGroup()
     {
         var result = Assert.IsType<RangeValue>(_evaluator.Evaluate(

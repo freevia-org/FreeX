@@ -1,5 +1,5 @@
-using System.Text;
 using System.Globalization;
+using System.Text;
 
 namespace FreeX.Core.Formula;
 
@@ -8,18 +8,25 @@ public static partial class BuiltInFunctions
     // .NET numbers unnamed groups before named groups. PCRE2 numbers both in
     // opening-parenthesis order. Give unnamed captures private names so .NET
     // assigns all captures in that order, including for pattern backreferences.
-    private static string TranslatePcreCaptureGroups(string pattern)
+    private static string TranslatePcreCaptureGroups(string pattern, string? replacement)
     {
         const string prefix = "freexPcreCapture";
         var reservedNames = new HashSet<string>(StringComparer.Ordinal);
-        for (var start = pattern.IndexOf(prefix, StringComparison.Ordinal); start >= 0;)
+        ReserveCaptureNames(pattern, prefix, reservedNames);
+        if (replacement is not null)
+            ReserveCaptureNames(replacement, prefix, reservedNames);
+
+        static void ReserveCaptureNames(string text, string prefix, HashSet<string> names)
         {
-            var end = start + prefix.Length;
-            while (end < pattern.Length && char.IsAsciiDigit(pattern[end]))
-                end++;
-            if (end > start + prefix.Length)
-                reservedNames.Add(pattern[start..end]);
-            start = pattern.IndexOf(prefix, end, StringComparison.Ordinal);
+            for (var start = text.IndexOf(prefix, StringComparison.Ordinal); start >= 0;)
+            {
+                var end = start + prefix.Length;
+                while (end < text.Length && char.IsAsciiDigit(text[end]))
+                    end++;
+                if (end > start + prefix.Length)
+                    names.Add(text[start..end]);
+                start = text.IndexOf(prefix, end, StringComparison.Ordinal);
+            }
         }
 
         var result = new StringBuilder(pattern.Length);

@@ -138,7 +138,7 @@ public static partial class BuiltInFunctions
         if (!TryGetOptionalInteger(args, 3, defaultValue: 0, out int occurrence, out error))
             return error;
 
-        if (!TryCreateRegexFromPattern(patternText, args.Count > 4 ? args[4] : BlankValue.Instance, out var regex, out error))
+        if (!TryCreateRegexFromPattern(patternText, args.Count > 4 ? args[4] : BlankValue.Instance, out var regex, out error, ToText(replacement)))
             return error;
 
         if (args[0] is RangeValue textRange)
@@ -292,9 +292,6 @@ public static partial class BuiltInFunctions
         // Excel's REGEX* functions use PCRE2 syntax, which supports backreferences, lookaround,
         // and atomic groups. .NET's regex engine supports those constructs too; do not reject
         // them based on the older RE2 compatibility assumption.
-        // Translate Python-style named groups and preserve PCRE2 capture numbering.
-        text = TranslatePcreCaptureGroups(text);
-
         // PCRE2's default non-multiline '$' behavior also permits a match immediately before a
         // final newline. .NET uses that same rule for LF, so leave the anchor unchanged.
 
@@ -318,7 +315,8 @@ public static partial class BuiltInFunctions
         string patternText,
         ScalarValue caseSensitivityValue,
         out Regex regex,
-        out ScalarValue error)
+        out ScalarValue error,
+        string? replacement = null)
     {
         regex = new Regex("$.");
         error = ErrorValue.Value;
@@ -328,7 +326,7 @@ public static partial class BuiltInFunctions
 
         try
         {
-            regex = new Regex(patternText, options, FormulaSafetyLimits.RegexTimeout);
+            regex = new Regex(TranslatePcreCaptureGroups(patternText, replacement), options, FormulaSafetyLimits.RegexTimeout);
             return true;
         }
         catch (ArgumentException)
