@@ -31,8 +31,9 @@ public sealed class PrintPreviewPictureInstructionTests
         [
             new DrawingShapeTextParagraph(
             [
-                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Printed ",
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, rich ? "Printed שלום" : "Printed ",
                     style: new DrawingShapeTextRunStyle(Bold: true)),
+                .. (rich ? new[] { new DrawingShapeTextInline(DrawingShapeTextInlineKind.Break, "") } : Array.Empty<DrawingShapeTextInline>()),
                 new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "label")
             ])
         ]);
@@ -54,7 +55,8 @@ public sealed class PrintPreviewPictureInstructionTests
         {
             var measurer = new ProductionAvalonia::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer();
             var painting = PrintPreviewInstructionBuilder.Build(layout, measurer);
-            var match = PrintPreviewTextSearch.Find(1, 0, _ => painting, "Printed label", null, false);
+            var query = rich ? "label" : "Printed label";
+            var match = PrintPreviewTextSearch.Find(1, 0, _ => painting, query, null, false);
             match.Should().NotBeNull();
             painting.Instructions[match!.Value.InstructionIndex].SearchOnly.Should().BeTrue();
             var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
@@ -67,7 +69,7 @@ public sealed class PrintPreviewPictureInstructionTests
             runs.Should().NotBeEmpty();
             runs.Should().OnlyContain(run => ((ISolidColorBrush)run.Foreground!).Color == Colors.Transparent);
             canvas.GetType().GetMethod("SelectMatch")!.Invoke(canvas, [match.Value]).Should().NotBeNull();
-            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be("Printed label");
+            canvas.GetType().GetMethod("GetSelectedText")!.Invoke(canvas, null).Should().Be(query);
             return true;
         }, CancellationToken.None);
     }
