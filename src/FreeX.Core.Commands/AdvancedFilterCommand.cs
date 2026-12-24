@@ -177,9 +177,6 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         if (listRange.RowCount < 2)
             return new CommandOutcome(false, "Advanced Filter list range must include headers and at least one data row.");
 
-        if (criteriaRange.RowCount < 2)
-            return new CommandOutcome(false, "Advanced Filter criteria range must include headers and at least one criteria row.");
-
         if (!IsListRangeWithinSupportedBounds(listRange))
             return new CommandOutcome(false, ListRangeTooLargeMessage);
 
