@@ -252,14 +252,19 @@ public sealed partial class FormulaEvaluator
             }
             // EDATE and EOMONTH also distinguish an omitted required slot from
             // a reference to an empty cell.
-            else if (arg is OmittedArgumentNode && functionName is "EDATE" or "EOMONTH")
+            else if (arg is OmittedArgumentNode &&
+                     (functionName is "EDATE" or "EOMONTH" ||
+                      (argIndex < 2 && functionName is "WORKDAY" or "NETWORKDAYS" or "WORKDAY.INTL" or "NETWORKDAYS.INTL")))
             {
                 expandedArgs.Add(ErrorValue.NA);
             }
             // WEEKNUM resolves a literal text argument differently from a text
             // cell in a 1904-date-system workbook. Preserve its provenance.
             else if (arg is StringNode directText && (isDirectTextCoercingAggregate || functionName == "WEEKNUM" ||
-                     (argIndex == 0 && functionName is "EDATE" or "EOMONTH")))
+                     (argIndex == 0 && functionName is "EDATE" or "EOMONTH") ||
+                     (argIndex < 2 && functionName is "WORKDAY" or "NETWORKDAYS" or "WORKDAY.INTL" or "NETWORKDAYS.INTL") ||
+                     (argIndex == 2 && functionName == "NETWORKDAYS") ||
+                     (argIndex == 3 && functionName == "NETWORKDAYS.INTL")))
             {
                 expandedArgs.Add(new DirectTextLiteralValue(directText.Value));
             }
