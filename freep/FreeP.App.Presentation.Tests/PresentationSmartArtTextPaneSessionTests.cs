@@ -8,6 +8,343 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationSmartArtTextPaneSessionTests
 {
+    [Fact]
+    public void ImportedHierarchy3_RejectsReparentCombinedWithUnrelatedRootReorder()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        var art = shape.SmartArt!;
+        var roots = art.Data!.Nodes;
+        var originalRootIds = roots.Select(n => n.ModelId).ToArray();
+        var sales = roots.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales");
+        var original = art.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.ToArray();
+        static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
+            nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+        var rows = Flatten(roots.AsEnumerable().Reverse()).Where(n => n.ModelId != sales.ModelId)
+            .Select(n => new SmartArtTextPaneOutlineRow(n.Text, n.Level, n.IsAssistant, n.ModelId)).ToList();
+        rows.Add(new(sales.Text, 0, sales.IsAssistant, sales.ModelId));
+        session.ApplyOutline(rows).Applied.Should().BeFalse();
+        shape.SmartArt!.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.Should().Equal(original);
+        shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(originalRootIds);
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_MultipleParagraphsSurviveLiveMovesAndReload()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var art = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+        var salesId = art.Data!.Nodes.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales").ModelId;
+        XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+        XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var dataPart = art.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml"));
+        var data = XDocument.Parse(Encoding.UTF8.GetString(dataPart.Bytes));
+        var drawingPart = art.Parts[art.DrawingPartPath!];
+        var drawing = XDocument.Parse(Encoding.UTF8.GetString(drawingPart.Bytes));
+        void SplitParagraph(XElement body)
+        {
+            var first = body.Elements(a + "p").Single();
+            var second = new XElement(first);
+            first.Descendants(a + "t").Single().Value = "VP";
+            second.Descendants(a + "t").Single().Value = "Sales";
+            foreach (var (paragraph, alignment, size) in new[] { (first, "l", 3100), (second, "r", 1800) })
+            {
+                var properties = paragraph.Element(a + "pPr");
+                if (properties is null) { properties = new XElement(a + "pPr"); paragraph.AddFirst(properties); }
+                properties.SetAttributeValue("algn", alignment);
+                paragraph.Descendants(a + "rPr").Single().SetAttributeValue("sz", size);
+            }
+            first.AddAfterSelf(second);
+        }
+        SplitParagraph(data.Descendants(d + "pt").Single(p => (string?)p.Attribute("modelId") == salesId).Element(d + "t")!);
+        var box = drawing.Descendants(dsp + "sp").Single(s => string.Concat(s.Descendants(a + "t").Select(t => t.Value)) == "VP Sales");
+        SplitParagraph(box.Element(dsp + "txBody")!);
+        dataPart.Bytes = Encoding.UTF8.GetBytes(data.ToString());
+        drawingPart.Bytes = Encoding.UTF8.GetBytes(drawing.ToString());
+
+        Presentation Reload()
+        {
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            return PptxPackageReader.Read(stream);
+        }
+        void Check(Presentation deck)
+        {
+            var op = SlideCompositor.Compose(deck, deck.Slides[1]).OfType<DrawOp.Shape>().Single(s =>
+                s.Text is not null && string.Join("\n", s.Text.Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text)))) == "VP\nSales");
+            op.Text!.Paragraphs.Select(p => (p.Align, p.Runs.Single().FontSizePt))
+                .Should().Equal((TextAlign.Left, 31d), (TextAlign.Right, 18d));
+        }
+        presentation = Reload();
+        Check(presentation);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        session.SelectModel(salesId);
+        session.ApplyAction(SmartArtNodeEditKind.Promote).Applied.Should().BeTrue();
+        Check(presentation);
+        Check(Reload());
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeTrue();
+        Check(presentation);
+        Check(Reload());
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_MixedCacheRunsAndEffectsReachLiveDrawOpsAfterMovesAndReload()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var art = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+        XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var part = art.Parts[art.DrawingPartPath!];
+        var xml = XDocument.Parse(Encoding.UTF8.GetString(part.Bytes));
+        var box = xml.Descendants(dsp + "sp").Single(s => string.Concat(s.Descendants(a + "t").Select(t => t.Value)) == "VP Sales");
+        var run = box.Descendants(a + "r").Single();
+        var second = new XElement(run);
+        run.Element(a + "t")!.Value = "VP ";
+        run.Element(a + "rPr")!.SetAttributeValue("sz", 3100);
+        run.Element(a + "rPr")!.SetAttributeValue("b", 1);
+        second.Element(a + "t")!.Value = "Sales";
+        second.Element(a + "rPr")!.SetAttributeValue("sz", 1800);
+        second.Element(a + "rPr")!.SetAttributeValue("b", 0);
+        run.AddAfterSelf(second);
+        var props = box.Element(dsp + "spPr")!;
+        props.Element(a + "effectLst")?.Remove();
+        props.Add(new XElement(a + "effectLst", new XElement(a + "glow", new XAttribute("rad", 12345),
+            new XElement(a + "srgbClr", new XAttribute("val", "12AB34")))));
+        part.Bytes = Encoding.UTF8.GetBytes(xml.ToString());
+
+        Presentation Reload()
+        {
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            return PptxPackageReader.Read(stream);
+        }
+
+        void Check(Presentation deck)
+        {
+            var op = SlideCompositor.Compose(deck, deck.Slides[1]).OfType<DrawOp.Shape>().Single(s =>
+                s.Text is not null && string.Concat(s.Text.Paragraphs.SelectMany(p => p.Runs).Select(r => r.Text)) == "VP Sales");
+            var runs = op.Text!.Paragraphs.SelectMany(p => p.Runs).ToArray();
+            runs.Select(r => (r.Text, r.FontSizePt, r.Bold)).Should().Equal(("VP ", 31d, true), ("Sales", 18d, false));
+            op.Effects!.HasGlow.Should().BeTrue();
+        }
+
+        presentation = Reload();
+        Check(presentation);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        session.SelectModel(shape.SmartArt!.Data!.Nodes.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales").ModelId);
+        var promote = session.ApplyAction(SmartArtNodeEditKind.Promote);
+        promote.Applied.Should().BeTrue($"{promote.Message}; data: {session.LastDataPartRewriteResult}; drawing: {session.LastDrawingCacheRegenerationResult}");
+        Check(presentation);
+        Check(Reload());
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeTrue();
+        Check(presentation);
+        Check(Reload());
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_PromoteDemotePreservesAuthoredCacheFormattingAcrossSaveReopen()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var art = shape.SmartArt!;
+        var id = art.Data!.Nodes.Single(n => n.Text == "CEO").Children.Single(n => n.Text == "VP Sales").ModelId;
+        XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        XElement TextShape(XDocument doc) => doc.Descendants(dsp + "sp").Single(s =>
+            string.Concat(s.Descendants(a + "t").Select(t => t.Value)) == "VP Sales");
+        var part = art.Parts[art.DrawingPartPath!];
+        var drawing = XDocument.Parse(Encoding.UTF8.GetString(part.Bytes));
+        var source = TextShape(drawing);
+        var textId = (string)source.Attribute("modelId")!;
+        source.Descendants(a + "rPr").First().SetAttributeValue("sz", 3100);
+        var firstRun = source.Descendants(a + "r").First();
+        var firstText = firstRun.Element(a + "t")!;
+        var remainingText = firstText.Value[1..];
+        firstText.Value = firstText.Value[..1];
+        var secondRun = new XElement(firstRun);
+        secondRun.Element(a + "t")!.Value = remainingText;
+        secondRun.Element(a + "rPr")!.SetAttributeValue("sz", 2200);
+        firstRun.AddAfterSelf(new XElement(a + "br", new XElement(a + "rPr", new XAttribute("sz", 1700))), secondRun);
+        var properties = source.Element(dsp + "spPr")!;
+        properties.Element(a + "effectLst")?.Remove();
+        properties.Add(new XElement(a + "effectLst", new XElement(a + "glow", new XAttribute("rad", 12345),
+            new XElement(a + "srgbClr", new XAttribute("val", "12AB34")))));
+        part.Bytes = Encoding.UTF8.GetBytes(drawing.ToString());
+
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        session.SelectModel(id);
+
+        void Check(SmartArtShape current)
+        {
+            var cache = XDocument.Parse(Encoding.UTF8.GetString(current.Parts[current.DrawingPartPath!].Bytes));
+            var box = TextShape(cache);
+            ((string?)box.Attribute("modelId")).Should().Be(textId);
+            ((string?)box.Descendants(a + "rPr").First().Attribute("sz")).Should().Be("3100");
+            void CheckBreak(XElement textBox)
+            {
+                var lineBreak = textBox.Descendants(a + "br").Single();
+                ((string?)lineBreak.Element(a + "rPr")?.Attribute("sz")).Should().Be("1700");
+                ((string?)lineBreak.ElementsAfterSelf(a + "r").First().Element(a + "rPr")?.Attribute("sz"))
+                    .Should().Be("2200");
+            }
+            CheckBreak(box);
+            ((string?)box.Element(dsp + "spPr")?.Element(a + "effectLst")?.Element(a + "glow")?.Attribute("rad"))
+                .Should().Be("12345");
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+            var savedBox = TextShape(XDocument.Parse(Encoding.UTF8.GetString(reopened.Parts[reopened.DrawingPartPath!].Bytes)));
+            ((string?)savedBox.Descendants(a + "rPr").First().Attribute("sz")).Should().Be("3100");
+            CheckBreak(savedBox);
+            ((string?)savedBox.Element(dsp + "spPr")?.Element(a + "effectLst")?.Element(a + "glow")?.Attribute("rad"))
+                .Should().Be("12345");
+        }
+
+        session.ApplyAction(SmartArtNodeEditKind.Promote).Applied.Should().BeTrue();
+        Check(shape.SmartArt!);
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeTrue();
+        Check(shape.SmartArt!);
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_PromoteDemoteLeafRefreshesNativeRolesAndCache()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        var original = shape.SmartArt!;
+        var root = original.Data!.Nodes.Single(n => n.Text == "CEO");
+        var sales = root.Children.Single(n => n.Text == "VP Sales");
+        var id = sales.ModelId;
+        var rootId = root.ModelId;
+        var dataPath = original.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).PartPath;
+        var originalBytes = original.Parts[dataPath].Bytes.ToArray();
+        session.SelectModel(id);
+
+        void Check(bool promoted)
+        {
+            var art = shape.SmartArt!;
+            var data = art.Data!;
+            var ceo = data.Nodes.Single(n => n.ModelId == rootId);
+            (promoted ? data.Nodes : ceo.Children).Select(n => n.ModelId).Should().Contain(id);
+            (promoted ? ceo.Children : data.Nodes).Select(n => n.ModelId).Should().NotContain(id);
+            XNamespace d = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+            var graph = XDocument.Parse(Encoding.UTF8.GetString(art.Parts[dataPath].Bytes));
+            var points = graph.Descendants(d + "pt").ToDictionary(p => (string)p.Attribute("modelId")!);
+            var incoming = graph.Descendants(d + "cxn").Single(e => ((string?)e.Attribute("type") ?? "parOf") == "parOf" &&
+                (string?)e.Attribute("destId") == id);
+            var parentId = (string)incoming.Attribute("srcId")!;
+            (promoted ? (string?)points[parentId].Attribute("type") == "doc" : parentId == rootId).Should().BeTrue();
+            var textRole = points.Values.Select(p => p.Element(d + "prSet"))
+                .Single(p => (string?)p?.Attribute("presAssocID") == id &&
+                    (string?)p.Attribute("presName") is "rootText" or "childText")!;
+            ((string?)textRole.Attribute("presName")).Should().Be(promoted ? "rootText" : "childText");
+            foreach (var edge in graph.Descendants(d + "cxn"))
+            {
+                points.Should().ContainKey((string)edge.Attribute("srcId")!);
+                points.Should().ContainKey((string)edge.Attribute("destId")!);
+            }
+            foreach (var siblings in graph.Descendants(d + "cxn")
+                         .Where(e => (string?)e.Attribute("type") == "presParOf")
+                         .GroupBy(e => (string?)e.Attribute("srcId")))
+                siblings.Select(e => (int)e.Attribute("srcOrd")!).Order()
+                    .Should().Equal(Enumerable.Range(0, siblings.Count()));
+            foreach (var group in points.Values.Select(p => p.Element(d + "prSet"))
+                         .Where(p => p?.Attribute("presStyleLbl") is not null).Cast<XElement>()
+                         .GroupBy(p => ((string?)p.Attribute("presName"), (string?)p.Attribute("presStyleLbl"))))
+            {
+                group.Select(p => (int)p.Attribute("presStyleIdx")!).Order().Should().Equal(Enumerable.Range(0, group.Count()));
+                group.Should().OnlyContain(p => (int)p.Attribute("presStyleCnt")! == group.Count());
+            }
+            var box = art.FallbackShapes.Single(s => s.PlainText == "VP Sales");
+            var parentBox = art.FallbackShapes.Single(s => s.PlainText == "CEO");
+            if (promoted) box.OffsetYEmu.Should().Be(parentBox.OffsetYEmu);
+            else box.OffsetYEmu.Should().BeGreaterThan(parentBox.OffsetYEmu);
+            using var stream = new MemoryStream();
+            PptxPackageWriter.Write(presentation, stream);
+            stream.Position = 0;
+            var reopened = PptxPackageReader.Read(stream).Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt).SmartArt!;
+            var restoredCeo = reopened.Data!.Nodes.Single(n => n.ModelId == rootId);
+            (promoted ? reopened.Data.Nodes : restoredCeo.Children).Select(n => n.ModelId).Should().Contain(id);
+            var restoredBox = reopened.FallbackShapes.Single(s => s.PlainText == "VP Sales");
+            (restoredBox.OffsetXEmu, restoredBox.OffsetYEmu, restoredBox.ExtentCxEmu, restoredBox.ExtentCyEmu)
+                .Should().Be((box.OffsetXEmu, box.OffsetYEmu, box.ExtentCxEmu, box.ExtentCyEmu));
+        }
+
+        var promote = session.ApplyAction(SmartArtNodeEditKind.Promote);
+        promote.Applied.Should().BeTrue(promote.Message);
+        Check(true);
+        var demote = session.ApplyAction(SmartArtNodeEditKind.Demote);
+        demote.Applied.Should().BeTrue(demote.Message);
+        Check(false);
+        editor.Undo();
+        Check(true);
+        editor.Undo();
+        shape.SmartArt!.Parts[dataPath].Bytes.Should().Equal(originalBytes);
+        editor.Redo();
+        Check(true);
+        editor.Redo();
+        Check(false);
+    }
+
+    [Fact]
+    public void ImportedHierarchy3_RejectsRootAndSubtreeBoundaryEditsAtomically()
+    {
+        var path = Path.Combine(FindWorkspaceRoot(), "tools", "FreeP.RenderCompare", "corpus", "14-smartart-live.pptx");
+        var presentation = PptxPackageReader.Read(path);
+        var shape = presentation.Slides[1].Shapes.First(s => s.Kind == SlideShapeKind.SmartArt);
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        editor.SelectSlide(1);
+        editor.Select(shape.Id);
+        var session = CreateSession(editor);
+        var roots = shape.SmartArt!.Data!.Nodes;
+        var ceo = roots.Single(n => n.Text == "CEO");
+        var marketing = roots.Single(n => n.Text == "VP Marketing");
+        var data = shape.SmartArt.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.ToArray();
+        session.SelectModel(ceo.ModelId);
+        session.ApplyAction(SmartArtNodeEditKind.Promote).Applied.Should().BeFalse();
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeFalse();
+        session.SelectModel(marketing.ModelId);
+        session.ApplyAction(SmartArtNodeEditKind.Demote).Applied.Should().BeFalse("subtrees cannot cross the bounded leaf boundary");
+        static IEnumerable<SmartArtNode> Flatten(IEnumerable<SmartArtNode> nodes) =>
+            nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+        var rows = Flatten(roots).Select(n => new SmartArtTextPaneOutlineRow(n.Text, n.Level, n.IsAssistant, n.ModelId)).ToList();
+        var ceoRow = rows[0];
+        var salesRow = rows[1];
+        rows[0] = salesRow with { Level = 0 };
+        rows[1] = ceoRow with { Level = 1 };
+        rows[2] = rows[2] with { Level = 2 };
+        session.ApplyOutline(rows).Applied.Should().BeFalse("an ancestor cannot be moved under its descendant");
+        shape.SmartArt.Parts.Values.Single(p => p.ContentType.EndsWith("diagramData+xml")).Bytes.Should().Equal(data);
+        shape.SmartArt.Data!.Nodes.Select(n => n.ModelId).Should().Equal(roots.Select(n => n.ModelId));
+    }
+
     [Theory]
     [InlineData(SmartArtNodeEditKind.AddSiblingAfter)]
     [InlineData(SmartArtNodeEditKind.Remove)]
@@ -49,6 +386,11 @@ public sealed class PresentationSmartArtTextPaneSessionTests
             points.Should().ContainKey((string)edge.Attribute("srcId")!);
             points.Should().ContainKey((string)edge.Attribute("destId")!);
         }
+        foreach (var siblings in graph.Descendants(d + "cxn")
+                     .Where(e => (string?)e.Attribute("type") == "presParOf")
+                     .GroupBy(e => (string?)e.Attribute("srcId")))
+            siblings.Select(e => (int)e.Attribute("srcOrd")!).Order()
+                .Should().Equal(Enumerable.Range(0, siblings.Count()));
         XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
         var cache = XDocument.Parse(Encoding.UTF8.GetString(changed.Parts[changed.DrawingPartPath!].Bytes));
         var cacheIds = cache.Descendants(dsp + "sp").Select(s => (string)s.Attribute("modelId")!).ToArray();

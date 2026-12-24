@@ -7932,7 +7932,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IReadOnlyList<ResolvedCellTextRun>? richRuns = null;
             if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawOverflowRuns))
             {
-                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+                richRuns = ResolveWorksheetRichRuns(rawOverflowRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
             }
             var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
             var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
@@ -8204,16 +8204,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal static IReadOnlyList<ResolvedCellTextRun> ResolveWorksheetRichRuns(
-        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
+        IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor, string? displayText = null)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
         var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
-        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
+        var scaled = CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
                 BaseFontSize = ToWorksheetDisplayFontSize(run.BaseFontSize) * zoomFactor
             }).ToArray();
+        return displayText is null ? scaled : FormattedRichTextRuns.Resolve(displayText, style.NumberFormat, scaled) ?? Array.Empty<ResolvedCellTextRun>();
     }
 
     /// <summary>
@@ -10245,7 +10246,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (cell.ConditionalDataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.DisplayText) &&
             _session.ActiveSheet.RichTextRuns.TryGetValue(textSourceAddress, out var rawRuns))
         {
-            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor);
+            richRuns = ResolveWorksheetRichRuns(rawRuns, style ?? CellStyle.Default, _session.Workbook, zoomFactor, cell.DisplayText);
         }
 
         // A zero-width bar has no paint instruction, but Show Bar Only still hides the value.
@@ -14280,10 +14281,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return RibbonColorPaletteFlyout.Create(
             _session.Workbook.Theme,
             _recentColors,
-            includeClearFill ? "No Fill" : "Automatic",
+            includeClearFill ? UiText.Get("FormatCells_NoFill") : UiText.Get("Options_Automatic"),
             includeClearFill
                 ? ClearSelectedRangeFill
-                : () => ApplySelectedRangeFontColor(CellColor.Black, themeColor: null),
+                : ClearSelectedRangeFontColor,
             (color, themeColor) => ApplySelectedRangePaletteColor(color, themeColor, target),
             "More Colors...",
             () => ShowMoreColorsDialogAsync(
@@ -14299,6 +14300,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var clearFillItem = new NativeMenuItem { Header = UiText.Get("FormatCells_NoFill") };
             clearFillItem.Click += (_, _) => ClearSelectedRangeFill();
             menu.Items.Add(clearFillItem);
+        }
+
+        if (target == ColorPaletteTarget.Font)
+        {
+            var automaticItem = new NativeMenuItem { Header = UiText.Get("Options_Automatic") };
+            automaticItem.Click += (_, _) => ClearSelectedRangeFontColor();
+            menu.Items.Add(automaticItem);
         }
 
         foreach (var swatch in CellColorPalettePlanner.BuildDefaultSwatches(_session.Workbook.Theme))
@@ -19645,7 +19653,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 fontSizeBox.Text = size;
         };
 
-        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"));
+        var fontColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreFontColors"), allowAutomatic: true, theme: _session.Workbook.Theme);
         AutomationProperties.SetName(fontColorBox, UiText.Get("FormatCells_FontColorTitle"));
         AutomationProperties.SetAutomationId(fontColorBox, "FormatCellsFontColorBox");
         var normalFontBox = CreateFormatCellsCheckBox(UiText.Get("FormatCells_NormalFont"), "FormatCellsNormalFontBox", false);
@@ -19664,7 +19672,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             strikethroughBox.IsChecked = normal.Strikethrough;
             superscriptBox.IsChecked = normal.Superscript;
             subscriptBox.IsChecked = normal.Subscript;
-            SelectFormatCellsColor(fontColorBox, normal.FontColor);
+            fontColorBox.SelectAutomaticFontColor();
         };
 
         // Live font preview: a sample TextBlock reflecting bold/italic/underline/size/color as the
@@ -19851,9 +19859,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontColorSyncedText = fontColorTextBox.Text;
         fontColorBox.SelectionChanged += (_, _) =>
         {
-            if (fontColorBox.SelectedColor is not { } pickedFontColor)
+            var choice = fontColorBox.SelectedItem as FormatCellsColorChoice;
+            var pickedFontColor = choice?.Automatic == true ? CellColor.Black : choice?.Color;
+            if (pickedFontColor is not { } color)
                 return;
-            fontColorSyncedText = FormatRgb(pickedFontColor);
+            fontColorSyncedText = FormatRgb(color);
             fontColorTextBox.Text = fontColorSyncedText;
         };
         void CommitFontColorText()
@@ -19922,8 +19932,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderThickness = new Thickness(1),
             };
             AutomationProperties.SetName(fontSwatchButton, fontSwatchLabel);
+            if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                AutomationProperties.SetAutomationId(fontSwatchButton, "FormatCellsAutomaticFontColorButton");
             ToolTip.SetTip(fontSwatchButton, fontSwatchLabel);
-            fontSwatchButton.Click += (_, _) => fontColorBox.SelectColor(fontSwatchColor);
+            fontSwatchButton.Click += (_, _) =>
+            {
+                if (fontSwatchEntry.ResourceKey == "FormatCells_AutomaticFontColor")
+                    fontColorBox.SelectAutomaticFontColor();
+                else
+                    fontColorBox.SelectColor(fontSwatchColor);
+            };
             fontColorPalette.Children.Add(fontSwatchButton);
         }
 
@@ -20472,6 +20490,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontNameText: fontNameBox.Text,
                 FontSizeText: fontSizeBox.Text,
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
+                ClearFontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Automatic == true,
+                SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
                 FillColorText: fillEditor.FillColorTextBox.Text,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
@@ -21412,8 +21432,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         new("Distributed", CellVAlign.Distributed),
     ];
 
-    private FormatCellsColorPicker CreateFormatCellsColorPicker(string noColorLabel, bool includeClear, string moreColorsTitle) =>
-        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle);
+    private FormatCellsColorPicker CreateFormatCellsColorPicker(
+        string noColorLabel, bool includeClear, string moreColorsTitle, bool allowAutomatic = false, WorkbookTheme? theme = null) =>
+        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, allowAutomatic: allowAutomatic, theme: theme);
 
     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices() =>
     [
@@ -29394,6 +29415,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         RefreshShell(UiText.Format("MainLoc_ClearedFillStatusFormat", rangeReference));
+    }
+
+    private void ClearSelectedRangeFontColor()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
+        var rangeReference = FormatRangeReference(_session.SelectedRange);
+        var result = _session.ClearSelectedRangeFontColor();
+        if (!result.Success)
+        {
+            RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FontColorFailed"));
+            return;
+        }
+
+        RefreshShell(UiText.Format("MainLoc_AppliedFontColorStatusFormat", rangeReference));
     }
 
     private void ApplySelectedRangeFontColor(CellColor fontColor, WorkbookThemeColorReference? themeColor = null)

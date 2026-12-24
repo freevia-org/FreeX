@@ -2048,6 +2048,7 @@ public static class SlideCompositor
 
             if (liveShapes is not null)
             {
+                SmartArtEditingPlanner.ApplyHierarchy3AuthoredVisuals(smart, liveShapes);
                 foreach (var liveShape in liveShapes)
                     ComposeShape(liveShape, slide, presentation, theme, ops, effectiveClrMap: effectiveClrMap);
                 return;

@@ -46,7 +46,9 @@ public static class ChartDataTableRowsPlanner
         // or removed source columns cannot reappear in the table. Series indexes retain the
         // chart's mapping after filtering.
         var ordered = series.ToArray();
-        var pointCount = ordered.Max(item => item.Values.Count);
+        // The category axis uses the supplied category count when present. Keep the table
+        // aligned with those same slots when category and value ranges have different lengths.
+        var pointCount = categories.Count > 0 ? categories.Count : ordered.Max(item => item.Values.Count);
         var header = new List<string> { string.Empty };
         for (var point = 0; point < pointCount; point++)
             header.Add(ChartDataLabelTextPlanner.GetCategory(categories, point));
@@ -62,7 +64,7 @@ public static class ChartDataTableRowsPlanner
             var formatCode = secondary ? chart.SecondaryAxisNumberFormatCode : horizontal ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode;
             for (var point = 0; point < pointCount; point++)
             {
-                var value = item.DisplayValues is { } display && point < display.Count
+                var value = point < item.Values.Count && item.DisplayValues is { } display && point < display.Count
                     ? display[point]
                     : point < item.Values.Count && item.Values[point] is { } number && double.IsFinite(number)
                         ? ChartDataLabelTextPlanner.FormatAxisValue(format, number, formatCode)

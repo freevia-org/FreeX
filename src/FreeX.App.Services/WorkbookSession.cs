@@ -6746,6 +6746,9 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
+    public WorkbookCellEditResult ClearSelectedRangeFontColor() =>
+        ApplySelectedRangeStyle(new StyleDiff(ClearFontColor: true));
+
     public WorkbookCellEditResult SetSelectedRangeFontColor(CellColor fontColor) =>
         ApplySelectedRangeStyle(new StyleDiff(FontColor: fontColor));
 

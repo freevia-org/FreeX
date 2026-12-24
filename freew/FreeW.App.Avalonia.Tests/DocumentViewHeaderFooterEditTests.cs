@@ -20,6 +20,42 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewHeaderFooterEditTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Control_home_and_end_extend_to_the_entire_story(bool footer, bool end)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            var story = new HeaderFooter("First");
+            story.Paragraphs.Add(new Paragraph("Middle"));
+            story.Paragraphs.Add(new Paragraph("Last"));
+            if (footer) doc.FinalSectionHeadersFooters.Footer = story;
+            else doc.FinalSectionHeadersFooters.Header = story;
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new global::Avalonia.Size(816, 4000));
+            view.PlaceCaretInHeaderFooter(footer, 1, 3);
+            view.SimulateKeyForTest(end ? global::Avalonia.Input.Key.End : global::Avalonia.Input.Key.Home,
+                shift: true, control: true);
+            var caret = view.HeaderFooterCaretInfo!.Value;
+            Assert.Equal(end ? 2 : 0, caret.ParaIdx);
+            Assert.Equal(end ? 4 : 0, caret.Offset);
+            Assert.Equal(end ? "dle\nLast" : "First\nMid", view.SelectedText);
+            view.InsertText("X");
+            var edited = footer ? doc.FinalSectionHeadersFooters.Footer! : doc.FinalSectionHeadersFooters.Header!;
+            Assert.Equal(end ? new[] { "First", "MidX" } : new[] { "Xdle", "Last" },
+                edited.Paragraphs.Select(p => p.PlainText).ToArray());
+            view.Undo();
+            var restored = footer ? doc.FinalSectionHeadersFooters.Footer! : doc.FinalSectionHeadersFooters.Header!;
+            Assert.Equal(new[] { "First", "Middle", "Last" }, restored.Paragraphs.Select(p => p.PlainText).ToArray());
+        });
+        Assert.True(ran);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
