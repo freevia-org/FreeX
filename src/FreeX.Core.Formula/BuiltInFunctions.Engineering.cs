@@ -385,18 +385,23 @@ public static partial class BuiltInFunctions
     private static ScalarValue DecimalFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e0) return e0;
-        if (args[1] is ErrorValue e1) return e1;
         return MapBinaryMathArgs(args[0], args[1], DecimalScalar);
     }
 
     private static ScalarValue DecimalScalar(ScalarValue textValue, ScalarValue radixValue)
     {
         if (textValue is ErrorValue e0) return e0;
+        var text = ToText(textValue);
+        // Excel checks the original text length before evaluating the radix.
+        if (text.Length > 255) return ErrorValue.Value;
         if (radixValue is ErrorValue e1) return e1;
         if (!TryGetEngineeringTruncatedInteger(radixValue, out var radix) || radix is < 2 or > 36) return ErrorValue.Num;
 
-        var text = ToText(textValue).Trim();
-        if (text.Length == 0 || text.Length > 255) return ErrorValue.Num;
+        // Leading spaces and tabs are accepted, as is the hexadecimal 0x
+        // prefix for radix 16. Trailing whitespace is an invalid digit.
+        text = text.TrimStart(' ', '\t');
+        if (radix == 16 && text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            text = text[2..];
 
         double result = 0;
         foreach (var ch in text)
@@ -404,10 +409,9 @@ public static partial class BuiltInFunctions
             var digit = Base36DigitValue(ch);
             if (digit < 0 || digit >= radix) return ErrorValue.Num;
             result = result * radix + digit;
-            if (result >= TwoToThe53) return ErrorValue.Num;
         }
 
-        return new NumberValue(result);
+        return double.IsFinite(result) ? new NumberValue(result) : ErrorValue.Num;
     }
 
     private static ScalarValue BaseToDecimal(ScalarValue arg, int fromBase, int maxDigits, long signThreshold, long modulus)
