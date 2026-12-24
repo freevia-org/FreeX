@@ -2047,7 +2047,7 @@ public sealed partial class MainWindow
                     AddPreviewLine(canvas, instruction);
                     break;
                 case PrintPreviewPaintKind.Text:
-                    AddPreviewText(canvas, index, instruction);
+                    AddPreviewText(canvas, index, instruction, transparent: instruction.SearchOnly);
                     break;
                 case PrintPreviewPaintKind.Ellipse:
                     AddPreviewEllipse(canvas, instruction);
@@ -2733,7 +2733,10 @@ public sealed partial class MainWindow
         var top = instruction.Top;
         if (instruction.TextBoxBlock is { } textBox)
         {
-            text.TextWrapping = TextWrapping.Wrap;
+            // Avalonia's wrapping formatter can loop on mixed-direction text with explicit line breaks.
+            // The shape visual supplies the painted wrapping; this transparent block serves selection.
+            text.TextWrapping = textBox.TextWrap && !(instruction.SearchOnly && instruction.Text.Contains('\n'))
+                ? TextWrapping.Wrap : TextWrapping.NoWrap;
             text.Width = Math.Max(0, textBox.TextBounds.Width);
             text.Measure(new Size(text.Width, double.PositiveInfinity));
             var available = Math.Max(0, textBox.TextBounds.Height);
