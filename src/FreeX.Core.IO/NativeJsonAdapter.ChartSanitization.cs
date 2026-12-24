@@ -227,6 +227,29 @@ public sealed partial class NativeJsonAdapter
             chart.ExplodedSliceIndex = -1;
         chart.WaterfallTotalPointIndices = SanitizeWaterfallTotalPointIndices(chart.Type, chart.WaterfallTotalPointIndices);
 
+        if (string.IsNullOrWhiteSpace(chart.Hyperlink?.Target))
+            chart.Hyperlink = null;
+        chart.QuartileMethod = chart.QuartileMethod is "inclusive" or "exclusive" ? chart.QuartileMethod : null;
+        chart.SeriesColumnMappings = chart.SeriesColumnMappings
+            .Where(mapping => mapping.SeriesXmlIndex >= 0 && mapping.ValueColumn is > 0 and <= CellAddress.MaxCol)
+            .DistinctBy(mapping => mapping.SeriesXmlIndex)
+            .ToList();
+        chart.SeriesPlotOrder = chart.SeriesPlotOrder.Where(index => index >= 0).Distinct().ToList();
+        if (chart.EmbeddedSeriesData is { } embedded)
+            chart.EmbeddedSeriesData = embedded
+                .Where(series => series.SeriesIndex >= 0)
+                .DistinctBy(series => series.SeriesIndex)
+                .Select(series => series with
+                {
+                    Categories = (series.Categories ?? []).Select(category => category ?? "").ToArray(),
+                    Values = (series.Values ?? []).ToArray(),
+                    SizeValues = series.SizeValues?.ToArray(),
+                    StockVolumeValues = series.StockVolumeValues?.ToArray()
+                }).ToList();
+        if (chart.VerbatimSeriesFormulas is { } formulas)
+            chart.VerbatimSeriesFormulas = formulas.Where(formula => formula.SeriesIndex >= 0)
+                .DistinctBy(formula => formula.SeriesIndex).ToList();
+
         var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
         ChartSeriesIndexSanitizer.SanitizeSecondaryAxisAndComboLineIndexes(chart, seriesCount);
         chart.SeriesTrendlines = chart.SeriesTrendlines

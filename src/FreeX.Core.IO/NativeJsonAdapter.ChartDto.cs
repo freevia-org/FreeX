@@ -355,6 +355,20 @@ public sealed partial class NativeJsonAdapter
         public bool ShowXAxisDisplayUnitLabel { get; set; }
         public bool ShowYAxisDisplayUnitLabel { get; set; }
 
+        public DrawingObjectHyperlink? Hyperlink { get; set; }
+        public string? DataLabelSeparatorText { get; set; }
+        public string? QuartileMethod { get; set; }
+        public List<ChartSeriesColumnMapping>? SeriesColumnMappings { get; set; }
+        public List<int>? SeriesPlotOrder { get; set; }
+        public List<int>? ComboScatterSeriesIndexes { get; set; }
+        public List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas { get; set; }
+        public List<ChartEmbeddedSeriesData>? EmbeddedSeriesData { get; set; }
+        public string? StockVolumeSeriesXml { get; set; }
+        public string? ErrorBarPlusRangeCacheXml { get; set; }
+        public string? ErrorBarMinusRangeCacheXml { get; set; }
+        public List<ChartPlotGroupDataLabelsXml>? AdditionalPlotGroupDataLabels { get; set; }
+        public List<ChartSeriesRawXmlEntry>? AdditionalSeriesErrorBarsXml { get; set; }
+        public List<ChartSeriesRawXmlEntry>? AdditionalSeriesTrendlinesXml { get; set; }
         public List<int>? ComboLineSeriesIndexes { get; set; }
         public List<int>? ComboAreaSeriesIndexes { get; set; }
         public List<ChartSeriesFormat>? SeriesFormats { get; set; }
