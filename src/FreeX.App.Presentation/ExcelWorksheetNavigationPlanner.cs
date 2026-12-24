@@ -457,6 +457,10 @@ public static class ExcelWorksheetNavigationPlanner
         if (sheet is null)
             return false;
 
+        // A formula occupies the cell even before its cached result is calculated.
+        if (sheet.GetCell(row, col)?.HasFormula == true)
+            return true;
+
         var value = sheet.GetValue(new CellAddress(sheet.Id, row, col));
         return value is not null and not BlankValue;
     }
@@ -508,7 +512,7 @@ public static class ExcelWorksheetNavigationPlanner
         }
 
         uint? targetRow = null;
-        foreach (var address in sheet.EnumerateValueBearingCells())
+        foreach (var address in sheet.EnumerateValueBearingCells().Concat(sheet.EnumerateFormulaCells()))
         {
             if (address.Col != current.Col || sheet.IsRowEffectivelyHidden(address.Row))
                 continue;
@@ -549,7 +553,7 @@ public static class ExcelWorksheetNavigationPlanner
         }
 
         uint? targetColumn = null;
-        foreach (var address in sheet.EnumerateValueBearingCells())
+        foreach (var address in sheet.EnumerateValueBearingCells().Concat(sheet.EnumerateFormulaCells()))
         {
             if (address.Row != current.Row || sheet.IsColEffectivelyHidden(address.Col))
                 continue;
