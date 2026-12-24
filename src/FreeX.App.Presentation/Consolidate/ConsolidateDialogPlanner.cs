@@ -271,7 +271,9 @@ public static class ConsolidateDialogPlanner
             return false;
         }
 
-        if (!HaveSameSize(ranges))
+        // Category consolidation matches labels, so each source may have a different size.
+        // Position consolidation still requires equal shapes.
+        if (!useTopRowLabels && !useLeftColumnLabels && !HaveSameSize(ranges))
         {
             issue = new ConsolidateDialogIssue(ConsolidateDialogIssueKind.MismatchedSourceSizes);
             return false;
@@ -334,7 +336,7 @@ public static class ConsolidateDialogPlanner
             ranges.Add(sourceRange);
         }
 
-        if (!HaveSameSize(ranges))
+        if (!options.ConsolidateByLabels && !HaveSameSize(ranges))
         {
             issue = new ConsolidateDialogIssue(ConsolidateDialogIssueKind.MismatchedSourceSizes);
             return false;
@@ -371,7 +373,7 @@ public static class ConsolidateDialogPlanner
             return false;
         }
 
-        if (!HaveSameSize(sourceRanges))
+        if (!options.ConsolidateByLabels && !HaveSameSize(sourceRanges))
         {
             issue = new ConsolidateDialogIssue(ConsolidateDialogIssueKind.MismatchedSourceSizes);
             return false;
