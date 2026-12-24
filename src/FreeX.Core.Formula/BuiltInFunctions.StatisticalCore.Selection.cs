@@ -64,8 +64,8 @@ public static partial class BuiltInFunctions
     {
         var number = ToNumber(numberValue);
         if (!double.IsFinite(number)) return ErrorValue.Num;
-        double rawOrder = orderValue is not BlankValue ? ToNumber(orderValue) : 0;
-        if (!double.IsFinite(rawOrder)) return ErrorValue.Num;
+        if (orderValue is ErrorValue orderError) return orderError;
+        if (!TryDirectLogicalBool(orderValue, out var ascending)) return ErrorValue.Value;
 
         var (nums, err) = CollectRangeNumbers(range);
         if (err is not null) return err;
@@ -73,7 +73,7 @@ public static partial class BuiltInFunctions
         if (!nums!.Contains(number)) return ErrorValue.NA;
 
         int rank;
-        if (rawOrder == 0)
+        if (!ascending)
             rank = nums.Count(x => x > number) + 1;  // descending
         else
             rank = nums.Count(x => x < number) + 1;  // ascending
@@ -97,12 +97,12 @@ public static partial class BuiltInFunctions
     {
         var number = ToNumber(numberValue);
         if (!double.IsFinite(number)) return ErrorValue.Num;
-        double rawOrder = orderValue is not BlankValue ? ToNumber(orderValue) : 0;
-        if (!double.IsFinite(rawOrder)) return ErrorValue.Num;
+        if (orderValue is ErrorValue orderError) return orderError;
+        if (!TryDirectLogicalBool(orderValue, out var ascending)) return ErrorValue.Value;
         var (nums, err) = CollectRangeNumbers(range);
         if (err is not null) return err;
         if (!nums!.Contains(number)) return ErrorValue.NA;
-        int betterCount = rawOrder == 0 ? nums.Count(x => x > number) : nums.Count(x => x < number);
+        int betterCount = ascending ? nums.Count(x => x < number) : nums.Count(x => x > number);
         int tieCount = nums.Count(x => x == number);
         return new NumberValue(betterCount + 1 + (tieCount - 1) / 2.0);
     }
