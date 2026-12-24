@@ -28,9 +28,22 @@ internal static class ChartWorkbookPreserver
     private sealed record CellUpdate(CacheValue? Before, CacheValue? After, string Generated);
 
     public static bool TryUpdate(byte[] source, XDocument sourceChart, XDocument chartDoc, ChartShape chart,
-        XDocument generatedSheet, out byte[] updated)
+        XDocument generatedSheet, out byte[] updated) =>
+        TryUpdate(source, sourceChart, chartDoc, chart, generatedSheet, out updated, out _);
+
+    /// <param name="layoutChanged">
+    /// True when the edit no longer maps cell-for-cell onto the source workbook's ranges (rows or
+    /// series added or removed, or a range that is not a plain cell reference). Nothing in the source
+    /// workbook is judged unsafe to touch in that case, so the caller writes a fresh workbook from the
+    /// chart data instead of refusing the save; the embedded workbook's other sheets and formatting are
+    /// not carried over. Every other refusal (shared, dependent or array formulas, conflicting shared
+    /// ranges, duplicate series identity) leaves this false and must stay a refusal.
+    /// </param>
+    public static bool TryUpdate(byte[] source, XDocument sourceChart, XDocument chartDoc, ChartShape chart,
+        XDocument generatedSheet, out byte[] updated, out bool layoutChanged)
     {
         updated = [];
+        layoutChanged = false;
         if (source.Length == 0 || source.Length > 128 * 1024 * 1024)
             return false;
 
@@ -67,7 +80,10 @@ internal static class ChartWorkbookPreserver
                     if (formulas.Length != 1 || !TryRange(formulas[0].Value, out var from) ||
                         !TryRange(original, out var to) || from.Sheet != "ChartData" ||
                         from.Cells.Count != to.Cells.Count)
+                    {
+                        layoutChanged = true;
                         return false;
+                    }
 
                     var sourceRole = matching[0].Element(C + role);
                     var generatedRole = series.Element(C + role);

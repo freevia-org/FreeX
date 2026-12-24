@@ -104,13 +104,21 @@ internal static class PptxChartWriter
             var importedChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
             if (!string.IsNullOrWhiteSpace(chart.SourcePartPath))
             {
+                bool layoutChanged = false;
                 if (!TryReadSourceWorkbook(packageSnapshot, importedChartPath, out var sourceWorkbook) ||
                     mergedRelBytes is null ||
                     packageSnapshot?.TryGetEntry(importedChartPath, out var sourceChartBytes) != true ||
                     OpcXml.TryLoadXml(sourceChartBytes) is not { } sourceChart ||
                     !ChartWorkbookPreserver.TryUpdate(sourceWorkbook, sourceChart, chartDoc, chart,
-                        BuildWorksheetXml(chart), out var updatedWorkbook))
-                    throw new InvalidDataException("The imported chart workbook cannot be updated without risking data loss.");
+                        BuildWorksheetXml(chart), out var updatedWorkbook, out layoutChanged))
+                {
+                    // An edit that changes the data's shape can't be merged cell-for-cell, but nothing
+                    // in the workbook was found unsafe to replace: fall back to a fresh workbook built
+                    // from the chart data, as saves did before in-place preservation existed.
+                    if (!layoutChanged)
+                        throw new InvalidDataException("The imported chart workbook cannot be updated without risking data loss.");
+                    updatedWorkbook = null;
+                }
                 preservedWorkbook = updatedWorkbook;
             }
             WriteEntry(archive, chartPath, chartDoc);
