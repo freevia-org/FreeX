@@ -1881,6 +1881,27 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildImportedSurface_FlatBoundaryRetainsIntersectingBands()
+    {
+        var chart = MakeImportedLargeSurfaceChart();
+        chart.Legend = LegendPosition.Right;
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 100;
+        chart.ValueAxis.MajorUnit = 10;
+        foreach (var series in chart.Series)
+            for (int i = 0; i < series.Values.Count; i++)
+                series.Values[i] = 50;
+
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 960, 540));
+        var bands = scene.LegendItems.Reverse().ToArray();
+        bands.Should().HaveCount(10);
+        var facets = scene.Surface!.Value.RenderFacets;
+        facets.Should().NotBeEmpty();
+        facets.Select(facet => facet.Fill.Color).Distinct().Should().OnlyContain(color =>
+            color == bands[4].Fill.Color || color == bands[5].Fill.Color);
+    }
+
+    [Fact]
     public void BuildImportedSurface_PathologicalAuthoredRangeCoalescesWithEndpointCoverage()
     {
         var chart = MakeImportedLargeSurfaceChart();

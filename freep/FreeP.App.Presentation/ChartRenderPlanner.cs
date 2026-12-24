@@ -6221,10 +6221,23 @@ public static partial class ChartRenderPlanner
         // both mesh coverage and the interval labels in the legend.
         var bandPlan = ResolveImportedSurfaceElevationBandPlan(minimum, maximum, majorUnit);
         int bandCount = bandPlan.Count;
-        for (int bandIndex = 0; bandIndex < bandCount; bandIndex++)
+        double facetMinimum = renderPoints.Min(point => point.Value);
+        double facetMaximum = renderPoints.Max(point => point.Value);
+        // Find the first interval that can intersect this triangle. Keep boundary
+        // equality so flat triangles retain the existing clipping behavior.
+        int first = 0, last = bandCount;
+        while (first < last)
+        {
+            int middle = first + (last - first) / 2;
+            if (bandPlan.End(middle) < facetMinimum)
+                first = middle + 1;
+            else
+                last = middle;
+        }
+        for (int bandIndex = first; bandIndex < bandCount; bandIndex++)
         {
             double lower = bandPlan.Start(bandIndex);
-            if (lower >= maximum)
+            if (lower >= maximum || lower > facetMaximum)
                 break;
             double upper = bandPlan.End(bandIndex);
             var clipped = ClipSurfaceElevationPolygon(renderPoints, lower, keepAbove: true);
