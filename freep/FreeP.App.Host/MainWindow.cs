@@ -1066,10 +1066,13 @@ public sealed partial class MainWindow : Window,
             BorderBrush         = FreePBrushes.PaneBorder,
             VerticalAlignment   = VerticalAlignment.Stretch,
         };
-        _notesBox.TextChanged += (_, _) =>
+        _notesBox.TextChanged += (_, e) =>
         {
             if (_notesRefreshing) return;
-            var result = _notesPaneSession.ApplyText(_notesBox.Text);
+            var change = e.Changes.Count == 1 ? e.Changes.First() : null;
+            var result = change is null
+                ? _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex)
+                : _notesPaneSession.ApplyTextChange(_notesBox.Text, change.Offset, change.RemovedLength, change.AddedLength);
             LastNotesPagePreviewPlan = result.Plan.Preview;
         };
         _notesBox.KeyDown += OnNotesKeyDown;

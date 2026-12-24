@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <PropertyGroup>
+    <FluentAssertionsSkill>false</FluentAssertionsSkill>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>

@@ -676,7 +676,10 @@ public static class PrintPreviewInstructionBuilder
             HorizontalAlignment = shape.TextHorizontalAlignment, VerticalAlignment = shape.TextVerticalAlignment
         };
         if (shape.RichText is { } rich && measurer is not null)
-            AddRichTextBoxText(instructions, box, rich, measurer, searchOnly: true);
+            // The painted shape uses 11 pt for runs without an explicit size. Match that
+            // size when laying out the transparent selection layer.
+            AddRichTextBoxText(instructions, box, rich, measurer, searchOnly: true,
+                defaultFontSize: 11 * (96d / 72) * box.TextScale);
         else
             instructions.Add(PrintPreviewPaintInstruction.TextRun(new(textBounds.Left, textBounds.Top),
                 textBounds.Width, shape.Text, shape.TextFont, shape.TextHorizontalAlignment switch
@@ -688,10 +691,11 @@ public static class PrintPreviewInstructionBuilder
     }
 
     private static void AddRichTextBoxText(List<PrintPreviewPaintInstruction> instructions,
-        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer, bool searchOnly = false)
+        PageTextBoxBlock box, IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, ITextMeasurer measurer,
+        bool searchOnly = false, double? defaultFontSize = null)
     {
         var bounds = box.TextBounds;
-        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, 12 * box.TextScale,
+        var font = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily, defaultFontSize ?? 12 * box.TextScale,
             false, false, new PresentationRgb(0, 0, 0));
         var lines = ShapeRichTextLayout.Layout(paragraphs, font, box.TextScale, bounds.Width, box.TextWrap, measurer);
         var height = lines.Sum(line => line.Height);

@@ -11,4 +11,7 @@ namespace FreeX.Core.Formula;
 public sealed record FormulaEvaluationOptions(
     uint? OriginTopRow,
     uint? OriginLeftColumn,
-    bool UseR1C1ReferenceStyle);
+    bool UseR1C1ReferenceStyle)
+{
+    public int? OpenWorkbookSheetCount { get; init; }
+}

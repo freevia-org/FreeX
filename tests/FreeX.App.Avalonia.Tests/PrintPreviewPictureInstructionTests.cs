@@ -55,6 +55,11 @@ public sealed class PrintPreviewPictureInstructionTests
         {
             var measurer = new ProductionAvalonia::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer();
             var painting = PrintPreviewInstructionBuilder.Build(layout, measurer);
+            if (rich)
+            {
+                var paragraph = painting.Instructions.Single(i => i.SearchOnly && i.RichParagraph is not null);
+                paragraph.Font.FontSize.Should().BeApproximately(11 * (96d / 72), 0.0001);
+            }
             var query = rich ? "label" : "Printed label";
             var match = PrintPreviewTextSearch.Find(1, 0, _ => painting, query, null, false);
             match.Should().NotBeNull();
