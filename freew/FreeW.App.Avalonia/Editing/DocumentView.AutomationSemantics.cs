@@ -430,12 +430,12 @@ public sealed partial class DocumentView
                     rectangles.AddRange(_images
                         .Where(image => image.BlockIndex == node.BlockIndex
                             && (imageModel is null || ReferenceEquals(image.Model, imageModel)))
-                        .Select(image => image.Rect));
+                        .Select(image => RotateAutomationBounds(image.Rect, image.Model.RotationAngle)));
                     rectangles.AddRange(_floatingImages
                         .Where(image => image.BlockIndex == node.BlockIndex
                             && image.RunIndex == node.RunIndex
                             && (imageModel is null || ReferenceEquals(image.Model, imageModel)))
-                        .Select(image => image.Rect));
+                        .Select(image => RotateAutomationBounds(image.Rect, image.Model.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.Shape:
@@ -459,8 +459,12 @@ public sealed partial class DocumentView
             case DocumentAccessibilityNodeKind.WordArt:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineWordArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingWordArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineWordArts
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
+                    rectangles.AddRange(_floatingWordArts
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.SmartArt:
