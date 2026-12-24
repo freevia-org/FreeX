@@ -75,6 +75,35 @@ public class CommentAndChartMediaRoundTripTests
         return zip.GetEntry(entryPath) is not null;
     }
 
+    [Fact]
+    public void ResizingImportedChart_PreservesOriginalChartAndWorkbookParts()
+    {
+        var document = new TextDocument();
+        var chart = Chart.Create(ChartKind.Column, ["A", "B"], [1, 2], "Series", "Title");
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromChart(chart));
+        document.Blocks.Add(paragraph);
+        var source = WriteBytes(document);
+        var imported = ReadDoc(source);
+        var importedChart = imported.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Select(r => r.Chart).Single(c => c is not null)!;
+        importedChart.WidthPt = 420;
+        importedChart.HeightPt = 240;
+
+        var rewritten = WriteBytes(imported);
+        EntryBytes(rewritten, "word/charts/chart1.xml").Should().Equal(EntryBytes(source, "word/charts/chart1.xml"));
+        EntryBytes(rewritten, "word/charts/_rels/chart1.xml.rels").Should().Equal(EntryBytes(source, "word/charts/_rels/chart1.xml.rels"));
+        EntryBytes(rewritten, "word/embeddings/Microsoft_Excel_Worksheet1.xlsx")
+            .Should().Equal(EntryBytes(source, "word/embeddings/Microsoft_Excel_Worksheet1.xlsx"));
+        var wp = (XNamespace)"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+        var extent = EntryXml(rewritten, "word/document.xml").Descendants(wp + "extent").Single();
+        extent.Attribute("cx")!.Value.Should().Be((420 * 12700).ToString());
+        extent.Attribute("cy")!.Value.Should().Be((240 * 12700).ToString());
+        var reread = ReadDoc(rewritten).Blocks.OfType<Paragraph>().SelectMany(p => p.Runs)
+            .Select(r => r.Chart).Single(c => c is not null)!;
+        (reread.WidthPt, reread.HeightPt).Should().Be((420, 240));
+    }
+
     // --- Case 1: unmodelled chart (chartex) part with media -----------------------------------------
 
     /// <summary>
