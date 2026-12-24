@@ -683,6 +683,10 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("fontColorBox.SelectAutomaticFontColor()");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
         script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
+        script.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
+        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
+        script.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
+        script.Should().Contain("SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor");
         script.Should().Contain("CellFillPatternStyle? FillPatternStyle = null");
         script.Should().Contain("CellColor? FillPatternColor = null");
         script.Should().Contain("FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle");
@@ -4534,7 +4538,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
                 CreateBorderPresetCommand(area, preset)
-                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
+                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)
                 BorderShortcutService.HasBorderChanges(diff)
                 GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)
