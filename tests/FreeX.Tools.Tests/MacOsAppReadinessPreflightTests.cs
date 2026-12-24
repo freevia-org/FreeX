@@ -684,7 +684,10 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("SelectedFontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor");
         script.Should().Contain("theme: _session.Workbook.Theme");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
-        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
+        script.Should().Contain("fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)");
+        script.Should().Contain("SelectedFillThemeColor: fillEditor.SelectedFillThemeColor");
+        script.Should().Contain("SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor");
+        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
         script.Should().Contain("CellFillPatternStyle? FillPatternStyle = null");
         script.Should().Contain("CellColor? FillPatternColor = null");
         script.Should().Contain("FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle");
@@ -3342,7 +3345,10 @@ public sealed class MacOsAppReadinessPreflightTests
                     FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color
                     fontColorBox.SelectAutomaticFontColor()
                     FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)
-                    FillPatternColorText: fillEditor.PatternColorTextBox.Text
+                    fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)
+                    SelectedFillThemeColor: fillEditor.SelectedFillThemeColor
+                    SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor
+                    FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null
                     CreateFormatCellsField("Pattern style", fillPatternStyleBox)
                     CreateFormatCellsField("Pattern color", fillPatternColorBox)
                     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices()
