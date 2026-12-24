@@ -882,8 +882,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public bool CanFillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("new FillCellsCommand(sheetId, sheetRange, direction)");
-        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
-        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)");
+        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)");
+        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)");
         script.Should().Contain("CellBorderPresetPlanner.RequiresPerCellPlanning(preset)");
         script.Should().Contain("BorderShortcutService.HasBorderChanges(diff)");
         script.Should().Contain("GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)");
@@ -4537,9 +4537,9 @@ public sealed class MacOsAppReadinessPreflightTests
                 sortPlan.SortByColOffset
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
-                CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
                 CreateBorderPresetCommand(area, preset)
-                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
+                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)
                 BorderShortcutService.HasBorderChanges(diff)
                 GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)
