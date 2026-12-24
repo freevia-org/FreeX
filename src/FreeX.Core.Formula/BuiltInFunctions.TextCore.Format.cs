@@ -150,6 +150,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue DollarScalar(ScalarValue value, int dec)
     {
+        if (dec > 127) return ErrorValue.Value;
         double n = ToNumber(value);
         var numberText = FormatRoundedNumber(Math.Abs(n), dec, useCommas: true);
         var culture = ExcelCulture.Current;
