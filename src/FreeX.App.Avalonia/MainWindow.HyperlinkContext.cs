@@ -18,6 +18,13 @@ public sealed partial class MainWindow
             await ShowChartHyperlinkDialogAsync(session, chartId);
             return;
         }
+        if (contextAddress is null && _selectedDrawingObjectKind is { } drawingKind &&
+            drawingKind is SelectionPaneObjectKind.Shape or SelectionPaneObjectKind.TextBox or SelectionPaneObjectKind.Picture &&
+            _selectedDrawingObjectId is { } objectId)
+        {
+            await ShowDrawingHyperlinkDialogAsync(session, drawingKind, objectId);
+            return;
+        }
         var address = contextAddress ?? session.SelectedRange.Start;
         if (address.Sheet != session.ActiveSheet.Id)
             return;
@@ -90,6 +97,44 @@ public sealed partial class MainWindow
             plan.LinkType == HyperlinkTargetKind.PlaceInThisDocument ? null : "External",
             string.IsNullOrWhiteSpace(plan.ScreenTip) ? null : plan.ScreenTip);
         var result = session.ExecuteReviewCommand(new SetChartHyperlinkCommand(sheet.Id, chartId, updated));
+        if (!result.Success)
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_InsertHyperlinkFailed"));
+        else
+            RefreshShell(UiText.Get("MainWindow_Header_Hyperlink"));
+    }
+
+    private static object? FindHyperlinkDrawingObject(Sheet sheet, SelectionPaneObjectKind kind, Guid id) => kind switch
+    {
+        SelectionPaneObjectKind.Shape => sheet.DrawingShapes.FirstOrDefault(item => item.Id == id),
+        SelectionPaneObjectKind.TextBox => sheet.TextBoxes.FirstOrDefault(item => item.Id == id),
+        SelectionPaneObjectKind.Picture => sheet.Pictures.FirstOrDefault(item => item.Id == id),
+        _ => null
+    };
+
+    private async Task ShowDrawingHyperlinkDialogAsync(WorkbookSession session, SelectionPaneObjectKind kind, Guid id)
+    {
+        var sheet = session.ActiveSheet;
+        var drawing = FindHyperlinkDrawingObject(sheet, kind, id);
+        if (drawing is null)
+            return;
+        var link = GetDrawingObjectHyperlink(kind, id);
+        var targetKind = link is null ? HyperlinkTargetKind.ExistingFileOrWebPage
+            : string.IsNullOrEmpty(link.TargetMode) || string.Equals(link.TargetMode, "Internal", StringComparison.OrdinalIgnoreCase)
+                ? HyperlinkTargetKind.PlaceInThisDocument
+            : link.Target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                ? HyperlinkTargetKind.EmailAddress : HyperlinkTargetKind.ExistingFileOrWebPage;
+        var prefill = new HyperlinkDialogPrefill(targetKind, link?.Target ?? "", "", link?.Tooltip ?? "", "");
+        var plan = await ShowHyperlinkInputDialogWithPrefillAsync(prefill, drawingObject: true);
+        if (plan is null || _isOpening || _isSaving || !ReferenceEquals(_session, session) ||
+            session.ActiveSheet.Id != sheet.Id || !ReferenceEquals(FindHyperlinkDrawingObject(sheet, kind, id), drawing))
+            return;
+        var target = plan.Target;
+        if (plan.LinkType != HyperlinkTargetKind.PlaceInThisDocument && !string.IsNullOrWhiteSpace(plan.Bookmark))
+            target = target.Split('#')[0] + "#" + plan.Bookmark.TrimStart('#');
+        var updated = new DrawingObjectHyperlink(target,
+            plan.LinkType == HyperlinkTargetKind.PlaceInThisDocument ? null : "External",
+            string.IsNullOrWhiteSpace(plan.ScreenTip) ? null : plan.ScreenTip);
+        var result = session.ExecuteReviewCommand(new SetDrawingObjectHyperlinkCommand(sheet.Id, kind, id, updated));
         if (!result.Success)
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_InsertHyperlinkFailed"));
         else

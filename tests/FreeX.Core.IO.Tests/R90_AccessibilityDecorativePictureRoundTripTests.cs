@@ -15,6 +15,35 @@ namespace FreeX.Core.IO.Tests;
 /// </summary>
 public sealed class R90_AccessibilityDecorativePictureRoundTripTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EditedPictureHyperlinkSurvivesSave(bool remove)
+    {
+        var adapter = new XlsxFileAdapter();
+        var workbook = new Workbook("Picture links");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.Pictures.Add(new PictureModel
+        {
+            Name = "Picture 1", Anchor = new CellAddress(sheet.Id, 2, 2), Kind = PictureKind.Image,
+            ImageBytes = MinimalPngBytes(), ContentType = "image/png",
+            Hyperlink = new("https://example.test/old", "External")
+        });
+        using var source = new MemoryStream();
+        adapter.Save(workbook, source);
+        source.Position = 0;
+        var loaded = adapter.Load(source);
+        var loadedSheet = loaded.GetSheetAt(0);
+        var picture = loadedSheet.Pictures.Single();
+        var link = remove ? null : new DrawingObjectHyperlink("https://example.test/new", "External", "Tip");
+        new SetDrawingObjectHyperlinkCommand(loadedSheet.Id, SelectionPaneObjectKind.Picture, picture.Id, link)
+            .Apply(new TestCommandContext(loaded)).Success.Should().BeTrue();
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        saved.Position = 0;
+        adapter.Load(saved).GetSheetAt(0).Pictures.Single().Hyperlink.Should().Be(link);
+    }
+
     [Fact]
     public void SaveThenLoad_PreservesDecorativeFlag_AndAccessibilityCheckerStaysExempt()
     {
