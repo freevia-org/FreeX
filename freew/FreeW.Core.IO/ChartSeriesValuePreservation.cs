@@ -1,0 +1,323 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+using Free.Shared.Opc;
+using FreeW.Core.Model;
+
+namespace FreeW.Core.IO;
+
+/// <summary>Updates simple numeric chart references without replacing the embedded workbook.</summary>
+internal static class ChartSeriesValuePreservation
+{
+    private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+    private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly XNamespace S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    public static IReadOnlyList<PreservedPart> Prepare(IEnumerable<Chart> charts, IReadOnlyList<PreservedPart> parts)
+    {
+        var candidates = charts.Where(chart => chart.Source?.Drawing.References.Count == 1)
+            .GroupBy(chart => chart.Source!.Drawing.References[0].PreservedPartName, StringComparer.Ordinal);
+        var replacements = new Dictionary<string, PreservedPart>(StringComparer.Ordinal);
+        foreach (var group in candidates)
+        {
+            // A shared chart cannot be rewritten independently for two drawing instances.
+            if (group.Count() != 1)
+                continue;
+            var chart = group.Single();
+            if (chart.Source!.SizeIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSize(chart)
+                || chart.Source.SeriesValuesIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSeriesValues(chart)
+                || ChartSourceFingerprint.OriginalDrawing(chart) is null)
+                continue;
+            var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
+            if (chartPart is null || !TryUpdate(chart, chartPart, parts, out var updatedChart, out var updatedWorkbook))
+                continue;
+            if (replacements.ContainsKey(updatedWorkbook.PartName))
+                continue;
+            replacements[chartPart.PartName] = updatedChart;
+            replacements[updatedWorkbook.PartName] = updatedWorkbook;
+        }
+        return replacements.Count == 0 ? parts : parts.Select(part =>
+            replacements.GetValueOrDefault(part.PartName, part)).ToArray();
+    }
+
+    public static bool WasUpdated(Chart chart, IReadOnlyList<PreservedPart> parts, IReadOnlyList<PreservedPart> original)
+    {
+        if (chart.Source?.Drawing.References.Count != 1)
+            return false;
+        var name = chart.Source.Drawing.References[0].PreservedPartName;
+        var part = parts.FirstOrDefault(p => p.PartName == name);
+        return part is not null && !ReferenceEquals(part, original.FirstOrDefault(p => p.PartName == name));
+    }
+
+    private static bool TryUpdate(Chart chart, PreservedPart chartPart, IReadOnlyList<PreservedPart> parts,
+        out PreservedPart updatedChart, out PreservedPart updatedWorkbook)
+    {
+        updatedChart = updatedWorkbook = null!;
+        try
+        {
+            var xml = Load(chartPart.Bytes);
+            var space = xml.Root;
+            var relId = (string?)space?.Element(C + "externalData")?.Attribute(R + "id");
+            var relPath = "/" + OpcPathHelper.GetRelationshipPartPath(chartPart.PartName);
+            var relPart = parts.FirstOrDefault(part => part.PartName == relPath);
+            if (relId is null || relPart is null)
+                return false;
+            var rel = Load(relPart.Bytes).Root?.Elements(OpcRelationships.Namespace + "Relationship")
+                .FirstOrDefault(e => (string?)e.Attribute("Id") == relId);
+            if ((string?)rel?.Attribute("TargetMode") == "External"
+                || ((string?)rel?.Attribute("Type"))?.EndsWith("/package", StringComparison.Ordinal) != true
+                || (string?)rel?.Attribute("Target") is not { } target)
+                return false;
+            var workbookPath = "/" + OpcPathHelper.ResolveRelationshipTargetZipPath(
+                OpcPathHelper.GetDirectoryName(chartPart.PartName), target);
+            var workbook = parts.FirstOrDefault(part => part.PartName == workbookPath);
+            if (workbook is null)
+                return false;
+            // Do not change a workbook shared by another chart part.
+            if (parts.Where(p => p.PartName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && p != relPart)
+                .Any(p => ReferencesWorkbook(p, workbookPath)))
+                return false;
+
+            var series = space?.Element(C + "chart")?.Element(C + "plotArea")?.Elements()
+                .SelectMany(plot => plot.Elements(C + "ser")).ToList() ?? [];
+            if (chart.Kind == ChartKind.Combo)
+                series = series.OrderBy(s => (int?)s.Element(C + "order")?.Attribute("val") ?? int.MaxValue).ToList();
+            if (series.Count != chart.Series.Count)
+                return false;
+
+            var mapped = new Dictionary<(string Sheet, string Cell), double>();
+            var edits = new Dictionary<(string Sheet, string Cell), double>();
+            var valueFormulas = new HashSet<XElement>();
+            for (var i = 0; i < series.Count; i++)
+            {
+                var reference = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"))
+                    ?.Element(C + "numRef");
+                if (reference?.Element(C + "f") is not { } formula)
+                    return false;
+                valueFormulas.Add(formula);
+                var cache = reference?.Element(C + "numCache");
+                var points = cache?.Elements(C + "pt").ToArray() ?? [];
+                var values = chart.Series[i].Values;
+                if (points.Length != values.Count || !TryRange((string?)reference?.Element(C + "f"), out var cells)
+                    || cells.Count != values.Count)
+                    return false;
+                var seen = new HashSet<int>();
+                foreach (var point in points)
+                {
+                    if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                        || index < 0 || index >= values.Count || !seen.Add(index) || !double.IsFinite(values[index])
+                        || point.Element(C + "v") is not { } value)
+                        return false;
+                    var key = cells[index];
+                    if (mapped.TryGetValue(key, out var existing) && existing != values[index])
+                        return false;
+                    mapped[key] = values[index];
+                    var text = values[index].ToString("R", CultureInfo.InvariantCulture);
+                    if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old)
+                        && old == values[index])
+                        continue;
+                    edits[key] = values[index];
+                    value.Value = text;
+                }
+            }
+            // A cell used by a category, label, or other chart reference needs its own cache update.
+            if (xml.Descendants(C + "f").Where(f => !valueFormulas.Contains(f))
+                .Any(f => TryRange(f.Value, out var cells) && cells.Any(edits.ContainsKey)))
+                return false;
+            if (edits.Count == 0 || !TryUpdateWorkbook(workbook.Bytes, edits, out var bytes))
+                return false;
+            updatedChart = chartPart with { Bytes = Save(xml) };
+            updatedWorkbook = workbook with { Bytes = bytes };
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or XmlException or ArgumentException
+            or OverflowException or WorkbookTooLargeException or WorkbookInvalidException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ReferencesWorkbook(PreservedPart part, string workbookPath)
+    {
+        try
+        {
+            var marker = part.PartName.LastIndexOf("/_rels/", StringComparison.Ordinal);
+            if (marker < 0)
+                return false;
+            var ownerDirectory = part.PartName[..marker];
+            return Load(part.Bytes).Root?.Elements(OpcRelationships.Namespace + "Relationship").Any(rel =>
+                (string?)rel.Attribute("TargetMode") != "External"
+                && ((string?)rel.Attribute("Type"))?.EndsWith("/package", StringComparison.Ordinal) == true
+                && (string?)rel.Attribute("Target") is { } target
+                && "/" + OpcPathHelper.ResolveRelationshipTargetZipPath(ownerDirectory, target) == workbookPath) == true;
+        }
+        catch (Exception ex) when (ex is IOException or XmlException or ArgumentException)
+        {
+            return true;
+        }
+    }
+
+    private static bool TryRange(string? formula, out List<(string Sheet, string Cell)> cells)
+    {
+        cells = [];
+        if (string.IsNullOrWhiteSpace(formula) || formula.Length > 1024)
+            return false;
+        var bang = formula.LastIndexOf('!');
+        if (bang <= 0)
+            return false;
+        var sheet = formula[..bang];
+        if (sheet.StartsWith('\'') && sheet.EndsWith('\'') && sheet.Length >= 2)
+            sheet = sheet[1..^1].Replace("''", "'", StringComparison.Ordinal);
+        if (sheet.Contains('[') || sheet.Contains(']'))
+            return false;
+        sheet = sheet.ToUpperInvariant();
+        var range = formula[(bang + 1)..].Split(':');
+        if (range.Length is < 1 or > 2 || !TryCell(range[0], out var first) || !TryCell(range[^1], out var last)
+            || last.Column < first.Column || last.Row < first.Row
+            || first.Column != last.Column && first.Row != last.Row
+            || (long)(last.Column - first.Column + 1) * (last.Row - first.Row + 1) > 100_000)
+            return false;
+        for (var row = first.Row; row <= last.Row; row++)
+            for (var column = first.Column; column <= last.Column; column++)
+                cells.Add((sheet, ColumnName(column) + row.ToString(CultureInfo.InvariantCulture)));
+        return true;
+    }
+
+    private static bool TryCell(string text, out (int Column, int Row) cell)
+    {
+        var match = Regex.Match(text, @"^\$?([A-Za-z]{1,3})\$?([0-9]{1,7})$", RegexOptions.CultureInvariant);
+        cell = default;
+        if (!match.Success || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var row)
+            || row is < 1 or > 1048576)
+            return false;
+        var column = 0;
+        foreach (var ch in match.Groups[1].Value.ToUpperInvariant())
+            column = column * 26 + ch - 'A' + 1;
+        cell = (column, row);
+        return column <= 16384;
+    }
+
+    private static string ColumnName(int column)
+    {
+        var name = "";
+        while (column > 0)
+        {
+            column--;
+            name = (char)('A' + column % 26) + name;
+            column /= 26;
+        }
+        return name;
+    }
+
+    private static bool TryUpdateWorkbook(byte[] bytes, Dictionary<(string Sheet, string Cell), double> edits, out byte[] result)
+    {
+        result = [];
+        if (bytes.Length > 32 * 1024 * 1024)
+            return false;
+        using var input = new MemoryStream(bytes, writable: false);
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read);
+        WorkbookOpenSizeGuard.EnsureArchiveWithinLimits(archive, 128 * 1024 * 1024);
+        var rootRel = OpcRelationships.Load(archive, "_rels/.rels")
+            .FirstOrDefault(r => !r.IsExternal && r.Type.EndsWith("/officeDocument", StringComparison.Ordinal));
+        if (string.IsNullOrEmpty(rootRel.Target))
+            return false;
+        var workbookPath = OpcPathHelper.ResolveRelationshipTargetZipPath(archive, "", rootRel.Target);
+        var workbook = OpcXml.LoadXmlOrNull(archive, workbookPath)?.Root;
+        if (workbook?.Name != S + "workbook")
+            return false;
+        var rels = OpcRelationships.Load(archive, OpcPathHelper.GetRelationshipPartPath(workbookPath));
+        var changed = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in edits.GroupBy(e => e.Key.Sheet, StringComparer.OrdinalIgnoreCase))
+        {
+            var sheet = workbook.Element(S + "sheets")?.Elements(S + "sheet")
+                .FirstOrDefault(e => string.Equals((string?)e.Attribute("name"), group.Key, StringComparison.OrdinalIgnoreCase));
+            var rel = rels.FirstOrDefault(r => r.Id == (string?)sheet?.Attribute(R + "id")
+                && !r.IsExternal && r.Type.EndsWith("/worksheet", StringComparison.Ordinal));
+            if (string.IsNullOrEmpty(rel.Target))
+                return false;
+            var path = OpcPathHelper.ResolveRelationshipTargetZipPath(archive, OpcPathHelper.GetDirectoryName(workbookPath), rel.Target);
+            var sheetXml = OpcXml.LoadXmlOrNull(archive, path);
+            var cells = sheetXml?.Root?.Element(S + "sheetData")?.Descendants(S + "c")
+                .Where(e => e.Attribute("r") is not null)
+                .ToDictionary(e => (string)e.Attribute("r")!, StringComparer.OrdinalIgnoreCase);
+            if (cells is null)
+                return false;
+            foreach (var edit in group)
+            {
+                if (!cells.TryGetValue(edit.Key.Cell, out var cell) || cell.Element(S + "v") is not { } value
+                    || (string?)cell.Attribute("t") is not (null or "n"))
+                    return false;
+                if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == edit.Value)
+                    continue;
+                cell.Element(S + "f")?.Remove();
+                value.Value = edit.Value.ToString("R", CultureInfo.InvariantCulture);
+            }
+            changed[path] = Save(sheetXml!);
+        }
+
+        // Edited inputs can invalidate cached formulas and the old calculation chain.
+        var calc = workbook.Element(S + "calcPr");
+        if (calc is null)
+        {
+            calc = new XElement(S + "calcPr");
+            var successor = workbook.Elements().FirstOrDefault(e => e.Name.Namespace == S
+                && e.Name.LocalName is "oleSize" or "customWorkbookViews" or "pivotCaches"
+                    or "smartTagPr" or "smartTagTypes" or "webPublishing" or "fileRecoveryPr" or "webPublishObjects" or "extLst");
+            if (successor is null) workbook.Add(calc);
+            else successor.AddBeforeSelf(calc);
+        }
+        calc.SetAttributeValue("fullCalcOnLoad", "1");
+        changed[workbookPath] = Save(workbook.Document!);
+        var chainRels = rels.Where(r => !r.IsExternal && r.Type.EndsWith("/calcChain", StringComparison.Ordinal)).ToArray();
+        if (chainRels.Length > 0)
+        {
+            var relPath = OpcPathHelper.GetRelationshipPartPath(workbookPath);
+            var relXml = OpcXml.LoadXmlOrNull(archive, relPath);
+            var types = OpcXml.LoadXmlOrNull(archive, "[Content_Types].xml");
+            if (relXml?.Root is null || types?.Root is null)
+                return false;
+            foreach (var chain in chainRels)
+            {
+                var path = OpcPathHelper.ResolveRelationshipTargetZipPath(archive, OpcPathHelper.GetDirectoryName(workbookPath), chain.Target);
+                removed.Add(path);
+                relXml.Root.Elements(OpcRelationships.Namespace + "Relationship")
+                    .Where(e => (string?)e.Attribute("Id") == chain.Id).Remove();
+                types.Root.Elements().Where(e => string.Equals(((string?)e.Attribute("PartName"))?.TrimStart('/'), path,
+                    StringComparison.OrdinalIgnoreCase)).Remove();
+            }
+            changed[relPath] = Save(relXml);
+            changed["[Content_Types].xml"] = Save(types);
+        }
+        using var output = new MemoryStream();
+        using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var entry in archive.Entries)
+            {
+                if (removed.Contains(entry.FullName))
+                    continue;
+                var copy = destination.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                copy.LastWriteTime = entry.LastWriteTime;
+                using var target = copy.Open();
+                if (changed.TryGetValue(entry.FullName, out var replacement))
+                    target.Write(replacement);
+                else
+                {
+                    using var source = entry.Open();
+                    source.CopyTo(target);
+                }
+            }
+        result = output.ToArray();
+        return true;
+    }
+
+    private static XDocument Load(byte[] bytes) => OpcXml.LoadXml(new MemoryStream(bytes), LoadOptions.PreserveWhitespace);
+
+    private static byte[] Save(XDocument document)
+    {
+        using var stream = new MemoryStream();
+        document.Save(stream, SaveOptions.DisableFormatting);
+        return stream.ToArray();
+    }
+}
