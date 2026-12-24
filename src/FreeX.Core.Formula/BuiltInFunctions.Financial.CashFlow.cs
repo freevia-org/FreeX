@@ -26,6 +26,14 @@ public static partial class BuiltInFunctions
         int n = cf.Count;
         if (n < 2) return ErrorValue.DivByZero;
 
+        // Excel divides by the reinvestment factor at -100% even when there
+        // are no positive flows. A negative flow after period zero likewise
+        // requires division by the zero financing factor.
+        if (reinvestRate == -1) return ErrorValue.DivByZero;
+        if (financeRate == -1)
+            for (int i = 1; i < n; i++)
+                if (cf[i] < 0) return ErrorValue.DivByZero;
+
         double npvNeg = 0;
         for (int i = 0; i < n; i++)
             if (cf[i] < 0) npvNeg += cf[i] / Math.Pow(1 + financeRate, i);
@@ -37,7 +45,6 @@ public static partial class BuiltInFunctions
         // Measured against Excel: no negative flow is #DIV/0!, but all-negative flows (no positive) give -100%.
         if (npvNeg == 0) return ErrorValue.DivByZero;
         if (npvPos == 0) return new NumberValue(-1);
-        if (1 + reinvestRate == 0) return ErrorValue.DivByZero;
         double mirr = Math.Pow((-npvPos * Math.Pow(1 + reinvestRate, n - 1)) / npvNeg, 1.0 / (n - 1)) - 1;
         return NumberResult(mirr);
     }
