@@ -8200,6 +8200,52 @@ public sealed class MainWindowHeadlessTests : IDisposable
     }
 
     [Fact]
+    public async Task Notes_pane_discards_delayed_edit_after_slide_switch()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            var firstSlide = window.Editor.Presentation.Slides[0];
+            firstSlide.Notes = NotesText("First slide notes");
+            var secondSlide = new Slide { Notes = NotesText("Second slide notes") };
+            window.Editor.Presentation.Slides.Add(secondSlide);
+            window.Editor.SelectSlide(0);
+
+            var box = (TextBox)typeof(MainWindow)
+                .GetField("_notesBox", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            typeof(MainWindow).GetMethod("RefreshNotesPane",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(MainWindow).GetMethod("CaptureNotesSelectionBeforeEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            window.Editor.SelectSlide(1);
+
+            var snapshot = typeof(MainWindow).GetField("_notesSelectionBeforeEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            snapshot.SetValue(window, (firstSlide, "First slide notes", 0, 5));
+            box.Text = "Stale edit from first slide";
+            typeof(MainWindow).GetMethod("ApplyNotesTextEdit",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(window, null);
+
+            PresentationNotesPaneSession.FormatText(window.Editor.CurrentSlideNotes)
+                .Should().Be("Second slide notes");
+            box.Text.Should().Be("Second slide notes");
+        });
+    }
+
+    private static TextBody NotesText(string text)
+    {
+        var body = new TextBody();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run { Text = text });
+        body.Paragraphs.Add(paragraph);
+        return body;
+    }
+
+    [Fact]
     public async Task Notes_pane_refreshes_shared_notes_page_preview_plan()
     {
         PresentationNotesPagePreviewPlan? initialPlan = null;

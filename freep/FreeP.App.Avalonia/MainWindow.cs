@@ -7227,7 +7227,13 @@ public sealed partial class MainWindow : Window,
         RecordStartupObservation("notes-text-changed");
         var selection = _notesSelectionBeforeEdit;
         _notesSelectionBeforeEdit = null;
-        var result = selection is { } edit && ReferenceEquals(edit.Slide, Editor.CurrentSlide)
+        if (selection is { } staleEdit && !ReferenceEquals(staleEdit.Slide, Editor.CurrentSlide))
+        {
+            RefreshNotesPane();
+            return;
+        }
+
+        var result = selection is { } edit
             ? _notesPaneSession.ApplySelectionText(_notesBox.Text, edit.Text, edit.Start, edit.End)
             : _notesPaneSession.ApplyText(_notesBox.Text, _notesBox.CaretIndex);
         LastNotesPagePreviewPlan = result.Plan.Preview;
