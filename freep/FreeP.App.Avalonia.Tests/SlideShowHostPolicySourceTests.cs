@@ -277,6 +277,11 @@ public sealed class SlideShowHostPolicySourceTests
             "freep",
             "RendererShared",
             "SlideShowWindow.PortableSurface.cs"));
+        var rendererContracts = File.ReadAllText(Path.Combine(
+            root,
+            "freep",
+            "RendererShared",
+            "SlideShowWindow.RendererContracts.cs"));
 
         portableSurface.Should().Contain("private void DisplayCurrentSlide(");
         portableSurface.Should().Contain("_runtime.DisplayCurrentSlide(");
@@ -284,7 +289,9 @@ public sealed class SlideShowHostPolicySourceTests
         portableSurface.Should().NotContain("_mediaController.EnterSlide(");
         portableSurface.Should().NotContain("_autoAdvanceTimer");
         source.Should().NotContain("private void DisplayCurrentSlide(");
-        source.Should().Contain("_runtime.HandleAutoAdvanceElapsed(");
+        source.Should().NotContain("_runtime.HandleAutoAdvanceElapsed(");
+        rendererContracts.Should().Contain("_autoAdvanceArm.TryConsume(arm)");
+        rendererContracts.Should().Contain("_runtime.HandleAutoAdvanceElapsed(arm.DisplayVersion)");
         source.Should().Contain("TogglePresenterView,");
         source.Should().NotContain("_runtime.TogglePresenterView();");
         source.Should().Contain("_runtime.CloseRendererSession(nowUtc);");
