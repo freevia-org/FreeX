@@ -18,7 +18,7 @@ public sealed class PasteSkipBlankRulesTests
         var context = new TestCommandContext(workbook);
         CellAddress Address(uint row, uint col) => new(sheet.Id, row, col);
         var source = new GridRange(Address(1, 1), Address(2, 2));
-        var destination = new GridRange(Address(5, 5), tiled ? Address(9, 8) : Address(6, 6));
+        var destination = new GridRange(Address(5, 5), tiled ? Address(8, 8) : Address(6, 6));
         var oldRange = destination;
         sheet.ConditionalFormats.Add(new ConditionalFormat
         {

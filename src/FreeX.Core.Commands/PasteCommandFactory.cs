@@ -239,6 +239,11 @@ public static class PasteCommandFactory
         if (validationError is not null)
             return new RejectedWorkbookCommand("Paste", validationError);
 
+        // Validate the original selection before reducing an incompatible size to its anchor.
+        if (destinationRange.End.Sheet != targetSheetId || !WorksheetBounds.IsValidAddress(destinationRange.End))
+            return new RejectedWorkbookCommand("Paste", "Paste destination range is outside the worksheet bounds.");
+        destinationRange = PastePlacementPolicy.NormalizePasteSelection(sourceRange, destinationRange, options.Transpose);
+
         var pasteRows = options.Transpose ? sourceRange.ColCount : sourceRange.RowCount;
         var pasteCols = options.Transpose ? sourceRange.RowCount : sourceRange.ColCount;
         var targetRows = Math.Max(pasteRows, destinationRange.RowCount);
