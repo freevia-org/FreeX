@@ -9,11 +9,13 @@ public sealed record PresentationBackstagePrintChoiceRow(
     string Description,
     bool IsSelected,
     bool IsAvailable,
-    string DisplayText);
+    string DisplayText,
+    PresentationPrintRequest? Request = null);
 
 public enum PresentationBackstagePrintChoiceGroupKind
 {
     OutputOptions,
+    HandoutOrder,
     Preview,
     Layouts,
     SlideRange,
@@ -122,6 +124,9 @@ public static class PresentationBackstagePrintSurfacePlanner
             choice.Description,
             choice.IsSelected,
             choice.IsAvailable)).ToArray()),
+        .. (plan.SelectedLayout.Layout.IsHandout
+            ? new[] { BuildHandoutOrderGroup(plan) }
+            : Array.Empty<PresentationBackstagePrintChoiceGroup>()),
         new("preview", PresentationBackstagePrintChoiceGroupKind.Preview,
             Resolve(PresentationShellTextCatalog.PrintSurfacePreviewGroup),
             plan.PreviewPlan.Pages.Select(page => BuildChoiceRow(
@@ -144,6 +149,21 @@ public static class PresentationBackstagePrintSurfacePlanner
             choice.Kind == plan.SelectedRange.Kind,
             choice.IsAvailable)).ToArray()),
     ];
+
+    private static PresentationBackstagePrintChoiceGroup BuildHandoutOrderGroup(PresentationPrintBackstagePlan plan)
+    {
+        var request = PresentationBackstagePrintRequestPlanner.BuildRequest(plan);
+        var choices = new[]
+        {
+            (PresentationHandoutOrder.Horizontal, "Horizontal", "Fill rows before columns."),
+            (PresentationHandoutOrder.Vertical, "Vertical", "Fill columns before rows.")
+        };
+        return new PresentationBackstagePrintChoiceGroup(
+            "handout-order", PresentationBackstagePrintChoiceGroupKind.HandoutOrder, "Handout order",
+            choices.Select(choice => BuildChoiceRow(choice.Item2, choice.Item3,
+                plan.Options.HandoutOrder == choice.Item1, true) with
+                { Request = request with { HandoutOrder = choice.Item1 } }).ToArray());
+    }
 
     private static PresentationBackstagePrintChoiceRow BuildChoiceRow(
         string label,

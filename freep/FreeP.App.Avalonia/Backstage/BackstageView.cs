@@ -277,6 +277,23 @@ internal sealed partial class BackstageView : UserControl
         panel.Children.Add(AvaloniaBackstageChrome.CreateSectionHeader(group.Heading, PaneStyle));
         foreach (var choice in group.Choices)
         {
+            if (choice.Request is { } request)
+            {
+                var button = new Button
+                {
+                    Content = choice.DisplayText,
+                    IsEnabled = choice.IsAvailable && !choice.IsSelected,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                button.Click += (_, _) =>
+                {
+                    _printSession.SetRequest(request);
+                    _frame.Show("Print");
+                };
+                panel.Children.Add(button);
+                continue;
+            }
             panel.Children.Add(AvaloniaBackstageChrome.CreateNote(
                 choice.DisplayText,
                 PaneStyle,
