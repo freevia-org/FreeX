@@ -455,6 +455,43 @@ public class ChartRoundTripTests
     }
 
     [Fact]
+    public void ImportedBubbleChart_SizeEditPreservesWorkbook()
+    {
+        var source = SingleColumnChartDocument();
+        var paragraph = source.Paragraphs.Single();
+        paragraph.Runs.Clear();
+        var bubble = Chart.Create(ChartKind.Bubble, ["1", "2", "3"], [10, 20, 30], seriesName: "Series");
+        bubble.Series[0].BubbleSizes.AddRange([4, 5, 6]);
+        paragraph.Runs.Add(Run.FromChart(bubble));
+        var original = WriteBytes(source);
+        using var package = new ZipArchive(new MemoryStream(original), ZipArchiveMode.Read);
+        var chartPath = package.Entries.Single(e => e.FullName.StartsWith("word/charts/chart", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).FullName;
+        var workbookPath = package.Entries.Single(e => e.FullName.StartsWith("word/embeddings/", StringComparison.Ordinal)
+            && e.FullName.EndsWith(".xlsx", StringComparison.Ordinal)).FullName;
+        var chartXml = EntryXml(original, chartPath);
+        chartXml.Root!.AddFirst(new XComment("source-only detail"));
+        original = ReplaceEntryXml(original, chartPath, chartXml);
+        using var input = new MemoryStream(original);
+        var document = DocxReader.Read(input);
+        var chart = document.Paragraphs.Single().Runs.Single(r => r.Chart is not null).Chart!;
+        chart.Series[0].BubbleSizes[0] = 9;
+        var saved = WriteBytes(document);
+        EntryXml(saved, chartPath).DescendantNodes().OfType<XComment>()
+            .Should().ContainSingle(c => c.Value == "source-only detail");
+        using var savedPackage = new ZipArchive(new MemoryStream(saved), ZipArchiveMode.Read);
+        using var entry = savedPackage.GetEntry(workbookPath)!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        EntryXml(buffer.ToArray(), "xl/worksheets/sheet1.xml").Descendants(s + "c")
+            .Single(c => (string?)c.Attribute("r") == "C2").Element(s + "v")!.Value.Should().Be("9");
+        using var reread = new MemoryStream(saved);
+        DocxReader.Read(reread).Paragraphs.Single().Runs.Single(r => r.Chart is not null)
+            .Chart!.Series[0].BubbleSizes[0].Should().Be(9);
+    }
+
+    [Fact]
     public void ImportedChart_ChangedSeriesLengthUsesRegeneratedData()
     {
         var original = WriteBytes(SingleColumnChartDocument());
