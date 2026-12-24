@@ -148,6 +148,50 @@ public sealed class PageContentRenderModelBuilderConditionalFormattingTests
         font.Bold.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Build_ConditionalFontDecorationsOverrideBaseAndLowerPriorityRules(bool rich, bool enabled)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = Cell.FromValue(new TextValue("sample"));
+        cell.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            Underline = !enabled, DoubleUnderline = !enabled, Strikethrough = !enabled
+        });
+        sheet.SetCell(address, cell);
+        if (rich)
+            sheet.RichTextRuns[address] = [new("sample", null, null, !enabled, !enabled, null, null, null, DoubleUnderline: !enabled)];
+
+        var range = new GridRange(address, address);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.NoBlanks, Priority = 1, AppliesTo = range,
+            FormatIfTrue = new CellStyle { DxfUnderline = enabled, DxfStrikethrough = enabled }
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.NoBlanks, Priority = 2, AppliesTo = range,
+            FormatIfTrue = new CellStyle { DxfUnderline = !enabled, DxfStrikethrough = !enabled }
+        });
+
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Row == 1 && c.Column == 1);
+        if (rich)
+        {
+            var span = block.RichTextLayout!.Spans.Single();
+            span.Underline.Should().Be(enabled);
+            span.Strikethrough.Should().Be(enabled);
+            span.DoubleUnderline.Should().BeFalse();
+        }
+        else
+        {
+            block.TextLayout!.Decorations.Should().HaveCount(enabled ? 2 : 0);
+        }
+    }
+
     // freex-conditional-format F2: cfResult.Style was consulted for fill and font color/bold/italic
     // but the printed cell text was formatted from the raw base style's NumberFormat and the printed
     // borders were resolved from the raw base style's border edges, never consulting the matched CF

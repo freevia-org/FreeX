@@ -28,6 +28,52 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task NativeReload_RendersSecondaryAxisTitleAndDisplayUnits()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Axis formatting");
+            var sheet = workbook.AddSheet("Data");
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                DataRange = GridRange.Parse("A1:C3", sheet.Id),
+                ShowSecondaryAxis = true,
+                SecondaryAxisSeriesIndexes = [1],
+                SecondaryAxisTitle = "Growth",
+                SecondaryAxisTitleFontSize = 17,
+                SecondaryAxisTitleRotation = 30 * 60000,
+                SecondaryAxisDisplayUnit = ChartAxisDisplayUnit.Millions,
+                ShowSecondaryAxisDisplayUnitLabel = true
+            };
+            sheet.Charts.Add(chart);
+            using var stream = new MemoryStream();
+            var adapter = new FreeX.Core.IO.NativeJsonAdapter();
+            adapter.Save(workbook, stream);
+            stream.Position = 0;
+            var loaded = adapter.Load(stream).GetSheetAt(0).Charts.Single();
+            var request = new ChartLayoutRequest
+            {
+                Chart = loaded,
+                Categories = ["A", "B"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "Sales", Values = [10, 20] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "Growth", Values = [2_000_000, 4_000_000] }
+                ],
+                PlotArea = new PlotRect(40, 20, 240, 150),
+                TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(loaded, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 360, 240);
+            var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == "Growth (Millions)");
+            Assert.Equal(17, title.FontSize);
+            Assert.Equal(30, Assert.IsType<RotateTransform>(title.RenderTransform).Angle);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LegendEntries_RenderTheirOwnTextFormatting()
     {
         await Session.Dispatch(() =>
