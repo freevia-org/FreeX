@@ -13,8 +13,11 @@ public sealed class DocumentViewWrapWidowControlTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
-    [Fact]
-    public async Task Default_widow_control_protects_wrapped_paragraphs_at_page_boundaries()
+    [Theory]
+    [InlineData(ImageWrapping.Square)]
+    [InlineData(ImageWrapping.Tight)]
+    [InlineData(ImageWrapping.Through)]
+    public async Task Default_widow_control_protects_wrapped_paragraphs_at_page_boundaries(ImageWrapping wrapping)
     {
         var foundUnguardedSingleton = false;
         int[] guardedLinesPerPage = [];
@@ -23,12 +26,12 @@ public sealed class DocumentViewWrapWidowControlTests
             for (var fillerCount = 1; fillerCount < 18 && !foundUnguardedSingleton; fillerCount++)
             for (var extraSpacing = 0; extraSpacing <= 18; extraSpacing += 2)
             {
-                var unguarded = LinesPerPage(fillerCount, extraSpacing, widowControl: false);
+                var unguarded = LinesPerPage(fillerCount, extraSpacing, widowControl: false, wrapping: wrapping);
                 if (unguarded.Length < 2 || !unguarded.Any(lines => lines == 1))
                     continue;
 
                 foundUnguardedSingleton = true;
-                guardedLinesPerPage = LinesPerPage(fillerCount, extraSpacing, widowControl: true);
+                guardedLinesPerPage = LinesPerPage(fillerCount, extraSpacing, widowControl: true, wrapping: wrapping);
                 break;
             }
         });
@@ -36,10 +39,10 @@ public sealed class DocumentViewWrapWidowControlTests
         ran.Should().BeTrue();
         foundUnguardedSingleton.Should().BeTrue("the fixture sweep must reach a page boundary with one unprotected line");
         guardedLinesPerPage.Should().OnlyContain(lines => lines >= 2,
-            "Word's default widow/orphan control must also apply when a floating image narrows paragraph lines");
+            $"Word's default widow/orphan control must apply to {wrapping} floating-wrap lines");
     }
 
-    private static int[] LinesPerPage(int fillerCount, int extraSpacing, bool widowControl)
+    private static int[] LinesPerPage(int fillerCount, int extraSpacing, bool widowControl, ImageWrapping wrapping)
     {
         var document = TextDocument.CreateEmpty();
         document.Blocks.Clear();
@@ -74,7 +77,12 @@ public sealed class DocumentViewWrapWidowControlTests
         {
             Image = new InlineImage(encoded.ToArray(), 108, 108)
             {
-                Wrapping = ImageWrapping.Square,
+                Wrapping = wrapping,
+                WrapPolygon = wrapping == ImageWrapping.Through
+                    ? new FloatingWrapPolygon(
+                        [new(0, 0), new(21600, 0), new(21600, 21600), new(16200, 21600),
+                         new(16200, 5400), new(5400, 5400), new(5400, 21600), new(0, 21600)], true)
+                    : null,
                 HorizontalAnchor = HorizontalAnchor.Column,
                 VerticalAnchor = VerticalAnchor.Paragraph,
                 HorizontalOffsetPt = 0,
