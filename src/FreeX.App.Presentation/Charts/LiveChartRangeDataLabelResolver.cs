@@ -11,6 +11,7 @@ public static class LiveChartRangeDataLabelResolver
         Func<int, bool>? retainSourceIndexesForSeries = null)
     {
         request = LiveChartCategoryHierarchyResolver.Apply(workbook, request, hostSheetId);
+        request = LiveChartCustomDataLabelResolver.Apply(workbook, request, hostSheetId);
         var chart = request.Chart;
         if (chart.SeriesRangeDataLabels.Count == 0)
             return request;

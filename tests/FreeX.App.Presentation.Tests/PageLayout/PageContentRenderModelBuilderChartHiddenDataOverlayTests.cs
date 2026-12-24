@@ -116,6 +116,21 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
     }
 
     [Fact]
+    public void Build_PrintedIndividualLabelsUseCurrentCellText()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.ShowDataLabels = false;
+        chart.PointDataLabelFormats = [new(0, 0, CustomTextXml:
+            "<c:tx xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:strRef><c:f>$D$1</c:f><c:strCache><c:pt idx=\"0\"><c:v>Stale</c:v></c:pt></c:strCache></c:strRef></c:tx>")];
+        var address = new CellAddress(sheet.Id, 1, 4);
+        sheet.SetCell(address, new TextValue("Current"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain("Current").And.NotContain("Stale");
+        sheet.SetCell(address, new TextValue("Edited"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain("Edited").And.NotContain("Stale");
+    }
+
+    [Fact]
     public void Build_PrintedChartOverlaysOmitHiddenRowDataWhenChartHidesIt()
     {
         var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
