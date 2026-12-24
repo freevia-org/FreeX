@@ -216,8 +216,10 @@ public sealed class ImportedChartWorkbookPreservationTests
             .Single(c => (string?)c.Attribute("r") == "C2").Element(S + "v"));
     }
 
-    [Fact]
-    public void ReorderedNoncontiguousSeriesKeepTheirOriginalWorkbookIdentity()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReorderedNoncontiguousSeriesKeepTheirOriginalWorkbookIdentity(bool duplicateIndex)
     {
         var deck = new Presentation();
         var slide = new Slide();
@@ -238,9 +240,9 @@ public sealed class ImportedChartWorkbookPreservationTests
         var package = Unpack(initial.ToArray());
         var chartXml = Xml(package["ppt/charts/chart1.xml"]);
         var series = chartXml.Descendants(C + "ser").ToArray();
-        series[0].Element(C + "idx")!.SetAttributeValue("val", 5);
+        series[0].Element(C + "idx")!.SetAttributeValue("val", "05");
         series[0].Element(C + "order")!.SetAttributeValue("val", 1);
-        series[1].Element(C + "idx")!.SetAttributeValue("val", 9);
+        series[1].Element(C + "idx")!.SetAttributeValue("val", duplicateIndex ? "005" : "009");
         series[1].Element(C + "order")!.SetAttributeValue("val", 0);
         package["ppt/charts/chart1.xml"] = Bytes(chartXml);
 
@@ -252,6 +254,11 @@ public sealed class ImportedChartWorkbookPreservationTests
         Assert.Equal("Second", loaded.Slides[0].Shapes.Single(s => s.Id == 7).Chart!.Series[0].Name);
         editor.SetChartValue(0, 0, 999);
         using var saved = new MemoryStream();
+        if (duplicateIndex)
+        {
+            Assert.Throws<InvalidDataException>(() => PptxPackageWriter.Write(loaded, saved));
+            return;
+        }
         PptxPackageWriter.Write(loaded, saved);
         var savedPackage = Unpack(saved.ToArray());
         var workbook = Unpack(savedPackage["ppt/embeddings/chartWorkbook1.xlsx"]);

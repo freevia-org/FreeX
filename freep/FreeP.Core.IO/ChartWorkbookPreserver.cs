@@ -41,8 +41,9 @@ internal static class ChartWorkbookPreserver
             var formulaUpdates = new List<(XElement Formula, string Reference)>();
             var cells = new Dictionary<(string Sheet, string Address), CellUpdate>();
             var mappedFormulas = new HashSet<XElement>();
-            var sourceSeries = sourceChart.Descendants(C + "ser").ToLookup(
-                s => (string?)s.Element(C + "idx")?.Attribute("val"));
+            var sourceSeries = sourceChart.Descendants(C + "ser").ToLookup(s =>
+                int.TryParse((string?)s.Element(C + "idx")?.Attribute("val"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int index) ? (int?)index : null);
 
             foreach (var series in chartDoc.Descendants(C + "ser"))
             {
@@ -53,7 +54,7 @@ internal static class ChartWorkbookPreserver
                 if (modelSeries.SourceSeriesIndex is not { } sourceIndex || sourceIndex < 0)
                     return false;
                 var refs = modelSeries.FormulaReferences;
-                var matching = sourceSeries[sourceIndex.ToString(CultureInfo.InvariantCulture)].ToArray();
+                var matching = sourceSeries[sourceIndex].ToArray();
                 if (matching.Length != 1) return false;
                 foreach (var (role, original) in new (string, string?)[]
                 {
