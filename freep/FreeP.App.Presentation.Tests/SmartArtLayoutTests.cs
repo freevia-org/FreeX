@@ -363,6 +363,37 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void GroupedList_DenseColumnsAndRowsStayInsideTheFrame()
+    {
+        foreach (var (groupCount, childCount) in new[] { (60, 2), (2, 70) })
+        {
+            var data = new SmartArtData
+            {
+                Family = SmartArtFamily.List,
+                LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/groupedList",
+                UsesGroupedListBands = true
+            };
+            for (var groupIndex = 0; groupIndex < groupCount; groupIndex++)
+            {
+                var group = new SmartArtNode { Text = $"Group {groupIndex}", Level = 0 };
+                for (var childIndex = 0; childIndex < childCount; childIndex++)
+                    group.Children.Add(new SmartArtNode { Text = $"Child {childIndex}", Level = 4 });
+                data.Nodes.Add(group);
+            }
+
+            var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+            shapes.Should().NotBeNull();
+            shapes!.Should().HaveCount(groupCount * (childCount + 2));
+            shapes.Should().OnlyContain(shape =>
+                shape.ExtentCxEmu > 0 && shape.ExtentCyEmu > 0 &&
+                shape.OffsetXEmu >= FrameX && shape.OffsetYEmu >= FrameY &&
+                shape.OffsetXEmu + shape.ExtentCxEmu <= FrameX + FrameCx &&
+                shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        }
+    }
+
+    [Fact]
     public void GroupedList_ImportedBandGrammarAddsBandsBehindEditableNodes()
     {
         var first = new SmartArtNode { Text = "Plan", Level = 0 };
