@@ -6,6 +6,7 @@ public sealed partial class NativeJsonAdapter
 {
     private static ChartDto ToChartDto(Workbook workbook, SheetId hostSheetId, ChartModel chart) => new()
     {
+        Id = chart.Id,
         Type = chart.Type,
         Name = chart.Name,
         Locked = chart.Locked,

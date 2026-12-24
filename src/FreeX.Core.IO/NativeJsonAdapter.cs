@@ -418,7 +418,6 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
                 if (ToFormControl(formControlDto, sheet.Id) is { } formControl)
                     sheet.FormControls.Add(formControl);
             }
-            LoadDrawingObjectZOrder(sheet, sDto.DrawingObjectZOrder);
             foreach (var sparklineDto in sDto.Sparklines ?? [])
             {
                 if (TryLoadSparkline(sparklineDto, sheet.Id) is { } sparkline)
@@ -437,6 +436,7 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
                         pendingCrossSheetCharts.Add((chart, chartDto.DataRangeSheetName));
                 }
             }
+            LoadDrawingObjectZOrder(sheet, sDto.DrawingObjectZOrder);
 
             foreach (var validationDto in sDto.DataValidations ?? [])
             {
