@@ -462,7 +462,7 @@ internal sealed partial class AvaloniaSlideShowMediaController
                 Text = span.Text,
                 FontWeight = span.Bold ? FontWeight.Bold : FontWeight.Normal,
                 FontStyle = span.Italic ? FontStyle.Italic : FontStyle.Normal,
-                TextDecorations = span.Underline ? TextDecorations.Underline : null,
+                TextDecorations = span.Underline ? new TextDecorationCollection { new TextDecoration { Location = TextDecorationLocation.Underline } } : null,
                 Foreground = CaptionBrush(span.ForegroundColorHex, span.Opacity, fallbackToWhite: true),
                 Background = CaptionBrush(span.BackgroundColorHex, span.Opacity, fallbackToWhite: false)
             };
