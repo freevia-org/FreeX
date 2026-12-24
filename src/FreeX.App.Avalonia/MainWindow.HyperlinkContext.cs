@@ -12,6 +12,12 @@ public sealed partial class MainWindow
             return;
 
         var session = _session;
+        if (contextAddress is null && _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart &&
+            _selectedDrawingObjectId is { } chartId)
+        {
+            await ShowChartHyperlinkDialogAsync(session, chartId);
+            return;
+        }
         var address = contextAddress ?? session.SelectedRange.Start;
         if (address.Sheet != session.ActiveSheet.Id)
             return;
@@ -56,5 +62,37 @@ public sealed partial class MainWindow
         }
 
         RefreshShell(UiText.Format("MainLoc_InsertedHyperlinkFor", FormatCellReference(address)));
+    }
+
+    private async Task ShowChartHyperlinkDialogAsync(WorkbookSession session, Guid chartId)
+    {
+        var sheet = session.ActiveSheet;
+        var chart = sheet.Charts.FirstOrDefault(item => item.Id == chartId);
+        if (chart is null)
+            return;
+
+        var link = chart.Hyperlink;
+        var kind = link is null ? HyperlinkTargetKind.ExistingFileOrWebPage
+            : string.IsNullOrEmpty(link.TargetMode) || string.Equals(link.TargetMode, "Internal", StringComparison.OrdinalIgnoreCase)
+                ? HyperlinkTargetKind.PlaceInThisDocument
+            : link.Target.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                ? HyperlinkTargetKind.EmailAddress : HyperlinkTargetKind.ExistingFileOrWebPage;
+        var prefill = new HyperlinkDialogPrefill(kind, link?.Target ?? "", chart.Title ?? chart.Name ?? "", link?.Tooltip ?? "", "");
+        var plan = await ShowHyperlinkInputDialogWithPrefillAsync(prefill, drawingObject: true);
+        if (plan is null || _isOpening || _isSaving || !ReferenceEquals(_session, session) ||
+            session.ActiveSheet.Id != sheet.Id || !sheet.Charts.Contains(chart))
+            return;
+
+        var target = plan.Target;
+        if (plan.LinkType != HyperlinkTargetKind.PlaceInThisDocument && !string.IsNullOrWhiteSpace(plan.Bookmark))
+            target = target.Split('#')[0] + "#" + plan.Bookmark.TrimStart('#');
+        var updated = new DrawingObjectHyperlink(target,
+            plan.LinkType == HyperlinkTargetKind.PlaceInThisDocument ? null : "External",
+            string.IsNullOrWhiteSpace(plan.ScreenTip) ? null : plan.ScreenTip);
+        var result = session.ExecuteReviewCommand(new SetChartHyperlinkCommand(sheet.Id, chartId, updated));
+        if (!result.Success)
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_InsertHyperlinkFailed"));
+        else
+            RefreshShell(UiText.Get("MainWindow_Header_Hyperlink"));
     }
 }
