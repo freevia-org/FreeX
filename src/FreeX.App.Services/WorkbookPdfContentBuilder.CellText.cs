@@ -44,9 +44,9 @@ public static partial class WorkbookPdfContentBuilder
         var cfStyle = cell.ConditionalStyle;
         var bold = cell.IsTitle || (cfStyle?.BoldOverride ?? (style.Bold || (cfStyle?.Bold ?? false)));
         var italic = cfStyle?.ItalicOverride ?? (style.Italic || (cfStyle?.Italic ?? false));
-        var underline = (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false);
-        var doubleUnderline = !style.AccountingUnderline && style.DoubleUnderline;
-        var strikethrough = style.Strikethrough;
+        var underline = cfStyle?.UnderlineOverride ?? ((!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false));
+        var doubleUnderline = cfStyle?.UnderlineOverride != false && !style.AccountingUnderline && style.DoubleUnderline;
+        var strikethrough = cfStyle?.StrikethroughOverride ?? style.Strikethrough;
         var fontSize = (double.IsFinite(style.FontSize) && style.FontSize > 0
             ? style.FontSize : CellStyle.Default.FontSize) * textScale;
         var fontName = style.ResolveEffectiveFontName(workbook.Theme);
@@ -104,7 +104,7 @@ public static partial class WorkbookPdfContentBuilder
 
         void AddAccountingUnderline()
         {
-            if (!style.AccountingUnderline)
+            if (!style.AccountingUnderline || cfStyle?.UnderlineOverride == false)
                 return;
             foreach (var stroke in AccountingUnderlineLayout.Plan(new LayoutRect(x, -(y + h), w, h),
                          style.DoubleUnderline, textScale))

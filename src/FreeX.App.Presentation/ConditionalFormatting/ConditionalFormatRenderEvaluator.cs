@@ -24,6 +24,10 @@ public readonly record struct ConditionalFormatStylePlan(
 
     /// <summary>Explicit CF italic decision; null leaves the base cell's italic state unchanged.</summary>
     public bool? ItalicOverride { get; init; }
+
+    /// <summary>Explicit CF underline decision; null leaves the base cell's underline unchanged.</summary>
+    public bool? UnderlineOverride { get; init; }
+    public bool? StrikethroughOverride { get; init; }
 }
 
 /// <summary>Renderer-neutral conditional-format result for one worksheet cell.</summary>
@@ -89,6 +93,7 @@ public sealed class ConditionalFormatRenderEvaluator
         bool? decidedBold = null;
         bool? decidedItalic = null;
         bool? decidedUnderline = null;
+        bool? decidedStrikethrough = null;
 
         for (var i = 0; i < _rulesByPriority.Count; i++)
         {
@@ -110,6 +115,7 @@ public sealed class ConditionalFormatRenderEvaluator
                 decidedBold ??= ruleBold;
                 decidedItalic ??= ruleItalic;
                 decidedUnderline ??= ruleUnderline;
+                decidedStrikethrough ??= EffectiveToggle(matchedStyle.DxfStrikethrough, matchedStyle.Strikethrough);
             }
 
             if (rule.StopIfTrue)
@@ -128,6 +134,8 @@ public sealed class ConditionalFormatRenderEvaluator
                 Underline = decidedUnderline ?? false,
                 BoldOverride = decidedBold,
                 ItalicOverride = decidedItalic,
+                UnderlineOverride = decidedUnderline,
+                StrikethroughOverride = decidedStrikethrough,
             };
         }
 
