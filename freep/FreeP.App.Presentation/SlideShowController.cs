@@ -561,7 +561,7 @@ public sealed class SlideShowController
         if (anim.RepeatIndefinitely || startDelayMs == NeverAutoStartsMs)
             return NeverAutoStartsMs;
 
-        int duration = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, anim.DurationMs);
+        int duration = Math.Max(0, anim.DurationMs);
         // Word timing is used only when the host can materialize the word clips.
         if (slide is not null && anim.PreservedIterationXml is not null &&
             slide.Animations.Count(a => a.ShapeId == anim.ShapeId) == 1 &&

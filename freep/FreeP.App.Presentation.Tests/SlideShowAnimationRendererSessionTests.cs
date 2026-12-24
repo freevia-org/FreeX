@@ -4,6 +4,27 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class SlideShowAnimationRendererSessionTests
 {
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void InstantPlaybackCollapsesRepeatsToFinalPass(int count, bool reversed)
+    {
+        var presentation = new Presentation();
+        var session = new SlideShowAnimationRendererSession(presentation);
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 0, RepeatCount = count, AutoReverse = true
+        }, 12);
+        var instant = session.ResolveInstantPlayback(plan);
+        instant.DurationMs.Should().Be(0);
+        instant.DelayMs.Should().Be(12);
+        instant.RepeatIndefinitely.Should().BeFalse();
+        instant.RepeatCount.Should().BeNull();
+        instant.ToOpacity.Should().Be(reversed ? plan.FromOpacity : plan.ToOpacity);
+    }
+
     [Fact]
     public void MixedGroupRoutesMaskedFontVariantsAndFillToIndependentTargets()
     {
