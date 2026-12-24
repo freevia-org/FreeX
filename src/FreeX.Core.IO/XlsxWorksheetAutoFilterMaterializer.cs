@@ -409,8 +409,8 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         {
             if (!RowMatchesAllFilters(sheet, row, otherFilters))
                 continue;
-            if (sheet.GetValue(row, column) is NumberValue number)
-                numericRows.Add((row, number.Value));
+            if (TryGetRankedNumber(sheet.GetValue(row, column), out var number))
+                numericRows.Add((row, number));
         }
 
         if (numericRows.Count == 0)
@@ -439,12 +439,14 @@ internal static class XlsxWorksheetAutoFilterMaterializer
         {
             if (!RowMatchesAllFilters(sheet, row, otherFilters))
                 continue;
-            if (sheet.GetValue(row, column) is NumberValue number)
-                rankedRows.Add((row, number.Value));
+            if (TryGetRankedNumber(sheet.GetValue(row, column), out var number))
+                rankedRows.Add((row, number));
         }
 
+        // Match the live Top/Bottom filter: percentages round down, with at least one item,
+        // and every row tied at the boundary qualifies.
         var keepCount = top10.Percent
-            ? (uint)Math.Ceiling(rankedRows.Count * Math.Min(value, 100) / 100.0)
+            ? (uint)Math.Max(1, Math.Floor(rankedRows.Count * Math.Min(value, 100) / 100.0))
             : (uint)Math.Floor(value);
         if (top10.FilterValue is { } threshold)
         {
@@ -454,12 +456,33 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                 .ToHashSet();
         }
 
-        return rankedRows
+        if (rankedRows.Count == 0 || keepCount == 0)
+            return [];
+
+        var boundary = rankedRows
             .OrderBy(item => top10.Top ? -item.Value : item.Value)
-            .ThenBy(item => item.Row)
-            .Take((int)Math.Min(keepCount, (uint)rankedRows.Count))
+            .ElementAt((int)Math.Min(keepCount, (uint)rankedRows.Count) - 1).Value;
+        return rankedRows
+            .Where(item => top10.Top ? item.Value >= boundary : item.Value <= boundary)
             .Select(item => item.Row)
             .ToHashSet();
+    }
+
+    // Excel dates are numeric serials for ranked filters, just as in the live commands.
+    private static bool TryGetRankedNumber(ScalarValue value, out double number)
+    {
+        switch (value)
+        {
+            case NumberValue n:
+                number = n.Value;
+                return true;
+            case DateTimeValue date:
+                number = date.Value;
+                return true;
+            default:
+                number = 0;
+                return false;
+        }
     }
 
     private static bool RowMatchesAllFilters(
