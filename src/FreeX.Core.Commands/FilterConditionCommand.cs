@@ -263,6 +263,42 @@ public sealed record DateBetweenFilterCriterion(DateOnly Start, DateOnly End) : 
     }
 }
 
+/// <summary>Reapplies an imported Excel date-group checklist, including any ordinary values and blanks.</summary>
+public sealed record DateGroupFilterCriterion(
+    IReadOnlyList<WorksheetAutoFilterDateGroupItemModel> Groups,
+    IReadOnlyList<string> Values,
+    bool IncludeBlank) : IFilterCriterion
+{
+    public bool Matches(ScalarValue value) =>
+        MatchesValueList(value) || MatchesDate(value);
+
+    internal bool MatchesValueList(ScalarValue value)
+    {
+        var text = FilterValueFormatter.ToText(value);
+        return (IncludeBlank && text.Length == 0) || Values.Contains(text, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal bool MatchesDate(ScalarValue value)
+    {
+        if (value is not DateTimeValue date || !date.TryToDateTime(out var dt))
+            return false;
+
+        return Groups.Any(group =>
+            group.Year == dt.Year && (group.DateTimeGrouping switch
+            {
+                "year" => true,
+                "month" => group.Month == dt.Month,
+                "day" => group.Month == dt.Month && group.Day == dt.Day,
+                "hour" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour,
+                "minute" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour &&
+                    group.Minute == dt.Minute,
+                "second" => group.Month == dt.Month && group.Day == dt.Day && group.Hour == dt.Hour &&
+                    group.Minute == dt.Minute && group.Second == dt.Second,
+                _ => false
+            }));
+    }
+}
+
 /// <summary>
 /// A date AutoFilter preset whose interval is resolved when the filter is applied. Keeping the
 /// preset token (rather than the dates produced on selection day) lets Reapply Filter follow the
@@ -436,9 +472,13 @@ public sealed class FilterConditionCommand : IWorkbookCommand
             return composite.UseAnd ? First() && Second() : First() || Second();
         }
 
+        // Literal checklist values are compared before converting a date-formatted numeric cell.
+        if (criterion is DateGroupFilterCriterion group && group.MatchesValueList(value))
+            return true;
+
         if (criterion is not (DateEqualsFilterCriterion or DateNotEqualsFilterCriterion or DateAfterFilterCriterion or
             DateOnOrAfterFilterCriterion or DateBeforeFilterCriterion or DateOnOrBeforeFilterCriterion or
-            DateBetweenFilterCriterion or DynamicDateFilterCriterion))
+            DateBetweenFilterCriterion or DynamicDateFilterCriterion or DateGroupFilterCriterion))
             return criterion.Matches(value);
 
         // Formula results are numeric serials. Only date-formatted numbers participate in date filters.
@@ -463,9 +503,12 @@ public sealed class FilterConditionCommand : IWorkbookCommand
             }
         }
 
-        return criterion is DynamicDateFilterCriterion dynamicDate
-            ? dynamicDate.Matches(value, today)
-            : criterion.Matches(value);
+        return criterion switch
+        {
+            DynamicDateFilterCriterion dynamicDate => dynamicDate.Matches(value, today),
+            DateGroupFilterCriterion dateGroup => dateGroup.MatchesDate(value),
+            _ => criterion.Matches(value)
+        };
     }
 
 

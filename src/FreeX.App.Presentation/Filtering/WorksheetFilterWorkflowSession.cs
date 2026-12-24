@@ -547,6 +547,10 @@ public sealed class WorksheetFilterWorkflowSession
             return null;
 
         var columnOffset = (uint)column.ColumnId;
+        if (column.DateGroups.Count > 0)
+            return new FilterConditionCommand(sheetId, range, columnOffset,
+                new DateGroupFilterCriterion(column.DateGroups, column.Values, column.IncludeBlank));
+
         if (column.Values.Count > 0 || column.IncludeBlank)
             return new FilterCommand(sheetId, range, columnOffset, IncludeBlank(column.Values, column.IncludeBlank));
 
@@ -593,6 +597,10 @@ public sealed class WorksheetFilterWorkflowSession
             return null;
 
         var columnOffset = (uint)column.ColumnId;
+        if (column.DateGroups.Count > 0)
+            return new FilterConditionCommand(sheetId, range, columnOffset,
+                new DateGroupFilterCriterion(column.DateGroups, column.Values, column.IncludeBlank));
+
         if (column.Values.Count > 0 || column.IncludeBlank)
             return new FilterCommand(sheetId, range, columnOffset, IncludeBlank(column.Values, column.IncludeBlank));
 
