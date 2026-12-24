@@ -87,7 +87,8 @@ public sealed partial class DocumentView
             return true;
         }
         var hit = _placed.FirstOrDefault(p => p.Equation is not null && p.W > 0
-            && new Rect(p.X, p.Y, p.W, p.LineHeight).Contains(point));
+            && (p.CellTextClip is not { } clip || clip.Contains(point))
+            && new Rect(p.X, p.Y, p.W, p.LineHeight).Contains(UnrotateCellTextPoint(point, p)));
         if (hit.Equation is not { } equation || !SelectEquation(equation)) return false;
         if (edit) BeginEditEquation();
         return true;

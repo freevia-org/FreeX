@@ -4266,7 +4266,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
             // Resolve against the physical page stack, which may contain different paper sizes.
-            var pageIndex = PageIndexFromPageSpaceY(g.Y);
+            var pageIndex = PageIndexFromPageSpaceY(g.CellTextRotationCenter?.Y ?? g.Y);
             var pdfFmt = g.IsHyperlink
                 ? g.Fmt with
                 {
@@ -4936,19 +4936,23 @@ public sealed partial class DocumentView : Control
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
             var sourceRect = embeddedObject.Rect;
-            var pageIndex = PageIndexFromPageSpaceY(sourceRect.Top + 0.01);
+            var visualRect = RotateCellTextRect(sourceRect, embeddedObject.CellTextDirection, embeddedObject.CellTextRotationCenter);
+            var pageIndex = PageIndexFromPageSpaceY(visualRect.Top + 0.01);
             if (pageIndex < 0)
                 continue;
 
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
-            AddInlineDrawingOps(
-                sourceRect,
-                BuildPdfEmbeddedObjectOps(
-                    sourceRect,
-                    embeddedObject.Plan,
-                    embeddedObject.Icon,
-                    pageTopDip,
-                    pageHeightPt));
+            IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> ops = BuildPdfEmbeddedObjectOps(
+                sourceRect, embeddedObject.Plan, embeddedObject.Icon, pageTopDip, pageHeightPt);
+            if (embeddedObject.CellTextRotationCenter is { } center)
+                ops = [new Free.Shared.Pdf.PdfRotationGroup(PdfPageX(center.X),
+                    pageHeightPt - (center.Y - pageTopDip) / PxPerPoint,
+                    embeddedObject.CellTextDirection == CellTextDirection.Rotate90 ? 270 : 90, ops)];
+            if (embeddedObject.CellTextClip is { } clip)
+                ops = [new Free.Shared.Pdf.PdfClipGroup(PdfPageX(clip.Left),
+                    pageHeightPt - (clip.Bottom - pageTopDip) / PxPerPoint,
+                    clip.Width / PxPerPoint, clip.Height / PxPerPoint, ops)];
+            AddInlineDrawingOps(visualRect, ops);
         }
 
         for (var pageIndex = 0; pageIndex < inlineDrawingOpsByPage.Count; pageIndex++)
@@ -5009,14 +5013,16 @@ public sealed partial class DocumentView : Control
                 BuildForLayout(text, fmt).Height / PxPerPoint);
         }
 
-        void AddEquation(double x, double y, RunFormatting fmt, EquationVisualPlan? plan, EquationVisualElement? element, Rect bounds)
+        void AddEquation(double x, double y, RunFormatting fmt, EquationVisualPlan? plan, EquationVisualElement? element,
+            Rect bounds, PlacedChar? placement = null)
         {
-            var pageIndex = PageIndexFromPageSpaceY(y + 0.01);
+            var pageIndex = PageIndexFromPageSpaceY((placement?.CellTextRotationCenter?.Y ?? y) + 0.01);
             if (pageIndex < 0)
                 return;
 
             EnsurePage(pageIndex);
             var pageTop = _surfacePlan.PageTopDip(pageIndex);
+            var firstOp = pagesOps[pageIndex].Count;
             double X(double dip) => PdfPageX(dip);
             double Y(double dip) => pageHeightPt - (dip - pageTop) / PxPerPoint;
             var target = new EquationPaintTarget(
@@ -5047,6 +5053,17 @@ public sealed partial class DocumentView : Control
                     x += size.Width;
                 }
             }
+            if (placement is { CellTextRotationCenter: { } center } && pagesOps[pageIndex].Count > firstOp)
+            {
+                var ops = pagesOps[pageIndex].GetRange(firstOp, pagesOps[pageIndex].Count - firstOp);
+                pagesOps[pageIndex].RemoveRange(firstOp, ops.Count);
+                Free.Shared.Pdf.PdfDrawOp rotated = new Free.Shared.Pdf.PdfRotationGroup(
+                    X(center.X), Y(center.Y), placement.Value.CellTextDirection == CellTextDirection.Rotate90 ? 270 : 90, ops);
+                if (placement.Value.CellTextClip is { } clip)
+                    rotated = new Free.Shared.Pdf.PdfClipGroup(X(clip.Left), Y(clip.Bottom),
+                        clip.Width / PxPerPoint, clip.Height / PxPerPoint, [rotated]);
+                pagesOps[pageIndex].Add(rotated);
+            }
         }
 
         foreach (var pc in _placed)
@@ -5055,7 +5072,7 @@ public sealed partial class DocumentView : Control
                 || !reviewPolicy.RevisionDecision(pc.Revision).IsTextVisible)
                 continue;
             AddEquation(pc.X, pc.Y, pc.Fmt, pc.EquationPlan, pc.EquationElement,
-                new Rect(pc.X, pc.Y, pc.W, pc.LineHeight));
+                new Rect(pc.X, pc.Y, pc.W, pc.LineHeight), pc);
         }
         foreach (var visual in _nestedEquationVisuals)
         {
@@ -8147,10 +8164,11 @@ public sealed partial class DocumentView : Control
 
         foreach (var placed in _placed)
         {
-            IncludeBlockStart(placed.Block, placed.X, placed.Y);
+            var bounds = RotateCellTextRect(new Rect(placed.X, placed.Y, Math.Max(0, placed.W), placed.LineHeight), placed);
+            IncludeBlockStart(placed.Block, bounds.X, bounds.Y);
             if (placed.Sentinel)
                 continue;
-            Include(placed.X, placed.Y, placed.LineHeight);
+            Include(bounds.X, bounds.Y, bounds.Height);
         }
         foreach (var image in _images)
         {
@@ -8189,8 +8207,9 @@ public sealed partial class DocumentView : Control
         }
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
-            IncludeBlockStart(embeddedObject.BlockIndex, embeddedObject.Rect.X, embeddedObject.Rect.Y);
-            Include(embeddedObject.Rect.X, embeddedObject.Rect.Y, embeddedObject.Rect.Height);
+            var bounds = RotateCellTextRect(embeddedObject.Rect, embeddedObject.CellTextDirection, embeddedObject.CellTextRotationCenter);
+            IncludeBlockStart(embeddedObject.BlockIndex, bounds.X, bounds.Y);
+            Include(bounds.X, bounds.Y, bounds.Height);
         }
 
         var justifiedBoundariesByPage = new PageVerticalAlignmentPlanner.BodyFlowStart[pageCount][];
@@ -8297,7 +8316,11 @@ public sealed partial class DocumentView : Control
         }
 
         var shiftedPlaced = _placed
-            .Select(placed => placed with { Y = placed.Y + OffsetFor(placed.X, placed.Y) })
+            .Select(placed =>
+            {
+                var anchor = placed.CellTextRotationCenter ?? new Point(placed.X, placed.Y);
+                return TranslateCellTextPlacement(placed, 0, OffsetFor(anchor.X, anchor.Y));
+            })
             .ToList();
         _placed.Clear();
         _placed.AddRange(shiftedPlaced);
@@ -8434,8 +8457,9 @@ public sealed partial class DocumentView : Control
         var placed = _placed
             .Select(item =>
             {
-                var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
-                return item with { X = point.X, Y = point.Y };
+                var anchor = item.CellTextRotationCenter ?? new Point(item.X, item.Y);
+                var point = moveForBlock?.Invoke(anchor.X, anchor.Y, item.Block) ?? Move(anchor.X, anchor.Y);
+                return TranslateCellTextPlacement(item, point.X - anchor.X, point.Y - anchor.Y);
             })
             .ToList();
         _placed.Clear();
@@ -8460,8 +8484,9 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _automaticHyphenGlyphs.Count; i++)
         {
             var item = _automaticHyphenGlyphs[i];
-            var point = moveForBlock?.Invoke(item.X, item.Y, item.Block) ?? Move(item.X, item.Y);
-            _automaticHyphenGlyphs[i] = item with { X = point.X, Y = point.Y };
+            var anchor = item.CellTextRotationCenter ?? new Point(item.X, item.Y);
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, item.Block) ?? Move(anchor.X, anchor.Y);
+            _automaticHyphenGlyphs[i] = TranslateCellTextHyphen(item, point.X - anchor.X, point.Y - anchor.Y);
         }
 
         for (var i = 0; i < _rects.Count; i++)
@@ -8577,7 +8602,11 @@ public sealed partial class DocumentView : Control
         foreach (var wordArt in _inlineWordArts) MoveWordArt(wordArt);
         foreach (var smartArt in _inlineSmartArts) MoveSmartArt(smartArt);
         foreach (var embeddedObject in _inlineEmbeddedObjects)
-            embeddedObject.Rect = MoveRect(embeddedObject.Rect);
+        {
+            var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
+            var point = moveForBlock?.Invoke(anchor.X, anchor.Y, embeddedObject.BlockIndex) ?? Move(anchor.X, anchor.Y);
+            embeddedObject.Rect = TranslateCellTextRect(embeddedObject.Rect, point.X - anchor.X, point.Y - anchor.Y);
+        }
 
         for (var i = 0; i < _floatingSnapshots.Count; i++)
         {
@@ -8671,10 +8700,8 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _automaticHyphenGlyphs.Count; i++)
         {
             var glyph = _automaticHyphenGlyphs[i];
-            _automaticHyphenGlyphs[i] = glyph with
-            {
-                Y = glyph.Y + offsetFor(glyph.X, glyph.Y),
-            };
+            var anchor = glyph.CellTextRotationCenter ?? new Point(glyph.X, glyph.Y);
+            _automaticHyphenGlyphs[i] = TranslateCellTextHyphen(glyph, 0, offsetFor(anchor.X, anchor.Y));
         }
 
         for (var i = 0; i < _rects.Count; i++)
@@ -8797,12 +8824,13 @@ public sealed partial class DocumentView : Control
             ShiftSmartArt(smartArt, offsetForOwnedObject(smartArt.BlockIndex, smartArt.Rect.X, smartArt.Rect.Y));
         foreach (var embeddedObject in _inlineEmbeddedObjects)
         {
+            var anchor = embeddedObject.CellTextRotationCenter ?? embeddedObject.Rect.TopLeft;
             embeddedObject.Rect = ShiftRectBy(
                 embeddedObject.Rect,
                 offsetForOwnedObject(
                     embeddedObject.BlockIndex,
-                    embeddedObject.Rect.X,
-                    embeddedObject.Rect.Y));
+                    anchor.X,
+                    anchor.Y));
         }
 
         for (var i = 0; i < _floatingSnapshots.Count; i++)
@@ -14316,8 +14344,9 @@ public sealed partial class DocumentView : Control
                                     item.RunIndex,
                                     r,
                                     startCol,
-                                    pIdx));
-                                _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, objectY, 0, item.Height,
+                                    pIdx, cellModel.TextDirection, rotatedCell ? rect.Center : null,
+                                    rotatedCell && row.HeightRule == TableRowHeightRule.Exact ? rect : null));
+                                _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, objectY, item.Width, item.Height,
                                     fmt, '\0', Sentinel: false, CellRow: r, CellCol: startCol,
                                     CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                     CellTextDirection: cellModel.TextDirection,
@@ -17382,6 +17411,8 @@ public sealed partial class DocumentView : Control
 
     private void DrawInlineEmbeddedObject(DrawingContext context, InlineEmbeddedObjectData data)
     {
+        using var clip = data.CellTextClip is { } bounds ? context.PushClip(bounds) : (IDisposable?)null;
+        using var transform = PushCellTextTransform(context, data.CellTextDirection, data.CellTextRotationCenter);
         var plan = data.Plan;
         context.FillRectangle(BrushFor(plan.BackgroundColorHex), data.Rect);
 
@@ -21556,6 +21587,25 @@ public sealed partial class DocumentView : Control
         rect = default;
         return false;
     }
+
+    private static Point TranslateCellTextPoint(Point point, double dx, double dy) => new(point.X + dx, point.Y + dy);
+
+    private static Rect TranslateCellTextRect(Rect rect, double dx, double dy) =>
+        new(rect.X + dx, rect.Y + dy, rect.Width, rect.Height);
+
+    private static PlacedChar TranslateCellTextPlacement(PlacedChar item, double dx, double dy) => item with
+    {
+        X = item.X + dx, Y = item.Y + dy,
+        CellTextRotationCenter = item.CellTextRotationCenter is { } center ? TranslateCellTextPoint(center, dx, dy) : null,
+        CellTextClip = item.CellTextClip is { } clip ? TranslateCellTextRect(clip, dx, dy) : null,
+    };
+
+    private static AutomaticHyphenGlyph TranslateCellTextHyphen(AutomaticHyphenGlyph item, double dx, double dy) => item with
+    {
+        X = item.X + dx, Y = item.Y + dy,
+        CellTextRotationCenter = item.CellTextRotationCenter is { } center ? TranslateCellTextPoint(center, dx, dy) : null,
+        CellTextClip = item.CellTextClip is { } clip ? TranslateCellTextRect(clip, dx, dy) : null,
+    };
 
     private static double CellTextRotationRadians(CellTextDirection direction) => direction switch
     {
@@ -32062,7 +32112,7 @@ public sealed partial class DocumentView : Control
             var candidatePoint = UnrotateCellTextPoint(point, pc);
             if (_surfacePlan.UsesProjectedPageFlow
                 && RenderedPageIndexForPoint(point.X, point.Y)
-                    != RenderedPageIndexForPoint(pc.X, pc.Y))
+                    != RenderedPageIndexForPoint(pc.CellTextRotationCenter?.X ?? pc.X, pc.CellTextRotationCenter?.Y ?? pc.Y))
                 continue;
             var hitTop = pc.Y;
             var hitBottom = pc.Y + pc.LineHeight;
@@ -34156,9 +34206,29 @@ public sealed partial class DocumentView : Control
         int runIndex,
         int cellRow = -1,
         int cellColumn = -1,
-        int cellParagraphIndex = -1)
+        int cellParagraphIndex = -1,
+        CellTextDirection cellTextDirection = CellTextDirection.Horizontal,
+        Point? cellTextRotationCenter = null,
+        Rect? cellTextClip = null)
     {
-        public Rect Rect { get; set; } = rect;
+        private Rect _rect = rect;
+        public Rect Rect
+        {
+            get => _rect;
+            set
+            {
+                var dx = value.X - _rect.X;
+                var dy = value.Y - _rect.Y;
+                if (CellTextRotationCenter is { } center)
+                    CellTextRotationCenter = TranslateCellTextPoint(center, dx, dy);
+                if (CellTextClip is { } clip)
+                    CellTextClip = TranslateCellTextRect(clip, dx, dy);
+                _rect = value;
+            }
+        }
+        public CellTextDirection CellTextDirection { get; } = cellTextDirection;
+        public Point? CellTextRotationCenter { get; private set; } = cellTextRotationCenter;
+        public Rect? CellTextClip { get; private set; } = cellTextClip;
         public EmbeddedObjectVisualPlan Plan { get; } = plan;
         public AvaloniaRenderedImage? Icon { get; } = icon;
         public int BlockIndex { get; } = blockIndex;

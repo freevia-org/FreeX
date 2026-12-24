@@ -120,7 +120,7 @@ public sealed partial class DocumentView
             if (anchor.BidiLayout is not { } line || line.Elements.Length == 0)
                 continue;
 
-            var page = PageIndexFromPageSpaceY(anchor.Y);
+            var page = PageIndexFromPageSpaceY(anchor.CellTextRotationCenter?.Y ?? anchor.Y);
             if (page < 0) continue;
             var origin = anchor.X + anchor.BidiOriginOffset;
             var elements = line.Elements;
