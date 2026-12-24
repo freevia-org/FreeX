@@ -1690,9 +1690,14 @@ public static class SmartArtLayoutEngine
         long padY = Math.Max((long)(fcy * OuterPaddingFrac), 1L);
         long gapX = Math.Max((long)(fcx * GapFrac), 1L);
         long gapY = Math.Max((long)(fcy * 0.018), 1L);
+        // Keep spacing from consuming the columns or rows when the list is dense.
+        if (groups.Count > 1)
+            gapX = Math.Min(gapX, Math.Max(0L, (fcx - 2 * padX) / 2 / (groups.Count - 1)));
+        long headerHeight = Math.Max((long)(fcy * 0.22), 1L);
+        if (maxChildren > 0)
+            gapY = Math.Min(gapY, Math.Max(0L, (fcy - 2 * padY - headerHeight) / 2 / maxChildren));
         long innerWidth = Math.Max(fcx - 2 * padX - (groups.Count - 1) * gapX, 1L);
         long groupWidth = Math.Max(innerWidth / groups.Count, 1L);
-        long headerHeight = Math.Max((long)(fcy * 0.22), 1L);
         long childStartY = fy + padY + headerHeight + gapY;
         long childHeightArea = Math.Max(fcy - 2 * padY - headerHeight - gapY, 1L);
         long childHeight = maxChildren == 0
@@ -1726,7 +1731,8 @@ public static class SmartArtLayoutEngine
             for (var childIndex = 0; childIndex < children.Count; childIndex++)
             {
                 var child = children[childIndex];
-                long indent = Math.Min(Math.Max(child.Level - group.Level - 1, 0), 3) * Math.Max((long)(groupWidth * 0.06), 1L);
+                long indent = Math.Min(groupWidth - 1,
+                    Math.Min(Math.Max(child.Level - group.Level - 1, 0), 3) * Math.Max((long)(groupWidth * 0.06), 1L));
                 long childX = groupX + indent;
                 long childWidth = Math.Max(groupWidth - indent, 1L);
                 var childStyle = stylePlan.GetNodeStyle(groupIndex + childIndex + 1, child.Level, SmartArtFamily.List);
