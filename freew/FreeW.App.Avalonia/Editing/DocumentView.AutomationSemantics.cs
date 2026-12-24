@@ -410,7 +410,7 @@ public sealed partial class DocumentView
         }
         if (node.ObjectPath is { Count: > 0 } objectPath
             && TryGetFloatingGroupChildGeometry(node.BlockIndex, node.RunIndex, objectPath, out var groupChild))
-            rectangles.Add(groupChild.Child.Rect);
+            rectangles.Add(AutomationFloatingGroupChildBounds(groupChild));
 
         switch (node.Kind)
         {
@@ -441,8 +441,12 @@ public sealed partial class DocumentView
             case DocumentAccessibilityNodeKind.Shape:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineShapes.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingShapes.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineShapes
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
+                    rectangles.AddRange(_floatingShapes
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.Chart:
@@ -501,6 +505,54 @@ public sealed partial class DocumentView
                 rectangles.Add(childBounds);
         }
         return UnionRectangles(rectangles);
+    }
+
+    private static Rect RotateAutomationBounds(Rect rect, double angleDegrees)
+    {
+        var radians = angleDegrees * Math.PI / 180.0;
+        if (!double.IsFinite(radians) || Math.Abs(Math.Sin(radians)) < 1e-10)
+            return rect;
+
+        var center = rect.Center;
+        var sin = Math.Sin(radians);
+        var cos = Math.Cos(radians);
+        Point Rotate(Point point)
+        {
+            var x = point.X - center.X;
+            var y = point.Y - center.Y;
+            return new Point(center.X + x * cos - y * sin, center.Y + x * sin + y * cos);
+        }
+
+        var corners = new[]
+        {
+            Rotate(rect.TopLeft), Rotate(rect.TopRight), Rotate(rect.BottomLeft), Rotate(rect.BottomRight)
+        };
+        var left = corners.Min(point => point.X);
+        var top = corners.Min(point => point.Y);
+        var right = corners.Max(point => point.X);
+        var bottom = corners.Max(point => point.Y);
+        return new Rect(left, top, right - left, bottom - top);
+    }
+
+    private static Rect AutomationFloatingGroupChildBounds(FloatingGroupChildGeometry geometry)
+    {
+        var child = geometry.Child;
+        var rect = child.Rect;
+        var plannerRect = ToPlannerRect(rect);
+        var points = new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft }
+            .Select(point => DocumentViewLayoutPlanner.TransformPointThroughGroupChain(
+                ToPlannerPoint(point),
+                plannerRect,
+                child.RotationAngle,
+                child.FlipH,
+                child.FlipV,
+                geometry.ParentTransforms))
+            .ToArray();
+        var left = points.Min(point => point.XDip);
+        var top = points.Min(point => point.YDip);
+        var right = points.Max(point => point.XDip);
+        var bottom = points.Max(point => point.YDip);
+        return new Rect(left, top, right - left, bottom - top);
     }
 
     private Paragraph? AutomationNestedParagraph(DocumentAccessibilityNode node)
