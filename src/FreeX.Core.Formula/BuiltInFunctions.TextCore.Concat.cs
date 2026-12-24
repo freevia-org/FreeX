@@ -76,6 +76,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue HyperlinkScalar(ScalarValue link, ScalarValue? friendlyName)
     {
+        if (link is ErrorValue linkError) return linkError;
+        if (friendlyName is ErrorValue friendlyError) return friendlyError;
         // friendlyName is null only when the argument slot was genuinely omitted (see call
         // sites above, which pass `args.Count > 1 ? args[1] : null`); in that case Excel falls
         // back to displaying the link location. A present-but-blank friendly_name (e.g. a
@@ -89,6 +91,11 @@ public static partial class BuiltInFunctions
 
         if (friendlyName is BlankValue)
             return new NumberValue(0);
+
+        // Excel preserves numeric and logical friendly names as their original
+        // value types, so downstream arithmetic and TYPE see the same value.
+        if (friendlyName is NumberValue or DateTimeValue or BoolValue)
+            return friendlyName;
 
         var display = friendlyName switch
         {
