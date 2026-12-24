@@ -50,6 +50,7 @@ public sealed partial class MainWindow
         SelectionPaneObjectKind.Shape => _session.ActiveSheet.DrawingShapes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         SelectionPaneObjectKind.TextBox => _session.ActiveSheet.TextBoxes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         SelectionPaneObjectKind.Picture => _session.ActiveSheet.Pictures.FirstOrDefault(item => item.Id == id)?.Hyperlink,
+        SelectionPaneObjectKind.Chart => _session.ActiveSheet.Charts.FirstOrDefault(item => item.Id == id)?.Hyperlink,
         _ => null
     };
 
