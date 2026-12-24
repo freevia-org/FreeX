@@ -680,7 +680,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("UseNormalFont: normalFont");
         script.Should().Contain("FontNameText: fontNameBox.Text");
         script.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
-        script.Should().Contain("SelectFormatCellsColor(fontColorBox, normal.FontColor)");
+        script.Should().Contain("fontColorBox.SelectAutomaticFontColor()");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
         script.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
         script.Should().Contain("CellFillPatternStyle? FillPatternStyle = null");
@@ -3336,7 +3336,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     UseNormalFont: normalFont
                     FontNameText: fontNameBox.Text
                     FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color
-                    SelectFormatCellsColor(fontColorBox, normal.FontColor)
+                    fontColorBox.SelectAutomaticFontColor()
                     FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)
                     FillPatternColorText: fillEditor.PatternColorTextBox.Text
                     CreateFormatCellsField("Pattern style", fillPatternStyleBox)
