@@ -17443,17 +17443,26 @@ public sealed partial class DocumentView : Control
     }
 
     internal static Matrix BuildPictureTransform(Rect rect, InlineImage image)
+        => BuildDrawingObjectTransform(rect, image.RotationAngle, image.FlipH, image.FlipV);
+
+    private static Matrix BuildDrawingObjectTransform(Rect rect, double angle, bool flipH, bool flipV)
     {
         var centerX = rect.X + rect.Width / 2;
         var centerY = rect.Y + rect.Height / 2;
         var matrix = Matrix.Identity;
         matrix *= Matrix.CreateTranslation(-centerX, -centerY);
-        if (image.FlipH) matrix *= new Matrix(-1, 0, 0, 1, 0, 0);
-        if (image.FlipV) matrix *= new Matrix(1, 0, 0, -1, 0, 0);
-        if (image.RotationAngle != 0)
-            matrix *= Matrix.CreateRotation(image.RotationAngle * Math.PI / 180.0);
+        if (flipH) matrix *= new Matrix(-1, 0, 0, 1, 0, 0);
+        if (flipV) matrix *= new Matrix(1, 0, 0, -1, 0, 0);
+        if (angle != 0)
+            matrix *= Matrix.CreateRotation(angle * Math.PI / 180.0);
         return matrix * Matrix.CreateTranslation(centerX, centerY);
     }
+
+    private static IDisposable? PushDrawingObjectTransform(
+        DrawingContext context, Rect rect, double angle, bool flipH, bool flipV) =>
+        angle != 0 || flipH || flipV
+            ? context.PushTransform(BuildDrawingObjectTransform(rect, angle, flipH, flipV))
+            : null;
 
     internal Pen? BuildPictureBorderPen(InlineImage image)
     {
@@ -17987,11 +17996,7 @@ public sealed partial class DocumentView : Control
     /// <summary>
     /// Resolves the current RotationAngle/FlipH/FlipV for the floating object at (blockIndex, runIndex,
     /// kind), so handle geometry, resize, and hit-test can un-rotate/un-flip against the SAME transform
-    /// DrawFloatingShape uses to render it (see ~line 5828: <c>needTransform = RotationAngle != 0 ||
-    /// FlipH || FlipV</c>, flip-then-rotate about the rect centre). Only <see cref="InlineImage"/> and
-    /// <see cref="Shape"/> carry rotation/flip today; every other floating kind (Chart/WordArt/SmartArt/
-    /// Group) has none, so they fall back to the identity (0, false, false) — same as an unrotated image
-    /// shape. Drawing groups and WordArt use the same centre transform contract.
+    /// The drawing objects all use flip-then-rotate about the rect centre.
     /// </summary>
     private (double Angle, bool FlipH, bool FlipV) GetFloatRotation(int blockIndex, int runIndex, string kind)
     {
@@ -18004,7 +18009,9 @@ public sealed partial class DocumentView : Control
         {
             "Image" when run.Image is { } img => (img.RotationAngle, img.FlipH, img.FlipV),
             "Shape" when run.Shape is { } shape => (shape.RotationAngle, shape.FlipH, shape.FlipV),
+            "Chart" when run.Chart is { } chart => (chart.RotationAngle, chart.FlipH, chart.FlipV),
             "WordArt" when run.WordArt is { } wordArt => (wordArt.RotationAngle, wordArt.FlipH, wordArt.FlipV),
+            "SmartArt" when run.SmartArt is { } smartArt => (smartArt.RotationAngle, smartArt.FlipH, smartArt.FlipV),
             "Group" when run.DrawingGroup is { } group => (group.RotationAngle, group.FlipH, group.FlipV),
             _ => (0, false, false),
         };
@@ -18818,7 +18825,8 @@ public sealed partial class DocumentView : Control
         for (var index = _inlineSmartArts.Count - 1; index >= 0; index--)
         {
             var candidate = _inlineSmartArts[index];
-            if (!candidate.Rect.Contains(point))
+            var model = candidate.Model;
+            if (!ContainsTransformedPoint(point, candidate.Rect, model?.RotationAngle ?? 0, model?.FlipH ?? false, model?.FlipV ?? false))
                 continue;
             hit = (candidate.BlockIndex, candidate.RunIndex, "SmartArt", candidate.Rect);
             return true;
@@ -18827,7 +18835,7 @@ public sealed partial class DocumentView : Control
         for (var index = _inlineWordArts.Count - 1; index >= 0; index--)
         {
             var candidate = _inlineWordArts[index];
-            if (!candidate.Rect.Contains(point))
+            if (!ContainsTransformedPoint(point, candidate.Rect, candidate.RotationAngle, candidate.FlipH, candidate.FlipV))
                 continue;
             hit = (candidate.BlockIndex, candidate.RunIndex, "WordArt", candidate.Rect);
             return true;
@@ -18836,7 +18844,8 @@ public sealed partial class DocumentView : Control
         for (var index = _inlineCharts.Count - 1; index >= 0; index--)
         {
             var candidate = _inlineCharts[index];
-            if (!candidate.Rect.Contains(point))
+            var model = candidate.Model;
+            if (!ContainsTransformedPoint(point, candidate.Rect, model?.RotationAngle ?? 0, model?.FlipH ?? false, model?.FlipV ?? false))
                 continue;
             hit = (candidate.BlockIndex, candidate.RunIndex, "Chart", candidate.Rect);
             return true;
@@ -34640,6 +34649,8 @@ public sealed partial class DocumentView : Control
         if (!double.IsFinite(axis.Range) || axis.Range <= 0 || !double.IsFinite(axis.ValueFraction(axis.Minimum)))
             return;
 
+        using var transform = PushDrawingObjectTransform(context, cd.Rect,
+            cd.Model?.RotationAngle ?? 0, cd.Model?.FlipH ?? false, cd.Model?.FlipV ?? false);
         context.FillRectangle(ChartFrameFill, cd.Rect);
         context.DrawRectangle(null, ChartFramePen, cd.Rect);
         using var translation = context.PushTransform(Matrix.CreateTranslation(cd.Rect.X, cd.Rect.Y));
@@ -35143,6 +35154,8 @@ public sealed partial class DocumentView : Control
         if (sd.IsWordSuppressedByDuplicateDrawingId)
             return;
 
+        using var transform = PushDrawingObjectTransform(context, sd.Rect,
+            sd.Model?.RotationAngle ?? 0, sd.Model?.FlipH ?? false, sd.Model?.FlipV ?? false);
         var rect = sd.Rect;
 
         if (sd.Model is { } model && WordColorfulProcessGeometry.Matches(model, sd.LayoutId, sd.NodePlans.Count))
