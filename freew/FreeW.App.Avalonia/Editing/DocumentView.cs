@@ -25784,7 +25784,14 @@ public sealed partial class DocumentView : Control
 
         if (IsWholeBodyTableSelection)
         {
-            if (TrackChangesEnabled || !CanDeleteWholeBodyTableSelection()) return;
+            if (!CanDeleteWholeBodyTableSelection()) return;
+            if (TrackChangesEnabled)
+            {
+                if (!_editingSession.TryDeleteWholeBodyTableSelectionAsRevision(out var tracked)) return;
+                MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
+                if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+                return;
+            }
             var last = _doc.Blocks[^1] as Paragraph;
             var empty = last is null ? new Paragraph() : new Paragraph
             {

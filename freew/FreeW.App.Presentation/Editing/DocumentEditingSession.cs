@@ -1676,6 +1676,83 @@ public sealed class DocumentEditingSession
             hyperlink,
             out result);
 
+    /// <summary>Marks a whole body containing tables as deleted, retaining a tracked insertion point.</summary>
+    public bool TryDeleteWholeBodyTableSelectionAsRevision(out DocumentTextEditResult result)
+    {
+        result = default;
+        if (Document.Blocks.Count == 0 || !Document.Blocks.Any(block => block is Table))
+            return false;
+
+        var author = ResolveRevisionAuthor();
+        var date = _revisionDateXml();
+        // A structural mark cannot represent both an insertion and a deletion by different authors.
+        // Refuse that case before changing anything rather than overwriting the earlier revision.
+        foreach (var block in Document.Blocks)
+        {
+            if (block is Paragraph { MarkRevision: RevisionKind.Inserted }) return false;
+            if (block is Table table && table.Rows.Any(row => row.RowRevision == RevisionKind.Inserted
+                && !string.Equals(row.RowRevisionAuthor, author, StringComparison.Ordinal))) return false;
+            if (block is not (Paragraph or Table)) return false;
+        }
+
+        var replacement = new List<Block>
+        {
+            new Paragraph
+            {
+                MarkRevision = RevisionKind.Inserted,
+                MarkRevisionAuthor = author,
+                MarkRevisionDateXml = date
+            }
+        };
+        foreach (var block in Document.Blocks)
+        {
+            var copy = DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve);
+            if (copy is Paragraph paragraph)
+            {
+                RevisionEditPlanner.DeleteRangeAsRevision(paragraph, 0, paragraph.PlainText.Length, author, date);
+                for (var index = paragraph.Runs.Count - 1; index >= 0; index--)
+                {
+                    var run = paragraph.Runs[index];
+                    if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)) continue;
+                    if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == author)
+                        paragraph.Runs.RemoveAt(index);
+                    else if (run.Revision != RevisionKind.Deleted)
+                    {
+                        run.Revision = RevisionKind.Deleted;
+                        run.RevisionAuthor = author;
+                        run.RevisionDateXml = date;
+                    }
+                }
+                if (paragraph.MarkRevision == RevisionKind.None)
+                {
+                    paragraph.MarkRevision = RevisionKind.Deleted;
+                    paragraph.MarkRevisionAuthor = author;
+                    paragraph.MarkRevisionDateXml = date;
+                }
+            }
+            else if (copy is Table table)
+            {
+                for (var index = table.Rows.Count - 1; index >= 0; index--)
+                {
+                    var row = table.Rows[index];
+                    if (row.RowRevision == RevisionKind.Inserted)
+                        table.Rows.RemoveAt(index);
+                    else if (row.RowRevision == RevisionKind.None)
+                    {
+                        row.RowRevision = RevisionKind.Deleted;
+                        row.RowRevisionAuthor = author;
+                        row.RowRevisionDateXml = date;
+                    }
+                }
+                if (table.Rows.Count == 0) continue;
+            }
+            replacement.Add(copy);
+        }
+        _commands.Execute(new ReplaceBlocksCommand(0, Document.Blocks.Count, replacement));
+        result = new DocumentTextEditResult(new DocumentTextPosition(0, 0), KeptDeletedText: true);
+        return true;
+    }
+
     /// <summary>
     /// Marks a body range as deleted. Forward Delete can advance past retained struck text; Backspace and
     /// selection deletion collapse to the normalized range start. Cross-paragraph selections also mark each
