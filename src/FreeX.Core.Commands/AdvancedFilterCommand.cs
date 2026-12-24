@@ -336,9 +336,10 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         {
             // Advanced Filter's copied results are a snapshot of the calculated
             // values. Retain the source's direct cell formatting.
-            cell.Value = sheet.GetValue(source);
-            cell.FormulaText = null;
-            cell.IgnoreFormulaError = false;
+            var valueCell = Cell.FromValue(sheet.GetValue(source));
+            valueCell.StyleId = cell.StyleId;
+            valueCell.QuotePrefix = cell.QuotePrefix;
+            return valueCell;
         }
 
         return cell;
