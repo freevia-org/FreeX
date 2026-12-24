@@ -486,6 +486,9 @@ public static class MathLayoutEngine
             case MathNode.Unknown unknown when IsBinaryOperatorText(unknown.FallbackText):
                 text = unknown.FallbackText.Trim();
                 return true;
+            case MathNode.Box { NoBreak: true }:
+                text = string.Empty;
+                return false;
             case MathNode.Box box when box.OperatorEmulator:
                 return TryGetBinaryOperatorText(box.Base, out text);
             case MathNode.Phantom phantom when phantom.TransparentSpacing:

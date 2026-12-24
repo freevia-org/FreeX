@@ -19,6 +19,41 @@ public sealed class PresentationVideoExportOrchestratorTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Fact]
+    public async Task CaptionPreflight_RejectsOnlyIncludedTracksWithoutMuxSupport()
+    {
+        var calls = 0;
+        var backend = new DelegateBackend((workspace, _, _) =>
+        {
+            calls++;
+            File.WriteAllBytes(workspace.FullOutputPath, ValidMp4Bytes());
+            return Task.FromResult(PresentationVideoExportBackendResult.Encoded("test"));
+        });
+        var caption = new PresentationRecordingMediaArtifact(
+            PresentationRecordingMediaArtifactKind.NarrationCaption,
+            SlideIndex: 0,
+            SuggestedFileName: "caption.vtt",
+            ContentType: "text/vtt",
+            PackagePath: "ppt/media/caption.vtt",
+            ContentLengthBytes: 6,
+            ContentSha256: "test",
+            DurationMs: 200,
+            CapturedByHost: "test",
+            StatusText: "captured",
+            PayloadBytes: "WEBVTT"u8.ToArray());
+        var orchestrator = CreateOrchestrator(backend);
+        var output = Path.Combine(_temporaryDirectory.Path, "video.mp4");
+
+        var blocked = await orchestrator.ExportAsync(BuildPackage(includeNarration: true), output, mediaArtifacts: [caption]);
+        blocked.FailureReason.Should().Be(PresentationVideoCaptionPreflight.UnavailableReason);
+        calls.Should().Be(0);
+        File.Exists(output).Should().BeFalse();
+
+        var ordinary = await orchestrator.ExportAsync(BuildPackage(includeNarration: false), output, mediaArtifacts: [caption]);
+        ordinary.Succeeded.Should().BeTrue(ordinary.FailureReason);
+        calls.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

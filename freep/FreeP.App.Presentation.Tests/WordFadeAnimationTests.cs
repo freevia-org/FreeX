@@ -9,6 +9,17 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class WordFadeAnimationTests
 {
+    [Fact]
+    public void PrecomposedLatinWordsKeepUtf16OffsetsAndTiming()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "Caf\u00e9 d\u00e9j\u00e0 vu";
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(0, 3, 0), new(5, 8, 200), new(10, 11, 400) }, timing.Words);
+        Assert.Equal(800, timing.DurationMs);
+    }
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/presentationml/2006/main";
     private const string Iterator = """
         <p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd">
@@ -25,6 +36,20 @@ public sealed class WordFadeAnimationTests
             TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "First two words" } } } } }
         });
         return deck;
+    }
+
+    [Fact]
+    public void WordFadeContinuesAcrossPlainParagraphsWithoutAnimatingSeparators()
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "One two";
+        shape.TextBody.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Three four" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Fade, DurationMs = 400, PreservedIterationXml = Iterator };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(0, 2, 0), new(4, 6, 200),
+            new(8, 12, 400), new(14, 17, 600) }, timing.Words);
+        Assert.Equal(1000, timing.DurationMs);
     }
 
     [Theory]
@@ -122,8 +147,8 @@ public sealed class WordFadeAnimationTests
             case "letters": animation.PreservedIterationXml = Iterator.Replace("wd", "lt"); break;
             case "backwards": animation.PreservedIterationXml = Iterator.Replace("type=\"wd\"", "type=\"wd\" backwards=\"1\""); break;
             case "malformed": animation.PreservedIterationXml = "<broken"; break;
-            case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Caf\u00e9 words"; break;
-            case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "Next" } } }); break;
+            case "unicode": shape.TextBody!.Paragraphs[0].Runs[0].Text = "Cafe\u0301 words"; break;
+            case "paragraphs": shape.TextBody!.Paragraphs.Add(new Paragraph { BulletKind = BulletKind.Char, Runs = { new Run { Text = "Next" } } }); break;
         }
         slide.Animations.Add(animation);
         var plan = SlideShowAnimationOverlayPlanner.Build(deck, slide);

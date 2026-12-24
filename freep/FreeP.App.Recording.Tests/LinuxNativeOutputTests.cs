@@ -204,7 +204,7 @@ public sealed class LinuxNativeOutputTests : IDisposable
         try
         {
             var result = await new LinuxVideoExportAdapter(
-                new LinuxVideoEncoderCapability(true, "ffmpeg", "libx264", true, "ready"),
+                new LinuxVideoEncoderCapability(true, "ffmpeg", "libx264", true, "ready", CanMuxTimedCaptions: true),
                 runner)
                 .ExportAsync(
                     BuildPackage(presentation, includeNarration: true),

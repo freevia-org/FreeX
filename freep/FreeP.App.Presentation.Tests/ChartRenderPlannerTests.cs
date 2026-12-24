@@ -4993,6 +4993,27 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildPieSlicePrimitives_ExtremeFiniteValuesKeepAnglesAndPercentLabels()
+    {
+        var series = new ChartSeries { Name = "Share" };
+        series.Values.AddRange(new double?[] { double.MaxValue, double.MaxValue, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.Pie,
+            DataLabels = new ChartDataLabels { ShowPercent = true }
+        };
+        chart.Series.Add(series);
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+
+        var slices = ChartRenderPlanner.BuildPieSlicePrimitives(chart, plot);
+        slices.Should().HaveCount(2);
+        slices.Select(slice => slice.EndAngle - slice.StartAngle)
+            .Should().OnlyContain(angle => Math.Abs(angle - Math.PI) < 0.0001);
+        ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Select(label => label.Text)
+            .Should().Equal("50%", "50%");
+    }
+
+    [Fact]
     public void BuildPieSlicePrimitives_ComputesClockwiseWedgesFromTop()
     {
         var series = new ChartSeries { Name = "Share" };
@@ -5064,6 +5085,41 @@ public sealed class ChartRenderPlannerTests
 
         scene.OfPieSeriesLines.Should().HaveCount(2);
         scene.OfPieSeriesLines.Should().OnlyContain(line => line.Start.X < line.End.X);
+    }
+
+    [Fact]
+    public void BuildScenePlan_OfPiePercentSplitIncludesExactThreshold()
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1, 1, 2 });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = OfPieType.Pie,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 25
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(OfPieType.Pie)]
+    [InlineData(OfPieType.Bar)]
+    public void BuildScenePlan_OfPiePercentSplitNormalizesExtremeFiniteWeights(OfPieType secondaryType)
+    {
+        var series = new ChartSeries();
+        series.Values.AddRange(new double?[] { 1e308, 1e308, 1e307, null, 0, -1, double.PositiveInfinity });
+        var chart = new ChartShape
+        {
+            ChartType = ChartType.OfPie, OfPieType = secondaryType,
+            OfPieSplitType = OfPieSplitType.Percent, OfPieSplitPosition = 10
+        };
+        chart.Series.Add(series);
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 480, 320));
+        if (secondaryType == OfPieType.Pie)
+            scene.OfPieSecondarySlices.Select(slice => slice.PointIndex).Should().Equal(2);
+        else
+            scene.Rectangles.Select(bar => bar.CategoryIndex).Should().Equal(2);
     }
 
     [Fact]

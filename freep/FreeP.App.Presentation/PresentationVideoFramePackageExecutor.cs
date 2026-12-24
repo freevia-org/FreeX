@@ -40,6 +40,16 @@ public sealed record PresentationVideoExportCapabilityPlan(
     bool IsDeferred,
     string StatusText);
 
+/// <summary>Caption muxing is optional and must not disable ordinary MP4 export.</summary>
+public static class PresentationVideoCaptionPreflight
+{
+    public const string UnavailableReason =
+        "Timed caption export requires an available ffmpeg caption muxer. Install ffmpeg or export without captions.";
+
+    public static string? GetFailureReason(bool canMuxTimedCaptions, bool hasCaptionTracks) =>
+        hasCaptionTracks && !canMuxTimedCaptions ? UnavailableReason : null;
+}
+
 public sealed record PresentationVideoExportHandoffPlan(
     PresentationVideoFramePackagePlan PackagePlan,
     PresentationVideoExportHandoffHostCapabilities HostCapabilities,
@@ -659,7 +669,7 @@ public static class PresentationVideoFramePackageExecutor
             BuildHostCapability(
                 "Timed captions",
                 hostCapabilities.CanMuxTimedCaptions,
-                "This host cannot mux timed captions; install ffmpeg or use a host with mov_text support."),
+                PresentationVideoCaptionPreflight.UnavailableReason),
         ];
     }
 

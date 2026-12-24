@@ -830,7 +830,8 @@ public static class OmmlParser
             eEl is null ? new MathNode.Unknown(FlattenText(el)) : ParseRow(eEl, inheritedProperties),
             operatorEmulator: IsOnOffOn(boxPr?.Element(M + "opEmu")),
             isAlignmentPoint: IsOnOffOn(boxPr?.Element(M + "aln")),
-            isDifferential: IsOnOffOn(boxPr?.Element(M + "diff")));
+            isDifferential: IsOnOffOn(boxPr?.Element(M + "diff")),
+            noBreak: IsOnOffOn(boxPr?.Element(M + "noBreak")));
     }
 
     private static MathNode ParsePhantom(XElement el, MathNode.MathProperties inheritedProperties)

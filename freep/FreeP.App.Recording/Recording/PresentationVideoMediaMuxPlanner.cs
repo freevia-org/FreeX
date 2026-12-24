@@ -38,6 +38,22 @@ public sealed record PresentationVideoMediaMuxPlan(
 /// </summary>
 public static class PresentationVideoMediaMuxPlanner
 {
+    public static bool HasIncludedCaptions(
+        PresentationVideoFramePackage package,
+        IReadOnlyList<PresentationRecordingMediaArtifact>? artifacts)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (artifacts is null || artifacts.Count == 0)
+            return false;
+
+        var slides = package.Frames.Select(frame => frame.SlideIndex).ToHashSet();
+        return artifacts.Any(artifact =>
+            artifact.HasPayload && slides.Contains(artifact.SlideIndex) &&
+            (artifact.Kind == PresentationRecordingMediaArtifactKind.CameraCaption ||
+             (artifact.Kind == PresentationRecordingMediaArtifactKind.NarrationCaption &&
+              package.Plan.ExportPlan.IncludeNarration)));
+    }
+
     public static PresentationVideoMediaMuxPlan Prepare(
         PresentationVideoFramePackage package,
         IReadOnlyList<PresentationRecordingMediaArtifact>? mediaArtifacts,

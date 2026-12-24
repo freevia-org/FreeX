@@ -25,11 +25,16 @@ public static class SlideShowWordFadePlanner
             animation.RepeatCount is not null || animation.BehaviorAutoReverse?.Any(f => f.Enabled) == true ||
             shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 || shape.FlipH || shape.FlipV ||
             shape.TextBody is not { ColumnCount: 1, VerticalType: TextVerticalType.Horizontal, WarpPreset: null } body ||
-            body.Paragraphs.Count != 1 || animation.DurationMs <= 0)
+            body.Paragraphs.Count is 0 or > 32 || body.Paragraphs.Any(p =>
+                p.BulletKind != BulletKind.None || p.TabStops.Count != 0 || p.Runs.Count == 0 ||
+                p.Runs.Any(r => r.BaselineOffset is not null || r.Text.Any(c => !IsSimpleWordCharacter(c)))) ||
+            animation.DurationMs <= 0)
             return null;
 
         string text = shape.PlainText;
-        if (text.Length is 0 or > 512 || text.Any(c => c < ' ' || c > '~')) return null;
+        // PlainText joins paragraphs with newlines; keep UTF-16 offsets aligned with host measurers.
+        // Combining marks, surrogate pairs and complex scripts retain the whole-shape fallback.
+        if (text.Length is 0 or > 512 || text.Any(c => c != '\n' && !IsSimpleWordCharacter(c))) return null;
         int percent;
         try
         {
@@ -43,7 +48,7 @@ public static class SlideShowWordFadePlanner
         }
         catch (XmlException) { return null; }
 
-        var matches = Regex.Matches(text, "[^ ]+");
+        var matches = Regex.Matches(text, "[^ \\n]+");
         if (matches.Count is 0 or > 64) return null;
         var words = new List<SlideShowWordFadeWord>(matches.Count);
         foreach (Match match in matches)
@@ -55,4 +60,7 @@ public static class SlideShowWordFadePlanner
         }
         return new(words, checked(words[^1].OffsetMs + animation.DurationMs));
     }
+
+    private static bool IsSimpleWordCharacter(char c) =>
+        c is >= ' ' and <= '~' || c is >= '\u00C0' and <= '\u024F' && char.IsLetter(c);
 }
