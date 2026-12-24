@@ -8,7 +8,7 @@ using FreeW.Core.Model;
 
 namespace FreeW.Core.IO;
 
-/// <summary>Updates simple numeric chart references without replacing the embedded workbook.</summary>
+/// <summary>Updates simple chart data references without replacing the embedded workbook.</summary>
 internal static class ChartSeriesValuePreservation
 {
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -27,7 +27,7 @@ internal static class ChartSeriesValuePreservation
                 continue;
             var chart = group.Single();
             if (chart.Source!.SizeIndependentFingerprint == ChartSourceFingerprint.ComputeWithoutSize(chart)
-                || chart.Source.SeriesValuesIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSeriesValues(chart)
+                || chart.Source.DataIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutData(chart)
                 || ChartSourceFingerprint.OriginalDrawing(chart) is null)
                 continue;
             var chartPart = parts.FirstOrDefault(part => part.PartName == group.Key);
@@ -87,9 +87,10 @@ internal static class ChartSeriesValuePreservation
             if (series.Count != chart.Series.Count)
                 return false;
 
-            var mapped = new Dictionary<(string Sheet, string Cell), double>();
-            var edits = new Dictionary<(string Sheet, string Cell), double>();
+            var mapped = new Dictionary<(string Sheet, string Cell), CellValue>();
+            var edits = new Dictionary<(string Sheet, string Cell), CellValue>();
             var valueFormulas = new HashSet<XElement>();
+            var updateLabels = chart.Source!.SeriesValuesIndependentFingerprint != ChartSourceFingerprint.ComputeWithoutSeriesValues(chart);
             for (var i = 0; i < series.Count; i++)
             {
                 var reference = series[i].Element(C + (chart.Kind is ChartKind.Scatter or ChartKind.Bubble ? "yVal" : "val"))
@@ -111,15 +112,34 @@ internal static class ChartSeriesValuePreservation
                         || point.Element(C + "v") is not { } value)
                         return false;
                     var key = cells[index];
-                    if (mapped.TryGetValue(key, out var existing) && existing != values[index])
+                    var desired = new CellValue(values[index], null);
+                    if (mapped.TryGetValue(key, out var existing) && existing != desired)
                         return false;
-                    mapped[key] = values[index];
+                    mapped[key] = desired;
                     var text = values[index].ToString("R", CultureInfo.InvariantCulture);
                     if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old)
                         && old == values[index])
                         continue;
-                    edits[key] = values[index];
+                    edits[key] = desired;
                     value.Value = text;
+                }
+            }
+            if (updateLabels)
+            {
+                if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble || chart.CategoryParentLevels.Count > 0)
+                    return false;
+                for (var i = 0; i < series.Count; i++)
+                {
+                    if (!UpdateStrings(series[i].Element(C + "cat"), chart.Categories, mapped, edits, valueFormulas))
+                        return false;
+                    var title = series[i].Element(C + "tx");
+                    if (chart.Series[i].Name is not { } name)
+                    {
+                        if (title is not null)
+                            return false;
+                    }
+                    else if (!UpdateStrings(title, [name], mapped, edits, valueFormulas))
+                        return false;
                 }
             }
             // A cell used by a category, label, or other chart reference needs its own cache update.
@@ -138,6 +158,39 @@ internal static class ChartSeriesValuePreservation
             return false;
         }
     }
+
+    private static bool UpdateStrings(XElement? source, IReadOnlyList<string> values,
+        Dictionary<(string Sheet, string Cell), CellValue> mapped, Dictionary<(string Sheet, string Cell), CellValue> edits,
+        HashSet<XElement> formulas)
+    {
+        var reference = source?.Element(C + "strRef");
+        var formula = reference?.Element(C + "f");
+        var points = reference?.Element(C + "strCache")?.Elements(C + "pt").ToArray() ?? [];
+        if (formula is null || points.Length != values.Count || !TryRange(formula.Value, out var cells)
+            || cells.Count != values.Count)
+            return false;
+        formulas.Add(formula);
+        var seen = new HashSet<int>();
+        foreach (var point in points)
+        {
+            if (!int.TryParse((string?)point.Attribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0 || index >= values.Count || !seen.Add(index) || point.Element(C + "v") is not { } value)
+                return false;
+            var key = cells[index];
+            var desired = new CellValue(null, values[index]);
+            if (mapped.TryGetValue(key, out var existing) && existing != desired)
+                return false;
+            mapped[key] = desired;
+            if (value.Value != values[index])
+            {
+                edits[key] = desired;
+                value.Value = values[index];
+            }
+        }
+        return true;
+    }
+
+    private readonly record struct CellValue(double? Number, string? Text);
 
     private static bool ReferencesWorkbook(PreservedPart part, string workbookPath)
     {
@@ -211,7 +264,7 @@ internal static class ChartSeriesValuePreservation
         return name;
     }
 
-    private static bool TryUpdateWorkbook(byte[] bytes, Dictionary<(string Sheet, string Cell), double> edits, out byte[] result)
+    private static bool TryUpdateWorkbook(byte[] bytes, Dictionary<(string Sheet, string Cell), CellValue> edits, out byte[] result)
     {
         result = [];
         if (bytes.Length > 32 * 1024 * 1024)
@@ -247,13 +300,25 @@ internal static class ChartSeriesValuePreservation
                 return false;
             foreach (var edit in group)
             {
-                if (!cells.TryGetValue(edit.Key.Cell, out var cell) || cell.Element(S + "v") is not { } value
-                    || (string?)cell.Attribute("t") is not (null or "n"))
+                if (!cells.TryGetValue(edit.Key.Cell, out var cell))
                     return false;
-                if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == edit.Value)
+                if (edit.Value.Number is { } number)
+                {
+                    if (cell.Element(S + "v") is not { } value || (string?)cell.Attribute("t") is not (null or "n"))
+                        return false;
+                    if (double.TryParse(value.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var old) && old == number)
+                        continue;
+                    cell.Element(S + "f")?.Remove();
+                    value.Value = number.ToString("R", CultureInfo.InvariantCulture);
                     continue;
+                }
+                if ((string?)cell.Attribute("t") is not (null or "s" or "str" or "inlineStr"))
+                    return false;
                 cell.Element(S + "f")?.Remove();
-                value.Value = edit.Value.ToString("R", CultureInfo.InvariantCulture);
+                cell.Elements().Where(e => e.Name == S + "v" || e.Name == S + "is").Remove();
+                cell.SetAttributeValue("t", "inlineStr");
+                cell.Add(new XElement(S + "is", new XElement(S + "t",
+                    new XAttribute(XNamespace.Xml + "space", "preserve"), edit.Value.Text ?? string.Empty)));
             }
             changed[path] = Save(sheetXml!);
         }

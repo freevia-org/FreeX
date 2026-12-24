@@ -12,6 +12,24 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class PresentationExportPlannerTests : IDisposable
 {
+    [Theory]
+    [InlineData(PresentationHandoutOrder.Horizontal, true)]
+    [InlineData(PresentationHandoutOrder.Vertical, false)]
+    public void HandoutOrderControlsSlotPlacementAndSurvivesBackstage(
+        PresentationHandoutOrder order, bool secondIsToRight)
+    {
+        var request = new PresentationPrintRequest(
+            PresentationPrintLayoutKind.Handouts, HandoutSlidesPerPage: 6, HandoutOrder: order);
+        var layout = PresentationExportPlanner.BuildHandoutLayoutPlan(request, 8);
+        var slots = layout.Pages[0].Slots;
+        slots.Select(slot => slot.SlideNumber).Should().Equal(1, 2, 3, 4, 5, 6);
+        (slots[1].SlideBounds.X > slots[0].SlideBounds.X).Should().Be(secondIsToRight);
+        (slots[1].SlideBounds.Y > slots[0].SlideBounds.Y).Should().Be(!secondIsToRight);
+        layout.Pages[1].Slots.Select(slot => slot.SlideNumber).Should().Equal(7, 8);
+        var backstage = PresentationPrintBackstagePlanner.Build(request, 8);
+        PresentationBackstagePrintRequestPlanner.BuildRequest(backstage).HandoutOrder.Should().Be(order);
+    }
+
     private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeP.PresentationExportPlannerTests-");
 
     public void Dispose() => _temporaryDirectory.Dispose();
