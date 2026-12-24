@@ -6290,7 +6290,7 @@ public static partial class ChartRenderPlanner
             // boundary. This removes a division-rounding phantom interval for
             // exact multiples while preserving every representable partial one.
             double precedingBoundary = ceiling <= MaximumRenderedValueIntervals + 1
-                ? InterpolateFiniteRange(minimum, maximum, (ceiling - 1.0) / ceiling)
+                ? minimum + majorUnit * (ceiling - 1.0)
                 : double.NegativeInfinity;
             if (precedingBoundary >= maximum)
                 ceiling--;
