@@ -5,6 +5,22 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class CellBorderPresetPlannerTests
 {
+    [Theory]
+    [InlineData(CellBorderPreset.All)]
+    [InlineData(CellBorderPreset.Outside)]
+    [InlineData(CellBorderPreset.Inside)]
+    [InlineData(CellBorderPreset.NoBorder)]
+    public void Plan_PropagatesThemeLinksOnlyToVisibleBorders(CellBorderPreset preset)
+    {
+        var range = Range(2, 3, 4, 5);
+        var link = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1, 0.6);
+        var diff = CellBorderPresetPlanner.Plan(preset, range, range.Start, color: link.Resolve(WorkbookTheme.Office), themeColor: link);
+        var borders = new[] { diff.BorderTop, diff.BorderRight, diff.BorderBottom, diff.BorderLeft }
+            .Where(border => border is not null).Select(border => border!.Value).ToArray();
+        borders.Should().NotBeEmpty();
+        foreach (var border in borders)
+            border.ThemeColor.Should().Be(border.Style == BorderStyle.None ? null : link);
+    }
     private static readonly CellColor Accent = new(33, 115, 70);
 
     [Theory]

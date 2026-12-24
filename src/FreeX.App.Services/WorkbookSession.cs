@@ -6453,7 +6453,8 @@ public sealed partial class WorkbookSession : IDisposable
         CellColor? borderColor = null,
         bool? mergeCells = null,
         MergeCellContentResolution mergeContentResolution = MergeCellContentResolution.KeepFirstCell,
-        FormatCellsDialogBorderSelection? borderSelection = null)
+        FormatCellsDialogBorderSelection? borderSelection = null,
+        WorkbookThemeColorReference? borderThemeColor = null)
     {
         ArgumentNullException.ThrowIfNull(diff);
 
@@ -6478,16 +6479,16 @@ public sealed partial class WorkbookSession : IDisposable
                 commands.Add(CreateApplyStyleCommand(area, remainingDiff));
 
             if (borderPreset is { } preset && HasBorderPresetChanges(area, preset, borderStyle, borderColor))
-                commands.Add(CreateBorderPresetCommand(area, preset, borderStyle, borderColor));
+                commands.Add(CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor));
 
             if (rangeBorders is { } borders)
             {
                 if (borders.Clear)
                     commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.NoBorder));
                 if (borders.Outline is { } outline)
-                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Outside, outline.Style, outline.Color));
+                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Outside, outline.Style, outline.Color, outline.ThemeColor));
                 if (borders.Inside is { } inside)
-                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Inside, inside.Style, inside.Color));
+                    commands.Add(CreateBorderPresetCommand(area, CellBorderPreset.Inside, inside.Style, inside.Color, inside.ThemeColor));
                 if (sideDiff is not null && HasStyleDiffChanges(sideDiff))
                     commands.Add(CreateApplyStyleCommand(area, sideDiff));
             }
@@ -7387,13 +7388,14 @@ public sealed partial class WorkbookSession : IDisposable
         GridRange range,
         CellBorderPreset preset,
         BorderStyle borderStyle = BorderStyle.Thin,
-        CellColor? borderColor = null)
+        CellColor? borderColor = null,
+        WorkbookThemeColorReference? borderThemeColor = null)
     {
         if (preset == CellBorderPreset.NoBorder)
         {
             var noBorderCommands = new List<IWorkbookCommand>
             {
-                CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)),
+                CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)),
             };
             foreach (var sheetId in CurrentGroupedEditSheetIds())
             {
@@ -7408,7 +7410,7 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
-            return CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor));
+            return CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor));
 
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>();
@@ -7416,7 +7418,7 @@ public sealed partial class WorkbookSession : IDisposable
         // SetSelectedRangeDrawBorder above, for the presets that need per-cell planning.
         foreach (var address in BorderCommandScanRange(range).AllCells())
         {
-            var diff = CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor);
+            var diff = CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor, borderThemeColor);
             if (!BorderShortcutService.HasBorderChanges(diff))
                 continue;
 
