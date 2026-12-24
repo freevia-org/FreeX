@@ -69,6 +69,12 @@ if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
 wait_for(lambda node: node.name == "Document editor", "document editor on AT-SPI")
 alpha = wait_for(lambda node: node.name == "Paragraph 1: NestedAlpha", "first nested paragraph")
 beta = wait_for(lambda node: node.name == "Paragraph 1: NestedBeta", "second nested paragraph")
+for node, expected in ((alpha, "NestedAlpha"), (beta, "NestedBeta")):
+    text = node.queryText()
+    if text.characterCount != len(expected) or text.getText(0, text.characterCount) != expected:
+        raise RuntimeError(f"AT-SPI Text content mismatch for {node.name!r}")
+    if text.getText(0, 6) != expected[:6]:
+        raise RuntimeError(f"AT-SPI Text range lookup failed for {node.name!r}")
 alpha_rect = alpha.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
 beta_rect = beta.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
 if alpha_rect.width <= 0 or beta_rect.width <= 0 or beta_rect.y <= alpha_rect.y:
