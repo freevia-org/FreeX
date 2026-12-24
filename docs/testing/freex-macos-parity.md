@@ -901,3 +901,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-24: Individual chart labels linked to worksheet cells use current cell text in Avalonia, print preview and PDF. Focused checks cover cross-sheet and host-sheet references, blank cells, unresolved cached labels and XLSX round trips. The workbook retains the original reference. No WPF tests ran.
 
 - 2026-12-24: Multiline chart labels preserve DrawingML line breaks and empty paragraphs in Avalonia, print preview and PDF. Focused rendering and text checks passed on macOS. No WPF tests ran.
+
+- 2026-12-24: PDF output preserves multiline chart axis titles, including blank lines and vertical rotation. Focused PDF checks cover horizontal and vertical titles. No WPF tests ran.

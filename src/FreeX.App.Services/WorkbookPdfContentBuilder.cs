@@ -2771,9 +2771,10 @@ public static partial class WorkbookPdfContentBuilder
             var titleGap = Math.Max(5 + categoryGapExtra + labelOutwardExtent + 2, groupExtent + 2);
             var color = ToPdfColor(ChartAxisTitleStyle.Color(chart, workbook.Theme, horizontal, isSecondary) ?? new CellColor(0x40, 0x40, 0x40));
             var titleRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, isSecondary);
-            if (titleRotation is not null || isSecondary && chart.SecondaryAxisTitleLayout is not null)
+            var titleLines = ChartDataLabelTextPlanner.SplitLines(axis.Title);
+            if (titleRotation is not null || isSecondary && chart.SecondaryAxisTitleLayout is not null || titleLines.Length > 1)
             {
-                var authoredRotation = titleRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
+                var authoredRotation = titleRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
                 var gap = titleGap;
                 var manual = isSecondary ? chart.SecondaryAxisTitleLayout : null;
                 var fitted = ChartAxisTitleStyle.FitFontSize(axis.Side, layout.PlotArea, axis.LinePosition,
@@ -2788,15 +2789,24 @@ public static partial class WorkbookPdfContentBuilder
                 var bounds = ChartAxisTitleStyle.Place(axis.Side, layout.PlotArea, axis.LinePosition,
                     width, height, authoredRotation, gap, manual,
                     chartBounds.Width, chartBounds.Height);
-                var text = new PdfText(
-                    ToPdfX(chartBounds.Left + bounds.Left, scaleX),
-                    pageHeightPoints - ((chartBounds.Top + bounds.Bottom) * scaleY),
-                    fontSize * scaleY, PdfFontFace.Bold, color,
-                    PdfWinAnsiTextCapability.Truncate(axis.Title, 128), PrintChartTextOverlayPlanner.FontFamily);
+                var titleOps = new List<PdfDrawOp>();
+                var lineHeight = bounds.Height / titleLines.Length;
+                for (var index = 0; index < titleLines.Length; index++)
+                {
+                    if (titleLines[index].Length == 0)
+                        continue;
+                    var lineWidth = titleLines.Length == 1 ? bounds.Width : textMeasurer.Measure(
+                        titleLines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, true, false).Width;
+                    titleOps.Add(new PdfText(
+                        ToPdfX(chartBounds.Left + bounds.Left + Math.Max(0, (bounds.Width - lineWidth) / 2), scaleX),
+                        pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
+                        fontSize * scaleY, PdfFontFace.Bold, color,
+                        PdfWinAnsiTextCapability.Truncate(titleLines[index], 128), PrintChartTextOverlayPlanner.FontFamily));
+                }
                 ops.Add(new PdfRotationGroup(
                     ToPdfX(chartBounds.Left + bounds.Center.X, scaleX),
                     pageHeightPoints - ((chartBounds.Top + bounds.Center.Y) * scaleY),
-                    authoredRotation, [text]));
+                    authoredRotation, titleOps));
                 return;
             }
             double left;
