@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-24: Native Avalonia Quick Analysis smoke passed on macOS at 1120×720 and 520×380 window sizes. The popup opened over the worksheet, focused Data Bars, and rendered its preview; Escape closed the popup and cleared the preview. At the compact size, the gallery remained inside the worksheet viewport and exposed vertical scrolling. Four-corner placement/scrolling and Windows comparison remain open. No WPF tests ran.
+
 - 2026-12-21: Paste Names inserts at the inline editor’s caret and retains focus. Focused Avalonia checks cover commit, cancellation, undo and XLSX persistence. No WPF tests ran.
 
 - 2026-12-21: Create Names from Selection redefines existing workbook names using the shared command. Repeating the same definition is a no-op, and undo restores the prior definition. Focused Avalonia checks cover the collision. No WPF tests ran.
