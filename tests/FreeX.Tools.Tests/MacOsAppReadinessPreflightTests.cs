@@ -682,7 +682,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color");
         script.Should().Contain("fontColorBox.SelectAutomaticFontColor()");
         script.Should().Contain("FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)");
-        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorTextBox.Text");
+        script.Should().Contain("FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null");
         script.Should().Contain("CellFillPatternStyle? FillPatternStyle = null");
         script.Should().Contain("CellColor? FillPatternColor = null");
         script.Should().Contain("FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle");
@@ -877,8 +877,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public bool CanFillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("new FillCellsCommand(sheetId, sheetRange, direction)");
-        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
-        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)");
+        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)");
+        script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)");
         script.Should().Contain("CellBorderPresetPlanner.RequiresPerCellPlanning(preset)");
         script.Should().Contain("BorderShortcutService.HasBorderChanges(diff)");
         script.Should().Contain("GroupedApplyStyleCommand(targetSheetIds, sourceRange, diff)");
@@ -3338,7 +3338,10 @@ public sealed class MacOsAppReadinessPreflightTests
                     FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color
                     fontColorBox.SelectAutomaticFontColor()
                     FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox)
-                    FillPatternColorText: fillEditor.PatternColorTextBox.Text
+                    fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl)
+                    FillPatternColorText: fillEditor.PatternColorEdited ? fillEditor.PatternColorTextBox.Text : null
+                    SelectedFillThemeColor: fillEditor.SelectedFillThemeColor
+                    SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor
                     CreateFormatCellsField("Pattern style", fillPatternStyleBox)
                     CreateFormatCellsField("Pattern color", fillPatternColorBox)
                     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices()
@@ -4481,6 +4484,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 public bool IsWorkbookGrouped =>
                 public WorkbookCellEditResult SetActiveSheetTabColor(CellColor? color)
                 public WorkbookCellEditResult SetSelectedSheetTabColor(CellColor? color)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
                 new SetSheetTabColorCommand(selectedSheetIds[0], color)
                 public bool IsFormatPainterActive =>
                 public bool CaptureFormatPainterSource(bool persistent = false)
@@ -4526,6 +4530,8 @@ public sealed class MacOsAppReadinessPreflightTests
                 sortPlan.SortByColOffset
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)
+                CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor, borderThemeColor)
                 CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
                 CreateBorderPresetCommand(area, preset)
                 CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
