@@ -10,6 +10,51 @@ public sealed class DocumentViewWholeTableSelectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Tracked_replacement_resolves_body_and_table_together(bool accept)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph("before"));
+            var table = Table.Create(2, 1);
+            table.Rows[0].Cells[0] = new TableCell("first");
+            table.Rows[1].Cells[0] = new TableCell("second");
+            doc.Blocks.Add(table);
+            doc.Blocks.Add(new Paragraph("after"));
+            var view = new DocumentView { RevisionAuthor = "Reviewer" };
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 4000));
+            view.ToggleTrackChanges();
+            view.SelectAllText();
+            view.InsertText("replacement");
+
+            var markedTable = Assert.IsType<Table>(doc.Blocks[2]);
+            Assert.All(markedTable.Rows, row =>
+            {
+                Assert.Equal(RevisionKind.Deleted, row.RowRevision);
+                Assert.Equal("Reviewer", row.RowRevisionAuthor);
+            });
+            if (accept)
+            {
+                TrackChanges.AcceptAll(doc);
+                Assert.Equal("replacement", Assert.IsType<Paragraph>(Assert.Single(doc.Blocks)).PlainText);
+            }
+            else
+            {
+                TrackChanges.RejectAll(doc);
+                Assert.Equal(3, doc.Blocks.Count);
+                Assert.Equal("before", Assert.IsType<Paragraph>(doc.Blocks[0]).PlainText);
+                Assert.Equal("second", Assert.IsType<Table>(doc.Blocks[1]).Rows[1].Cells[0].PlainText);
+                Assert.Equal("after", Assert.IsType<Paragraph>(doc.Blocks[2]).PlainText);
+            }
+        });
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Select_all_copies_and_deletes_tables_at_document_boundaries(bool tableOnly)
     {
         var ran = await HeadlessUiThread.Run(() =>
