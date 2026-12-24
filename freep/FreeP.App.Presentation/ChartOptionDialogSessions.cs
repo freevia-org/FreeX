@@ -324,6 +324,10 @@ public sealed class ChartLayoutOptionsDialogSession
         _planner.SetY(ParseOptional(input.Y, culture, "Y"));
         _planner.SetWidth(ParseOptional(input.Width, culture, "Width"));
         _planner.SetHeight(ParseOptional(input.Height, culture, "Height"));
+        if (_planner.WidthMode == ChartManualLayoutMode.Factor && _planner.Width is <= 0)
+            throw new FormatException("Width must be positive in factor mode or blank.");
+        if (_planner.HeightMode == ChartManualLayoutMode.Factor && _planner.Height is <= 0)
+            throw new FormatException("Height must be positive in factor mode or blank.");
         return _planner.BuildCommitPlan();
     }
 
