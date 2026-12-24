@@ -72,9 +72,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     private readonly SlideShowRuntimeSession _runtimeSession;
     private readonly Action<int, string?>? _setSlideNotesText;
     private readonly AvaloniaSlideShowMediaController _mediaController;
-    private readonly DispatcherTimer  _autoAdvanceTimer;
+    private DispatcherTimer? _autoAdvanceTimer;
     private readonly DispatcherTimer  _kioskRestartTimer;
-    private long _autoAdvanceDisplayVersion;
     private readonly SlideShowNativePresenterWindowHost<PresenterViewWindow> _presenterViewHost;
     private bool _zoomShowBackgroundForTransition = true;
 
@@ -269,13 +268,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Content = _root;
 
         // ── Auto-advance timer ─────────────────────────────────────────────────
-        _autoAdvanceTimer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            IsEnabled = false,
-        };
-        _autoAdvanceTimer.Tick += (_, _) =>
-            _runtime.HandleAutoAdvanceElapsed(_autoAdvanceDisplayVersion);
-
         _kioskRestartTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             IsEnabled = false,
@@ -284,7 +276,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _runtime.HandleKioskRestartElapsed();
 
         _runtime.BindRenderer(new SlideShowRuntimeRendererCallbacks(
-            _autoAdvanceTimer.Stop,
+            StopAutoAdvanceTimer,
             CloseSlideShow,
             PlayAnimationStep,
             navigation => DisplayCurrentSlide(
@@ -725,6 +717,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayFadeTransition(Slide slide, int durationMs)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
 
         _slideCanvas.Slide   = slide;
@@ -743,11 +736,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             _transitionBackImage.IsVisible = false;
             _slideCanvas.Opacity = 1;
+            transitionCompleted();
         });
     }
 
     private void PlayFlashTransition(Slide slide, int durationMs)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
 
         // Keep the incoming slide below the outgoing snapshot and peak a white
@@ -785,11 +780,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionFlashOverlay.Opacity = 0;
                 _transitionFlashOverlay.ZIndex = 3;
                 _slideCanvas.ZIndex = 0;
+                transitionCompleted();
             }));
     }
 
     private void PlayCoverTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var dx = plan.IncomingOffsetX;
         var dy = plan.IncomingOffsetY;
@@ -815,11 +812,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _slideCanvas.RenderTransform = null;
                 _slideCanvas.RenderSlideBackground = true;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
     private void PlayPushTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var dx = plan.IncomingOffsetX;
         var dy = plan.IncomingOffsetY;
@@ -844,6 +843,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _slideCanvas.RenderTransform = null;
                 _transitionBackImage.RenderTransform = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
 
         if (snapshot is not null)
@@ -861,6 +861,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     /// </summary>
     private void PlaySplitTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -882,11 +883,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
     private void PlayDissolveTransition(Slide slide, int durationMs)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -913,6 +916,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -937,6 +941,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayBoxTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -964,6 +969,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -983,6 +989,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayRevealTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1012,6 +1019,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1026,6 +1034,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayUncoverTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1037,7 +1046,10 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Refresh();
 
         if (snapshot is null)
+        {
+            transitionCompleted();
             return;
+        }
 
         _transitionBackImage.Source = snapshot;
         _transitionBackImage.IsVisible = true;
@@ -1058,6 +1070,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.Clip = null;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             });
     }
 
@@ -1129,6 +1142,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayBlindsTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1151,6 +1165,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1166,6 +1181,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayRandomBarsTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1188,6 +1204,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1203,6 +1220,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayStripsTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1226,6 +1244,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1243,6 +1262,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
 
     private void PlayWheelTransition(Slide slide, SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1266,6 +1286,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1322,6 +1343,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowTransformTransitionPlan transformPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1350,6 +1372,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.RenderTransform = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1396,6 +1419,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowTransformTransitionPlan transformPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1427,6 +1451,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             {
                 _slideCanvas.RenderTransform = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             });
     }
 
@@ -1435,6 +1460,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowTransformTransitionPlan transformPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1476,6 +1502,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.RenderTransform = null;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             });
     }
 
@@ -1484,6 +1511,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowTransformTransitionPlan transformPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1527,6 +1555,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.RenderTransform = null;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             });
     }
 
@@ -1593,6 +1622,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowTransformTransitionPlan transformPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1634,6 +1664,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _slideCanvas.ZIndex = 0;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             });
     }
 
@@ -1702,6 +1733,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideTransition transition,
         SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var source = _slideCanvas.Slide;
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1847,6 +1879,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.ZIndex = 0;
                 _slideCanvas.ZIndex = 0;
                 _slideCanvas.Refresh();
+                transitionCompleted();
             }
         };
         timer.Start();
@@ -1858,6 +1891,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan plan,
         SlideShowPerspectiveTransitionPlan perspective)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -1959,6 +1993,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.Opacity = 1;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             }
         };
         timer.Start();
@@ -1969,6 +2004,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideShowTransitionPlaybackPlan playback,
         SlideShowPolygonClipTransitionPlan polygonPlan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var width = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var height = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -2006,6 +2042,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _activeTimers.Remove(timer);
                 _slideCanvas.Clip = null;
                 _transitionBackImage.IsVisible = false;
+                transitionCompleted();
             }
         };
         timer.Start();
@@ -2053,6 +2090,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         SlideTransition transition,
         SlideShowTransitionPlaybackPlan plan)
     {
+        var transitionCompleted = CaptureTransitionCompletion();
         var snapshot = CaptureCurrentSlide();
         var w = _slideCanvas.Bounds.Width > 0 ? _slideCanvas.Bounds.Width : 960;
         var h = _slideCanvas.Bounds.Height > 0 ? _slideCanvas.Bounds.Height : 540;
@@ -2065,7 +2103,10 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Refresh();
 
         if (snapshot is null)
+        {
+            transitionCompleted();
             return;
+        }
 
         _transitionBackImage.Source = snapshot;
         _transitionBackImage.IsVisible = true;
@@ -2091,6 +2132,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 _transitionBackImage.Clip = null;
                 _transitionBackImage.IsVisible = false;
                 _transitionBackImage.ZIndex = 0;
+                transitionCompleted();
             }
         };
         timer.Start();

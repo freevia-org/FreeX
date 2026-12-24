@@ -14,6 +14,7 @@ public sealed class MailMergeDialogSurfaceTests
             .ToHashSet(StringComparer.Ordinal);
 
         methods.Should().Contain(
+            "AskRecipientSourceAsync",
             "AskRecipientCsvAsync",
             "AskMergeFieldNameAsync",
             "AskStartMailMergeAsync",

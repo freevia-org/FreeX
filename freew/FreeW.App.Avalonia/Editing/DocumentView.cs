@@ -23337,6 +23337,11 @@ public sealed partial class DocumentView : Control
                     TabToContentControl(forward: !input.ExtendSelection);
                     e.Handled = true;
                 }
+                else if (_cellCaret is not null && ctrl)
+                {
+                    InsertText("\t");
+                    e.Handled = true;
+                }
                 else if (_cellCaret is not null)
                 {
                     TabNavigateCell(forward: !input.ExtendSelection);

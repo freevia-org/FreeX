@@ -60,9 +60,8 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
     private readonly SlideShowRuntimeApplication _runtime;
     private readonly SlideShowRuntimeSession _runtimeSession;
     private readonly Action<int, string?>? _setSlideNotesText;
-    private readonly DispatcherTimer  _autoAdvanceTimer;
+    private DispatcherTimer? _autoAdvanceTimer;
     private readonly DispatcherTimer  _kioskRestartTimer;
-    private long _autoAdvanceDisplayVersion;
     private readonly SlideShowNativePresenterWindowHost<PresenterViewWindow> _presenterViewHost;
     private bool _zoomShowBackgroundForTransition = true;
 
@@ -248,13 +247,6 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         Content = _root;
 
         // ── Auto-advance timer ─────────────────────────────────────────────────
-        _autoAdvanceTimer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            IsEnabled = false
-        };
-        _autoAdvanceTimer.Tick += (_, _) =>
-            _runtime.HandleAutoAdvanceElapsed(_autoAdvanceDisplayVersion);
-
         _kioskRestartTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             IsEnabled = false,
@@ -263,7 +255,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _runtime.HandleKioskRestartElapsed();
 
         _runtime.BindRenderer(new SlideShowRuntimeRendererCallbacks(
-            _autoAdvanceTimer.Stop,
+            StopAutoAdvanceTimer,
             CloseSlideShow,
             PlayAnimationStep,
             navigation => DisplayCurrentSlide(
@@ -765,10 +757,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
+        var transitionCompleted = CaptureTransitionCompletion();
         anim.Completed += (_, _) =>
         {
             _transitionBackImage.Visibility = Visibility.Collapsed;
             _slideCanvas.Opacity = 1;
+            transitionCompleted();
         };
         _slideCanvas.BeginAnimation(OpacityProperty, anim);
     }
@@ -810,6 +804,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         flash.KeyFrames.Add(new SplineDoubleKeyFrame(
             0, KeyTime.FromPercent(1), new KeySpline(0.2, 0, 0.8, 1)));
         flash.Duration = duration;
+        var transitionCompleted = CaptureTransitionCompletion();
         flash.Completed += (_, _) =>
         {
             _transitionBackImage.Visibility = Visibility.Collapsed;
@@ -819,6 +814,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionFlashOverlay.Opacity = 0;
             Grid.SetZIndex(_transitionFlashOverlay, 0);
             Grid.SetZIndex(_slideCanvas, 0);
+            transitionCompleted();
         };
 
         if (snapshot is not null)
@@ -856,10 +852,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var animX = new DoubleAnimation(dx * w, 0, duration) { EasingFunction = ease };
         var animY = new DoubleAnimation(dy * h, 0, duration) { EasingFunction = ease };
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
 
         incomingTranslate.BeginAnimation(TranslateTransform.XProperty, animX);
@@ -898,11 +896,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
+        var transitionCompleted = CaptureTransitionCompletion();
         incomingX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
             _transitionBackImage.RenderTransform = Transform.Identity;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
 
         incomingTranslate.BeginAnimation(TranslateTransform.XProperty, incomingX);
@@ -956,10 +956,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1025,10 +1027,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                     playback.DurationMs * timelineProgress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1085,7 +1089,10 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Refresh();
 
         if (snapshot is null)
+        {
+            CaptureTransitionCompletion()();
             return;
+        }
 
         _transitionBackImage.Source = snapshot;
         _transitionBackImage.Visibility = Visibility.Visible;
@@ -1105,11 +1112,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _transitionBackImage.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _transitionBackImage);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1178,10 +1187,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1230,10 +1241,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1265,7 +1278,10 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         _slideCanvas.Refresh();
 
         if (snapshot is null)
+        {
+            CaptureTransitionCompletion()();
             return;
+        }
 
         _transitionBackImage.Source = snapshot;
         _transitionBackImage.Visibility = Visibility.Visible;
@@ -1285,11 +1301,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _transitionBackImage.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _transitionBackImage);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1347,10 +1365,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1401,10 +1421,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1455,10 +1477,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1510,10 +1534,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1581,10 +1607,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
                 KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(plan.DurationMs * progress))));
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         animation.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
         Storyboard.SetTarget(animation, _slideCanvas);
         Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.ClipProperty));
@@ -1637,11 +1665,13 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
+        var transitionCompleted = CaptureTransitionCompletion();
         animationX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
             _slideCanvas.RenderSlideBackground = true;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
 
         transform.BeginAnimation(ScaleTransform.ScaleXProperty, animationX);
@@ -1686,10 +1716,12 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var scaleY = scaleX.Clone();
         var translateX = new DoubleAnimation(incomingStart.TranslateX, 0, duration) { EasingFunction = ease };
         var translateY = new DoubleAnimation(incomingStart.TranslateY, 0, duration) { EasingFunction = ease };
+        var transitionCompleted = CaptureTransitionCompletion();
         scaleX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
             _transitionBackImage.Visibility = Visibility.Collapsed;
+            transitionCompleted();
         };
 
         Storyboard.SetTarget(scaleX, _slideCanvas);
@@ -1807,6 +1839,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             storyboard.Children.Add(outgoingY);
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         incomingScaleX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
@@ -1814,6 +1847,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_slideCanvas, 0);
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
 
         _pendingStoryboards.Add(storyboard);
@@ -1928,6 +1962,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             storyboard.Children.Add(outgoingY);
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         incomingScaleX.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
@@ -1935,6 +1970,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_slideCanvas, 0);
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
 
         _pendingStoryboards.Add(storyboard);
@@ -2003,6 +2039,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         storyboard.Children.Add(scaleX);
         storyboard.Children.Add(scaleY);
         storyboard.Children.Add(clip);
+        var transitionCompleted = CaptureTransitionCompletion();
         scaleX.Completed += (_, _) =>
         {
             _slideCanvas.Clip = null;
@@ -2010,6 +2047,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_slideCanvas, 0);
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
 
         _pendingStoryboards.Add(storyboard);
@@ -2174,6 +2212,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             storyboard.Children.Add(opacity);
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         storyboard.Completed += (_, _) =>
         {
             foreach (var item in prepared)
@@ -2187,6 +2226,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             Grid.SetZIndex(_transitionBackImage, 0);
             Grid.SetZIndex(_slideCanvas, 0);
             _slideCanvas.Refresh();
+            transitionCompleted();
         };
 
         _pendingStoryboards.Add(storyboard);
@@ -2275,6 +2315,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             storyboard.Children.Add(opacity);
         }
 
+        var transitionCompleted = CaptureTransitionCompletion();
         storyboard.Completed += (_, _) =>
         {
             _slideCanvas.RenderTransform = Transform.Identity;
@@ -2283,6 +2324,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             _transitionBackImage.Visibility = Visibility.Collapsed;
             Grid.SetZIndex(_slideCanvas, 0);
             Grid.SetZIndex(_transitionBackImage, 0);
+            transitionCompleted();
         };
         _pendingStoryboards.Add(storyboard);
         storyboard.Begin(this, true);

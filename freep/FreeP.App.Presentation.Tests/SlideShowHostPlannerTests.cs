@@ -151,6 +151,55 @@ public sealed class SlideShowHostPlannerTests
     }
 
     [Fact]
+    public void TimedAdvance_NavigatesWithoutPlayingClickGatedAnimations()
+    {
+        var pres = MakePresentation(2);
+        pres.Slides[0].Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1,
+            Kind = AnimationKind.Entrance,
+            Preset = AnimationPreset.Appear,
+            Trigger = AnimationTrigger.OnClick,
+        });
+
+        var clicked = new SlideShowController(pres.Slides, startIndex: 0);
+        SlideShowHostPlanner.PlanAdvance(clicked).AdvanceResult.Should().BeOfType<AdvanceResult.PlayStep>();
+
+        var timed = new SlideShowController(pres.Slides, startIndex: 0);
+        timed.HasPendingSteps.Should().BeTrue();
+        var command = SlideShowHostPlanner.PlanTimedAdvance(timed);
+        command.AdvanceResult.Should().BeOfType<AdvanceResult.NavigateToSlide>()
+            .Which.SlideIndex.Should().Be(1);
+        timed.CurrentSlideIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public void ZeroAdvanceTimingSurvivesPptxAndRemainsDistinctFromManualAdvance()
+    {
+        var pres = MakePresentation(1);
+        pres.UseSlideTimings = true;
+        pres.Slides[0].Transition = new SlideTransition { AdvanceAfterMs = 0, AdvanceOnClick = false };
+
+        using var stream = new MemoryStream();
+        FreeP.Core.IO.PptxPackageWriter.Write(pres, stream);
+        stream.Position = 0;
+        var reopened = FreeP.Core.IO.PptxPackageReader.Read(stream);
+        reopened.Slides[0].Transition!.AdvanceAfterMs.Should().Be(0);
+        reopened.Slides[0].Transition!.AdvanceOnClick.Should().BeFalse();
+
+        var controller = new SlideShowController(reopened.Slides, startIndex: 0);
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().Be(0);
+        reopened.UseSlideTimings = false;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+        reopened.UseSlideTimings = true;
+        reopened.Slides[0].Transition!.AdvanceAfterMs = null;
+        SlideShowHostPlanner.BuildDisplayPlan(reopened, controller, animated: true)
+            .AutoAdvanceAfterMs.Should().BeNull();
+    }
+
+    [Fact]
     public void BuildDisplayPlan_UseSlideTimingsFalseDisablesAutomaticAdvance()
     {
         var pres = MakePresentation(1);

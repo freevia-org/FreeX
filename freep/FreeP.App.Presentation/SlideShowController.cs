@@ -174,6 +174,13 @@ public sealed class SlideShowController
             return new AdvanceResult.PlayStep(step);
         }
 
+        return AdvanceSlide();
+    }
+
+    /// <summary>Advance the slide route without synthesizing a click on pending animations.</summary>
+    public AdvanceResult AdvanceSlide()
+    {
+
         if (_zoomReturnStack.Count > 0)
         {
             var returnPoint = _zoomReturnStack.Pop();

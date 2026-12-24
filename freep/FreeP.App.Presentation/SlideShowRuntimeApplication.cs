@@ -254,6 +254,14 @@ public sealed class SlideShowRuntimeApplication
     public SlideShowDisplayRendererPlan HandleAutoAdvanceElapsed(long displayVersion) =>
         _displayCoordinator.HandleAutoAdvanceElapsed(displayVersion, RequireDisplayRenderer());
 
+    public long DisplayVersion => _displayCoordinator.DisplayVersion;
+
+    public SlideShowDisplayRendererPlan HandleTransitionCompleted(long displayVersion) =>
+        _displayCoordinator.HandleTransitionCompleted(displayVersion, RequireDisplayRenderer());
+
+    public void ExecuteTimedAdvance() =>
+        ExecuteHostCommand(SlideShowHostPlanner.PlanTimedAdvance(_session.Controller));
+
     public SlideShowDisplayRendererPlan HandleKioskRestartElapsed() =>
         _displayCoordinator.HandleKioskRestartElapsed(RequireDisplayRenderer());
 
