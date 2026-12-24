@@ -1,4 +1,5 @@
 using System.Text;
+using Avalonia;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
 using FreeW.App.Presentation.DocumentView;
@@ -33,7 +34,7 @@ public sealed partial class DocumentView
     }
 
     private void AddPdfNestedBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
-        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?> emit)
     {
         using var fonts = new PdfBidiFontResolver();
         var policy = CurrentReviewDisplayPolicy;
@@ -93,14 +94,14 @@ public sealed partial class DocumentView
                 emit(page, visual.X + left, visual.Y, right - left, visual.Height,
                     visual.Y + visual.Line.Layout.TextLines[0].Baseline,
                     format with { FontFamily = typeface.FamilyName }, text,
-                    glyphs.Count > 0 ? glyphs : null, null, cell.Link);
+                    glyphs.Count > 0 ? glyphs : null, null, cell.Link, CellTextDirection.Horizontal, null, null);
                 first = last;
             }
         }
     }
 
     private void AddPdfBidiLines(Action<int, double, double, double, double, double, RunFormatting, string,
-        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?> emit)
+        IReadOnlyList<PdfGlyphPlacement>?, (double Top, double Bottom)?, LinkInfo?, CellTextDirection, Point?, Rect?> emit)
     {
         var policy = CurrentReviewDisplayPolicy;
         var colors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
@@ -181,7 +182,8 @@ public sealed partial class DocumentView
                 }
                 emit(page, origin + left, anchor.Y, right - left, anchor.LineHeight,
                     anchor.Y + line.Layout.TextLines[0].Baseline, pdfFormat, text.ToString(),
-                    glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link);
+                    glyphs.Count > 0 ? glyphs : null, placed.PaintClip, placed.Link,
+                    placed.CellTextDirection, placed.CellTextRotationCenter, placed.CellTextClip);
                 first = last;
             }
         }
