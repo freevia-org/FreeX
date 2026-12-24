@@ -42,6 +42,14 @@ public static class PptxSaveWarnings
                       "PowerPoint format and will be lost. Insert them as pictures instead to keep them.");
         }
 
+        var inlineNotesObjects = presentation.Slides
+            .Where(slide => slide.Notes is not null)
+            .SelectMany(slide => slide.Notes!.Paragraphs)
+            .SelectMany(paragraph => paragraph.Runs)
+            .Count(run => run.InlineImage is not null || run.InlineOleObject is not null || run.InlineTable is not null);
+        if (inlineNotesObjects > 0)
+            warnings.Add("Inline objects in speaker notes cannot be saved to PowerPoint format and will be lost.");
+
         return warnings;
     }
 
