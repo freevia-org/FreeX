@@ -229,8 +229,8 @@ public sealed class PptxPackageReaderSourceTests
             .Should()
             .Contain("visibleNodes.Count == 4")
             .And.Contain("connectorShapes.Count == 4")
-            .And.Contain("HasUnsupportedSmartArtShapeEffects")
-            .And.Contain("HasUnsupportedSmartArtDrawingEffects");
+            .And.Contain("HasUnsupportedHierarchy3ShapeEffects")
+            .And.Contain("HasUnsupportedHierarchy3DrawingEffects");
 
         ExtractMethod(source, "private static bool CanUseIncreasingCircleProcessCache(")
             .Should()
