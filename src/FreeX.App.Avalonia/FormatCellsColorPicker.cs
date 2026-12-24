@@ -138,9 +138,9 @@ internal sealed class FormatCellsColorPicker : Button
 
     /// <summary>Select the palette/recent entry matching <paramref name="color"/>, or fall back to
     /// the "no change" choice. Mirrors the old <c>SelectFormatCellsColor</c> behavior.</summary>
-    public void SelectColor(CellColor color)
+    public void SelectColor(CellColor color, WorkbookThemeColorReference? themeColor = null)
     {
-        SetSelected(new FormatCellsColorChoice(CellColorPalettePlanner.FormatHexColor(color), color, Clear: false));
+        SetSelected(new FormatCellsColorChoice(CellColorPalettePlanner.FormatHexColor(color), color, Clear: false, ThemeColor: themeColor));
     }
 
     /// <summary>Choose the explicit no-fill sentinel when this picker supports clearing.</summary>

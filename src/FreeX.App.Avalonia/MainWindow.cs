@@ -19046,7 +19046,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             selection.BorderColor,
             selection.Request.MergeCells,
             mergeContentResolution,
-            selection.BorderSelection);
+            selection.BorderSelection,
+            selection.BorderThemeColor);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_FormatCellsFailed"));
@@ -19971,12 +19972,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var borderStyleBox = CreateFormatCellsBorderStyleListBox(
             "FormatCellsBorderStyleBox",
             BorderStyle.Thin);
-        var borderColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"));
+        var borderColorBox = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"), theme: _session.Workbook.Theme);
         borderColorBox.ConfigureCompactPickButton();
         borderColorBox.BorderBrush = Brush(112, 112, 112);
         borderColorBox.CornerRadius = new CornerRadius(0);
         AutomationProperties.SetName(borderColorBox, UiText.Get("FormatCells_BorderColorTitle"));
         AutomationProperties.SetAutomationId(borderColorBox, "FormatCellsBorderColorBox");
+
+        void CommitBorderColorText(FormatCellsColorPicker picker, TextBox box)
+        {
+            if (string.Equals(box.Text, FormatRgb(picker.SelectedColor ?? CellColor.Black), StringComparison.Ordinal))
+                return;
+            if (TryParseRgb(box.Text, out var color))
+                picker.SelectColor(color);
+        }
 
         TextBox CreateBorderColorTextBox(FormatCellsColorPicker picker, string automationId)
         {
@@ -19998,8 +20007,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             };
             box.LostFocus += (_, _) =>
             {
-                if (TryParseRgb(box.Text, out var color))
-                    picker.SelectColor(color);
+                CommitBorderColorText(picker, box);
             };
             return box;
         }
@@ -20051,7 +20059,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         FormatCellsColorPicker CreateBorderEdgeColorBox(string automationId)
         {
-            var box = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"));
+            var box = CreateFormatCellsColorPicker(UiText.Get("FormatCells_NoChange"), includeClear: false, UiText.Get("FormatCells_MoreBorderColors"), theme: _session.Workbook.Theme);
             box.ConfigureCompactPickButton();
             box.BorderBrush = Brush(112, 112, 112);
             box.CornerRadius = new CornerRadius(0);
@@ -20096,7 +20104,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             borderStyleBox.SelectedItem is FormatCellsNullableChoice<BorderStyle> { Value: { } style }
                 ? style
                 : BorderStyle.Thin;
-        CellBorder SelectedBorderLine() => new(SelectedBorderLineStyle(), SelectedBorderLineColor());
+        WorkbookThemeColorReference? SelectedBorderLineTheme() =>
+            (borderColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor;
+        CellBorder SelectedBorderLine() => new(SelectedBorderLineStyle(), SelectedBorderLineColor(), SelectedBorderLineTheme());
 
         // The real BorderStyle selected in an edge's style box, or null when the box is on "None".
         static BorderStyle? EdgeStyle(ComboBox box) =>
@@ -20107,13 +20117,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Compose this edge's per-edge value. Returns null (no change) while the edge still matches the
         // value the dialog seeded from the cell's current border, so an untouched edge never re-applies
         // the active cell's border across a mixed-border range; an explicit edit applies its style+colour.
-        CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color) seeded)
+        WorkbookThemeColorReference? EdgeTheme(FormatCellsColorPicker box) =>
+            box.SelectedColor is null ? SelectedBorderLineTheme() : (box.SelectedItem as FormatCellsColorChoice)?.ThemeColor;
+        CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seeded)
         {
             var style = EdgeStyle(styleBox);
             var color = EdgeColor(colorBox);
-            if (style == seeded.Style && (style is null || color == seeded.Color))
+            var theme = EdgeTheme(colorBox);
+            if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))
                 return null;
-            return style is { } s ? new CellBorder(s, color) : new CellBorder(BorderStyle.None);
+            return style is { } s ? new CellBorder(s, color, theme) : new CellBorder(BorderStyle.None);
         }
 
         // Select the "None"/style entry in an edge's style box by BorderStyle (null => None).
@@ -20201,7 +20214,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 if (toggle.IsChecked == true)
                 {
                     SetEdgeStyle(styleBox, SelectedBorderLineStyle());
-                    colorBox.SelectColor(SelectedBorderLineColor());
+                    colorBox.SelectColor(SelectedBorderLineColor(), SelectedBorderLineTheme());
                 }
                 else
                 {
@@ -20247,7 +20260,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     if (on)
                     {
                         SetEdgeStyle(styleBox, sharedStyle);
-                        colorBox.SelectColor(sharedColor);
+                        colorBox.SelectColor(sharedColor, SelectedBorderLineTheme());
                     }
                     else
                     {
@@ -20269,14 +20282,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var borderSelection = FormatCellsDialogBorderSelection.None;
-        (BorderStyle? Style, CellColor Color) seededTopBorder = default, seededRightBorder = default,
+        (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seededTopBorder = default, seededRightBorder = default,
             seededBottomBorder = default, seededLeftBorder = default;
         void CaptureBorderSeeds()
         {
-            seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox));
-            seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox));
-            seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox));
-            seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox));
+            seededTopBorder = (EdgeStyle(borderTopStyleBox), EdgeColor(borderTopColorBox), EdgeTheme(borderTopColorBox));
+            seededRightBorder = (EdgeStyle(borderRightStyleBox), EdgeColor(borderRightColorBox), EdgeTheme(borderRightColorBox));
+            seededBottomBorder = (EdgeStyle(borderBottomStyleBox), EdgeColor(borderBottomColorBox), EdgeTheme(borderBottomColorBox));
+            seededLeftBorder = (EdgeStyle(borderLeftStyleBox), EdgeColor(borderLeftColorBox), EdgeTheme(borderLeftColorBox));
         }
 
         var borderNoneButton = new Button { Content = UiText.Get("FormatCells_BorderPresetNone"), MinWidth = 70 };
@@ -20340,7 +20353,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // colour the grid is actually painting, not the RGB baked in at load time. Write-back
                 // stays safe because ReadBorderSide compares against the seeded BOX value, so an
                 // untouched edge still yields null and keeps its CellBorder.ThemeColor link.
-                colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme));
+                colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme), b.ThemeColor);
                 toggle.IsChecked = true;
             }
             else
@@ -20438,6 +20451,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             // Enter accepts without moving focus, so a typed font colour is committed here too.
             CommitFontColorText();
+            CommitBorderColorText(borderColorBox, borderColorTextBox);
+            CommitBorderColorText(borderTopColorBox, borderTopColorTextBox);
+            CommitBorderColorText(borderRightColorBox, borderRightColorTextBox);
+            CommitBorderColorText(borderBottomColorBox, borderBottomColorTextBox);
+            CommitBorderColorText(borderLeftColorBox, borderLeftColorTextBox);
             if (!fillEditor.TryCommitInput(out var fillMessage, out var fillInvalidControl))
             {
                 ShowFormatCellsError(fillMessage, fillInvalidControl, FormatCellsDialogPlannerTab.Fill);
@@ -20513,7 +20531,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 UnderlineLabel: underlineStyleBox.SelectedItem as string,
                 UnderlineLabels: fontLabels,
                 SelectedFillThemeColor: fillEditor.SelectedFillThemeColor,
-                SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor);
+                SelectedFillPatternThemeColor: fillEditor.SelectedPatternThemeColor,
+                SelectedBorderThemeColor: SelectedBorderLineTheme());
             if (!FormatCellsDialogPlanner.TryCreateCompactPlan(plannerInput, out var plan, out var validation))
             {
                 Control? target = validation!.Target switch

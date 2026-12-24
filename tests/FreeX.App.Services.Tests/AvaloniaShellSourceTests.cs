@@ -4966,8 +4966,8 @@ public sealed class AvaloniaShellSourceTests
         // The dialog seeds per-edge controls from the active cell's existing borders (WPF-parity)…
         source.Should().Contain("SeedBorderEdge(borderTopStyleBox, borderTopColorBox, borderTopToggle, currentStyle.BorderTop);");
         // …and an edge still at its seeded value reads back as "no change"; an edit applies style+color.
-        source.Should().Contain("CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color) seeded)");
-        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color))");
+        source.Should().Contain("CellBorder? ReadBorderSide(ComboBox styleBox, FormatCellsColorPicker colorBox, (BorderStyle? Style, CellColor Color, WorkbookThemeColorReference? Theme) seeded)");
+        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))");
         source.Should().Contain("\"FormatCellsDoubleUnderlineBox\"");
         source.Should().Contain("\"FormatCellsShrinkToFitBox\"");
         source.Should().Contain("\"FormatCellsIndentLevelBox\"");
@@ -5023,12 +5023,12 @@ public sealed class AvaloniaShellSourceTests
         // border-preset/merge commands per disjoint area of the selection (GetSelectionSizingRanges()),
         // not just the single active SelectedRange -- matching Excel's Ctrl+click multi-area formatting
         // and the already-fixed sibling ApplySelectedRangeStyle (R127-cellscmds-multiarea-style-1).
-        sessionSource.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
+        sessionSource.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor, borderThemeColor)");
         sessionSource.Should().Contain("CreateFormatCellsMergeCommands(area, shouldMerge, mergeContentResolution)");
         sessionSource.Should().Contain("GetSelectionSizingRanges()");
         sessionSource.Should().Contain("CellMergePlanner.CreateMergeCommands(");
         sessionSource.Should().Contain("CellMergePlanner.CreateMergeAndCenterCommands(");
-        sessionSource.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor)");
+        sessionSource.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, address, borderStyle, borderColor, borderThemeColor)");
         plannerSource.Should().Contain("bool? MergeCells = null");
         plannerSource.Should().Contain("bool? DoubleUnderline = null");
         plannerSource.Should().Contain("bool? ShrinkToFit = null");
@@ -6178,11 +6178,11 @@ public sealed class AvaloniaShellSourceTests
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.cs"));
 
-        source.Should().Contain("colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme));");
+        source.Should().Contain("colorBox.SelectColor(b.ResolveColor(_session.Workbook.Theme), b.ThemeColor);");
         source.Should().NotContain("colorBox.SelectColor(b.Color);");
 
         // The untouched-edge guard that keeps the theme link alive on OK.
-        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color))");
+        source.Should().Contain("if (style == seeded.Style && (style is null || color == seeded.Color && theme == seeded.Theme))");
     }
 }
 
