@@ -465,6 +465,7 @@ public sealed class CellFillColorFilterCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
         // R100-commands-filter-totalsrow-1: see FilterCommand.RecomputeHiddenRows -- exclude a
         // structured table's shown Totals Row from the filterable data set.
         var lastDataRow = StructuredTableEditEffects.GetFilterableLastRow(sheet, _range);
@@ -587,6 +588,7 @@ public sealed class CellNoFillColorFilterCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
         // R100-commands-filter-totalsrow-1: see FilterCommand.RecomputeHiddenRows -- exclude a
         // structured table's shown Totals Row from the filterable data set.
         var lastDataRow = StructuredTableEditEffects.GetFilterableLastRow(sheet, _range);
@@ -711,6 +713,7 @@ public sealed class CellFontColorFilterCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
         // R100-commands-filter-totalsrow-1: see FilterCommand.RecomputeHiddenRows -- exclude a
         // structured table's shown Totals Row from the filterable data set.
         var lastDataRow = StructuredTableEditEffects.GetFilterableLastRow(sheet, _range);
@@ -1249,6 +1252,16 @@ internal readonly struct FilterAllowedValueMatcher
 
 internal static class FilterHiddenRowUpdater
 {
+    /// <summary>
+    /// Release a column's value-list filter before applying another filter kind.
+    /// The caller must capture its undo snapshot before invoking this method.
+    /// </summary>
+    public static void RemoveValueFilterForReplacement(Sheet sheet, uint filterCol, GridRange range)
+    {
+        if (sheet.ActiveValueFilterColumns.Remove(filterCol))
+            FilterCommand.RecomputeHiddenRows(sheet, range);
+    }
+
     /// <summary>
     /// table-semantics-F1: returns the first row of <paramref name="range"/> that participates in
     /// interactive AutoFilter/slicer matching -- the header-count-aware counterpart to

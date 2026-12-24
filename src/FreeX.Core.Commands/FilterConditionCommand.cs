@@ -337,6 +337,7 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
         var effectiveDate = DateOnly.FromDateTime(DateTime.Today);
 
         // Dynamic date presets use Excel's <dynamicFilter> token for both worksheet AutoFilters and

@@ -68,6 +68,11 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
         _undoSnapshot.Reset();
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        if (sheet.ActiveValueFilterColumns.ContainsKey(filterCol))
+        {
+            _undoSnapshot.CaptureIfNeeded(sheet);
+            FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
+        }
 
         if (_count == 0)
         {
