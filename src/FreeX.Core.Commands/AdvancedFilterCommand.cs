@@ -56,7 +56,8 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
             ValidateRangeShape(_listRange, _criteriaRange, _copyTo, _copyToRange) is not null ||
             workbook.GetSheet(_listRange.Start.Sheet) is not { } sheet ||
             workbook.GetSheet(_criteriaRange.Start.Sheet) is not { } criteriaSheet ||
-            CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is not null)
+            workbook.GetSheet(destination.Sheet) is not { } destinationSheet ||
+            (_copyTo is null && CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is not null))
             return null;
 
         var headers = AdvancedFilterPlanBuilder.BuildHeaderMap(sheet, _listRange);
@@ -65,7 +66,7 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
             return null;
 
         var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly);
-        var plan = CreateCopyOutputPlan(sheet, matches.Count, headers);
+        var plan = CreateCopyOutputPlan(destinationSheet, matches.Count, headers);
         if (RejectInvalidCopyOutput(plan) is not null ||
             !WorksheetBounds.TryGetRectangleEnd(destination, plan.RowsToReplace, plan.ClearWidth, out var end))
             return null;
@@ -86,7 +87,7 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         if (criteriaSheet is null)
             return new CommandOutcome(false, "Advanced Filter criteria range must belong to this workbook.");
 
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is { } protectedOutcome)
+        if (_copyTo is null && CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is { } protectedOutcome)
             return protectedOutcome;
 
         var headers = AdvancedFilterPlanBuilder.BuildHeaderMap(sheet, _listRange);
@@ -114,25 +115,26 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
             return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
         }
 
-        if (_copyTo.Value.Sheet != sheet.Id)
-            return new CommandOutcome(false, "Copy destination must be on the filtered sheet.");
-        var copyPlan = CreateCopyOutputPlan(sheet, matches.Count, headers);
+        var destinationSheet = ctx.Workbook.GetSheet(_copyTo.Value.Sheet);
+        if (destinationSheet is null)
+            return new CommandOutcome(false, "Copy destination sheet must belong to this workbook.");
+        var copyPlan = CreateCopyOutputPlan(destinationSheet, matches.Count, headers);
         if (RejectInvalidCopyOutput(copyPlan) is { } invalidCopyOutput)
             return invalidCopyOutput;
-        if (GetLockedCopyDestination(ctx.Workbook, sheet, copyPlan) is { } lockedDestination)
+        if (GetLockedCopyDestination(ctx.Workbook, destinationSheet, copyPlan) is { } lockedDestination)
             return lockedDestination;
 
-        var copyEnd = new CellAddress(sheet.Id,
+        var copyEnd = new CellAddress(destinationSheet.Id,
             checked(_copyTo.Value.Row + copyPlan.RowsToReplace - 1),
             checked(_copyTo.Value.Col + copyPlan.ClearWidth - 1));
-        _headerRename = TableHeaderRenameTransaction.CaptureRange(ctx, sheet, new GridRange(_copyTo.Value, copyEnd));
-        CopyMatches(sheet, matches, copyPlan);
+        _headerRename = TableHeaderRenameTransaction.CaptureRange(ctx, destinationSheet, new GridRange(_copyTo.Value, copyEnd));
+        CopyMatches(sheet, destinationSheet, matches, copyPlan);
         // Report both corners of the copy-to range, not just its top-left. Undo/Redo re-select the
         // BOUNDING range of AffectedCells, so a single cell collapsed the restored selection to the
         // destination corner while running the command forward selected the whole copy-to range --
         // undo visibly shrank the selection. Reporting the range the user nominated keeps both
         // directions on the same selection.
-        var isNoOp = NothingChanged(sheet);
+        var isNoOp = NothingChanged(destinationSheet);
         if (!isNoOp)
         {
             try { _headerRename.Apply(ctx); }
@@ -190,14 +192,11 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         if (!WorksheetBounds.IsValidAddress(destination))
             return new CommandOutcome(false, "Advanced Filter copy destination is outside the worksheet bounds.");
 
-        if (destination.Sheet != listRange.Start.Sheet)
-            return new CommandOutcome(false, "Copy destination must be on the filtered sheet.");
-
         if (copyToRange is not { } range)
             return null;
 
         if (range.Start.Sheet != destination.Sheet || range.End.Sheet != destination.Sheet)
-            return new CommandOutcome(false, "Advanced Filter copy-to range must be on the filtered sheet.");
+            return new CommandOutcome(false, "Advanced Filter copy-to range must be on the destination sheet.");
 
         if (!WorksheetBounds.IsValidAddress(range.Start) ||
             !WorksheetBounds.IsValidAddress(range.End))
@@ -258,18 +257,33 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
 
         if (_copySnapshot is not null)
         {
+            var destinationSheet = ctx.GetSheet(_copyTo!.Value.Sheet);
             foreach (var (address, oldCell) in _copySnapshot)
             {
                 if (oldCell is null)
-                    sheet.ClearCell(address);
+                    destinationSheet.ClearCell(address);
                 else
-                    sheet.SetCell(address, oldCell.Clone());
+                    destinationSheet.SetCell(address, oldCell.Clone());
             }
         }
     }
 
-    private void CopyMatches(Sheet sheet, IReadOnlyList<uint> rows, CopyOutputPlan plan)
+    private void CopyMatches(Sheet sheet, Sheet destinationSheet, IReadOnlyList<uint> rows, CopyOutputPlan plan)
     {
+        // Capture the source before clearing a destination that overlaps the list.
+        Dictionary<(uint Row, uint Col), Cell>? overlappingSource = null;
+        if (plan.DestinationOverlapsSource)
+        {
+            overlappingSource = [];
+            for (uint r = 0; r < plan.OutputRowCount; r++)
+            for (uint c = 0; c < plan.OutputWidth; c++)
+            {
+                var sourceRow = r == 0 ? _listRange.Start.Row : rows[(int)r - 1];
+                var sourceCol = plan.OutputColumns is null ? _listRange.Start.Col + c : plan.OutputColumns[(int)c];
+                var source = new CellAddress(sheet.Id, sourceRow, sourceCol);
+                overlappingSource[(r, c)] = sheet.GetCell(source)?.Clone() ?? Cell.FromValue(sheet.GetValue(source.Row, source.Col));
+            }
+        }
         _copySnapshot = plan.DestinationOverlapsSource
             ? CreateCopySnapshot(plan.RowsToReplace, plan.ClearWidth)
             : [];
@@ -278,11 +292,11 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         {
             for (uint c = 0; c < plan.ClearWidth; c++)
             {
-                var target = new CellAddress(sheet.Id, _copyTo!.Value.Row + r, _copyTo.Value.Col + c);
+                var target = new CellAddress(destinationSheet.Id, _copyTo!.Value.Row + r, _copyTo.Value.Col + c);
                 if (plan.DestinationOverlapsSource || r >= plan.OutputRowCount || c >= plan.OutputWidth)
                 {
-                    SnapshotCopyTarget(sheet, target);
-                    sheet.ClearCell(target);
+                    SnapshotCopyTarget(destinationSheet, target);
+                    destinationSheet.ClearCell(target);
                 }
             }
         }
@@ -291,14 +305,14 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         {
             for (uint c = 0; c < plan.OutputWidth; c++)
             {
-                var target = new CellAddress(sheet.Id, _copyTo!.Value.Row + r, _copyTo.Value.Col + c);
+                var target = new CellAddress(destinationSheet.Id, _copyTo!.Value.Row + r, _copyTo.Value.Col + c);
                 var sourceRow = r == 0 ? _listRange.Start.Row : rows[(int)r - 1];
                 var sourceCol = plan.OutputColumns is null ? _listRange.Start.Col + c : plan.OutputColumns[(int)c];
                 var source = new CellAddress(sheet.Id, sourceRow, sourceCol);
-                var sourceCell = sheet.GetCell(source);
+                var sourceCell = overlappingSource is null ? sheet.GetCell(source) : overlappingSource[(r, c)];
                 if (!plan.DestinationOverlapsSource &&
                     sourceCell is not null &&
-                    sheet.GetCell(target) is { } existingTarget &&
+                    destinationSheet.GetCell(target) is { } existingTarget &&
                     CellsHaveSameContent(existingTarget, sourceCell))
                 {
                     continue;
@@ -308,16 +322,16 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
                     ?? Cell.FromValue(sheet.GetValue(source.Row, source.Col));
                 if (!plan.DestinationOverlapsSource &&
                     sourceCell is null &&
-                    sheet.GetCell(target) is { } existingBlankTarget &&
+                    destinationSheet.GetCell(target) is { } existingBlankTarget &&
                     CellsHaveSameContent(existingBlankTarget, cellToCopy))
                 {
                     continue;
                 }
 
                 if (!plan.DestinationOverlapsSource)
-                    SnapshotCopyTarget(sheet, target);
+                    SnapshotCopyTarget(destinationSheet, target);
 
-                sheet.SetCell(target, cellToCopy);
+                destinationSheet.SetCell(target, cellToCopy);
             }
         }
     }
@@ -380,7 +394,7 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
 
     private bool CopyDestinationOverlapsListRange(uint rowsToReplace, uint clearWidth)
     {
-        if (_copyTo is null || rowsToReplace == 0 || clearWidth == 0)
+        if (_copyTo is null || _copyTo.Value.Sheet != _listRange.Start.Sheet || rowsToReplace == 0 || clearWidth == 0)
             return false;
 
         var targetStartRow = _copyTo.Value.Row;
