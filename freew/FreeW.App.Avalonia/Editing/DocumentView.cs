@@ -132,7 +132,7 @@ public sealed partial class DocumentView : Control
     // Border: bool = table-level outer border; CellBorderPlan: per-edge override planned from the model.
     private readonly List<(Rect Rect, IBrush? Fill, bool Border, TableCellBorderVisualPlan? CellBorderPlan)> _rects = new();
     private readonly List<(Rect Rect, string? ShadingHex, ParagraphBorder? Border)> _paragraphDecorations = new();
-    private readonly List<(Rect Rect, AvaloniaRenderedImage? Image, InlineImage Model, int ReflectionPreset, int BlockIndex)> _images = new();
+    private readonly List<(Rect Rect, AvaloniaRenderedImage? Image, InlineImage Model, int ReflectionPreset, int BlockIndex, int RunIndex)> _images = new();
     // Floating images collected during layout; rendered separately from inline images with z-order.
     // BehindText=true → drawn before body text (behind); BehindText=false → drawn after (in front).
     // AV-FLSEL: BlockIndex/RunIndex added so hit-test can locate the model object.
@@ -860,9 +860,11 @@ public sealed partial class DocumentView : Control
             return;
 
         var selectedChild = SelectedFloatingGroupChildObject();
+        var selectedImage = SelectedFloatingImage();
         if (_bus.Undo())
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
+            RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
         }
@@ -876,11 +878,32 @@ public sealed partial class DocumentView : Control
             return;
 
         var selectedChild = SelectedFloatingGroupChildObject();
+        var selectedImage = SelectedFloatingImage();
         if (_bus.Redo())
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
+            RestoreImageSelectionAfterHistory(selectedImage);
             ClampCaret();
             ClampNestedCaret();
+        }
+    }
+
+    private void RestoreImageSelectionAfterHistory(InlineImage? image)
+    {
+        if (image is null || SelectedDrawingObjectInfo is not { Kind: "Image" } selected
+            || !TryGetRun(selected.BlockIndex, selected.RunIndex, out var run) || !ReferenceEquals(run.Image, image))
+            return;
+        if (image.IsFloating == (_selectedFloating is not null))
+            return;
+
+        Relayout(Bounds.Width > 0 ? Bounds.Width : FallbackWidth);
+        if (image.IsFloating)
+            SelectFloating(selected.BlockIndex, selected.RunIndex);
+        else
+        {
+            _selectedFloating = null;
+            _selectedFloatingObjects.Clear();
+            RefreshSelectedInlineObjectRect(selected.BlockIndex, selected.RunIndex, "Image");
         }
     }
 
@@ -8504,7 +8527,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _images.Count; i++)
         {
             var item = _images[i];
-            _images[i] = (MoveRect(item.Rect, item.BlockIndex), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex);
+            _images[i] = (MoveRect(item.Rect, item.BlockIndex), item.Image, item.Model, item.ReflectionPreset, item.BlockIndex, item.RunIndex);
         }
 
         for (var i = 0; i < _floatingImages.Count; i++)
@@ -8722,7 +8745,7 @@ public sealed partial class DocumentView : Control
         {
             var item = _images[i];
             _images[i] = (ShiftRect(item.Rect, (x, y) => offsetForOwnedObject(item.BlockIndex, x, y)), item.Image,
-                item.Model, item.ReflectionPreset, item.BlockIndex);
+                item.Model, item.ReflectionPreset, item.BlockIndex, item.RunIndex);
         }
 
         for (var i = 0; i < _floatingImages.Count; i++)
@@ -14566,8 +14589,9 @@ public sealed partial class DocumentView : Control
         var anchorContentY = PeekFirstLineContentY(firstImgLineH);
         CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
 
-        foreach (var run in paragraph.Runs)
+        for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
+            var run = paragraph.Runs[runIndex];
             if (run.Image is not { IsFloating: false } image)
                 continue; // Skip floating images — they are handled by CollectFloatingObjects.
 
@@ -14585,7 +14609,7 @@ public sealed partial class DocumentView : Control
             // AV-COL-NONTXT AG2: shift X to the column band that this image's content-Y falls in.
             var x = ColumnLeftFor(imgContentY) + AlignmentOffset(alignment, textWidth, width);
             _images.Add((new Rect(x, imgPageSpaceY, width, height), DecodeRenderedImage(image), image,
-                image.ReflectionPreset, blockIndex));
+                image.ReflectionPreset, blockIndex, runIndex));
             _layoutContentY = imgContentY + height + ReflectionExtraHeight(image, height) + gap;
         }
     }
@@ -14694,7 +14718,7 @@ public sealed partial class DocumentView : Control
                 var pageSpaceY = ContentYToPageSpaceY(contentY);
                 var x = ColumnLeftFor(contentY) + AlignmentOffset(alignment, textWidth, width);
                 _images.Add((new Rect(x, pageSpaceY, width, height), DecodeRenderedImage(image), image,
-                    image.ReflectionPreset, blockIndex));
+                    image.ReflectionPreset, blockIndex, runIndex));
                 _placed.Add(new PlacedChar(blockIndex, glyphOffset++, x, pageSpaceY, 0, height,
                     RunFormatting.Default, '\0', Sentinel: false));
                 _layoutContentY = contentY + height + ReflectionExtraHeight(image, height) + gap;
@@ -16351,7 +16375,7 @@ public sealed partial class DocumentView : Control
             DrawFloatingObjectSnapshot(context, snapshot);
 
         // Inline images (non-floating).
-        foreach (var (rect, bitmap, model, reflectionPreset, _) in _images)
+        foreach (var (rect, bitmap, model, reflectionPreset, _, _) in _images)
             DrawFloatingImage(context, rect, bitmap, model, reflectionPreset);
 
         // FO4: inline drawing objects rendered in the text flow using the same FO3 helpers.
@@ -18859,8 +18883,25 @@ public sealed partial class DocumentView : Control
             return true;
         }
 
+        for (var index = _images.Count - 1; index >= 0; index--)
+        {
+            var candidate = _images[index];
+            var image = candidate.Model;
+            if (!IsSelectableInlineImage(candidate.BlockIndex, candidate.RunIndex, image)
+                || !ContainsTransformedPoint(point, candidate.Rect, image.RotationAngle, image.FlipH, image.FlipV))
+                continue;
+            hit = (candidate.BlockIndex, candidate.RunIndex, "Image", candidate.Rect);
+            return true;
+        }
+
         return false;
     }
+
+    private bool IsSelectableInlineImage(int blockIndex, int runIndex, InlineImage image) =>
+        blockIndex >= 0 && blockIndex < _doc.Blocks.Count
+        && _doc.Blocks[blockIndex] is Paragraph paragraph
+        && runIndex >= 0 && runIndex < paragraph.Runs.Count
+        && ReferenceEquals(paragraph.Runs[runIndex].Image, image);
 
     private sealed record FloatingGroupChildGeometry(
         FloatingGroupData OwnerGroup,
@@ -19216,6 +19257,10 @@ public sealed partial class DocumentView : Control
     {
         Rect? rect = kind switch
         {
+            "Image" => _images.Where(candidate => candidate.BlockIndex == blockIndex
+                && candidate.RunIndex == runIndex
+                && IsSelectableInlineImage(blockIndex, runIndex, candidate.Model))
+                .Select(candidate => (Rect?)candidate.Rect).FirstOrDefault(),
             "Chart" => _inlineCharts.FirstOrDefault(candidate =>
                 candidate.BlockIndex == blockIndex && candidate.RunIndex == runIndex)?.Rect,
             "WordArt" => _inlineWordArts.FirstOrDefault(candidate =>
@@ -19292,10 +19337,10 @@ public sealed partial class DocumentView : Control
     public IReadOnlyList<int>? SelectedFloatingGroupChildPath =>
         _selectedFloatingGroupChild?.ChildPath;
 
-    /// <summary>The currently selected floating image, or null when the active object is not an image.</summary>
+    /// <summary>The selected image, or null when the active object is not an image.</summary>
     public InlineImage? SelectedFloatingImage()
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return null;
         return TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
             ? run.Image
@@ -20338,10 +20383,28 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetFloatingWrap(ImageWrapping wrapping)
     {
-        if (_selectedFloating is not { } sel) return;
-        InvalidateObjectEdit(
-            ObjectEdits.SetWrap(ObjectTarget(sel.BlockIndex, sel.RunIndex), wrapping),
-            sel.Kind);
+        if (SelectedDrawingObjectInfo is not { } sel) return;
+        if (sel.Kind != "Image" && _selectedFloating is null) return;
+        var result = ObjectEdits.SetWrap(ObjectTarget(sel.BlockIndex, sel.RunIndex), wrapping);
+        if (!result.Applied) return;
+        if (sel.Kind == "Image")
+        {
+            var width = _laidOutWidth > 0 ? _laidOutWidth : FallbackWidth;
+            InvalidateLayoutAndVisual();
+            Relayout(width);
+            if (wrapping == ImageWrapping.Inline)
+            {
+                _selectedFloating = null;
+                _selectedFloatingObjects.Clear();
+                RefreshSelectedInlineObjectRect(sel.BlockIndex, sel.RunIndex, sel.Kind);
+            }
+            else
+            {
+                SelectFloating(sel.BlockIndex, sel.RunIndex);
+            }
+            return;
+        }
+        InvalidateObjectEdit(result, sel.Kind);
     }
 
     /// <summary>
@@ -20454,9 +20517,12 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetFloatingSize(double widthPt, double heightPt)
     {
-        if (_selectedFloating is not { } sel) return;
+        if (SelectedDrawingObjectInfo is not { } sel) return;
+        var target = ObjectTarget(sel.BlockIndex, sel.RunIndex);
         InvalidateObjectEdit(
-            ObjectEdits.SetSize(ObjectTarget(sel.BlockIndex, sel.RunIndex), widthPt, heightPt),
+            sel.Kind == "Image"
+                ? ObjectEdits.SetImageSize(target, widthPt, heightPt)
+                : ObjectEdits.SetSize(target, widthPt, heightPt),
             sel.Kind);
     }
 
@@ -20484,10 +20550,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSelectedImageSize(double widthPt, double heightPt)
     {
-        if (widthPt <= 0 || heightPt <= 0 || _selectedFloating is not { Kind: "Image" } selected)
+        if (widthPt <= 0 || heightPt <= 0 || SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20508,11 +20574,11 @@ public sealed partial class DocumentView : Control
     {
         if (_selectedFloatingGroupChild is not null && SelectedFloatingShape() is { } nestedShape)
             return (nestedShape.WidthPt, nestedShape.HeightPt);
-        if (_selectedFloating is not { } sel) return null;
+        if (SelectedDrawingObjectInfo is not { } sel) return null;
         if (_doc.Blocks[sel.BlockIndex] is not Paragraph para) return null;
         if (sel.RunIndex < 0 || sel.RunIndex >= para.Runs.Count) return null;
         var run = para.Runs[sel.RunIndex];
-        if (run.Image is { IsFloating: true } img) return (img.WidthPt, img.HeightPt);
+        if (run.Image is { } img) return (img.WidthPt, img.HeightPt);
         if (run.Shape is { } shape)    return (shape.WidthPt, shape.HeightPt);
         if (run.Chart is { } chart)    return (chart.WidthPt, chart.HeightPt);
         if (run.SmartArt is { } sa)    return (sa.WidthPt, sa.HeightPt);
@@ -20567,10 +20633,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetSelectedImageCrop(double left, double right, double top, double bottom)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20588,10 +20654,10 @@ public sealed partial class DocumentView : Control
     /// <summary>Set or remove the selected picture border through the shared undoable command.</summary>
     public void SetSelectedImageBorder(string? colorHex, double widthPt, string? dash = null)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20612,10 +20678,10 @@ public sealed partial class DocumentView : Control
         double saturationPct,
         double transparencyPct)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20639,10 +20705,10 @@ public sealed partial class DocumentView : Control
         double softEdgePt,
         int bevelPreset)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20662,10 +20728,10 @@ public sealed partial class DocumentView : Control
     /// <summary>Apply a picture recolor or color-temperature preset through the shared command.</summary>
     public void SetSelectedImageRecolor(ImageRecolorMode mode, double colorTemperature = 0)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20681,10 +20747,10 @@ public sealed partial class DocumentView : Control
     /// <summary>Apply an artistic picture effect through the shared undoable model command.</summary>
     public void SetSelectedImageArtisticEffect(ImageArtisticEffect effect)
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20700,10 +20766,10 @@ public sealed partial class DocumentView : Control
     public void ApplySelectedImageStyle(PictureStylePreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true })
+            || run.Image is null)
         {
             return;
         }
@@ -20718,10 +20784,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ResetSelectedImage()
     {
-        if (_selectedFloating is not { Kind: "Image" } selected)
+        if (SelectedDrawingObjectInfo is not { Kind: "Image" } selected)
             return;
         if (!TryGetRun(selected.BlockIndex, selected.RunIndex, out var run)
-            || run.Image is not { IsFloating: true } image)
+            || run.Image is null)
         {
             return;
         }
@@ -20911,7 +20977,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void RotateSelectedFloating(double angleDeg)
     {
-        if (_selectedFloating is not { } sel) return;
+        if (SelectedDrawingObjectInfo is not { } sel) return;
         var target = _selectedFloatingGroupChild is { } child
             && child.BlockIndex == sel.BlockIndex
             && child.RunIndex == sel.RunIndex
@@ -20929,7 +20995,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void FlipSelectedFloating(bool horizontal)
     {
-        if (_selectedFloating is not { } sel) return;
+        if (SelectedDrawingObjectInfo is not { } sel) return;
         var target = _selectedFloatingGroupChild is { } child
             && child.BlockIndex == sel.BlockIndex
             && child.RunIndex == sel.RunIndex
