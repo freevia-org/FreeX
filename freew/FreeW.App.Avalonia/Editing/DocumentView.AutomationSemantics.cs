@@ -452,8 +452,10 @@ public sealed partial class DocumentView
             case DocumentAccessibilityNodeKind.Chart:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
+                    rectangles.AddRange(_floatingCharts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.WordArt:
@@ -470,8 +472,10 @@ public sealed partial class DocumentView
             case DocumentAccessibilityNodeKind.SmartArt:
                 if (node.ObjectPath is not { Count: > 0 })
                 {
-                    rectangles.AddRange(_inlineSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
-                    rectangles.AddRange(_floatingSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_inlineSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
+                    rectangles.AddRange(_floatingSmartArts.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.Model?.RotationAngle ?? 0)));
                 }
                 break;
             case DocumentAccessibilityNodeKind.DrawingGroup:
