@@ -1232,7 +1232,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
             ReadSeriesNameAndColor(serEl, shape, scheme, seriesIndex, series);
 
             // X values (c:xVal)
@@ -1289,7 +1292,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
             ReadSeriesNameAndColor(serEl, shape, scheme, seriesIndex, series);
 
             // X values (c:xVal)
@@ -1395,7 +1401,10 @@ internal static class PptxChartReader
         int seriesIndex = 0;
         foreach (var serEl in OrderedSeriesElements(chartEl))
         {
-            var series = new ChartSeries();
+            var series = new ChartSeries
+            {
+                SourceSeriesIndex = ParseNullableInt(serEl.Element(C + "idx")?.Attribute("val")?.Value)
+            };
 
             // Series name (c:tx → strRef cache or direct c:v)
             var txEl = serEl.Element(C + "tx");

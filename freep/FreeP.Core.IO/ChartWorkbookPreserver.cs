@@ -49,8 +49,11 @@ internal static class ChartWorkbookPreserver
                 if (!int.TryParse((string?)series.Element(C + "idx")?.Attribute("val"), out int index) ||
                     index < 0 || index >= chart.Series.Count)
                     return false;
-                var refs = chart.Series[index].FormulaReferences;
-                var matching = sourceSeries[index.ToString(CultureInfo.InvariantCulture)].ToArray();
+                var modelSeries = chart.Series[index];
+                if (modelSeries.SourceSeriesIndex is not { } sourceIndex || sourceIndex < 0)
+                    return false;
+                var refs = modelSeries.FormulaReferences;
+                var matching = sourceSeries[sourceIndex.ToString(CultureInfo.InvariantCulture)].ToArray();
                 if (matching.Length != 1) return false;
                 foreach (var (role, original) in new (string, string?)[]
                 {

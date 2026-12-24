@@ -216,6 +216,54 @@ public sealed class ImportedChartWorkbookPreservationTests
             .Single(c => (string?)c.Attribute("r") == "C2").Element(S + "v"));
     }
 
+    [Fact]
+    public void ReorderedNoncontiguousSeriesKeepTheirOriginalWorkbookIdentity()
+    {
+        var deck = new Presentation();
+        var slide = new Slide();
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, RegenerateWorkbookOnSave = true };
+        chart.Categories.AddRange(["Q1", "Q2"]);
+        var first = new ChartSeries { Name = "First" };
+        first.Values.AddRange([10, 20]);
+        var second = new ChartSeries { Name = "Second" };
+        second.Values.AddRange([30, 40]);
+        chart.Series.Add(first);
+        chart.Series.Add(second);
+        slide.Shapes.Add(new SlideShape { Id = 7, Kind = SlideShapeKind.Chart, Chart = chart,
+            ExtentCxEmu = 5486400, ExtentCyEmu = 3657600 });
+        deck.Slides.Add(slide);
+
+        using var initial = new MemoryStream();
+        PptxPackageWriter.Write(deck, initial);
+        var package = Unpack(initial.ToArray());
+        var chartXml = Xml(package["ppt/charts/chart1.xml"]);
+        var series = chartXml.Descendants(C + "ser").ToArray();
+        series[0].Element(C + "idx")!.SetAttributeValue("val", 5);
+        series[0].Element(C + "order")!.SetAttributeValue("val", 1);
+        series[1].Element(C + "idx")!.SetAttributeValue("val", 9);
+        series[1].Element(C + "order")!.SetAttributeValue("val", 0);
+        package["ppt/charts/chart1.xml"] = Bytes(chartXml);
+
+        using var imported = new MemoryStream(Pack(package));
+        var loaded = PptxPackageReader.Read(imported);
+        var editor = new EditingSession(loaded, new PresentationCommandBus(loaded));
+        editor.SelectSlide(0);
+        editor.Select(7);
+        Assert.Equal("Second", loaded.Slides[0].Shapes.Single(s => s.Id == 7).Chart!.Series[0].Name);
+        editor.SetChartValue(0, 0, 999);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        var savedPackage = Unpack(saved.ToArray());
+        var workbook = Unpack(savedPackage["ppt/embeddings/chartWorkbook1.xlsx"]);
+        var sheet = Xml(workbook["xl/worksheets/sheet1.xml"]);
+        string? Value(string address) => (string?)sheet.Descendants(S + "c")
+            .Single(c => (string?)c.Attribute("r") == address).Element(S + "v");
+        Assert.Equal("10", Value("B2"));
+        Assert.Equal("999", Value("C2"));
+        Assert.Contains(Xml(savedPackage["ppt/charts/chart1.xml"]).Descendants(C + "f"),
+            f => f.Value == "ChartData!$C$2:$C$3");
+    }
+
     private static XDocument Xml(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes);
