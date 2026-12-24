@@ -20,7 +20,7 @@ public static class SlideShowWordFadePlanner
     public static SlideShowWordFadeTiming? Plan(SlideShape shape, ShapeAnimation animation)
     {
         if (!IsWordFade(animation) || animation.Kind is not (AnimationKind.Entrance or AnimationKind.Exit) ||
-            animation.HasCharacterRange || animation.ParagraphRangeStart.HasValue || animation.HasUnsupportedTextTarget ||
+            animation.ParagraphRangeStart.HasValue || animation.HasUnsupportedTextTarget ||
             animation.TriggerShapeId is not null || animation.AutoReverse || animation.RepeatIndefinitely ||
             animation.RepeatCount is not null || animation.BehaviorAutoReverse?.Any(f => f.Enabled) == true ||
             shape.Kind != SlideShapeKind.AutoShape || shape.IsHidden || shape.RotationDeg != 0 || shape.FlipH || shape.FlipV ||
@@ -48,9 +48,20 @@ public static class SlideShowWordFadePlanner
         }
         catch (XmlException) { return null; }
 
-        var matches = Regex.Matches(text, "[^ \\n]+");
-        if (matches.Count is 0 or > 64) return null;
-        var words = new List<SlideShowWordFadeWord>(matches.Count);
+        uint? rangeStart = animation.CharacterRangeStart, rangeEnd = animation.CharacterRangeEnd;
+        if (animation.HasCharacterRange && (rangeStart is not uint start || rangeEnd is not uint end ||
+            !SlideShowCharacterRangeGeometry.IsValid(shape, start, end))) return null;
+        int firstOffset = animation.HasCharacterRange ? (int)rangeStart!.Value : 0;
+        int lastOffset = animation.HasCharacterRange ? (int)rangeEnd!.Value : text.Length - 1;
+        var matches = Regex.Matches(text, "[^ \\n]+").Cast<Match>().Where(match =>
+        {
+            int last = match.Index + match.Length - 1;
+            return match.Index <= lastOffset && last >= firstOffset;
+        }).ToArray();
+        // Partial words cannot be animated without changing the authored target.
+        if (matches.Length is 0 or > 64 || animation.HasCharacterRange && matches.Any(match =>
+            match.Index < firstOffset || match.Index + match.Length - 1 > lastOffset)) return null;
+        var words = new List<SlideShowWordFadeWord>(matches.Length);
         foreach (Match match in matches)
         {
             double offset = words.Count * (double)animation.DurationMs * percent / 100000;

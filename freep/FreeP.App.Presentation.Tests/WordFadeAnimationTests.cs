@@ -9,6 +9,27 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class WordFadeAnimationTests
 {
+    [Theory]
+    [InlineData(AnimationKind.Entrance)]
+    [InlineData(AnimationKind.Exit)]
+    public void CharacterTargetWordFadeUsesOnlyCompleteSelectedWords(AnimationKind kind)
+    {
+        var shape = Deck().Slides[0].Shapes.Single(s => s.Id == 7);
+        shape.TextBody!.Paragraphs[0].Runs[0].Text = "First two";
+        shape.TextBody.Paragraphs.Add(new Paragraph { Runs = { new Run { Text = "three last" } } });
+        var animation = new ShapeAnimation { ShapeId = 7, Kind = kind, Preset = AnimationPreset.Fade,
+            DurationMs = 400, PreservedIterationXml = Iterator, CharacterRangeStart = 6, CharacterRangeEnd = 14 };
+        var timing = Assert.IsType<SlideShowWordFadeTiming>(SlideShowWordFadePlanner.Plan(shape, animation));
+        Assert.Equal(new[] { new SlideShowWordFadeWord(6, 8, 0), new(10, 14, 200) }, timing.Words);
+        Assert.Equal(600, timing.DurationMs);
+        animation.CharacterRangeStart = 7;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.CharacterRangeStart = 6;
+        animation.CharacterRangeEnd = 13;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+        animation.CharacterRangeEnd = 500;
+        Assert.Null(SlideShowWordFadePlanner.Plan(shape, animation));
+    }
     [Fact]
     public void PrecomposedLatinWordsKeepUtf16OffsetsAndTiming()
     {

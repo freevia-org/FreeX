@@ -52,7 +52,12 @@ public sealed class WordFadeAvaloniaTests
     }
 
     [Fact]
-    public async Task FirstWordClipRevealsWithoutRevealingTheNextWord()
+    public Task FirstWordClipRevealsWithoutRevealingTheNextWord() => VerifyWordClip(ranged: false);
+
+    [Fact]
+    public Task CharacterTargetWordClipLeavesUnselectedTextUnchanged() => VerifyWordClip(ranged: true);
+
+    private static async Task VerifyWordClip(bool ranged)
     {
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -65,6 +70,7 @@ public sealed class WordFadeAvaloniaTests
                     new Paragraph { Runs = { new Run { Text = "words", FontSizePt = 24, FontFamily = "Arial" } } } } } };
             slide.Shapes.Add(shape);
             slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
+                CharacterRangeStart = ranged ? 6u : null, CharacterRangeEnd = ranged ? 14u : null,
                 Kind = AnimationKind.Entrance, PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
             var window = new SlideShowWindow(deck, startIndex: 0);
             try
@@ -82,7 +88,7 @@ public sealed class WordFadeAvaloniaTests
                 var step = Assert.Single(SlideShowController.BuildSteps(slide));
                 var words = SlideShowAnimationStepRendererPlanner.BuildOperations(step, deck, targets.BuildAvailability())
                     .Where(op => op.TargetKind == SlideShowAnimationPlaybackTargetKind.WordFade).ToArray();
-                Assert.Equal(3, words.Length);
+                Assert.Equal(ranged ? 2 : 3, words.Length);
                 byte[] Frame()
                 {
                     canvas.Measure(new Size(960, 540));
@@ -98,7 +104,7 @@ public sealed class WordFadeAvaloniaTests
                 var before = Frame();
                 targets.Resolve(words[0])!.Opacity = 1;
                 var after = Frame();
-                var first = measure.Measure(shape, 0, 4)!.Single();
+                var first = measure.Measure(shape, ranged ? 6u : 0u, ranged ? 8u : 4u)!.Single();
                 double sx = 960d / (deck.SlideSizeCxEmu / 9525d), sy = 540d / (deck.SlideSizeCyEmu / 9525d);
                 int changed = 0, outside = 0;
                 for (int y = 0; y < 540; y++)
