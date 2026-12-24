@@ -487,7 +487,9 @@ public sealed partial class DocumentView
                 {
                     rectangles.AddRange(_placed
                         .Where(placed => AutomationPlacedCharBelongsToNode(placed, node))
-                        .Select(placed => new Rect(placed.X, placed.Y, Math.Max(1, placed.W), Math.Max(1, placed.LineHeight))));
+                        .Select(placed => RotateCellTextRect(
+                            new Rect(placed.X, placed.Y, Math.Max(1, placed.W), Math.Max(1, placed.LineHeight)),
+                            placed)));
                 }
                 break;
         }
