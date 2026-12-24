@@ -378,6 +378,19 @@ internal sealed class LinuxMediaCaptureLifecycle : IDisposable
 
 internal static class LinuxMediaCaptureMessagePolicy
 {
+    public static string PermissionHint(string standardError, string device)
+    {
+        if (string.IsNullOrWhiteSpace(standardError) ||
+            !(standardError.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
+              standardError.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
+              standardError.Contains("EACCES", StringComparison.OrdinalIgnoreCase)))
+        {
+            return string.Empty;
+        }
+
+        return $" Check {device} access and device permissions, then retry.";
+    }
+
     public static string ExitDetail(ILinuxRecordingChildProcess process) =>
         ExitDetail(process.ExitCode, process.StandardError);
 

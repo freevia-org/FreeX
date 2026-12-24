@@ -67,6 +67,37 @@ public sealed class LinuxNarrationCaptureBackendTests
     }
 
     [Fact]
+    public void CompleteCapture_ExplainsExplicitPermissionDenial()
+    {
+        using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
+        var processAdapter = new FakeProcessAdapter
+        {
+            ExitDuringStartup = true,
+            StandardError = "opening source: Permission denied"
+        };
+        using var backend = CreateBackend(temp.Path, processAdapter);
+        var started = DateTimeOffset.UtcNow;
+
+        backend.BeginCapture(StartRequest(0, started));
+        var result = backend.CompleteCapture(CompleteRequest(0, started));
+
+        result.IsDeferred.Should().BeTrue();
+        result.StatusText.Should().Contain("Permission denied")
+            .And.Contain("Check microphone access and device permissions");
+        processAdapter.Processes.Should().ContainSingle().Which.DisposeCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("EACCES", "camera", " Check camera access and device permissions, then retry.")]
+    [InlineData("access denied", "microphone", " Check microphone access and device permissions, then retry.")]
+    [InlineData("device busy", "camera", "")]
+    [InlineData("", "microphone", "")]
+    public void PermissionHint_RequiresExplicitDenial(string error, string device, string expected)
+    {
+        LinuxMediaCaptureMessagePolicy.PermissionHint(error, device).Should().Be(expected);
+    }
+
+    [Fact]
     public void CompleteCapture_PropagatesStartFailure()
     {
         using var temp = new TestTemporaryDirectory("freep-linux-narration-tests-");
