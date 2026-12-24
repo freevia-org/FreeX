@@ -29,7 +29,9 @@ public static class SlideShowWordFadePlanner
             return null;
 
         string text = shape.PlainText;
-        if (text.Length is 0 or > 512 || text.Any(c => c < ' ' || c > '~')) return null;
+        // Keep UTF-16 offsets aligned with the host range measurers. Combining marks,
+        // surrogate pairs and scripts requiring complex shaping use the whole-shape fallback.
+        if (text.Length is 0 or > 512 || text.Any(c => !IsSimpleWordCharacter(c))) return null;
         int percent;
         try
         {
@@ -55,4 +57,7 @@ public static class SlideShowWordFadePlanner
         }
         return new(words, checked(words[^1].OffsetMs + animation.DurationMs));
     }
+
+    private static bool IsSimpleWordCharacter(char c) =>
+        c is >= ' ' and <= '~' || c is >= '\u00C0' and <= '\u024F' && char.IsLetter(c);
 }
