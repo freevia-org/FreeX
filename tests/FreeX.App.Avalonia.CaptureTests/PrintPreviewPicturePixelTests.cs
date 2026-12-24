@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
+using Free.Shared.Shell.Avalonia;
 using SkiaSharp;
 
 using FreeX.App.Avalonia.Pdf;
@@ -1775,12 +1776,23 @@ public sealed class PrintPreviewPicturePixelTests
             $"both {chartType} outputs should contain printed chart geometry in the same page bounds");
         seriesOverlap.IoU.Should().BeGreaterThan(0.7,
             $"Avalonia preview and PDF colored series geometry should occupy substantially the same printed pixels ({chartType})");
-        var previewLabels = GetScaledChartVisual(previewCanvas).GetVisualDescendants().OfType<TextBlock>()
-            .Select(label => label.Text).ToArray();
+        var chartText = GetScaledChartVisual(previewCanvas).GetVisualDescendants().OfType<TextBlock>().ToArray();
+        var previewLabels = chartText.Select(label => label.Text ?? string.Empty).ToArray();
         previewLabels.Should().Contain(label => label.Contains("Sales", StringComparison.Ordinal),
             $"the {chartType} Avalonia chart data table should include its first series");
         previewLabels.Should().Contain(label => label.Contains("Costs", StringComparison.Ordinal),
             $"the {chartType} Avalonia chart data table should include its second series");
+        if (OperatingSystem.IsMacOS())
+        {
+            var dataTableLabels = chartText.Where(label =>
+                label.Text?.Contains("Sales", StringComparison.Ordinal) == true ||
+                label.Text?.Contains("Costs", StringComparison.Ordinal) == true).ToArray();
+            dataTableLabels
+                .Should().NotBeEmpty($"the {chartType} Mac chart data table should expose its series labels");
+            dataTableLabels
+                .Should().OnlyContain(label => label.FontFamily.Name == AvaloniaCompactDialogChrome.MacOsUiFontFamily.Name,
+                    $"the {chartType} chart data table should use the Mac UI font chain");
+        }
         var pdfLabels = pdfPage.Ops.OfType<PdfText>().Select(label => label.Text).ToArray();
         pdfLabels.Should().Contain(label => label.Contains("Sales", StringComparison.Ordinal),
             $"the {chartType} PDF chart data table should include its first series");
