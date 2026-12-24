@@ -681,7 +681,8 @@ public static class PresentationPrintOutputPackageExecutor
             plan.Options.Collate,
             plan.Options.ColorMode,
             plan.Options.FrameSlides,
-            plan.Options.IncludeCommentsAndInkMarkup);
+            plan.Options.IncludeCommentsAndInkMarkup,
+            plan.Options.HandoutOrder);
 
     private static bool StartsWith(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> marker) =>
         bytes.Length >= marker.Length && bytes[..marker.Length].SequenceEqual(marker);

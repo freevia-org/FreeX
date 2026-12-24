@@ -2426,6 +2426,10 @@ public static class MathLayoutEngine
         if (index == 0)
             return 0;
 
+        // A differential box forms one group; separate it from the preceding integrand.
+        if (nodes[index] is MathNode.Box { IsDifferential: true })
+            return em * 0.10;
+
         return GetOperatorClassSpacingGap(nodes[index], em, OperatorClassGapSide.Before);
     }
 

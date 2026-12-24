@@ -1,4 +1,5 @@
 using System.Globalization;
+using Free.Shared.Shell;
 using FreeP.App.Localization;
 
 namespace FreeP.App.Compositor.Tests;
@@ -67,7 +68,27 @@ public sealed class PresentationPrintLocalizationOwnershipTests
             .And.NotContain("ApplyCompactActionButtonChrome = false");
         sharedDialog.Should().Contain("var text = options.Text;");
         sharedDialog.Should().NotContain("AddRow(content, \"Printer:\"");
-        wpf.Should().Contain("_backstage.Show(surface.PrintHeading)");
+        wpf.Should().Contain("_backstage.Show(SisterBackstageEntryPlanner.PrintPaneId)");
+    }
+
+    [Fact]
+    public void PrintPaneRoute_IsIndependentOfLocalizedLabel()
+    {
+        var spec = new SisterBackstageEntryPlanSpec<string>(
+            () => "info", () => { }, () => { }, () => { }, () => { },
+            () => "recent", () => "new", () => "options")
+        {
+            BuildPrintPane = () => "print content"
+        };
+        var entries = SisterBackstageEntryPlanner.Build(spec)
+            .Select(entry => entry.StableId == SisterBackstageEntryPlanner.PrintPaneId
+                ? entry with { Label = "Imprimer" }
+                : entry);
+        var frame = new BackstageFrameSession<string>();
+        frame.SetEntries(entries);
+
+        frame.Show(SisterBackstageEntryPlanner.PrintPaneId)!.PaneContent.Should().Be("print content");
+        frame.CurrentPaneLabel.Should().Be("Imprimer");
     }
 
     private static PresentationPrintBackstagePlan BuildPlan() =>
