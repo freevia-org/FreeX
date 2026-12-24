@@ -2268,8 +2268,8 @@ public sealed partial class WorkbookSession : IDisposable
 
         var command = plan.CreateCommand();
         if (AllowEditRangePasswordResolver is not null &&
-            Workbook.GetSheet(plan.ListRange.Start.Sheet) is { IsProtected: true } &&
             command.GetCopyDestinationRange(Workbook) is { } destination &&
+            Workbook.GetSheet(destination.Start.Sheet) is { IsProtected: true } &&
             AuthorizeProtectedEdit([destination], grouped: false) is { } failure)
             return failure;
 

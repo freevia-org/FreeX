@@ -157,23 +157,30 @@ public sealed class AdvancedFilterPlannerTests
     }
 
     [Fact]
-    public void CreatePlan_RejectsCopyDestinationOnDifferentSheetThanListRange()
+    public void CreatePlan_AllowsCopyToActiveSheetWhenListIsOnAnotherSheet()
     {
         var currentSheetId = SheetId.New();
         var dataSheetId = SheetId.New();
-
         var result = AdvancedFilterPlanner.CreatePlan(
-            currentSheetId,
-            listRangeText: "Data!A1:D20",
-            criteriaRangeText: "F1:G2",
-            copyToRangeText: "J1",
-            outputMode: AdvancedFilterOutputMode.CopyToAnotherLocation,
-            uniqueRecordsOnly: false,
-            resolveSheetId: sheetName => sheetName == "Data" ? dataSheetId : null);
+            currentSheetId, "Data!A1:D20", "F1:G2", "J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            sheetName => sheetName == "Data" ? dataSheetId : null);
 
-        result.Success.Should().BeFalse();
-        result.Error.Should().Be(AdvancedFilterPlanError.CopyDestinationMustBeOnListSheet);
-        result.InvalidText.Should().Be("J1");
+        result.Success.Should().BeTrue();
+        result.Plan!.ListRange.Start.Sheet.Should().Be(dataSheetId);
+        result.Plan.CopyToCell.Should().Be(new CellAddress(currentSheetId, 1, 10));
+    }
+
+    [Fact]
+    public void CreatePlan_RejectsCopyToInactiveSheet()
+    {
+        var other = SheetId.New();
+        var result = AdvancedFilterPlanner.CreatePlan(
+            SheetId, "A1:D20", "F1:G2", "Other!J1",
+            AdvancedFilterOutputMode.CopyToAnotherLocation, false,
+            sheetName => sheetName == "Other" ? other : null);
+
+        result.Error.Should().Be(AdvancedFilterPlanError.CopyDestinationMustBeOnActiveSheet);
         AdvancedFilterPlanner.FocusTargetForPlanError(result.Error).Should().Be(AdvancedFilterErrorFocusTarget.CopyTo);
     }
 
