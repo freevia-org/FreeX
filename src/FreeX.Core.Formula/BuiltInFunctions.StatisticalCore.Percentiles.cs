@@ -233,7 +233,9 @@ public static partial class BuiltInFunctions
             : SingleCellArray(args[0]);
         if (args[1] is ErrorValue e) return e;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        var sigArg = args.Count > 2 ? args[2] : BlankValue.Instance;
+        // Only an absent argument uses the default. A supplied blank cell
+        // coerces to zero, which is outside the significance domain.
+        var sigArg = args.Count > 2 ? args[2] : new NumberValue(3);
         return MapBinaryMathArgs(args[1], sigArg, (xValue, sigValue) => PercentrankIncScalar(rv, xValue, sigValue));
     }
 
@@ -241,7 +243,7 @@ public static partial class BuiltInFunctions
     {
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
-        double rawSig = sigValue is not BlankValue ? ToNumber(sigValue) : 3;
+        double rawSig = ToNumber(sigValue);
         if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
         int sig = (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
@@ -286,7 +288,7 @@ public static partial class BuiltInFunctions
             : SingleCellArray(args[0]);
         if (args[1] is ErrorValue e) return e;
         if (args.Count > 2 && args[2] is ErrorValue e2) return e2;
-        var sigArg = args.Count > 2 ? args[2] : BlankValue.Instance;
+        var sigArg = args.Count > 2 ? args[2] : new NumberValue(3);
         return MapBinaryMathArgs(args[1], sigArg, (xValue, sigValue) => PercentrankExcScalar(rv, xValue, sigValue));
     }
 
@@ -294,7 +296,7 @@ public static partial class BuiltInFunctions
     {
         double x = ToNumber(xValue);
         if (!double.IsFinite(x)) return ErrorValue.Num;
-        double rawSig = sigValue is not BlankValue ? ToNumber(sigValue) : 3;
+        double rawSig = ToNumber(sigValue);
         if (!double.IsFinite(rawSig) || rawSig > int.MaxValue) return ErrorValue.Num;
         int sig = (int)rawSig;
         if (sig < 1) return ErrorValue.Num;
