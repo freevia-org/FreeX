@@ -11144,7 +11144,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _session.Workbook.GetSheet(address.Sheet),
                 address,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value, MoveSelectionAfterEnter)
                     : target);
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
@@ -31359,7 +31359,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var navigationTarget = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value, MoveSelectionAfterEnter)
             : resolvedNavigation.Target;
 
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would
