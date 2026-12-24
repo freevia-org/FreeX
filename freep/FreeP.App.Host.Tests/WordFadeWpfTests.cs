@@ -53,7 +53,9 @@ public sealed class WordFadeWpfTests
         var slide = deck.Slides[0];
         var shape = new SlideShape { Id = 7, Kind = SlideShapeKind.AutoShape, OffsetXEmu = 40 * 9525,
             OffsetYEmu = 40 * 9525, ExtentCxEmu = 500 * 9525, ExtentCyEmu = 100 * 9525,
-            TextBody = new TextBody { Paragraphs = { new Paragraph { Runs = { new Run { Text = "F\u00efrst two words", FontSizePt = 24, FontFamily = "Arial" } } } } } };
+            TextBody = new TextBody { Paragraphs = {
+                new Paragraph { Runs = { new Run { Text = "F\u00efrst two", FontSizePt = 24, FontFamily = "Arial" } } },
+                new Paragraph { Runs = { new Run { Text = "words", FontSizePt = 24, FontFamily = "Arial" } } } } } };
         slide.Shapes.Add(shape);
         slide.Animations.Add(new ShapeAnimation { ShapeId = 7, Preset = AnimationPreset.Fade,
             Kind = AnimationKind.Entrance, PreservedIterationXml = """<p:iterate xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="wd"><p:tmPct val="50000"/></p:iterate>""" });
