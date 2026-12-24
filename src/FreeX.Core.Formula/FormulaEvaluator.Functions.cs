@@ -198,7 +198,7 @@ public sealed partial class FormulaEvaluator
                     {
                         expandedArgs.Add(new RangeValue(new ScalarValue[1, 1] { { BlankValue.Instance } },
                             spanRange.Start.Row, spanRange.Start.ColumnNumber)
-                        { SheetName = $"{spanRange.SheetName}:{spanRange.EndSheetName}" });
+                        { SheetName = $"{spanRange.SheetName}:{spanRange.EndSheetName}", IsSheetReference = true });
                         continue;
                     }
 
