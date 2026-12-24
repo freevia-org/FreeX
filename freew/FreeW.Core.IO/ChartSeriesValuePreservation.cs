@@ -189,7 +189,8 @@ internal static class ChartSeriesValuePreservation
     {
         var match = Regex.Match(text, @"^\$?([A-Za-z]{1,3})\$?([0-9]{1,7})$", RegexOptions.CultureInvariant);
         cell = default;
-        if (!match.Success || !int.TryParse(match.Groups[2].Value, out var row) || row is < 1 or > 1048576)
+        if (!match.Success || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var row)
+            || row is < 1 or > 1048576)
             return false;
         var column = 0;
         foreach (var ch in match.Groups[1].Value.ToUpperInvariant())
