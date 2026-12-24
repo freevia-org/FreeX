@@ -9,6 +9,36 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class ChartRangeDataLabelResolverTests
 {
+    [Fact]
+    public void PdfDrawsCustomLabelLinesAtDistinctBaselines()
+    {
+        var workbook = new Workbook("Multiline labels");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(10));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:A1", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = false, Width = 300, Height = 150,
+            PointDataLabelFormats = [new(0, 0, CustomTextXml: """
+                <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <c:rich><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r><a:br/><a:br/>
+                    <a:r><a:t>Last</a:t></a:r></a:p></c:rich>
+                </c:tx>
+                """)]
+        });
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+        var text = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, PortablePdfExportPlanner.CreatePlan(print, workbook))
+            .Pages.SelectMany(page => Flatten(page.Ops)).OfType<PdfText>().ToArray();
+        var first = Assert.Single(text, item => item.Text == "First");
+        var last = Assert.Single(text, item => item.Text == "Last");
+        Assert.True(first.Y > last.Y);
+        Assert.True(first.Y - last.Y > first.FontSize);
+        Assert.True(last.X > first.X);
+    }
+
     private const string LinkedLabel = """
         <c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
           <c:strRef><c:f>'Label Sheet'!$D$1</c:f>

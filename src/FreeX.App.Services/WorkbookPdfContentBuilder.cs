@@ -2340,7 +2340,7 @@ public static partial class WorkbookPdfContentBuilder
         AddChartLegendOps(workbook, chart, chartBlock.Bounds, chartLayout, palette, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
 
         AddChartFreeLabelOps(chart, workbook.Theme, chartBlock.Bounds, chartLayout.FreeLabels, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
-        AddChartDataLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, ops, pageHeightPoints, scaleX, scaleY);
+        AddChartDataLabelOps(workbook, chart, chartBlock.Bounds, chartLayout, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         if (dataTableRows is not null)
         {
             // The final chart layout may move/shrink the plot to fit axis labels and titles.
@@ -2878,6 +2878,7 @@ public static partial class WorkbookPdfContentBuilder
         ChartModel chart,
         LayoutRect chartBounds,
         ChartLayout layout,
+        ITextMeasurer textMeasurer,
         List<PdfDrawOp> ops,
         double pageHeightPoints,
         double scaleX,
@@ -3015,14 +3016,26 @@ public static partial class WorkbookPdfContentBuilder
                         keySize * scaleX, keySize * scaleY, ToPdfColor(keyColor)), key.FillOpacity);
             }
             if (!string.IsNullOrEmpty(label.Text))
-                labelOps.Add(new PdfText(
-                    pdfX + keyGutter * scaleX,
-                    pageHeightPoints - ((chartBounds.Top + bounds.Top + bounds.Height) * scaleY),
-                    fontSize * scaleY,
-                    PdfFontFace.Regular,
-                    textColor,
-                    PdfWinAnsiTextCapability.Truncate(label.Text, 128),
-                    PrintChartTextOverlayPlanner.FontFamily));
+            {
+                var lines = ChartDataLabelTextPlanner.SplitLines(label.Text);
+                var lineHeight = bounds.Height / lines.Length;
+                for (var index = 0; index < lines.Length; index++)
+                {
+                    if (lines[index].Length == 0)
+                        continue;
+                    var lineWidth = lines.Length == 1 ? 0 : textMeasurer.Measure(
+                        lines[index], PrintChartTextOverlayPlanner.FontFamily, fontSize, false, false).Width;
+                    var lineOffset = lines.Length == 1 ? 0 : Math.Max(0, (bounds.Width - keyGutter - lineWidth) / 2);
+                    labelOps.Add(new PdfText(
+                        pdfX + (keyGutter + lineOffset) * scaleX,
+                        pageHeightPoints - ((chartBounds.Top + bounds.Top + lineHeight * (index + 1)) * scaleY),
+                        fontSize * scaleY,
+                        PdfFontFace.Regular,
+                        textColor,
+                        PdfWinAnsiTextCapability.Truncate(lines[index], 128),
+                        PrintChartTextOverlayPlanner.FontFamily));
+                }
+            }
 
             var labelAngle = !isFunnel && double.IsFinite(chart.DataLabelAngle)
                 ? chart.DataLabelAngle
