@@ -201,6 +201,31 @@ public sealed class PdfCellTextExcelParityTests
         text.Color.B.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ConditionalFontDecorations_AppearOrClearInPdf(bool rich, bool enabled)
+    {
+        var workbook = new Workbook("Decorations");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        Set(workbook, sheet, 1, 1, new TextValue("sample"), new CellStyle
+        {
+            Underline = !enabled, DoubleUnderline = !enabled, Strikethrough = !enabled
+        });
+        if (rich)
+            sheet.RichTextRuns[address] = [new("sample", null, null, !enabled, !enabled, null, null, null, DoubleUnderline: !enabled)];
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.NoBlanks, AppliesTo = new GridRange(address, address),
+            FormatIfTrue = new CellStyle { DxfUnderline = enabled, DxfStrikethrough = enabled }
+        });
+
+        Flatten(BuildOps(workbook)).OfType<PdfLine>().Should().HaveCount(enabled ? 2 : 0);
+    }
+
     [Fact]
     public void Strikethrough_AndUnderline_DrawLinesAcrossTheText()
     {
