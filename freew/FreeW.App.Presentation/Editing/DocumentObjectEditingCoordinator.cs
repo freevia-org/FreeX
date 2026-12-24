@@ -605,8 +605,7 @@ public sealed class DocumentObjectEditingCoordinator
         if (target.IsNested
             || widthPt <= 0
             || heightPt <= 0
-            || !TryResolve(target, out var modelObject, out var kind)
-            || modelObject is WordArt)
+            || !TryResolve(target, out var modelObject, out var kind))
         {
             return DocumentObjectEditResult.NoChange(target);
         }
@@ -614,11 +613,9 @@ public sealed class DocumentObjectEditingCoordinator
         if (Math.Abs(horizontalDeltaPt) <= 0.01 && Math.Abs(verticalDeltaPt) <= 0.01)
             return SetSize(target, widthPt, heightPt);
 
-        var size = new SetFloatingSizeCommand(
-            target.BlockIndex,
-            target.RunIndex,
-            widthPt,
-            heightPt);
+        IDocumentCommand size = modelObject is WordArt
+            ? new SetWordArtSizeCommand(target.BlockIndex, target.RunIndex, widthPt, heightPt)
+            : new SetFloatingSizeCommand(target.BlockIndex, target.RunIndex, widthPt, heightPt);
         IDocumentCommand? position = modelObject switch
         {
             InlineImage image when image.IsFloating => new NudgeImagePositionCommand(
@@ -652,8 +649,7 @@ public sealed class DocumentObjectEditingCoordinator
         if (target.IsNested
             || widthPt <= 0
             || heightPt <= 0
-            || !TryResolve(target, out var modelObject, out var kind)
-            || modelObject is WordArt)
+            || !TryResolve(target, out var modelObject, out var kind))
         {
             return DocumentObjectEditResult.NoChange(target);
         }
@@ -661,7 +657,9 @@ public sealed class DocumentObjectEditingCoordinator
         return Execute(
             target,
             kind,
-            new SetFloatingSizeCommand(target.BlockIndex, target.RunIndex, widthPt, heightPt));
+            modelObject is WordArt
+                ? new SetWordArtSizeCommand(target.BlockIndex, target.RunIndex, widthPt, heightPt)
+                : new SetFloatingSizeCommand(target.BlockIndex, target.RunIndex, widthPt, heightPt));
     }
 
     public DocumentObjectEditResult SetAltText(DocumentObjectTarget target, string? altText)
