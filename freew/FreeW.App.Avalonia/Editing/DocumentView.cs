@@ -11840,8 +11840,8 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
-    /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop. Square
-    /// and tight floating exclusions are evaluated at each simulated line position.
+    /// same wrapping and line-spacing rules as <see cref="LayoutParagraphPaged"/>'s line loop. Floating
+    /// exclusions are evaluated at each simulated line position, including Through-wrap text fragments.
     /// </summary>
     private List<double> MeasurePlainParagraphLineHeights(
         IReadOnlyList<Cell> cells,
@@ -11856,7 +11856,9 @@ public sealed partial class DocumentView : Control
         double firstLineInset = 0,
         double continuationInset = 0,
         double paragraphLeftInset = 0,
-        double? startContentYDip = null)
+        double? startContentYDip = null,
+        bool supportsThroughFragments = false,
+        bool bidiThrough = false)
     {
         if (cells.Count == 0)
             return [ApplyLineSpacing(DefaultFontSizePt * PxPerPoint * 1.3 * naturalLineHeightScale, pf)];
@@ -11919,21 +11921,32 @@ public sealed partial class DocumentView : Control
             var lineHeight = ApplyLineSpacing(lineNaturalHeight * naturalLineHeightScale, pf);
             var lineAlignWidth = Math.Max(20, availableWidth - inset);
             // Match the actual line loop's vertical wrap band before deciding where this measured line ends.
-            var lineAvailable = _wrapExclusions.Count == 0
-                ? lineAlignWidth
+            var wrapPlan = _wrapExclusions.Count == 0
+                ? null
                 : BuildFloatingTextWrapLinePlan(
                     lineHeight,
                     lineAlignWidth,
                     lineContentYDip: simulatedContentY,
                     currentContentYDip: simulatedContentY,
-                    textLeftInsetDip: paragraphLeftInset + inset).EffectiveTextWidthDip;
+                    textLeftInsetDip: paragraphLeftInset + inset);
+            var lineAvailable = wrapPlan?.EffectiveTextWidthDip ?? lineAlignWidth;
             advances[index] = Advance(index, lineWidth, inset);
-            if (lineWidth + advances[index] > lineAvailable && index > lineStart)
+            var throughFit = supportsThroughFragments
+                && wrapPlan?.TextFragments is { Count: > 0 } fragments
+                ? bidiThrough
+                    ? FitBidiFloatingTextFragments(cells, advances, lineStart, index + 1,
+                        fragments, pf, wrapPlan.ColumnLeftDip, Math.Max(1, page.DefaultTabStopPt))
+                    : FitFloatingTextFragments(cells, advances, lineStart, index + 1,
+                        fragments, pf, wrapPlan.ColumnLeftDip, Math.Max(1, page.DefaultTabStopPt))
+                : null;
+            if (index > lineStart
+                && !cells[index].IsTextElementContinuation
+                && (throughFit is { } fit ? fit.End < index + 1 : lineWidth + advances[index] > lineAvailable))
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
                     lineStart, index, lineAvailable, advances, automaticHyphenWidths);
-                var useAutomaticHyphen = ShouldUseAutomaticHyphenBreak(
+                var useAutomaticHyphen = throughFit is null && ShouldUseAutomaticHyphenBreak(
                     page,
                     consecutiveAutomaticHyphenLines,
                     automaticHyphenationText,
@@ -11942,7 +11955,9 @@ public sealed partial class DocumentView : Control
                     spaceBreakAt,
                     automaticBreak.BreakAt,
                     lineAvailable);
-                var breakAt = useAutomaticHyphen
+                var breakAt = throughFit is { } fragmentFit
+                    ? Math.Max(lineStart + 1, fragmentFit.End)
+                    : useAutomaticHyphen
                     ? automaticBreak.BreakAt
                     : spaceBreakAt > lineStart ? spaceBreakAt : index;
                 AddLine(lineStart, breakAt);
@@ -12459,12 +12474,16 @@ public sealed partial class DocumentView : Control
         var keepWithNext = pf.KeepWithNext;
         var firstLinePlanningInset = firstMarkerTextInset > 0 ? firstMarkerTextInset : Math.Max(0, indentFirst);
         var continuationPlanningInset = Math.Max(0, -indentFirst);
+        var supportsThroughFragments = cells.All(cell => cell.EquationElement is null)
+            && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
+        var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
         var supportsCompleteParagraphPlanning = dropCapPlan is null
             && _wrapExclusions.Count == 0
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak);
         var supportsWidowOrphanPlanning = dropCapPlan is null
             && cells.All(cell => !cell.IsPageBreak && !cell.IsColumnBreak)
-            && _wrapExclusions.All(zone => zone.Wrapping is ImageWrapping.Square or ImageWrapping.Tight);
+            && _wrapExclusions.All(zone => zone.Wrapping is
+                ImageWrapping.Square or ImageWrapping.Tight or ImageWrapping.Through);
         if ((keepParagraphTogether || keepWithNext) && supportsCompleteParagraphPlanning)
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
@@ -12484,7 +12503,8 @@ public sealed partial class DocumentView : Control
             widowLineHeights = MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
                 naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths,
-                firstLinePlanningInset, continuationPlanningInset, paraLeftInset, anchorContentY);
+                firstLinePlanningInset, continuationPlanningInset, paraLeftInset, anchorContentY,
+                supportsThroughFragments, bidiThrough);
             widowBreakBeforeLine = PlanWidowOrphanBreak(widowLineHeights);
         }
 
@@ -12504,10 +12524,6 @@ public sealed partial class DocumentView : Control
             && Math.Abs(indentLeft) < 0.01
             && Math.Abs(indentFirst) < 0.01
             && cells.All(cell => cell.Ch != '\t' && cell.EquationElement is null);
-        var supportsThroughFragments = cells.All(cell => cell.EquationElement is null)
-            && (alignment == TextAlignment.Left || cells.All(cell => cell.Ch != '\t'));
-        var bidiThrough = alignment != TextAlignment.Justify && CanShapeBidi(cells, 0, cells.Count, pf.Rtl);
-
         // AV-WRAP: ask the shared presentation planner for the current line's effective width.
         double PeekLineAvail(double estimatedH, double baseAlignWidth, double textLeftInset)
         {
