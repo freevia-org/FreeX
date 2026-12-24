@@ -166,7 +166,9 @@ public sealed record FormatCellsCompactDialogInput(
     string? UnderlineLabel = null,
     FormatCellsDialogFontLabels? UnderlineLabels = null,
     bool ClearFontColor = false,
-    WorkbookThemeColorReference? SelectedFontThemeColor = null);
+    WorkbookThemeColorReference? SelectedFontThemeColor = null,
+    WorkbookThemeColorReference? SelectedFillThemeColor = null,
+    WorkbookThemeColorReference? SelectedFillPatternThemeColor = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
@@ -503,7 +505,9 @@ public static class FormatCellsDialogPlanner
             Underline: Changed(current.Underline, underline),
             Strikethrough: Changed(current.Strikethrough, strikethrough),
             FontSize: Changed(current.FontSize, fontSize.Value),
-            FillColor: input.ClearFill ? null : ChangedOptional(current.FillColor, fillColor),
+            FillColor: input.ClearFill ? null : fillColor is not null && current.FillThemeColor is not null
+                ? fillColor : ChangedOptional(current.FillColor, fillColor),
+            FillThemeColor: input.ClearFill ? null : input.SelectedFillThemeColor,
             ClearFill: input.ClearFill,
             FontColor: input.ClearFontColor || input.UseNormalFont
                 ? CellColor.Black
@@ -535,7 +539,9 @@ public static class FormatCellsDialogPlanner
                 : Changed(current.FillPatternStyle, input.FillPatternStyle),
             FillPatternColor: input.ClearFill
                 ? null
-                : ChangedOptional(current.FillPatternColor, fillPatternColor));
+                : fillPatternColor is not null && current.FillPatternThemeColor is not null
+                    ? fillPatternColor : ChangedOptional(current.FillPatternColor, fillPatternColor),
+            FillPatternThemeColor: input.ClearFill ? null : input.SelectedFillPatternThemeColor);
 
         plan = new FormatCellsCompactDialogPlan(
             request,
