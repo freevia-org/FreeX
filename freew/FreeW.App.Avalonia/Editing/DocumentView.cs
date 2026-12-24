@@ -16904,7 +16904,10 @@ public sealed partial class DocumentView : Control
         else if (_selectedInlineObject is { } inline)
         {
             var (angle, flipH, flipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
-            DrawObjectSelectionOutline(context, inline.Rect, angle, flipH, flipV);
+            if (inline.Kind == "Image")
+                DrawFloatingSelection(context, inline.Rect, angle, flipH, flipV);
+            else
+                DrawObjectSelectionOutline(context, inline.Rect, angle, flipH, flipV);
         }
 
         // AV-HFEDIT: the header/footer caret renders independently of the body caret.
@@ -18523,6 +18526,14 @@ public sealed partial class DocumentView : Control
             return resolved;
         }
 
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" } inline)
+        {
+            var (inlineAngle, inlineFlipH, inlineFlipV) = GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind);
+            var handle = FromPlannerHandle(DocumentViewLayoutPlanner.HitTestFloatingHandle(
+                ToPlannerRect(inline.Rect), ToPlannerPoint(point), FloatHandleSize, 2, inlineAngle, inlineFlipH, inlineFlipV));
+            return handle == FloatHandle.Body ? FloatHandle.None : handle;
+        }
+
         if (_selectedFloating is not { } sel) return FloatHandle.None;
         var (angle, flipH, flipV) = GetFloatRotation(sel.BlockIndex, sel.RunIndex, sel.Kind);
         return FromPlannerHandle(DocumentViewLayoutPlanner.HitTestFloatingHandle(
@@ -18615,7 +18626,9 @@ public sealed partial class DocumentView : Control
 
         var (angle, flipH, flipV) = _selectedFloating is { } selected
             ? GetFloatRotation(selected.BlockIndex, selected.RunIndex, selected.Kind)
-            : default;
+            : _selectedInlineObject is { Kind: "Image" } inline
+                ? GetFloatRotation(inline.BlockIndex, inline.RunIndex, inline.Kind)
+                : default;
         _floatingDrag.Begin(
             ToPlannerPoint(pointerDown),
             ToPlannerRect(baseRect),
@@ -18628,8 +18641,15 @@ public sealed partial class DocumentView : Control
     /// <summary>Cancels an in-flight drag and restores its transient geometry.</summary>
     private bool TryCancelFloatDrag()
     {
-        if (!_floatingDrag.Cancel(out var baseRect) || _selectedFloating is not { } sel)
+        if (!_floatingDrag.Cancel(out var baseRect))
             return false;
+        if (_selectedFloating is not { } sel)
+        {
+            if (_selectedInlineObject is not { Kind: "Image" } inline) return false;
+            _selectedInlineObject = inline with { Rect = ToAvaloniaRect(baseRect) };
+            InvalidateVisual();
+            return true;
+        }
         if (_selectedFloatingGroupChild is { } child
             && child.BlockIndex == sel.BlockIndex
             && child.RunIndex == sel.RunIndex)
@@ -18643,14 +18663,20 @@ public sealed partial class DocumentView : Control
     /// <summary>Updates the transient selection rect for an in-flight move or resize.</summary>
     private void UpdateFloatDrag(Point point, bool shift)
     {
-        if (_selectedFloating is not { } sel
-            || _floatingDrag.Update(
+        if (_floatingDrag.Update(
                 ToPlannerPoint(point),
                 shift,
                 MinFloatSizePt * PxPerPoint) is not { } update)
             return;
 
         var newRect = ToAvaloniaRect(update.Rect);
+        if (_selectedFloating is not { } sel)
+        {
+            if (_selectedInlineObject is { Kind: "Image" } inline)
+                _selectedInlineObject = inline with { Rect = newRect };
+            InvalidateVisual();
+            return;
+        }
         if (_selectedFloatingGroupChild is { } selectedChild
             && selectedChild.BlockIndex == sel.BlockIndex
             && selectedChild.RunIndex == sel.RunIndex)
@@ -18672,6 +18698,15 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void CommitFloatDrag(Point releasePoint, bool shift)
     {
+        if (_selectedFloating is null && _selectedInlineObject is { Kind: "Image" } inline)
+        {
+            var inlineCommit = _floatingDrag.Complete(ToPlannerPoint(releasePoint), shift,
+                MinFloatSizePt * PxPerPoint, minimumMoveDip: PxPerPoint, minimumResizeChangeDip: 1);
+            if (inlineCommit is { HasModelChange: true, IsMove: false })
+                SetSelectedImageSize(inlineCommit.Rect.WidthDip / PxPerPoint, inlineCommit.Rect.HeightDip / PxPerPoint);
+            RefreshSelectedInlineObjectRect(inline.BlockIndex, inline.RunIndex, inline.Kind);
+            return;
+        }
         if (_selectedFloating is not { } sel)
         {
             _floatingDrag.Reset();
@@ -22694,6 +22729,18 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (!extendFloatingSelection && _selectedInlineObject is { Kind: "Image" } inlineSelection)
+        {
+            var handle = HitTestHandle(point);
+            if (handle is not FloatHandle.None and not FloatHandle.Body)
+            {
+                BeginFloatingDrag(point, inlineSelection.Rect, handle);
+                Cursor = CursorForHandle(handle);
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (!extendFloatingSelection && _selectedFloating is { } curSel)
         {
             var editPoint = HitTestShapeEditPoint(point);
@@ -22913,7 +22960,7 @@ public sealed partial class DocumentView : Control
 
             // AV-HANDLES: with the button up, update the hover cursor over the selection so handles
             // advertise their resize direction (and the body shows a move cursor).
-            if (_selectedFloating is not null && !_floatingDrag.IsActive)
+            if ((_selectedFloating is not null || _selectedInlineObject is { Kind: "Image" }) && !_floatingDrag.IsActive)
             {
                 var hover = HitTestHandle(point);
                 if (_shapeEditPointsTarget is not null && HitTestShapeEditPoint(point) >= 0)
@@ -23025,6 +23072,8 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        if (_floatingDrag.IsActive)
+            TryCancelFloatDrag();
         _nestedDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
@@ -23118,7 +23167,7 @@ public sealed partial class DocumentView : Control
         {
             var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             CommitFloatDrag(e.GetPosition(this), shift);
-            Cursor = _selectedFloating is null
+            Cursor = _selectedFloating is null && _selectedInlineObject is not { Kind: "Image" }
                 ? Cursor.Default
                 : CursorForHandle(HitTestHandle(e.GetPosition(this)));
         }
