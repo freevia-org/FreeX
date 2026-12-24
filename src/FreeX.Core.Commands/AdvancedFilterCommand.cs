@@ -65,7 +65,8 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         if (criteria.Error is not null || criteria.Rows.Count == 0)
             return null;
 
-        var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly);
+        var outputColumns = ResolveCopyOutputColumns(destinationSheet, headers);
+        var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly, outputColumns);
         var plan = CreateCopyOutputPlan(destinationSheet, matches.Count, headers);
         if (RejectInvalidCopyOutput(plan) is not null ||
             !WorksheetBounds.TryGetRectangleEnd(destination, plan.RowsToReplace, plan.ClearWidth, out var end))
@@ -97,7 +98,13 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         if (criteria.Rows.Count == 0)
             return new CommandOutcome(false, "Advanced Filter requires at least one criterion.");
 
-        var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly);
+        var destinationSheet = _copyTo is { } destination ? ctx.Workbook.GetSheet(destination.Sheet) : null;
+        if (_copyTo is not null && destinationSheet is null)
+            return new CommandOutcome(false, "Copy destination sheet must belong to this workbook.");
+        // Excel determines uniqueness from the columns being extracted when Copy To
+        // names a subset of the list headers.
+        var outputColumns = destinationSheet is null ? null : ResolveCopyOutputColumns(destinationSheet, headers);
+        var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly, outputColumns);
 
         _previousFilterHiddenRows = null;
         _copySnapshot = null;
@@ -115,7 +122,7 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
             return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
         }
 
-        var destinationSheet = ctx.Workbook.GetSheet(_copyTo.Value.Sheet);
+        // The destination was resolved above before evaluating the projected keys.
         if (destinationSheet is null)
             return new CommandOutcome(false, "Copy destination sheet must belong to this workbook.");
         var copyPlan = CreateCopyOutputPlan(destinationSheet, matches.Count, headers);
