@@ -349,6 +349,7 @@ public static class SlideCloner
         {
             var sc = new ChartSeries
             {
+                SourceSeriesIndex = s.SourceSeriesIndex,
                 PlotGroupIndex = s.PlotGroupIndex,
                 HasExplicitDataLabels = s.HasExplicitDataLabels,
                 Name              = s.Name,

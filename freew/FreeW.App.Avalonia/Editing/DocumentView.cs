@@ -3779,6 +3779,24 @@ public sealed partial class DocumentView : Control
     {
         var anchor = extendSelection ? _selectionAnchor ?? _caret : (DocPosition?)null;
         var count = _doc.Blocks.Count;
+        var edgeBlock = toEnd ? count - 1 : 0;
+        if (extendSelection && count > 0 && _doc.Blocks[edgeBlock] is Table)
+        {
+            _cellCaret = null;
+            _cellAnchor = null;
+            _nestedCaret = null;
+            _nestedBlockAnchor = null;
+            _nestedAnchorParagraph = null;
+            _hfCaret = null;
+            ClearCellBlockSelection();
+            _caret = new DocPosition(edgeBlock, toEnd ? 1 : 0);
+            _selectionAnchor = anchor;
+            Focus();
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            ScrollToCaretRequested?.Invoke();
+            return true;
+        }
         for (var step = 0; step < count; step++)
         {
             var block = toEnd ? count - 1 - step : step;
@@ -16200,6 +16218,9 @@ public sealed partial class DocumentView : Control
         // AV-TBL2: cross-cell block-selection highlight. Draw a semi-transparent overlay over each
         // cell-hit rect that falls inside the selected row×col rectangle.
         // BF5: use span-overlap test so merged cells straddling the boundary are highlighted.
+        foreach (var (cellRect, cellBlock, _, _) in _cellHits)
+            if (IsSelectedWholeTableBlock(cellBlock))
+                context.FillRectangle(CellBlockSelectionBrush, cellRect);
         if (SelectedCellRange is { } cellSel)
         {
             foreach (var (cellRect, cellBlock, cellRow, cellCol) in _cellHits)
@@ -23326,6 +23347,11 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
+        {
+            ReplaceWholeBodyTableSelection(() => { InsertText(text); return true; }, "Replace selection");
+            return;
+        }
         if (EditNestedText(text))
             return;
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
@@ -24727,6 +24753,7 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (EditNestedText(string.Empty, backward: true, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
@@ -24887,6 +24914,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (IsWholeBodyTableSelection) { DeleteSelection(); return; }
         if (EditNestedText(string.Empty, delete: true))
             return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
@@ -25060,6 +25088,11 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreak()
     {
+        if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
+        {
+            ReplaceWholeBodyTableSelection(() => { InsertParagraphBreak(); return true; }, "Replace selection");
+            return;
+        }
         if (_nestedCaret is not null)
             return;
         if (IsEditingLocked)
@@ -25764,6 +25797,47 @@ public sealed partial class DocumentView : Control
 
         if (NormalizedSelection() is not { } sel)
             return;
+
+        if (IsTableBoundaryBodySelection && !IsWholeBodyTableSelection)
+        {
+            if (SelectionReachesLockedContentControl(sel)) return;
+            if (_doc.Blocks.Skip(sel.Start.Block).Take(sel.End.Block - sel.Start.Block + 1)
+                .OfType<Table>().Any(table => !CanDeleteWholeBodyTableSelection(table))) return;
+            if (TrackChangesEnabled)
+            {
+                if (!_editingSession.TryDeleteTableBoundarySelectionAsRevision(
+                        CurrentBodyTextRange(), out var tracked)) return;
+                MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
+                if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+                return;
+            }
+            if (!DeleteTableBoundarySelection(sel)) return;
+            if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+            return;
+        }
+
+        if (IsWholeBodyTableSelection)
+        {
+            if (!CanDeleteWholeBodyTableSelection()) return;
+            if (TrackChangesEnabled)
+            {
+                if (!_editingSession.TryDeleteWholeBodyTableSelectionAsRevision(out var tracked)) return;
+                MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
+                if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+                return;
+            }
+            var last = _doc.Blocks[^1] as Paragraph;
+            var empty = last is null ? new Paragraph() : new Paragraph
+            {
+                Formatting = last.Formatting,
+                StyleId = last.StyleId,
+                SectionBreak = last.SectionBreak
+            };
+            _bus.Execute(new ReplaceBlocksCommand(0, _doc.Blocks.Count, [empty]));
+            MoveCaretToBlock(0, 0);
+            if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+            return;
+        }
 
         // AV-CCEDIT: a content-locked field refuses to have its content removed, so a selection that
         // reaches into one deletes nothing — Word likewise declines rather than deleting part of it.
@@ -26798,17 +26872,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SelectAll()
     {
-        if (_shapeCaret is not null)
-        {
-            SelectAllShapeText();
-            return;
-        }
-        if (_doc.Blocks.Count == 0)
-            return;
-        _selectionAnchor = new DocPosition(0, 0);
-        var lastBlock = _doc.Blocks.Count - 1;
-        _caret = new DocPosition(lastBlock, BlockLength(lastBlock));
-        InvalidateVisual();
+        SelectAllText();
     }
 
     /// <summary>
@@ -30545,6 +30609,23 @@ public sealed partial class DocumentView : Control
     {
         var ranges = new List<DocumentFormattingTextRange>();
 
+        if (IsWholeBodyTableSelection)
+        {
+            foreach (var block in _doc.Blocks)
+            {
+                var paragraphs = block switch
+                {
+                    Paragraph paragraph => new[] { paragraph },
+                    Table selectedTable => TableContentProjection.Paragraphs(selectedTable),
+                    _ => Enumerable.Empty<Paragraph>()
+                };
+                foreach (var paragraph in paragraphs)
+                    ranges.Add(new DocumentFormattingTextRange(paragraph, 0, paragraph.PlainText.Length, true,
+                        block as Table));
+            }
+            return ranges;
+        }
+
         if (_nestedBlockAnchor is not null)
         {
             foreach (var paragraph in NestedBlockParagraphs())
@@ -30658,6 +30739,15 @@ public sealed partial class DocumentView : Control
             // image reported no formatting and, worse, contributed nothing to a copy: the rich clipboard
             // silently dropped it and that part of the selection pasted as plain text. Editing is gated
             // where editing happens.
+            if (blockIndex >= bodySelection.Start.Block && blockIndex <= bodySelection.End.Block
+                && _doc.Blocks[blockIndex] is Table enclosedTable)
+            {
+                if (!IsSelectedWholeTableBlock(blockIndex)) continue;
+                foreach (var cellParagraph in TableContentProjection.Paragraphs(enclosedTable))
+                    ranges.Add(new DocumentFormattingTextRange(cellParagraph, 0,
+                        cellParagraph.PlainText.Length, IncludesParagraphMark: true, WholeTable: enclosedTable));
+                continue;
+            }
             if (_doc.Blocks[blockIndex] is not Paragraph paragraph)
                 continue;
             ranges.Add(new DocumentFormattingTextRange(
@@ -30721,6 +30811,13 @@ public sealed partial class DocumentView : Control
                 return NestedSelectedText();
             if (_hfCaret is not null)
                 return HeaderFooterSelectedText();
+            if (IsWholeBodyTableSelection)
+                return string.Join("\n", _doc.Blocks.Select(block => block switch
+                {
+                    Paragraph paragraph => paragraph.PlainText,
+                    Table selectedTable => TableContentProjection.PlainText(selectedTable),
+                    _ => string.Empty
+                }));
             if (SelectedCellRange is { } selection && selection.TableBlock >= 0
                 && selection.TableBlock < _doc.Blocks.Count && _doc.Blocks[selection.TableBlock] is Table table)
                 return TableClipboardSlice.PlainText(table, selection.MinRow, selection.MaxRow, selection.MinCol, selection.MaxCol);
@@ -30813,7 +30910,143 @@ public sealed partial class DocumentView : Control
         if (NormalizedSelection() is null)
             return false;
         DeleteSelection();
+        return NormalizedSelection() is null;
+    }
+
+    internal bool IsWholeBodyTableSelection
+    {
+        get
+        {
+            if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null
+                || _shapeCaret is not null || _doc.Blocks.Count == 0
+                || NormalizedSelection() is not { } selection
+                || !_doc.Blocks.Any(block => block is Table))
+                return false;
+            var last = _doc.Blocks.Count - 1;
+            var endOffset = _doc.Blocks[last] is Table ? 1 : BlockLength(last);
+            return selection.Start == new DocPosition(0, 0)
+                && selection.End == new DocPosition(last, endOffset);
+        }
+    }
+
+    private bool IsTableBoundaryBodySelection =>
+        _cellCaret is null && _nestedCaret is null && _hfCaret is null && _shapeCaret is null
+        && NormalizedSelection() is { } selection
+        && selection.Start.Block >= 0 && selection.End.Block < _doc.Blocks.Count
+        && (_doc.Blocks[selection.Start.Block] is Table || _doc.Blocks[selection.End.Block] is Table);
+
+    private bool DeleteTableBoundarySelection((DocPosition Start, DocPosition End) selection)
+    {
+        var first = selection.Start.Block;
+        var last = selection.End.Block;
+        if (first < 0 || last >= _doc.Blocks.Count || first >= last
+            || _doc.Blocks.Skip(first).Take(last - first + 1).Any(block => block is not (Paragraph or Table)))
+            return false;
+        if (_doc.Blocks[first] is Table && selection.Start.Offset != 0
+            || _doc.Blocks[last] is Table && selection.End.Offset != 1)
+            return false;
+        foreach (var table in _doc.Blocks.Skip(first).Take(last - first + 1).OfType<Table>())
+            if (!CanDeleteWholeBodyTableSelection(table)) return false;
+
+        var replacement = new List<Block>();
+        if (_doc.Blocks[first] is Paragraph startParagraph)
+            replacement.Add(DocumentModelCloner.CloneParagraphTextRange(
+                startParagraph, 0, selection.Start.Offset, RevisionClonePolicy.Preserve));
+        if (_doc.Blocks[last] is Paragraph endParagraph)
+        {
+            var suffix = DocumentModelCloner.CloneParagraphTextRange(
+                endParagraph, selection.End.Offset, endParagraph.PlainText.Length, RevisionClonePolicy.Preserve);
+            if (replacement.Count > 0) return false;
+            replacement.Add(suffix);
+        }
+        if (replacement.Count == 0) replacement.Add(new Paragraph());
+        _bus.Execute(new ReplaceBlocksCommand(first, last - first + 1, replacement));
+        var caret = replacement[0] is Paragraph paragraph && _doc.Blocks[first] is Paragraph
+            ? Math.Min(selection.Start.Offset, paragraph.PlainText.Length) : 0;
+        MoveCaretToBlock(first, caret);
         return true;
+    }
+
+    private static bool CanDeleteWholeBodyTableSelection(Table table)
+    {
+        return CanDelete(table, 0);
+
+        static bool CanDelete(Block block, int depth)
+        {
+            if (depth >= 32 || !ContentControlInteractionPlanner.CanDeleteBlockContentControl(block.BlockContentControl)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(block.BlockContentControl))
+                return false;
+            if (block is Paragraph paragraph)
+                return !HasLockedContentControl(paragraph)
+                    && paragraph.Runs.All(run => ContentControlInteractionPlanner.CanDeleteContentControl(run.Control));
+            if (block is not Table nestedTable) return true;
+            return nestedTable.Rows.SelectMany(row => row.Cells).All(cell =>
+                cell.Paragraphs.All(item => CanDelete(item, depth + 1))
+                && cell.NestedTables.All(item => CanDelete(item, depth + 1)));
+        }
+    }
+
+    private bool IsSelectedWholeTableBlock(int blockIndex)
+    {
+        if (_cellCaret is not null || _nestedCaret is not null || _hfCaret is not null || _shapeCaret is not null
+            || blockIndex < 0 || blockIndex >= _doc.Blocks.Count || _doc.Blocks[blockIndex] is not Table
+            || NormalizedSelection() is not { } selection)
+            return false;
+        return (selection.Start.Block < blockIndex
+                || selection.Start.Block == blockIndex && selection.Start.Offset <= 0)
+            && (selection.End.Block > blockIndex
+                || selection.End.Block == blockIndex && selection.End.Offset >= 1);
+    }
+
+    private bool CanDeleteWholeBodyTableSelection()
+    {
+        return _doc.Blocks.All(CanDelete);
+
+        static bool CanDelete(Block block) => CanDeleteBlock(block, 0);
+
+        static bool CanDeleteBlock(Block block, int depth)
+        {
+            if (depth >= 32 || !ContentControlInteractionPlanner.CanDeleteBlockContentControl(block.BlockContentControl)
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(block.BlockContentControl))
+                return false;
+            if (block is Paragraph paragraph)
+                return !HasLockedContentControl(paragraph)
+                    && paragraph.Runs.All(run => ContentControlInteractionPlanner.CanDeleteContentControl(run.Control));
+            if (block is not Table table) return true;
+            return table.Rows.SelectMany(row => row.Cells).All(cell =>
+                cell.Paragraphs.All(paragraph => CanDeleteBlock(paragraph, depth + 1))
+                && cell.NestedTables.All(nested => CanDeleteBlock(nested, depth + 1)));
+        }
+    }
+
+    private bool ReplaceWholeBodyTableSelection(Func<bool> replace, string label)
+    {
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        var caret = _caret;
+        var anchor = _selectionAnchor;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        var completed = false;
+        try
+        {
+            DeleteSelection();
+            if (NormalizedSelection() is not null) return false;
+            completed = replace();
+            return completed;
+        }
+        finally
+        {
+            if (ownsGroup)
+            {
+                if (completed) _bus.CommitUndoGroup(label);
+                else
+                {
+                    _bus.RollbackUndoGroup();
+                    _caret = caret;
+                    _selectionAnchor = anchor;
+                    InvalidateLayoutAndVisual();
+                }
+            }
+        }
     }
 
     public void SelectAllText()
@@ -30834,6 +31067,18 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (_doc.Blocks.Any(block => block is Table))
+        {
+            var last = _doc.Blocks.Count - 1;
+            _selectionAnchor = new DocPosition(0, 0);
+            _caret = new DocPosition(last, _doc.Blocks[last] is Table ? 1 : BlockLength(last));
+            _cellCaret = null;
+            _cellAnchor = null;
+            ClearCellBlockSelection();
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         if (_editingSession.Interaction.SelectAllBodyText() is not { } selection)
             return;
 
@@ -30857,6 +31102,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (IsWholeBodyTableSelection || IsTableBoundaryBodySelection)
+            return ReplaceWholeBodyTableSelection(() => PasteKeepSourceFormatting(source), "Paste");
         if (_hfCaret is not null)
             return PasteHeaderFooterDocument(source);
         if (_shapeCaret is not null)

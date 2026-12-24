@@ -100,8 +100,24 @@ internal static class PptxChartWriter
             }
 
             AddExternalData(chartDoc, workbookRelId);
+            byte[]? preservedWorkbook = null;
+            var importedChartPath = PptxPackageWriter.SourceChartPath(chart, chartIndex);
+            if (!string.IsNullOrWhiteSpace(chart.SourcePartPath))
+            {
+                if (!TryReadSourceWorkbook(packageSnapshot, importedChartPath, out var sourceWorkbook) ||
+                    mergedRelBytes is null ||
+                    packageSnapshot?.TryGetEntry(importedChartPath, out var sourceChartBytes) != true ||
+                    OpcXml.TryLoadXml(sourceChartBytes) is not { } sourceChart ||
+                    !ChartWorkbookPreserver.TryUpdate(sourceWorkbook, sourceChart, chartDoc, chart,
+                        BuildWorksheetXml(chart), out var updatedWorkbook))
+                    throw new InvalidDataException("The imported chart workbook cannot be updated without risking data loss.");
+                preservedWorkbook = updatedWorkbook;
+            }
             WriteEntry(archive, chartPath, chartDoc);
-            WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
+            if (preservedWorkbook is not null)
+                WriteBytes(archive, GetRegeneratedWorkbookPath(chartIndex), preservedWorkbook);
+            else
+                WriteRegeneratedWorkbook(archive, chart, GetRegeneratedWorkbookPath(chartIndex));
             if (mergedRelBytes is not null)
                 WriteBytes(archive, OpcPathHelper.GetRelationshipPartPath(chartPath), mergedRelBytes);
             else
@@ -115,6 +131,25 @@ internal static class PptxChartWriter
         WritePreservedWorkbookRelationships(archive, packageSnapshot, sourceChartPath, chartPath);
 
         return chartPath;
+    }
+
+    private static bool TryReadSourceWorkbook(
+        PptxPackageSnapshot? snapshot, string chartPath, out byte[] workbook)
+    {
+        workbook = [];
+        if (snapshot is null ||
+            !snapshot.TryGetEntry(OpcPathHelper.GetRelationshipPartPath(chartPath), out var relBytes) ||
+            OpcXml.TryLoadXml(relBytes) is not { } rels)
+            return false;
+
+        var candidates = OpcRelationships.Load(rels)
+            .Where(r => r.Type == PackageRelType)
+            .ToArray();
+        return candidates.Length == 1 && !candidates[0].IsExternal &&
+            candidates[0].Target.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) &&
+            snapshot.TryGetEntry(OpcPathHelper.ResolveRelationshipTargetZipPath(
+                OpcPathHelper.GetDirectoryName(chartPath), candidates[0].Target), out workbook) &&
+            workbook.Length > 0;
     }
 
     internal static string WriteChartExPart(

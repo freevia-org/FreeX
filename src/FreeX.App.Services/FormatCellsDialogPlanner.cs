@@ -168,7 +168,8 @@ public sealed record FormatCellsCompactDialogInput(
     bool ClearFontColor = false,
     WorkbookThemeColorReference? SelectedFontThemeColor = null,
     WorkbookThemeColorReference? SelectedFillThemeColor = null,
-    WorkbookThemeColorReference? SelectedFillPatternThemeColor = null);
+    WorkbookThemeColorReference? SelectedFillPatternThemeColor = null,
+    WorkbookThemeColorReference? SelectedBorderThemeColor = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
@@ -177,6 +178,7 @@ public sealed record FormatCellsCompactDialogPlan(
     CellColor? BorderColor)
 {
     public FormatCellsDialogBorderSelection BorderSelection { get; init; } = FormatCellsDialogBorderSelection.None;
+    public WorkbookThemeColorReference? BorderThemeColor { get; init; }
 }
 
 /// <summary>
@@ -547,7 +549,7 @@ public static class FormatCellsDialogPlanner
             request,
             input.BorderPreset,
             input.BorderStyle,
-            input.BorderColor);
+            input.BorderColor) { BorderThemeColor = input.SelectedBorderThemeColor };
         return true;
     }
 
