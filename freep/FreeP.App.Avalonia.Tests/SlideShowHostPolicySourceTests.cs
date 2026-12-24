@@ -337,6 +337,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("operation.RevealBaseUsingPlaybackTiming");
         source.Should().Contain("PlayShapeAnimationWithTiming(");
         source.Should().Contain("private void PlayShapeAnimationWithTiming(");
+        source.Should().Contain("_runtime.AnimationRendererSession.ResolveInstantPlayback(");
         source.Should().Contain("PlayShapeAnimationPass(element, plan, onReveal, repeat.PassCount, 0);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanRepeatPass(");
         source.Should().Contain("PlayShapeAnimationPass(element, basePlan, onReveal, passCount, passIndex + 1)");
