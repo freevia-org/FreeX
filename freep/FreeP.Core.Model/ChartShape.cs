@@ -502,6 +502,8 @@ public sealed class ChartSeriesFormulaReferences
 /// <summary>A single data series within a <see cref="ChartShape"/>.</summary>
 public sealed class ChartSeries
 {
+    /// <summary>Original OOXML series identity, independent of plot order.</summary>
+    public int? SourceSeriesIndex { get; set; }
     /// <summary>Index into the chart's plot groups; zero denotes the primary group.</summary>
     public int PlotGroupIndex { get; set; }
 

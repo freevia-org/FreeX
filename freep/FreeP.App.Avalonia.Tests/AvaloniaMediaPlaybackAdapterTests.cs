@@ -569,7 +569,7 @@ public sealed class AvaloniaMediaPlaybackAdapterTests
         run.FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
         run.FontStyle.Should().Be(global::Avalonia.Media.FontStyle.Italic);
         run.TextDecorations.Should().ContainSingle()
-            .Which.Should().Be(global::Avalonia.Media.TextDecorations.Underline[0]);
+            .Which.Location.Should().Be(global::Avalonia.Media.TextDecorationLocation.Underline);
         run.Foreground.Should().BeOfType<global::Avalonia.Media.SolidColorBrush>()
             .Which.Color.Should().Be(global::Avalonia.Media.Color.FromArgb(0x66, 0x11, 0x22, 0x33));
         run.Background.Should().BeOfType<global::Avalonia.Media.SolidColorBrush>()

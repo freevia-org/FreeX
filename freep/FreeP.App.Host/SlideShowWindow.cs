@@ -2342,7 +2342,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         var overlayPlan = _runtime.AnimationRendererSession.PlanOverlay(slide);
         if (overlayPlan.Shapes.Count == 0)
         {
-            _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
+            _runtime.Controller.ReconcileWordFadeTiming(BuildAnimationTargetAvailability());
             return;
         }
         foreach (var diagnostic in overlayPlan.BrushDiagnostics) ReportBrushDiagnostic(diagnostic);
@@ -2384,7 +2384,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             },
             characters is null ? null : characters.Measure, ReportBrushDiagnostic);
 
-        _runtime.Controller.ReconcileWordFadeTiming(_animationTargets.BuildAvailability());
+        _runtime.Controller.ReconcileWordFadeTiming(BuildAnimationTargetAvailability());
 
         _slideCanvas.Refresh();
     }
