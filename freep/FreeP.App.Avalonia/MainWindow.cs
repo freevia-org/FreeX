@@ -7212,16 +7212,17 @@ public sealed partial class MainWindow : Window,
         => ApplyNotesTextEdit();
 
     private void OnNotesTextChanging(object? sender, TextChangingEventArgs e)
-        => ApplyNotesTextEdit();
+        => ApplyNotesTextEdit(preserveSelectionOnNoChange: true);
 
-    private void ApplyNotesTextEdit()
+    private void ApplyNotesTextEdit(bool preserveSelectionOnNoChange = false)
     {
         if (_notesRefreshing)
             return;
         if (NormalizeNotesText(PresentationNotesPaneSession.FormatText(Editor.CurrentSlideNotes))
             == NormalizeNotesText(_notesBox.Text))
         {
-            _notesSelectionBeforeEdit = null;
+            if (!preserveSelectionOnNoChange)
+                _notesSelectionBeforeEdit = null;
             return;
         }
         RecordStartupObservation("notes-text-changed");
