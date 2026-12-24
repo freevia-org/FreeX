@@ -329,7 +329,7 @@ public sealed partial class WorkbookSession : IDisposable
         _cellEditService.SetFormulaEvaluationOptionsProvider(() => new FormulaEvaluationOptions(
             GetViewTopRow(),
             GetViewLeftCol(),
-            _useR1C1ReferenceStyleProvider()));
+            _useR1C1ReferenceStyleProvider()) { OpenWorkbookSheetCount = OpenWorkbookSheetRegistry.SheetCount });
 
         Workbook = source.Workbook;
         if (sharedDocumentStateOwner is null)
@@ -358,6 +358,8 @@ public sealed partial class WorkbookSession : IDisposable
             _findReplacePolicyText,
             addresses => AuthorizeProtectedEdit(
                 addresses.Select(address => new GridRange(address, address)), grouped: false));
+        if (sharedDocumentStateOwner is null)
+            OpenWorkbookSheetRegistry.Register(Workbook);
     }
 
     public IReadOnlyList<IFileAdapter> FileAdapters => _adapters;
@@ -442,6 +444,7 @@ public sealed partial class WorkbookSession : IDisposable
             return;
         }
 
+        OpenWorkbookSheetRegistry.Retire(Workbook);
         _cellEditService.RetireWorkbook(Workbook);
         XlsxFileAdapter.DetachSourcePackage(Workbook);
     }

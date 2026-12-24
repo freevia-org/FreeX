@@ -679,7 +679,7 @@ public static partial class BuiltInFunctions
     }
 
     private static readonly HashSet<string> NonVolatileInfoTypes =
-        ["directory", "numfile", "origin", "osversion", "recalc", "release", "system"];
+        ["directory", "origin", "osversion", "recalc", "release", "system"];
 
     /// <summary>Check if a function name is registered.</summary>
     public static bool Exists(string name) => Functions.ContainsKey(name);

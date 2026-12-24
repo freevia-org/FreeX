@@ -457,7 +457,7 @@ public static partial class BuiltInFunctions
                 try { return new TextValue(EnsureTrailingDirectorySeparator(Environment.CurrentDirectory)); }
                 catch { return new TextValue(""); }
             case "numfile":
-                return new NumberValue(ctx.CurrentWorkbook?.SheetCount ?? 1);
+                return new NumberValue(ctx.EvaluationOptions?.OpenWorkbookSheetCount ?? ctx.CurrentWorkbook?.SheetCount ?? 1);
             case "origin":
             {
                 // Excel's legacy-compatible origin result follows the active worksheet window's
