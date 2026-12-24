@@ -25800,8 +25800,18 @@ public sealed partial class DocumentView : Control
 
         if (IsTableBoundaryBodySelection && !IsWholeBodyTableSelection)
         {
-            if (TrackChangesEnabled || SelectionReachesLockedContentControl(sel)
-                || !DeleteTableBoundarySelection(sel)) return;
+            if (SelectionReachesLockedContentControl(sel)) return;
+            if (_doc.Blocks.Skip(sel.Start.Block).Take(sel.End.Block - sel.Start.Block + 1)
+                .OfType<Table>().Any(table => !CanDeleteWholeBodyTableSelection(table))) return;
+            if (TrackChangesEnabled)
+            {
+                if (!_editingSession.TryDeleteTableBoundarySelectionAsRevision(
+                        CurrentBodyTextRange(), out var tracked)) return;
+                MoveCaretToBlock(tracked.Caret.BlockIndex, tracked.Caret.Offset);
+                if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
+                return;
+            }
+            if (!DeleteTableBoundarySelection(sel)) return;
             if (pruneAnchors) PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
         }

@@ -1753,6 +1753,106 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    public bool TryDeleteTableBoundarySelectionAsRevision(
+        DocumentTextRange range,
+        out DocumentTextEditResult result)
+    {
+        result = default;
+        var normalized = range.Normalize();
+        var first = normalized.Start.BlockIndex;
+        var last = normalized.End.BlockIndex;
+        if (first < 0 || last >= Document.Blocks.Count || first >= last
+            || Document.Blocks[first] is not (Paragraph or Table)
+            || Document.Blocks[last] is not (Paragraph or Table)
+            || Document.Blocks[first] is not Paragraph && Document.Blocks[last] is not Paragraph
+            || Document.Blocks.Skip(first).Take(last - first + 1).Any(block => block is not (Paragraph or Table)))
+            return false;
+        if (Document.Blocks[first] is Table && normalized.Start.Offset != 0
+            || Document.Blocks[last] is Table && normalized.End.Offset != 1)
+            return false;
+
+        var author = ResolveRevisionAuthor();
+        var date = _revisionDateXml();
+        foreach (var block in Document.Blocks.Skip(first).Take(last - first + 1))
+        {
+            if (block is Paragraph { MarkRevision: RevisionKind.Inserted }) return false;
+            if (block is Table table && table.Rows.Any(row => row.RowRevision == RevisionKind.Inserted
+                && !string.Equals(row.RowRevisionAuthor, author, StringComparison.Ordinal))) return false;
+        }
+
+        var replacement = new List<Block>();
+        Paragraph? caretParagraph = null;
+        var caretOffset = 0;
+        for (var index = first; index <= last; index++)
+        {
+            var source = Document.Blocks[index];
+            var copy = DocumentModelCloner.CloneBlock(source, RevisionClonePolicy.Preserve);
+            if (copy is Paragraph paragraph)
+            {
+                var start = index == first ? normalized.Start.Offset : 0;
+                var end = index == last ? normalized.End.Offset : paragraph.PlainText.Length;
+                RevisionEditPlanner.DeleteRangeAsRevision(paragraph, start, end, author, date);
+                for (var runIndex = paragraph.Runs.Count - 1; runIndex >= 0; runIndex--)
+                {
+                    var run = paragraph.Runs[runIndex];
+                    if (run.Text.Length != 0 || !RevisionEditPlanner.RunCarriesNonTextContent(run)) continue;
+                    if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == author)
+                        paragraph.Runs.RemoveAt(runIndex);
+                    else if (run.Revision != RevisionKind.Deleted)
+                    {
+                        run.Revision = RevisionKind.Deleted;
+                        run.RevisionAuthor = author;
+                        run.RevisionDateXml = date;
+                    }
+                }
+                var paragraphIsFullySelected =
+                    index > first && index < last
+                    || index == first && start == 0
+                    || index == last && end == paragraph.PlainText.Length && paragraph.PlainText.Length > 0;
+                if (paragraphIsFullySelected && paragraph.MarkRevision == RevisionKind.None)
+                {
+                    paragraph.MarkRevision = RevisionKind.Deleted;
+                    paragraph.MarkRevisionAuthor = author;
+                    paragraph.MarkRevisionDateXml = date;
+                }
+                replacement.Add(paragraph);
+                if (ReferenceEquals(source, Document.Blocks[first]))
+                {
+                    caretParagraph = paragraph;
+                    caretOffset = start;
+                }
+                else if (index == last)
+                {
+                    caretParagraph = paragraph;
+                    caretOffset = 0;
+                }
+            }
+            else if (copy is Table copiedTable)
+            {
+                for (var rowIndex = copiedTable.Rows.Count - 1; rowIndex >= 0; rowIndex--)
+                {
+                    var row = copiedTable.Rows[rowIndex];
+                    if (row.RowRevision == RevisionKind.Inserted)
+                        copiedTable.Rows.RemoveAt(rowIndex);
+                    else if (row.RowRevision == RevisionKind.None)
+                    {
+                        row.RowRevision = RevisionKind.Deleted;
+                        row.RowRevisionAuthor = author;
+                        row.RowRevisionDateXml = date;
+                    }
+                }
+                if (copiedTable.Rows.Count > 0) replacement.Add(copiedTable);
+            }
+        }
+        if (caretParagraph is null) return false;
+        var caretBlock = first + replacement.IndexOf(caretParagraph);
+        _commands.Execute(new ReplaceBlocksCommand(first, last - first + 1, replacement));
+        result = new DocumentTextEditResult(
+            new DocumentTextPosition(caretBlock, Math.Clamp(caretOffset, 0, caretParagraph.PlainText.Length)),
+            KeptDeletedText: true);
+        return true;
+    }
+
     /// <summary>
     /// Marks a body range as deleted. Forward Delete can advance past retained struck text; Backspace and
     /// selection deletion collapse to the normalized range start. Cross-paragraph selections also mark each
