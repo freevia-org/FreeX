@@ -322,8 +322,8 @@ public static class SlideShowHostPlanner
         keyName?.Trim() switch
         {
             "Escape" => SlideShowHostIntent.Close,
-            "Right" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
-            "Left" or "PageUp" or "Back" => SlideShowHostIntent.Back,
+            "Right" or "Down" or "Space" or "PageDown" or "Enter" or "Return" => SlideShowHostIntent.Advance,
+            "Left" or "Up" or "PageUp" or "Back" => SlideShowHostIntent.Back,
             "Home" => SlideShowHostIntent.FirstSlide,
             "End" => SlideShowHostIntent.LastSlide,
             _ => SlideShowHostIntent.None
