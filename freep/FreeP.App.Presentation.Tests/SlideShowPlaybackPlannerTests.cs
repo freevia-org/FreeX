@@ -225,6 +225,40 @@ public sealed class SlideShowPlaybackPlannerTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(49)]
+    [InlineData(50)]
+    public void ShapeTiming_PreservesAuthoredMillisecondsAndRepeatEndpoints(int duration)
+    {
+        var animation = new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = duration, RepeatCount = 2, AutoReverse = true
+        };
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(animation, 7);
+        plan.DurationMs.Should().Be(duration);
+        SlideShowPlaybackFramePlanner.PlanFrame(plan, 6, 960, 540).IsBeforeStart.Should().BeTrue();
+        var end = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration * 2, 960, 540);
+        end.IsComplete.Should().BeTrue();
+        end.Progress.Should().Be(duration == 0 ? 1 : 0);
+        if (duration > 0)
+        {
+            var boundary = SlideShowPlaybackFramePlanner.PlanFrame(plan, 7 + duration, 960, 540);
+            boundary.IsComplete.Should().BeFalse();
+            boundary.Progress.Should().Be(1);
+        }
+
+        var steps = SlideShowController.BuildTriggerSteps(new[]
+        {
+            animation,
+            new ShapeAnimation { ShapeId = 2, Trigger = AnimationTrigger.AfterPrevious, DelayMs = 3 }
+        });
+        steps[0].Entries[1].StartDelayMs.Should().Be(duration * 2 + 3);
+    }
+
+    [Theory]
     [InlineData(TransitionKind.Flip, TransitionDirection.Right, true, 0.02, 0, 0)]
     [InlineData(TransitionKind.Cube, TransitionDirection.Left, true, 0.08, -90, 0.12)]
     [InlineData(TransitionKind.Rotate, TransitionDirection.Down, false, 0.82, 90, 0.04)]
@@ -1387,7 +1421,7 @@ public sealed class SlideShowPlaybackPlannerTests
             startDelayMs: -10);
 
         exitFade.EffectKind.Should().Be(SlideShowShapeAnimationEffectKind.Fade);
-        exitFade.DurationMs.Should().Be(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs);
+        exitFade.DurationMs.Should().Be(1);
         exitFade.DelayMs.Should().Be(0);
         exitFade.FromOpacity.Should().Be(1);
         exitFade.ToOpacity.Should().Be(0);

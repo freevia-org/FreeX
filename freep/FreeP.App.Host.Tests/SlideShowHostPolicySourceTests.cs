@@ -290,7 +290,9 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("PlayShapeAnimation);");
         source.Should().NotContain("foreach (var operation in rendererPlan.Operations)");
         source.Should().NotContain("if (operation.SuppressBaseBeforePlayback)");
-        source.Should().Contain("AttachReveal(sb, operation, route);");
+        source.Should().Contain("var revealRoute = SlideShowAnimationRendererRoutePlanner.Build(operation.Playback);");
+        source.Should().Contain("AttachReveal(sb, operation, revealRoute);");
+        source.Should().NotContain("AttachReveal(sb, operation, route);");
         source.Should().Contain("PlayFallbackAnimation,");
         source.Should().Contain("var visibilityPlan = operation.FallbackVisibility");
         source.Should().Contain("if (visibilityPlan.SuppressAtStart || visibilityPlan.SuppressAtCompletion)");

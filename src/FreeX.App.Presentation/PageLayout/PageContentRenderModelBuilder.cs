@@ -704,7 +704,7 @@ public static class PageContentRenderModelBuilder
                     TextLayout = textLayout,
                     RichTextLayout = richTextLayout,
                     TextIsRightToLeft = rightToLeftText,
-                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline
+                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline && cfResult.Style?.UnderlineOverride != false
                         ? AccountingUnderlineLayout.Plan(bounds, style.DoubleUnderline, scaleRatio * PixelsPerPoint)
                         : [],
                     IconIsRightToLeft = sheet.IsRightToLeft,
@@ -1472,9 +1472,9 @@ public static class PageContentRenderModelBuilder
                 points * PixelsPerPoint,
                 font.Bold,
                 font.Italic,
-                (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false),
-                !style.AccountingUnderline && style.DoubleUnderline,
-                style.Strikethrough),
+                cfStyle?.UnderlineOverride ?? ((!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false)),
+                cfStyle?.UnderlineOverride != false && !style.AccountingUnderline && style.DoubleUnderline,
+                cfStyle?.StrikethroughOverride ?? style.Strikethrough),
             bounds,
             scaleRatio,
             PixelsPerPoint,

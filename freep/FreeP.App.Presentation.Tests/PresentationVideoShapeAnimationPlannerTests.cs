@@ -7,6 +7,28 @@ namespace FreeP.App.Compositor.Tests;
 public sealed class PresentationVideoShapeAnimationPlannerTests
 {
     [Fact]
+    public void IndefiniteZeroDurationSamplesAsAnInstantAndAllowsFollowingStep()
+    {
+        var slide = SlideWithShapes(1, 2);
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 1, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 0, RepeatIndefinitely = true
+        });
+        slide.Animations.Add(new ShapeAnimation
+        {
+            ShapeId = 2, Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade,
+            DurationMs = 100
+        });
+        var plan = Plan(slide);
+        Assert.True(plan.CanRender, string.Join("; ", plan.Diagnostics));
+        Assert.Equal(2000, plan.DurationMs);
+        Assert.Equal(1, State(plan, 0, 1).Opacity);
+        Assert.Equal(0.5, State(plan, 50, 2).Opacity, 3);
+        Assert.Contains(100, plan.SampleOffsetsMs);
+    }
+
+    [Fact]
     public void CharacterRangesSampleIndependentlyWithoutChangingTheBody()
     {
         var slide = SlideWithShapes(1);

@@ -2352,6 +2352,21 @@ public sealed class SmartArtLayoutTests
     }
 
     [Fact]
+    public void MatrixFallback_ManyNodesStayInsideFrameInReadingOrder()
+    {
+        var data = MakeData(SmartArtFamily.Matrix, Enumerable.Range(0, 80).Select(i => $"Node {i}").ToArray());
+        data.LayoutUniqueId = "customMatrix";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(80);
+        shapes.Select(shape => shape.PlainText).Should().Equal(data.Nodes.Select(node => node.Text));
+        shapes.Should().OnlyContain(shape => shape.ExtentCyEmu > 0 && shape.OffsetYEmu >= FrameY &&
+            shape.OffsetYEmu + shape.ExtentCyEmu <= FrameY + FrameCy);
+        shapes[2].OffsetYEmu.Should().BeGreaterThan(shapes[0].OffsetYEmu + shapes[0].ExtentCyEmu);
+    }
+
+    [Fact]
     public void BasicMatrix_ReturnsWholeDiamondAndQuadrantBoxesWithoutConnectors()
     {
         var data = MakeData(SmartArtFamily.Matrix, "People", "Process", "Platform", "Proof");

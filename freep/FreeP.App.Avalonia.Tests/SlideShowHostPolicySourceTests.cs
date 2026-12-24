@@ -337,6 +337,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("operation.RevealBaseUsingPlaybackTiming");
         source.Should().Contain("PlayShapeAnimationWithTiming(");
         source.Should().Contain("private void PlayShapeAnimationWithTiming(");
+        source.Should().Contain("_runtime.AnimationRendererSession.ResolveInstantPlayback(");
         source.Should().Contain("PlayShapeAnimationPass(element, plan, onReveal, repeat.PassCount, 0);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanRepeatPass(");
         source.Should().Contain("PlayShapeAnimationPass(element, basePlan, onReveal, passCount, passIndex + 1)");
@@ -431,7 +432,7 @@ public sealed class SlideShowHostPolicySourceTests
         source.Should().Contain("FillColorEffect(element, plan);");
         source.Should().Contain("_runtime.AnimationRendererSession.PlanEffectTracks(playback)");
         source.Should().Contain("SlideShowAnimationEffectTrackPlanner.Sample(track, trackProgress)");
-        source.Should().Contain("SlideShowAnimationEffectTrackPlanner.ResolveTimerStepCount(plan.DurationMs)");
+        source.Should().Contain("SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds, plan.DurationMs)");
         source.Should().Contain("AddAuthoredColorOverlay(element, playback);");
         source.Should().NotContain("private void TeeterEffect(");
         source.Should().NotContain("private void BlinkEffect(");

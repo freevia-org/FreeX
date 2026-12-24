@@ -350,10 +350,11 @@ public static class PrintedRichCellTextPlanner
                             _ => 0
                         };
                         positioned.Add(new(piece.Text, cursor, line.Baseline + shift, piece.Width, piece.Font,
-                            piece.Run.Underline || conditionalStyle?.Underline == true, piece.Run.Strikethrough)
+                            conditionalStyle?.UnderlineOverride ?? (piece.Run.Underline || conditionalStyle?.Underline == true),
+                            conditionalStyle?.StrikethroughOverride ?? piece.Run.Strikethrough)
                         {
                             SourceOffset = source,
-                            DoubleUnderline = piece.Run.DoubleUnderline,
+                            DoubleUnderline = conditionalStyle?.UnderlineOverride != false && piece.Run.DoubleUnderline,
                             RightToLeft = visual.RightToLeft,
                             DirectionResolved = true
                         });
@@ -380,10 +381,11 @@ public static class PrintedRichCellTextPlanner
                     _ => 0
                 };
                 spans.Add(new(piece.Text, x, line.Baseline + shift, piece.Width, piece.Font,
-                    piece.Run.Underline || conditionalStyle?.Underline == true, piece.Run.Strikethrough)
+                    conditionalStyle?.UnderlineOverride ?? (piece.Run.Underline || conditionalStyle?.Underline == true),
+                    conditionalStyle?.StrikethroughOverride ?? piece.Run.Strikethrough)
                 {
                     SourceOffset = sourceOffset,
-                    DoubleUnderline = piece.Run.DoubleUnderline,
+                    DoubleUnderline = conditionalStyle?.UnderlineOverride != false && piece.Run.DoubleUnderline,
                     RightToLeft = rtl
                 });
                 sourceOffset += piece.Text.Length;

@@ -533,8 +533,7 @@ public static class TextLayoutPlanner
     /// <summary>
     /// Resolves the rendered bounds for DrawingML <c>a:spAutoFit</c>. Unlike
     /// <c>a:normAutofit</c>, the text keeps its authored metrics and the shape grows
-    /// to contain the measured paragraphs. Multi-column text remains on the existing
-    /// route because its fragment allocation needs a separate geometry contract.
+    /// to contain the measured paragraphs in reading order across columns.
     /// </summary>
     public static LayoutRect PlanShapeAutoFitBounds(
         ResolvedTextLayout text,
@@ -544,11 +543,38 @@ public static class TextLayoutPlanner
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(paragraphs);
 
-        if (text.AutoFitKind != TextAutoFitKind.Shape || text.ColumnCount > 1)
+        if (text.AutoFitKind != TextAutoFitKind.Shape)
             return bounds;
 
-        double requiredHeight = text.InsetTopDip + text.InsetBottomDip +
-            paragraphs.Sum(paragraph => paragraph.TotalHeightDip);
+        double contentHeight = paragraphs.Sum(paragraph => paragraph.TotalHeightDip);
+        if (text.ColumnCount > 1 && paragraphs.Count > 1)
+        {
+            // Match PlanColumns: whole paragraphs flow in order, never split between columns.
+            // Search for the smallest capacity that accommodates them in the available columns.
+            double low = paragraphs.Max(paragraph => paragraph.TotalHeightDip);
+            double high = contentHeight;
+            for (int iteration = 0; iteration < 48 && high - low > 0.001; iteration++)
+            {
+                double candidate = low + (high - low) / 2;
+                int column = 1;
+                double used = 0;
+                foreach (var paragraph in paragraphs)
+                {
+                    if (used + paragraph.TotalHeightDip > candidate)
+                    {
+                        column++;
+                        used = 0;
+                    }
+                    used += paragraph.TotalHeightDip;
+                }
+                if (column <= text.ColumnCount)
+                    high = candidate;
+                else
+                    low = candidate;
+            }
+            contentHeight = high;
+        }
+        double requiredHeight = text.InsetTopDip + text.InsetBottomDip + contentHeight;
         if (requiredHeight <= bounds.Height + 0.5)
             return bounds;
 

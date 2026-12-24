@@ -162,6 +162,41 @@ public sealed class ChartOptionDialogSessionTests
         chart.LegendManualLayout.Height.Should().Be(0.5);
     }
 
+    [Theory]
+    [InlineData("0", "0.5")]
+    [InlineData("-0.1", "0.5")]
+    [InlineData("0.5", "0")]
+    [InlineData("0.5", "-1")]
+    public void LayoutSession_RejectsNonPositiveFactorDimensions(string width, string height)
+    {
+        var chart = new ChartShape();
+        var session = new ChartLayoutOptionsDialogSession(CreateEditor(chart));
+        var state = session.State;
+        var result = session.TryCommit(new ChartLayoutOptionsDialogInput(
+            state.TargetIndex, state.LayoutTargetIndex, state.XModeIndex, state.YModeIndex,
+            state.WidthModeIndex, state.HeightModeIndex, "", "", width, height), CultureInfo.InvariantCulture);
+
+        result.Succeeded.Should().BeFalse();
+        chart.PlotAreaManualLayout.Should().BeNull();
+    }
+
+    [Fact]
+    public void LayoutSession_AllowsEdgeCoordinatesAndAutomaticDimensions()
+    {
+        var chart = new ChartShape();
+        var session = new ChartLayoutOptionsDialogSession(CreateEditor(chart));
+        var state = session.State;
+        var edgeIndex = ChartLayoutOptionsPlanner.ModeOptions.ToList().FindIndex(
+            option => option.Value == ChartManualLayoutMode.Edge);
+        var result = session.TryCommit(new ChartLayoutOptionsDialogInput(
+            state.TargetIndex, state.LayoutTargetIndex, state.XModeIndex, state.YModeIndex,
+            edgeIndex, state.HeightModeIndex, "", "", "-0.1", ""), CultureInfo.InvariantCulture);
+
+        result.Succeeded.Should().BeTrue();
+        chart.PlotAreaManualLayout!.Width.Should().Be(-0.1);
+        chart.PlotAreaManualLayout.Height.Should().BeNull();
+    }
+
     [Fact]
     public void LayoutSession_InvalidNumberReturnsFailureWithoutDispatch()
     {

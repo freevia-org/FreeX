@@ -5,7 +5,38 @@ namespace FreeP.App.Avalonia.Tests;
 
 public sealed class SlideShowAnimationTimingParityTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(49)]
+    [InlineData(50)]
+    public void ShortShapeTimingUsesElapsedTimeAndInstantEndpoint(int duration)
+    {
+        SlideShowRepeatTiming.ElapsedProgress(0, duration).Should().Be(duration == 0 ? 1 : 0);
+        SlideShowRepeatTiming.ElapsedProgress(duration / 2.0, duration)
+            .Should().Be(duration == 0 ? 1 : 0.5);
+        SlideShowRepeatTiming.ElapsedProgress(duration + 10, duration).Should().Be(1);
+    }
+
     private const int Acceleration = 25000;
+
+    [Fact]
+    public void ShapeAdaptersUseElapsedTiming()
+    {
+        var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var source = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "SlideShowWindow.cs"));
+        foreach (var name in new[] { "AnimateTrajectory", "AnimateFlashOpacity" })
+        {
+            var start = source.IndexOf("private void " + name + "(", StringComparison.Ordinal);
+            start.Should().BeGreaterThanOrEqualTo(0);
+            var end = source.IndexOf("\n    private ", start + 1, StringComparison.Ordinal);
+            var method = source[start..end];
+            method.Should().Contain("SlideShowRepeatTiming.ElapsedProgress(clock.Elapsed.TotalMilliseconds");
+            method.Should().Contain("Stopwatch.StartNew()");
+            method.Should().NotContain("frame / (double)steps");
+        }
+    }
     private const int Deceleration = 35000;
 
     [Fact]

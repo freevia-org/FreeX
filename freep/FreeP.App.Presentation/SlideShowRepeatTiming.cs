@@ -3,6 +3,9 @@ namespace FreeP.App.Compositor;
 /// <summary>Finite repeat counts measure passes; auto-reverse alternates their direction.</summary>
 public static class SlideShowRepeatTiming
 {
+    public static double ElapsedProgress(double elapsedMs, int durationMs) =>
+        durationMs <= 0 ? 1 : Math.Clamp(elapsedMs / durationMs, 0, 1);
+
     public static bool HasMixedBehaviors(SlideShowShapeAnimationPlaybackPlan plan) =>
         plan.Animation.BehaviorAutoReverse is { } flags
         && flags.Any(flag => flag.Enabled) && flags.Any(flag => !flag.Enabled);
