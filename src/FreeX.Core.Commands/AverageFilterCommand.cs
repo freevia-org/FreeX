@@ -71,6 +71,11 @@ public sealed class AverageFilterCommand : IWorkbookCommand
             });
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        if (sheet.ActiveValueFilterColumns.ContainsKey(filterCol))
+        {
+            _undoSnapshot.CaptureIfNeeded(sheet);
+            FilterHiddenRowUpdater.RemoveValueFilterForReplacement(sheet, filterCol, _range);
+        }
         // table-semantics-F1: see FilterHiddenRowUpdater.GetFilterableFirstRow -- a headerless
         // table's first row is itself a data row and must participate in the Above/Below-Average
         // statistic and hiding.
