@@ -50,7 +50,7 @@ internal static class ChartWorkbookPreserver
                     index < 0 || index >= chart.Series.Count)
                     return false;
                 var refs = chart.Series[index].FormulaReferences;
-                var matching = sourceSeries(index.ToString(CultureInfo.InvariantCulture)).ToArray();
+                var matching = sourceSeries[index.ToString(CultureInfo.InvariantCulture)].ToArray();
                 if (matching.Length != 1) return false;
                 foreach (var (role, original) in new (string, string?)[]
                 {

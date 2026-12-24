@@ -216,7 +216,11 @@ public sealed class ImportedChartWorkbookPreservationTests
             .Single(c => (string?)c.Attribute("r") == "C2").Element(S + "v"));
     }
 
-    private static XDocument Xml(byte[] bytes) => XDocument.Parse(Encoding.UTF8.GetString(bytes));
+    private static XDocument Xml(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        return XDocument.Load(stream);
+    }
     private static byte[] Bytes(XDocument doc) => Encoding.UTF8.GetBytes(doc.ToString(SaveOptions.DisableFormatting));
 
     private static Dictionary<string, byte[]> Unpack(byte[] bytes)
