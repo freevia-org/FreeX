@@ -7246,6 +7246,13 @@ public sealed partial class MainWindow : Window,
         if (_notesRefreshing)
             return;
 
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+            or Key.PageUp or Key.PageDown or Key.Escape)
+        {
+            _notesSelectionBeforeEdit = null;
+            return;
+        }
+
         var kind = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
             ? e.Key switch
             {
@@ -7260,6 +7267,13 @@ public sealed partial class MainWindow : Window,
         {
             _notesSelectionBeforeEdit = null;
             e.Handled = true;
+            return;
+        }
+
+        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+            && e.Key is not (Key.V or Key.X or Key.Z or Key.Y))
+        {
+            _notesSelectionBeforeEdit = null;
             return;
         }
 
