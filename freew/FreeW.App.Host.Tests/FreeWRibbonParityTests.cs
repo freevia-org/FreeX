@@ -353,8 +353,10 @@ public sealed class FreeWRibbonParityTests
             .ContainInOrder("freew.cover-page", "freew.blank-page", "freew.page-break");
         registry.TryGet("freew.blank-page", out var command).Should().BeTrue("Insert > Pages > Blank Page is visible");
 
-        editor.Model.Blocks.Clear();
-        editor.Model.Blocks.Add(new Paragraph("Before"));
+        var document = new TextDocument();
+        document.Blocks.Add(new Paragraph("Before"));
+        editor.LoadModel(document);
+        editor.CaretPosition = editor.Document.Blocks.OfType<System.Windows.Documents.Paragraph>().Single().ContentEnd;
         command!.Execute(RibbonCommandContext.Empty);
 
         editor.Model.Blocks.Should().HaveCount(3);
