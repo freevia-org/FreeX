@@ -30659,9 +30659,9 @@ public sealed partial class DocumentView : Control
             // silently dropped it and that part of the selection pasted as plain text. Editing is gated
             // where editing happens.
             if (blockIndex > bodySelection.Start.Block && blockIndex < bodySelection.End.Block
-                && _doc.Blocks[blockIndex] is Table table)
+                && _doc.Blocks[blockIndex] is Table enclosedTable)
             {
-                foreach (var cellParagraph in TableContentProjection.Paragraphs(table))
+                foreach (var cellParagraph in TableContentProjection.Paragraphs(enclosedTable))
                     ranges.Add(new DocumentFormattingTextRange(cellParagraph, 0,
                         cellParagraph.PlainText.Length, IncludesParagraphMark: true));
                 continue;
