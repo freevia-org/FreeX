@@ -308,6 +308,9 @@ public static partial class SmartArtEditingPlanner
             .GroupBy(node => node.ModelId.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reservedIds = rows.Select(row => NormalizeModelId(row.ModelId))
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var allocatedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rebuiltRoots = new List<SmartArtNode>();
         var stack = new List<SmartArtNode>();
 
@@ -366,17 +369,26 @@ public static partial class SmartArtEditingPlanner
                 }
             }
 
-            string CreateOutlineId() =>
-                data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
-                existingNodes.Count > 0 && existingNodes.All(n => Guid.TryParse(n.ModelId, out _))
-                    ? NewDiagramId()
-                    : CreateModelId(usedIds);
+            string CreateOutlineId()
+            {
+                var unavailable = new HashSet<string>(usedIds, StringComparer.OrdinalIgnoreCase);
+                string id = data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
+                        existingNodes.Count > 0 && existingNodes.All(n => Guid.TryParse(n.ModelId, out _))
+                            ? NewDiagramId()
+                            : CreateModelId(unavailable);
+                while (existingById.ContainsKey(id) || reservedIds.Contains(id) || allocatedIds.Contains(id))
+                {
+                    unavailable.Add(id);
+                    id = CreateModelId(unavailable);
+                }
+                allocatedIds.Add(id);
+                return id;
+            }
             var explicitId = NormalizeModelId(row.ModelId);
             var candidateId = explicitId
                 ?? (index < existingNodes.Count ? NormalizeModelId(existingNodes[index].ModelId) : null)
                 ?? CreateOutlineId();
-            if (explicitId is null && data.LayoutUniqueId.EndsWith("/hierarchy3", StringComparison.OrdinalIgnoreCase) &&
-                rows.Skip(index + 1).Any(later => NormalizeModelId(later.ModelId) == candidateId))
+            if (explicitId is null && reservedIds.Contains(candidateId))
                 candidateId = CreateOutlineId();
 
             if (usedIds.Contains(candidateId))
@@ -394,11 +406,7 @@ public static partial class SmartArtEditingPlanner
             }
 
             usedIds.Add(candidateId);
-            var preservedNode = existingById.TryGetValue(candidateId, out var byId)
-                ? byId
-                : index < existingNodes.Count
-                    ? existingNodes[index]
-                    : null;
+            var preservedNode = existingById.TryGetValue(candidateId, out var byId) ? byId : null;
 
             var node = new SmartArtNode
             {

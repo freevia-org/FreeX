@@ -4575,7 +4575,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
         IEnumerable<IEnumerable<double?>> values,
         ChartType                          chartType,
         IEnumerable<IEnumerable<double?>>? xValues,
-        IEnumerable<IEnumerable<double?>>? bubbleSizes)
+        IEnumerable<IEnumerable<double?>>? bubbleSizes,
+        IReadOnlyList<int?>? sourceSeriesIndices = null)
     {
         if (CurrentSlide is null || _selectedShapeIds.Count == 0) return;
         Bus.Execute(new ReplaceChartDataCommand(
@@ -4586,7 +4587,8 @@ public sealed class EditingSession : ICanvasGestureEditingSession
             values,
             chartType,
             xValues,
-            bubbleSizes));
+            bubbleSizes,
+            sourceSeriesIndices));
     }
 
     /// <summary>Applies common chart title, legend, label, and gridline options as one undo step.</summary>
