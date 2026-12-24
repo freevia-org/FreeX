@@ -30658,6 +30658,14 @@ public sealed partial class DocumentView : Control
             // image reported no formatting and, worse, contributed nothing to a copy: the rich clipboard
             // silently dropped it and that part of the selection pasted as plain text. Editing is gated
             // where editing happens.
+            if (blockIndex > bodySelection.Start.Block && blockIndex < bodySelection.End.Block
+                && _doc.Blocks[blockIndex] is Table enclosedTable)
+            {
+                foreach (var cellParagraph in TableContentProjection.Paragraphs(enclosedTable))
+                    ranges.Add(new DocumentFormattingTextRange(cellParagraph, 0,
+                        cellParagraph.PlainText.Length, IncludesParagraphMark: true));
+                continue;
+            }
             if (_doc.Blocks[blockIndex] is not Paragraph paragraph)
                 continue;
             ranges.Add(new DocumentFormattingTextRange(
