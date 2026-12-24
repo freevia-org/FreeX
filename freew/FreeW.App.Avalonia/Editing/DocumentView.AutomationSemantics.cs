@@ -410,7 +410,7 @@ public sealed partial class DocumentView
         }
         if (node.ObjectPath is { Count: > 0 } objectPath
             && TryGetFloatingGroupChildGeometry(node.BlockIndex, node.RunIndex, objectPath, out var groupChild))
-            rectangles.Add(groupChild.Child.Rect);
+            rectangles.Add(AutomationFloatingGroupChildBounds(groupChild));
 
         switch (node.Kind)
         {
@@ -531,6 +531,27 @@ public sealed partial class DocumentView
         var top = corners.Min(point => point.Y);
         var right = corners.Max(point => point.X);
         var bottom = corners.Max(point => point.Y);
+        return new Rect(left, top, right - left, bottom - top);
+    }
+
+    private static Rect AutomationFloatingGroupChildBounds(FloatingGroupChildGeometry geometry)
+    {
+        var child = geometry.Child;
+        var rect = child.Rect;
+        var plannerRect = ToPlannerRect(rect);
+        var points = new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft }
+            .Select(point => DocumentViewLayoutPlanner.TransformPointThroughGroupChain(
+                ToPlannerPoint(point),
+                plannerRect,
+                child.RotationAngle,
+                child.FlipH,
+                child.FlipV,
+                geometry.ParentTransforms))
+            .ToArray();
+        var left = points.Min(point => point.XDip);
+        var top = points.Min(point => point.YDip);
+        var right = points.Max(point => point.XDip);
+        var bottom = points.Max(point => point.YDip);
         return new Rect(left, top, right - left, bottom - top);
     }
 
