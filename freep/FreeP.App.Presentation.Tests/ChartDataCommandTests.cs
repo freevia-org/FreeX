@@ -14,6 +14,31 @@ namespace FreeP.App.Compositor.Tests;
 /// </summary>
 public sealed class ChartDataCommandTests
 {
+    [Fact]
+    public void ReorderedDialogSeries_KeepOriginalSeriesMetadataAndUndo()
+    {
+        var (presentation, bus, id) = MakeChartPresentation();
+        var chart = presentation.Slides[0].Shapes[0].Chart!;
+        var sales = chart.Series[0];
+        var budget = chart.Series[1];
+        var planner = ChartDataDialogPlanner.FromChart(chart);
+        planner.MoveSeries(1, 0).Should().BeTrue();
+        var plan = planner.BuildCommitPlan();
+        plan.SourceSeriesIndices.Should().Equal(1, 0);
+
+        bus.Execute(new ReplaceChartDataCommand(0, id, plan.Categories, plan.SeriesNames,
+            plan.ValuesForCommand(), plan.ChartType, plan.XValuesForCommand(),
+            plan.BubbleSizesForCommand(), plan.SourceSeriesIndices));
+
+        chart.Series[0].Should().BeSameAs(budget);
+        chart.Series[1].Should().BeSameAs(sales);
+        chart.Series[0].Values[0].Should().Be(120);
+        bus.Undo();
+        chart.Series[0].Should().BeSameAs(sales);
+        chart.Series[1].Should().BeSameAs(budget);
+        chart.Series[0].Values[0].Should().Be(100);
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────────
 
     private static (Presentation p, PresentationCommandBus bus, uint chartShapeId) MakeChartPresentation()
