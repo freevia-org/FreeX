@@ -6198,6 +6198,32 @@ public sealed class SmartArtLayoutTests
             "BI2: empty live layout must fall through to cached-drawing fallback (1 bg + 1 fallback)");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Balance_RejectsUnsupportedCardinality(int count)
+    {
+        var data = MakeData(SmartArtFamily.Relationship, Enumerable.Range(0, count).Select(i => i.ToString()).ToArray());
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/balance";
+        SmartArtLayoutEngine.Layout(data, 0, 0, FrameCx, FrameCy, DefaultTheme()).Should().BeNull();
+    }
+
+    [Fact]
+    public void Balance_UsesTwoEditablePansAndSupport()
+    {
+        var data = MakeData(SmartArtFamily.Relationship, "Benefits", "Costs");
+        data.LayoutUniqueId = "urn:microsoft.com/office/officeart/2005/8/layout/balance";
+        var shapes = SmartArtLayoutEngine.Layout(data, FrameX, FrameY, FrameCx, FrameCy, DefaultTheme());
+        shapes.Should().NotBeNull();
+        shapes!.Should().HaveCount(4);
+        shapes[0].AutoShapeKind.Should().Be(DrawingShapeKind.Triangle);
+        shapes[1].AutoShapeKind.Should().Be(DrawingShapeKind.Rectangle);
+        shapes.Skip(2).Should().OnlyContain(s => s.AutoShapeKind == DrawingShapeKind.Trapezoid);
+        shapes.Skip(2).Select(s => s.PlainText).Should().Equal("Benefits", "Costs");
+        shapes[2].OffsetXEmu.Should().BeLessThan(shapes[3].OffsetXEmu);
+    }
+
     [Fact]
     public void VerticalArrowList_UsesTheSharedFourSlotDownArrowPlan()
     {
