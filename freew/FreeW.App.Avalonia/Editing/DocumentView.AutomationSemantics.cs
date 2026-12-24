@@ -472,7 +472,9 @@ public sealed partial class DocumentView
                 break;
             case DocumentAccessibilityNodeKind.DrawingGroup:
                 if (node.ObjectPath is not { Count: > 0 })
-                    rectangles.AddRange(_floatingGroups.Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex).Select(item => item.Rect));
+                    rectangles.AddRange(_floatingGroups
+                        .Where(item => item.BlockIndex == node.BlockIndex && item.RunIndex == node.RunIndex)
+                        .Select(item => RotateAutomationBounds(item.Rect, item.RotationAngle)));
                 break;
             case DocumentAccessibilityNodeKind.EmbeddedObject:
                 rectangles.AddRange(_inlineEmbeddedObjects

@@ -10,6 +10,7 @@ public sealed class FloatingGroupAccessibilityBoundsTests
     public async Task Child_automation_bounds_follow_parent_group_rotation()
     {
         Rect bounds = default;
+        Rect groupBounds = default;
         IReadOnlyList<int>? objectPath = null;
         var ran = await HeadlessUiThread.Run(() =>
         {
@@ -36,13 +37,18 @@ public sealed class FloatingGroupAccessibilityBoundsTests
 
             var node = view.AutomationSemanticTree().ById.Values.Single(item =>
                 item.Kind == DocumentAccessibilityNodeKind.Shape && item.Name == "Grouped callout");
+            var groupNode = view.AutomationSemanticTree().ById.Values.Single(item =>
+                item.Kind == DocumentAccessibilityNodeKind.DrawingGroup);
             objectPath = node.ObjectPath;
             bounds = view.AutomationNodeBounds(node);
+            groupBounds = view.AutomationNodeBounds(groupNode);
         });
 
         ran.Should().BeTrue();
         objectPath.Should().NotBeNull().And.NotBeEmpty();
         bounds.Width.Should().BeGreaterThan(0);
         bounds.Height.Should().BeGreaterThan(bounds.Width);
+        groupBounds.Width.Should().BeApproximately(110 * 96.0 / 72, 0.1);
+        groupBounds.Height.Should().BeApproximately(220 * 96.0 / 72, 0.1);
     }
 }
