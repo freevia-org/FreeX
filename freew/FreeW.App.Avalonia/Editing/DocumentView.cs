@@ -16406,7 +16406,7 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            if (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
+            if ((selection is { } sel && IsWithin(sel, pc.Block, pc.Offset)) || IsCellGlyphSelected(pc))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
             if (pc.Equation is not null && _caret == _equationSelectionCaret && ReferenceEquals(pc.Equation, _selectedEquation))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
@@ -25942,6 +25942,15 @@ public sealed partial class DocumentView : Control
         paraIndex >= 0 && paraIndex < cell.Paragraphs.Count
             ? ParaCells(cell.Paragraphs[paraIndex]).Count
             : 0;
+
+    private bool IsCellGlyphSelected(PlacedChar glyph)
+    {
+        if (!glyph.IsCell || _cellAnchor is not { } anchor || _cellCaret is not { } caret)
+            return false;
+        var (start, end) = CompareCellEndpoints(anchor, caret) <= 0 ? (anchor, caret) : (caret, anchor);
+        var position = (glyph.Block, glyph.CellRow, glyph.CellCol, glyph.CellParaIdx, glyph.CellParaOffset);
+        return CompareCellEndpoints(start, position) <= 0 && CompareCellEndpoints(position, end) < 0;
+    }
 
     private static int CompareCellEndpoints(
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset) left,
