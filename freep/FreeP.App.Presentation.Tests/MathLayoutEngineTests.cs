@@ -2592,6 +2592,26 @@ public sealed class MathLayoutEngineTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OmmlParagraph_NoBreakBoxDoesNotBecomeBinaryWrapPoint(bool noBreak)
+    {
+        string flag = noBreak ? "<m:noBreak/>" : "<m:noBreak m:val=\"0\"/>";
+        var node = ParseOmmlParagraph(
+            "<m:oMath><m:r><m:t>a</m:t></m:r><m:box><m:boxPr><m:opEmu/>" + flag +
+            "</m:boxPr><m:e><m:r><m:t>+</m:t></m:r></m:e></m:box><m:r><m:t>b</m:t></m:r></m:oMath>");
+        var glyphs = MathBoxRenderPlanner.Plan(
+                MathLayoutEngine.Layout(node, "Cambria Math", FontSizePt, paragraphWidthDip: 30),
+                10, 20, SrgbColor.Black, "Cambria Math")
+            .OfType<MathDrawOp.DrawGlyph>().ToList();
+        glyphs.Select(g => g.Text).Should().Equal("a", "+", "b");
+        if (noBreak)
+            glyphs.Select(g => g.Y).Distinct().Should().ContainSingle();
+        else
+            glyphs[1].Y.Should().BeGreaterThan(glyphs[0].Y);
+    }
+
+    [Theory]
     [InlineData("before")]
     [InlineData("after")]
     public void OmmlParagraphBinaryBreak_WrapsAtOperatorThroughSharedRenderPlan(

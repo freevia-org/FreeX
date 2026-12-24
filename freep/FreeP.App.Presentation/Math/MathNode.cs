@@ -405,17 +405,20 @@ public abstract class MathNode
         /// <summary>True when m:boxPr/m:aln marks this box as an alignment point.</summary>
         public bool IsAlignmentPoint { get; }
         public bool IsDifferential { get; }
+        public bool NoBreak { get; }
 
         public Box(
             MathNode @base,
             bool operatorEmulator = false,
             bool isAlignmentPoint = false,
-            bool isDifferential = false)
+            bool isDifferential = false,
+            bool noBreak = false)
         {
             Base = @base;
             OperatorEmulator = operatorEmulator;
             IsAlignmentPoint = isAlignmentPoint;
             IsDifferential = isDifferential;
+            NoBreak = noBreak;
         }
     }
 
