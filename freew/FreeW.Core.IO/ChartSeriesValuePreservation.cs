@@ -102,8 +102,9 @@ internal static class ChartSeriesValuePreservation
                 if (chart.CategoryParentLevels.Count > 0)
                     return false;
                 var numericX = chart.Kind is ChartKind.Scatter or ChartKind.Bubble;
+                var numericCategories = !numericX && series.Any(s => s.Element(C + "cat")?.Element(C + "numRef") is not null);
                 var xValues = new List<double>();
-                if (numericX)
+                if (numericX || numericCategories)
                 {
                     foreach (var category in chart.Categories)
                     {
@@ -114,9 +115,10 @@ internal static class ChartSeriesValuePreservation
                 }
                 for (var i = 0; i < series.Count; i++)
                 {
-                    if (numericX
-                        ? !UpdateNumbers(series[i].Element(C + "xVal"), xValues, mapped, edits, valueFormulas)
-                        : !UpdateStrings(series[i].Element(C + "cat"), chart.Categories, mapped, edits, valueFormulas))
+                    var categories = series[i].Element(C + (numericX ? "xVal" : "cat"));
+                    if (numericX || categories?.Element(C + "numRef") is not null
+                        ? !UpdateNumbers(categories, xValues, mapped, edits, valueFormulas)
+                        : !UpdateStrings(categories, chart.Categories, mapped, edits, valueFormulas))
                         return false;
                     if (chart.Kind == ChartKind.Bubble
                         && !UpdateNumbers(series[i].Element(C + "bubbleSize"), chart.Series[i].BubbleSizes, mapped, edits, valueFormulas))
