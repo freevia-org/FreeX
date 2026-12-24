@@ -2119,6 +2119,23 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void BuildImportedSurfaceElevationBands_DoesNotAddEmptyDecimalRoundingBand()
+    {
+        var chart = MakeImportedLargeSurfaceChart();
+        chart.Legend = LegendPosition.Right;
+        chart.ValueAxis.Min = 0;
+        chart.ValueAxis.Max = 0.07;
+        chart.ValueAxis.MajorUnit = 0.01;
+        foreach (var series in chart.Series)
+            for (int i = 0; i < series.Values.Count; i++)
+                series.Values[i] = 0.07 * i / Math.Max(1, series.Values.Count - 1);
+
+        var frame = ChartRenderPlanner.BuildFramePlan(chart, new ChartPlanRect(0, 0, 960, 540));
+        var legend = ChartRenderPlanner.BuildLegendItemPlans(chart, frame, seriesColors: null);
+        legend.Should().HaveCount(7, "the rounded quotient must not create a zero-width final band");
+    }
+
+    [Fact]
     public void BuildImportedSurfaceElevationBands_PreserveTinyAuthoredFinalPartialInterval()
     {
         const double authoredMaximum = 120.0000000005;

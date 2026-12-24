@@ -35,6 +35,9 @@ public static class ShapeAutoFitRenderPlanner
             return bounds;
 
         var area = TextLayoutPlanner.GetTextArea(text!, bounds);
+        double measureWidth = text!.ColumnCount > 1
+            ? TextLayoutPlanner.GetColumnLayout(text, bounds).ColumnWidthDip
+            : area.Width;
         var measures = new List<TextParagraphMeasure>();
         for (int index = 0; index < text!.Paragraphs.Count; index++)
         {
@@ -45,7 +48,7 @@ public static class ShapeAutoFitRenderPlanner
             double height = measureParagraphHeight(new ShapeAutoFitMeasurementRequest(
                 index,
                 paragraph,
-                area.Width,
+                measureWidth,
                 text.Wrap,
                 text.AutoFitKind));
             measures.Add(TextLayoutPlanner.CreateParagraphMeasure(
@@ -96,7 +99,6 @@ public static class ShapeAutoFitRenderPlanner
         ArgumentNullException.ThrowIfNull(shape);
         return shape.Text is { } text
             && text.AutoFitKind == TextAutoFitKind.Shape
-            && text.ColumnCount <= 1
             && text.VerticalType == TextVerticalType.Horizontal
             && Math.Abs(shape.RotationDeg) <= 0.001
             && !shape.FlipH

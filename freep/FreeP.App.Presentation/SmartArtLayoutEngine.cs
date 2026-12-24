@@ -2073,6 +2073,11 @@ public static class SmartArtLayoutEngine
         long gapX = columns > 1 ? (long)(fcx * GapFrac) : 0;
         long gapY = rows > 1 ? (long)(fcy * GapFrac) : 0;
 
+        // Keep at least half the inner height for cells when the fallback has many rows.
+        // Fixed percentage gaps otherwise push later nodes outside the graphic frame.
+        if (rows > 1)
+            gapY = Math.Min(gapY, Math.Max(0, fcy - 2 * outerPadY) / 2 / (rows - 1));
+
         long availW = fcx - 2 * outerPadX - (columns - 1) * gapX;
         long availH = fcy - 2 * outerPadY - (rows - 1) * gapY;
         long boxW = Math.Max(availW / columns, 1L);

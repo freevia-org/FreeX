@@ -10,6 +10,25 @@ namespace FreeP.App.Host.Tests;
 
 public sealed class SlideShowMotionTimingTests
 {
+    [StaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(49)]
+    [InlineData(50)]
+    public void FadeUsesAuthoredDurationAndDelay(int duration)
+    {
+        var plan = SlideShowPlaybackPlanner.PlanShapeAnimation(new ShapeAnimation
+        {
+            Kind = AnimationKind.Entrance, Preset = AnimationPreset.Fade, DurationMs = duration
+        }, 7);
+        var storyboard = new Storyboard();
+        SlideShowWindow.FadeEffect(storyboard, new System.Windows.Controls.Border(), plan);
+        var fade = storyboard.Children.Single();
+        fade.Duration.TimeSpan.Should().Be(TimeSpan.FromMilliseconds(duration));
+        fade.BeginTime.Should().Be(TimeSpan.FromMilliseconds(7));
+    }
+
     [StaFact]
     public void MotionAxesUseAuthoredTimingOnBothKeyframeTracks()
     {

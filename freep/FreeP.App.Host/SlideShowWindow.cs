@@ -2565,7 +2565,9 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         FrameworkElement element,
         SlideShowAnimationPlaybackOperation operation)
     {
-        var plan = operation.Playback;
+        var plan = _runtime.AnimationRendererSession.ResolveInstantPlayback(
+            operation.Playback, _runtime.DisplaySlide?.ColorMapOverride);
+        var revealRoute = SlideShowAnimationRendererRoutePlanner.Build(operation.Playback);
         _runtime.AnimationRendererSession.PlanFrame(plan, 0, _slideDipW, _slideDipH);
         var route = SlideShowAnimationRendererRoutePlanner.Build(plan);
 
@@ -2576,7 +2578,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
             MotionPathEffect(sb, element, plan);
             ApplyHostTimingEasing(sb, plan);
             ApplyRepeatTiming(sb, plan);
-            AttachReveal(sb, operation, route);
+            AttachReveal(sb, operation, revealRoute);
             _pendingStoryboards.Add(sb);
             sb.Begin(element, isControllable: true);
             return;
@@ -2682,7 +2684,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         // timelines that do not receive the curve at construction time.
         ApplyHostTimingEasing(sb, plan);
         ApplyRepeatTiming(sb, plan);
-        AttachReveal(sb, operation, route);
+        AttachReveal(sb, operation, revealRoute);
         _pendingStoryboards.Add(sb);
         sb.Begin(element, isControllable: true);
     }
@@ -2783,7 +2785,7 @@ public sealed partial class SlideShowWindow : Window, ISlideShowTransitionPlayba
         sb.Children.Add(anim);
     }
 
-    private static void FadeEffect(Storyboard sb, FrameworkElement el,
+    internal static void FadeEffect(Storyboard sb, FrameworkElement el,
         SlideShowShapeAnimationPlaybackPlan plan)
     {
         var anim = new DoubleAnimation(

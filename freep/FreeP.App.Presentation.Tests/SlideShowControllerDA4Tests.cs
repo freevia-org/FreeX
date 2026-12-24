@@ -374,7 +374,7 @@ public sealed class SlideShowControllerDA4Tests
     [Theory]
     [InlineData(3, 500, 1500)]
     [InlineData(1.5, 500, 750)]
-    [InlineData(1.5, 10, 75)]
+    [InlineData(1.5, 10, 15)]
     public void DA4_AfterPrevious_PredecessorRepeatCount_MultipliesDurationIntoChainEnd(double count, int durationMs, int endMs)
     {
         var slide = new Slide();
@@ -500,7 +500,7 @@ public sealed class SlideShowControllerDA4Tests
     [Theory]
     [InlineData(2, 400, 800)]
     [InlineData(1.5, 400, 600)]
-    [InlineData(1.5, 10, 75)]
+    [InlineData(1.5, 10, 15)]
     public void DA4_BuildTriggerSteps_PredecessorRepeatCount_MultipliesDurationIntoChainEnd(double count, int durationMs, int endMs)
     {
         var anims = new List<ShapeAnimation>

@@ -226,11 +226,11 @@ public static class SlideShowPlaybackFramePlanner
         ArgumentNullException.ThrowIfNull(plan);
 
         var safeElapsedMs = Math.Max(0, elapsedMs);
-        var durationMs = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, plan.DurationMs);
+        var durationMs = Math.Max(0, plan.DurationMs);
         var localElapsedMs = safeElapsedMs - Math.Max(0, plan.DelayMs);
         var isBeforeStart = localElapsedMs < 0;
         var playbackDurationMs = ResolvePlaybackDuration(plan);
-        var isComplete = !plan.RepeatIndefinitely && localElapsedMs >= playbackDurationMs;
+        var isComplete = (durationMs == 0 || !plan.RepeatIndefinitely) && localElapsedMs >= playbackDurationMs;
         var progress = ResolvePlaybackProgress(plan, localElapsedMs, durationMs, isComplete);
         progress = SlideShowPlaybackPlanner.ApplyTimingEasing(
             progress,
@@ -296,7 +296,7 @@ public static class SlideShowPlaybackFramePlanner
 
     private static int ResolvePlaybackDuration(SlideShowShapeAnimationPlaybackPlan plan)
     {
-        var durationMs = Math.Max(SlideShowPlaybackPlanner.MinShapeAnimationDurationMs, plan.DurationMs);
+        var durationMs = Math.Max(0, plan.DurationMs);
         if (plan.RepeatIndefinitely)
             return durationMs;
 
@@ -311,6 +311,11 @@ public static class SlideShowPlaybackFramePlanner
     {
         if (localElapsedMs < 0)
             return 0;
+
+        if (durationMs == 0)
+        {
+            return 1;
+        }
 
         if (isComplete)
         {
