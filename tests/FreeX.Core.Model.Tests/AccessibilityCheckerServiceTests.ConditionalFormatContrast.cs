@@ -862,7 +862,7 @@ public sealed partial class AccessibilityCheckerServiceTests
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,\"25\",TRUE,$A1,$C1:$D1)>225)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,IRR($A1:$D1)>0.1)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,MIRR($A1:$D1,$H1,$I1)>0.12)", "B1");
-        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$A1:$D1,$E1:$G1)>100)", "B1");
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XNPV(0.1,$J1:$L1,$E1:$G1)>100)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,XIRR($A1:$D1,$E1:$G1)>0.1)");
     }
 
@@ -6339,6 +6339,10 @@ public sealed partial class AccessibilityCheckerServiceTests
         sheet.SetCell(new CellAddress(sheet.Id, row, 7), new NumberValue(44197));
         sheet.SetCell(new CellAddress(sheet.Id, row, 8), new NumberValue(0.1));
         sheet.SetCell(new CellAddress(sheet.Id, row, 9), new NumberValue(0.12));
+        // Keep the label column out of the three dated cash-flow slots.
+        sheet.SetCell(new CellAddress(sheet.Id, row, 10), firstCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 11), secondCashFlow);
+        sheet.SetCell(new CellAddress(sheet.Id, row, 12), thirdCashFlow);
     }
 
     private static Workbook CreateFormulaPaddedTextFunctionContrastWorkbook(
