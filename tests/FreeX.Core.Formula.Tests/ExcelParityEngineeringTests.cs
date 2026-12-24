@@ -72,7 +72,6 @@ public sealed class ExcelParityEngineeringTests
     [InlineData("=BASE(7,37)")]
     [InlineData("=BASE(7,2,-1)")]
     [InlineData("=BASE(7,2,256)")]
-    [InlineData("=DECIMAL(\"\",16)")]
     [InlineData("=DECIMAL(\"2\",2)")]
     [InlineData("=DECIMAL(\"FF\",1)")]
     [InlineData("=DECIMAL(\"FF\",37)")]

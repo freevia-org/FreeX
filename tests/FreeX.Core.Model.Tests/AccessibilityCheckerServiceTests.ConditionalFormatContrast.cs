@@ -3746,11 +3746,13 @@ public sealed partial class AccessibilityCheckerServiceTests
         // digit literal cap; the exact-2^53 literal 9007199254740992 (16 sig digits) caps to
         // 9007199254740990, which is BELOW the limit and so no longer errors -- matching real Excel.
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE(9010000000000000,2))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))", FormulaBaseConversionAllLocations);
+        // Excel converts empty text to zero, so ISERROR is false in every row.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"\",16))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"2\",2))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",1))", FormulaBaseConversionAllLocations);
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"FF\",37))", FormulaBaseConversionAllLocations);
-        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))", FormulaBaseConversionAllLocations);
+        // DECIMAL permits values above 2^53 until numeric overflow.
+        AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL(\"ZZZZZZZZZZZ\",36))");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(BASE($E1,2))", "B3", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISERROR(DECIMAL($A1,2))", "B6", "B7");
         AssertFormulaBaseConversionFunctionContrastLocations("ISNA(BASE(NA(),2))", FormulaBaseConversionAllLocations);
