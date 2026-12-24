@@ -365,9 +365,29 @@ public static class FreeWClipboardApplicationWorkflow
     /// </summary>
     public static TextDocument? BuildSelectionNativeDocument(
         TextDocument source,
-        IReadOnlyList<DocumentFormattingTextRange>? ranges)
+        IReadOnlyList<DocumentFormattingTextRange>? ranges,
+        bool wholeBody = false)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (wholeBody)
+        {
+            if (source.Blocks.Count == 0) return null;
+            var whole = new TextDocument();
+            whole.Blocks.Clear();
+            whole.Blocks.AddRange(source.Blocks.Select(block =>
+                DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve)));
+            foreach (var (styleId, style) in source.Styles) whole.Styles[styleId] = style;
+            whole.DefaultRun = source.DefaultRun;
+            whole.Theme = source.Theme;
+            whole.ThemeScriptFonts = source.ThemeScriptFonts;
+            CopyReferencedNotesAndComments(source, whole, whole.Blocks.SelectMany(block => block switch
+            {
+                Paragraph p => new[] { p },
+                Table table => TableContentProjection.Paragraphs(table),
+                _ => Enumerable.Empty<Paragraph>()
+            }));
+            return whole;
+        }
         if (ranges is null || ranges.Count == 0)
             return null;
 
