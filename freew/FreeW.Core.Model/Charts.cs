@@ -521,4 +521,4 @@ public sealed class Chart
 }
 
 /// <summary>Original drawing and the model fingerprint at import time.</summary>
-public sealed record ChartSource(PreservedDrawing Drawing, string Fingerprint);
+public sealed record ChartSource(PreservedDrawing Drawing, string Fingerprint, string SizeIndependentFingerprint);
