@@ -19,6 +19,23 @@ public sealed class SlideShowBrushUnderlinePlannerTests
         [new LayoutRect(start * 10, 20, 10, 18)];
 
     [Fact]
+    public void WrappedLinesKeepSequentialTimingAndRejectOverlappingOrReverseLines()
+    {
+        var (shape, animation) = Create();
+        IReadOnlyList<LayoutRect> Wrapped(SlideShape _, uint start, uint end) =>
+            [new((start % 5) * 10, 20 + (start / 5) * 20, 10, 18)];
+        var letters = SlideShowBrushUnderlinePlanner.Plan(shape, animation, Wrapped)!;
+        Assert.Equal(10, letters.Count);
+        Assert.Equal(20, letters[0].Bounds.Y);
+        Assert.Equal(40, letters[5].Bounds.Y);
+        Assert.True(letters[5].DelayMs > letters[4].DelayMs);
+        Assert.Null(SlideShowBrushUnderlinePlanner.Plan(shape, animation, (_, i, _) =>
+            [new((i % 5) * 10, 20 + (i / 5) * 10, 10, 18)]));
+        Assert.Null(SlideShowBrushUnderlinePlanner.Plan(shape, animation, (_, i, _) =>
+            [new((i % 5) * 10, 40 - (i / 5) * 20, 10, 18)]));
+    }
+
+    [Fact]
     public void NativeLetterIntervalPreservesOffsetsAndExplicitTarget()
     {
         var (shape, animation) = Create();

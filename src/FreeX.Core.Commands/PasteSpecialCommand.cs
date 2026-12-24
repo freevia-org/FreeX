@@ -359,7 +359,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
     /// blank destination counts as 0 (<c>=0+(1/0)</c>). Returns null (plain value result) when
     /// neither operand is a formula.
     /// </summary>
-    private static string? BuildCombinedFormula(
+    internal static string? BuildCombinedFormula(
         string? destinationFormula, ScalarValue? destinationConstant, Cell sourceCell, PasteSpecialOperation operation,
         bool useSourceFormula)
     {

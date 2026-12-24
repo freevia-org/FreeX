@@ -168,15 +168,21 @@ public static class AdvancedFilterPlanner
                 AdvancedFilterPlanError.ListRangeTooLarge,
                 NormalizeInput(listRangeText));
 
-        if (!TryParseRange(currentSheetId, criteriaRangeText, resolveSheetId, out var criteriaRange))
-            return AdvancedFilterPlanResult.Invalid(
-                AdvancedFilterPlanError.InvalidCriteriaRange,
-                NormalizeInput(criteriaRangeText));
+        // A header-only range represents an omitted criteria range. The filter
+        // evaluator treats it as one empty criteria row, matching every record.
+        var criteriaRange = new GridRange(listRange.Start, listRange.Start);
+        if (NormalizeInput(criteriaRangeText).Length > 0)
+        {
+            if (!TryParseRange(currentSheetId, criteriaRangeText, resolveSheetId, out criteriaRange))
+                return AdvancedFilterPlanResult.Invalid(
+                    AdvancedFilterPlanError.InvalidCriteriaRange,
+                    NormalizeInput(criteriaRangeText));
 
-        if (criteriaRange.RowCount < 2)
-            return AdvancedFilterPlanResult.Invalid(
-                AdvancedFilterPlanError.CriteriaRangeRequiresCriteriaRows,
-                NormalizeInput(criteriaRangeText));
+            if (criteriaRange.RowCount < 2)
+                return AdvancedFilterPlanResult.Invalid(
+                    AdvancedFilterPlanError.CriteriaRangeRequiresCriteriaRows,
+                    NormalizeInput(criteriaRangeText));
+        }
 
         if (!AdvancedFilterCommand.IsCriteriaRangeWithinSupportedBounds(criteriaRange))
             return AdvancedFilterPlanResult.Invalid(

@@ -66,7 +66,8 @@ internal sealed class LinuxNarrationMediaCapturePolicy : ILinuxMediaCapturePolic
         string adapterName,
         ILinuxRecordingChildProcess process) =>
         $"{adapterName}: Linux recorder exited before narration capture completed" +
-        LinuxMediaCaptureMessagePolicy.ExitDetail(process) + ".";
+        LinuxMediaCaptureMessagePolicy.ExitDetail(process) + "." +
+        LinuxMediaCaptureMessagePolicy.PermissionHint(process.StandardError, "microphone");
 
     public string DidNotExitMessage(string adapterName) =>
         $"{adapterName}: Linux recorder did not exit after capture stopped.";
@@ -78,7 +79,8 @@ internal sealed class LinuxNarrationMediaCapturePolicy : ILinuxMediaCapturePolic
         string adapterName,
         LinuxRecordingProcessStopResult stop) =>
         $"{adapterName}: Linux recorder failed" +
-        LinuxMediaCaptureMessagePolicy.ExitDetail(stop) + ".";
+        LinuxMediaCaptureMessagePolicy.ExitDetail(stop) + "." +
+        LinuxMediaCaptureMessagePolicy.PermissionHint(stop.StandardError, "microphone");
 
     public string MissingOutputMessage(string adapterName) =>
         $"{adapterName}: Linux recorder did not produce a narration file.";
@@ -192,7 +194,8 @@ internal sealed class LinuxCameraMediaCapturePolicy : ILinuxMediaCapturePolicy
         string adapterName,
         ILinuxRecordingChildProcess process) =>
         $"{adapterName}: Linux camera recorder exited before capture completed" +
-        LinuxMediaCaptureMessagePolicy.ExitDetail(process) + ".";
+        LinuxMediaCaptureMessagePolicy.ExitDetail(process) + "." +
+        LinuxMediaCaptureMessagePolicy.PermissionHint(process.StandardError, "camera");
 
     public string DidNotExitMessage(string adapterName) =>
         $"{adapterName}: Linux camera recorder did not exit after capture stopped.";
@@ -204,7 +207,8 @@ internal sealed class LinuxCameraMediaCapturePolicy : ILinuxMediaCapturePolicy
         string adapterName,
         LinuxRecordingProcessStopResult stop) =>
         $"{adapterName}: Linux camera recorder failed" +
-        LinuxMediaCaptureMessagePolicy.ExitDetail(stop) + ".";
+        LinuxMediaCaptureMessagePolicy.ExitDetail(stop) + "." +
+        LinuxMediaCaptureMessagePolicy.PermissionHint(stop.StandardError, "camera");
 
     public string MissingOutputMessage(string adapterName) =>
         $"{adapterName}: Linux camera recorder did not produce an MP4 file.";

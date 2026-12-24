@@ -30,7 +30,13 @@ public static class ExcelTwoDigitYearWindow
     {
         var calendar = clonedCulture.DateTimeFormat.Calendar;
         if (SupportsYear(calendar, Max))
+        {
+            // A writable culture can still expose a read-only calendar inherited from a shared
+            // culture. Set the window on a private clone before assigning it back.
+            calendar = (Calendar)calendar.Clone();
             calendar.TwoDigitYearMax = Max;
+            clonedCulture.DateTimeFormat.Calendar = calendar;
+        }
 
         return clonedCulture;
     }
