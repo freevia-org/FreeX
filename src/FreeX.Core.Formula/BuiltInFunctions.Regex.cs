@@ -292,10 +292,8 @@ public static partial class BuiltInFunctions
         // Excel's REGEX* functions use PCRE2 syntax, which supports backreferences, lookaround,
         // and atomic groups. .NET's regex engine supports those constructs too; do not reject
         // them based on the older RE2 compatibility assumption.
-        // Excel accepts Python-style named-group syntax (?P<name>...); .NET only
-        // recognizes (?<name>...). Translate before compiling so a pattern real Excel accepts
-        // doesn't spuriously fail here with #VALUE!.
-        text = TranslatePythonNamedGroups(text);
+        // Translate Python-style named groups and preserve PCRE2 capture numbering.
+        text = TranslatePcreCaptureGroups(text);
 
         // PCRE2's default non-multiline '$' behavior also permits a match immediately before a
         // final newline. .NET uses that same rule for LF, so leave the anchor unchanged.
@@ -339,11 +337,6 @@ public static partial class BuiltInFunctions
             return false;
         }
     }
-
-    private static readonly Regex PythonNamedGroupSyntax = new(@"\(\?P<", RegexOptions.Compiled);
-
-    private static string TranslatePythonNamedGroups(string pattern) =>
-        PythonNamedGroupSyntax.IsMatch(pattern) ? PythonNamedGroupSyntax.Replace(pattern, "(?<") : pattern;
 
     // RE2 Unicode *script* names (as opposed to .NET's general-category / "Is"-block names) that
     // real spreadsheet patterns are most likely to reference, mapped to their nearest .NET named
