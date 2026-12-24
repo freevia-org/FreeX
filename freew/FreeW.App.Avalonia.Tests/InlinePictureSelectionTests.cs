@@ -9,6 +9,47 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class InlinePictureSelectionTests
 {
     [Fact]
+    public async Task Inline_picture_handle_resize_is_anchored_and_undoable()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            using var bitmap = new SKBitmap(4, 4);
+            bitmap.Erase(SKColors.Coral);
+            using var imageData = SKImage.FromBitmap(bitmap);
+            using var png = imageData.Encode(SKEncodedImageFormat.Png, 90);
+            var image = new InlineImage(png.ToArray(), 160, 40);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph { Runs = { Run.FromImage(image) } });
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1056));
+            view.Arrange(new Rect(0, 0, 816, 1056));
+            var node = view.AutomationSemanticTree().ById.Values.Single(item => item.Kind.ToString() == "Image");
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object?[] hit = [view.AutomationNodeBounds(node).Center, null];
+            ((bool)typeof(DocumentView).GetMethod("TryHitTestInlineDrawingObject", flags)!.Invoke(view, hit)!).Should().BeTrue();
+            typeof(DocumentView).GetMethod("SelectInlineDrawingObjectCore", flags)!.Invoke(view, [hit[1]]);
+            var selection = ((int, int, string, Rect))typeof(DocumentView)
+                .GetField("_selectedInlineObject", flags)!.GetValue(view)!;
+            var rect = selection.Item4;
+            var corner = rect.BottomRight;
+            var handle = (FloatHandle)typeof(DocumentView).GetMethod("HitTestHandle", flags)!.Invoke(view, [corner])!;
+            handle.Should().Be(FloatHandle.BottomRight);
+            typeof(DocumentView).GetMethod("BeginFloatingDrag", flags)!.Invoke(view, [corner, rect, handle]);
+            var end = corner + new Vector(40, 20);
+            typeof(DocumentView).GetMethod("UpdateFloatDrag", flags)!.Invoke(view, [end, false]);
+            typeof(DocumentView).GetMethod("CommitFloatDrag", flags)!.Invoke(view, [end, false]);
+            image.WidthPt.Should().BeApproximately(190, 0.01);
+            image.HeightPt.Should().BeApproximately(55, 0.01);
+            image.Wrapping.Should().Be(ImageWrapping.Inline);
+            view.Undo();
+            (image.WidthPt, image.HeightPt).Should().Be((160, 40));
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Rotated_inline_picture_can_be_selected_edited_and_undone()
     {
         var ran = await HeadlessUiThread.Run(() =>
